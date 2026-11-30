@@ -7,7 +7,7 @@
 // NOTE: The Chinese text was written by a non-native speaker. A native speaker
 // must review it before a Mandarin-speaking parent or counselor sees it.
 
-import { addDays, formatDate, formatDateZh, todayISO } from '../lib/dates'
+import { addDays, formatDate, formatDateZh, todayISO } from '../lib/dates.js'
 import type { AiSource, EssayFeedback, MeetingAI, Recap, SavedBrief } from '../types'
 
 /** Marks everything in this file as sample text, not model output. */

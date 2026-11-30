@@ -2,8 +2,8 @@
 // are computed here from the data, and nowhere else, so every screen agrees.
 // The AI is given these facts; it never produces them.
 
-import { proposalSummary } from '../../shared/agent'
-import { draftProblems } from '../../shared/templates'
+import { proposalSummary } from '../../shared/agent.js'
+import { draftProblems } from '../../shared/templates.js'
 import type {
   MessageDraft,
   AgentProposal,
@@ -24,8 +24,8 @@ import type {
   Task,
   WeeklyText,
 } from '../types'
-import { classifyAttention, MEETING_GAP_DAYS, NEW_STUDENT_DAYS } from '../../shared/attention'
-import { addDays, daysBetween, daysFromToday, formatDate, parseISODate, todayISO, type ISODate } from './dates'
+import { classifyAttention, MEETING_GAP_DAYS, NEW_STUDENT_DAYS } from '../../shared/attention.js'
+import { addDays, daysBetween, daysFromToday, formatDate, parseISODate, todayISO, type ISODate } from './dates.js'
 
 // ── People ──────────────────────────────────────────────────────────────────
 

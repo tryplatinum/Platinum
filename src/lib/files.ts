@@ -4,9 +4,9 @@
 // A stored file is a document with a storagePath. Essays and the older
 // name-or-link rows have none and are never treated as files to sort.
 
-import { MIME } from '../../shared/files'
+import { MIME } from '../../shared/files.js'
 import type { AppData, DocumentType, ID, Student, StudentDocument } from '../types'
-import { fullName } from './derive'
+import { fullName } from './derive.js'
 
 export const isStoredFile = (doc: StudentDocument) => Boolean(doc.storagePath)
 

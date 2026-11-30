@@ -4,10 +4,10 @@
 // not connected is sent by hand: the counselor copies the text and sends it
 // from their own app, and the approval is still recorded.
 
-import { resolveAddress } from '../../shared/dispatch'
-import { outboxStatusLabel, QUEUE_CHANNELS, type QueueStatus } from '../../shared/outbox'
+import { resolveAddress } from '../../shared/dispatch.js'
+import { outboxStatusLabel, QUEUE_CHANNELS, type QueueStatus } from '../../shared/outbox.js'
 import type { Channel } from '../types'
-import { CHANNEL_LABEL } from './language'
+import { CHANNEL_LABEL } from './language.js'
 
 /** Someone with every kind of address, so only the channel decides. */
 const ANYONE = { phone: '+15550100', email: 'someone@example.com' }

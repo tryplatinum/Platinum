@@ -2,13 +2,13 @@
 // badge and the Students header always give the same number.
 
 import type { AppData, CollegeListDraft, ID, OutboxMessage, StudentDocument } from '../types'
-import { canDeliver } from './delivery'
-import { previewStudentLink } from '../../shared/dispatch'
-import { formatTimestamp } from './dates'
-import { APPROVAL_TYPE_LABEL, allPendingApprovals, approvalGroups, findStudent, fullName, type ApprovalItem } from './derive'
-import { fileTitle, filesToCheck, waitingFiles } from './files'
-import { CHANNEL_LABEL } from './language'
-import { reminderQueue } from './reminders'
+import { canDeliver } from './delivery.js'
+import { previewStudentLink } from '../../shared/dispatch.js'
+import { formatTimestamp } from './dates.js'
+import { APPROVAL_TYPE_LABEL, allPendingApprovals, approvalGroups, findStudent, fullName, type ApprovalItem } from './derive.js'
+import { fileTitle, filesToCheck, waitingFiles } from './files.js'
+import { CHANNEL_LABEL } from './language.js'
+import { reminderQueue } from './reminders.js'
 
 export interface InboxContents {
   approvals: ApprovalItem[]
