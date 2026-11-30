@@ -5,9 +5,13 @@
 //
 //   npm run test:screens      (also part of npm run test:notes)
 
+import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
+import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, whenShort, whoLine } from '../src/lib/conversations.js'
+import { allPendingApprovals, weeklyTextRows } from '../src/lib/derive.js'
+import { reminderQueue } from '../src/lib/reminders.js'
 import { filesByFolder, studentFiles } from '../src/lib/files.js'
-import type { AppData, DocumentType, StudentDocument } from '../src/types.js'
+import type { AppData, DocumentType, OutboxMessage, StudentDocument } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -39,6 +43,74 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('a document whose folder cannot be found shows under the catch-all', filesByFolder(withFolders, [stray]).folders[0]?.folder.name === 'Other')
   const allArchived: AppData = { ...seed, documentTypes: FOLDERS.map((f) => ({ ...f, archivedAt: '2026-11-01T00:00:00Z' })) }
   check('…and with no folder still open, it is listed on its own, not dropped', filesByFolder(allArchived, [stray]).loose.length === 1)
+}
+
+// ── Messages as conversations ───────────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const kevin = seed.students.find((s) => s.firstName === 'Kevin')!
+  const dad = kevin.parents.find((p) => p.channel === 'wechat') ?? kevin.parents[0]
+  const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
+  const message = (id: string, minutesAgo: number, patch: Partial<OutboxMessage>): OutboxMessage => ({ id, sentAt: iso(minutesAgo), studentId: kevin.id, toKind: 'student', toName: 'Kevin Zhang', channel: 'email', language: 'en', kind: 'reminder_late', body: `message ${id}`, trigger: 'approved', status: 'sent', sendAfter: iso(minutesAgo), ...patch })
+  const extra = [
+    message('a', 3000, { channel: 'email' }),
+    message('b', 2000, { channel: 'text' }),
+    message('c', 1000, { channel: 'email', status: 'failed', error: 'refused' }),
+    message('d', 900, { channel: 'text', status: 'sending', detail: 'phone_unknown' }),
+    message('e', 800, { channel: 'text', status: 'failed', detail: 'phone_failed', body: 'same words' }),
+    message('f', 700, { channel: 'text', body: 'same words', note: HAND_SENT_NOTE }),
+    message('g', 600, { toKind: 'parent', toName: dad.name, parentId: dad.id, channel: 'wechat', language: 'zh-Hans', status: 'failed', body: '您好', bodyEn: 'a nudge at home would help' }),
+    message('h', 500, { toKind: 'parent', toName: dad.name, parentId: undefined, channel: 'email' }),
+  ]
+  const data: AppData = { ...seed, outbox: [...seed.outbox, ...extra] }
+  const list = conversations(data)
+  const mine = list.find((c) => c.id === `student:${kevin.id}`)!
+  const his = list.find((c) => c.id === `parent:${kevin.id}:${dad.id}`)!
+
+  check('one person on two channels is one conversation', new Set(mine.sent.map((m) => m.channel)).size >= 2 && list.filter((c) => c.who === 'student' && c.studentId === kevin.id).length === 1)
+  check('a parent is their own conversation, and an older row with no parent id joins it by name', his.sent.some((m) => m.id === 'g') && his.sent.some((m) => m.id === 'h') && conversationOfMessage(data, extra[7]) === his.id)
+  check('sent messages are oldest first, whatever their status', mine.sent.map((m) => m.sentAt).join() === [...mine.sent.map((m) => m.sentAt)].sort().join() && mine.sent.some((m) => m.status === 'failed'))
+  check('every message in the outbox is in exactly one conversation', list.reduce((n, c) => n + c.sent.length, 0) === data.outbox.length)
+
+  const queue = reminderQueue(data)
+  const inbox = allPendingApprovals(data, queue)
+  const sends = inbox.filter((i) => i.isSend && i.kind !== 'weekly_text' && i.kind !== 'weekly_parent')
+  const counts = filterCounts(list)
+  check('drafts to approve are the Inbox’s own sends, each in one conversation', counts.approve === sends.length && sends.length > 0, `${counts.approve} of ${sends.length}`)
+  check('a draft that is not a message to anyone is in no conversation', inbox.some((i) => !i.isSend) && list.every((c) => c.waiting.every((w) => w.type !== 'draft' || w.item.isSend)))
+  check('scheduled reminders are the queue’s “next daily send” ones', counts.scheduled === queue.filter((r) => r.mode === 'automatic').length && counts.scheduled > 0, String(counts.scheduled))
+  check('weekly texts are this week’s rows, one per student', counts.weekly === weeklyTextRows(data).length && counts.weekly > 0)
+  check('a reminder to a parent waits in the parent’s conversation, not the student’s', list.every((c) => c.waiting.every((w) => w.type !== 'scheduled' || (w.reminder.message.toKind === 'parent') === (c.who === 'parent'))))
+  check('waiting items come from the same keys the Inbox uses', mine.waiting.filter((w) => w.type === 'draft').every((w) => inbox.some((i) => i.key === w.key)))
+  check('a person with only waiting items still has a conversation', list.some((c) => c.sent.length === 0 && c.waiting.length > 0))
+
+  check('needs attention: a failed message on a channel Platinum can deliver on', needsAttention(data.outbox, extra[2]))
+  check('…and a text the phone did not confirm', needsAttention(data.outbox, extra[3]))
+  check('…but not one answered by a later by-hand send of the same words', answeredByHand(data.outbox, extra[4]) && !needsAttention(data.outbox, extra[4]))
+  check('…and not a failure on a channel that is sent by hand anyway', !needsAttention(data.outbox, extra[6]) && his.counts.attention === 0)
+  check('the conversation counts them', mine.counts.attention === 2, String(mine.counts.attention))
+
+  const firstQuiet = list.findIndex((c) => c.counts.attention === 0 && c.counts.drafts === 0)
+  check('anything needing attention or approval sorts first', firstQuiet > 0 && list.slice(firstQuiet).every((c) => c.counts.attention === 0 && c.counts.drafts === 0))
+  const quiet = list.slice(firstQuiet)
+  check('…then by newest activity', quiet.map((c) => c.newestAt).join() === [...quiet.map((c) => c.newestAt)].sort().reverse().join())
+
+  check('filters: each chip passes only conversations that hold such a thing', list.filter((c) => passesFilter(c, 'attention')).every((c) => c.counts.attention > 0) && list.filter((c) => passesFilter(c, 'scheduled')).every((c) => c.counts.scheduled > 0) && list.filter((c) => passesFilter(c, 'all')).length === list.length)
+  check('search: the person’s name', matchesSearch(mine, 'kevin') && !matchesSearch(mine, 'nobody-by-this-name'))
+  check('search: the student’s name finds their parent too', matchesSearch(his, 'kevin zhang'))
+  check('search: message text, and the English version of a message in another language', matchesSearch(mine, 'same words') && matchesSearch(his, 'nudge at home') && matchesSearch(his, '您好'))
+  check('one kind only: sent messages of that kind, nothing waiting', onlyKind(list, 'parent_report').every((c) => c.waiting.length === 0 && c.sent.length > 0 && c.sent.every((m) => m.kind === 'parent_report')))
+  check('who a row is: “Student”, or “Parent of Kevin”', whoLine(mine) === 'Student' && whoLine(his) === 'Parent of Kevin')
+  check('a row’s line is what is waiting when anything is, else the last thing sent', newestLine(mine) === mine.waiting.at(-1)!.text && newestLine({ ...mine, waiting: [] }) === 'same words')
+
+  const now = new Date(2026, 10, 29, 15, 0)
+  check('time: today as a time', whenShort(new Date(2026, 10, 29, 9, 5).toISOString(), now) === '9:05 AM')
+  check('time: this week as a weekday', whenShort(new Date(2026, 10, 26, 9, 5).toISOString(), now) === 'Thu')
+  check('time: older as a date', whenShort(new Date(2026, 10, 2, 9, 5).toISOString(), now) === 'Nov 2' && whenShort(new Date(2025, 10, 2).toISOString(), now) === 'Nov 2, 2025')
+
+  const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
+  check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
+  check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0 } })?.label === 'Scheduled')
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

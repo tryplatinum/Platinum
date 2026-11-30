@@ -10,88 +10,88 @@ Sources read: `src/screens/counselor/Messages.tsx`, `WeeklyTexts.tsx`, `Document
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| M1 | "How sending works": a disclosure beside the title. Says approved messages wait 10 seconds, Undo is on the toast, they go through the allowlist, they can be copied by hand, and a "Next daily send" rule sends nothing by itself | Page header |  |  |
-| M2 | Three tabs: Sent, Weekly texts (count), Scheduled reminders (count). `?tab=weekly` and `?tab=queue` open them | Under the header |  |  |
-| M3 | `?tab=rules` goes to Settings, Reminder rules | Redirect |  |  |
+| M1 | "How sending works": a disclosure beside the title. Says approved messages wait 10 seconds, Undo is on the toast, they go through the allowlist, they can be copied by hand, and a "Next daily send" rule sends nothing by itself | Page header | Unchanged, beside the title. It now also says Undo is on the message in its conversation | ✓ |
+| M2 | Three tabs: Sent, Weekly texts (count), Scheduled reminders (count). `?tab=weekly` and `?tab=queue` open them | Under the header | Five chips over the conversation list: All, To approve, Scheduled, Weekly texts, Needs attention, each with its count. `?tab=weekly` chooses Weekly texts and `?tab=queue` Scheduled | ✓ |
+| M3 | `?tab=rules` goes to Settings, Reminder rules | Redirect | Unchanged | ✓ |
 
 ## Messages: Sent
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| S1 | How many messages match | Card header count |  |  |
-| S2 | Filter by student; `?student=` | Select in the card header |  |  |
-| S3 | Filter by kind (parent report, reminder due soon, reminder late, meeting recap, essay feedback, weekly text); `?kind=` | Select in the card header |  |  |
-| S4 | `?message=<id>` shows that one message, already open | Address |  |  |
-| S5 | Empty: "Nothing has been sent yet…" | Card body |  |  |
-| S6 | Empty with filters: "No messages match these filters." and "Clear filters" | Card body |  |  |
-| S7 | Who it went to: name, "Student" or "Parent of <first name>" with a link to the student | Row |  |  |
-| S8 | Channel, and the language when it is not English | Pills on the row |  |  |
-| S9 | Kind (a late reminder is red) | Pill on the row |  |  |
-| S10 | "You approved" or "Sent by a reminder rule" | Pill on the row |  |  |
-| S11 | The note, when there is one ("Sent from your own phone", "Sample message, not sent.", "Parent copy of a reminder") | Pill on the row |  |  |
-| S12 | Status in words, counting down during the 10 seconds ("Sending in 8s", "Sent", "Cancelled", "Failed", by-hand wording on a channel that is not connected) | Row |  |  |
-| S13 | When: the full date and time | Row |  |  |
-| S14 | One line of the message when closed | Row |  |  |
-| S15 | View / Hide: the whole message, with the student link shown as its placeholder | Row |  |  |
-| S16 | The English version beside a message in another language ("English, for you") | Open row |  |  |
-| S17 | Copy for <channel>: copies the text with the student's real link, toast "Copied. Paste it into … yourself." | Open row |  |  |
-| S18 | A failed message on a channel Platinum can send on: "Error: …" | Open row |  |  |
-| S19 | Retry on a failed message (deliverable channel, not already sent by hand). Queues it again; toast "Queued again. Undo is on the toast." | Row |  |  |
-| S20 | A text waiting for the counselor's phone: "Cancel" | Row |  |  |
-| S21 | While any text waits for the phone, the screen asks the server every 10 seconds, so the row moves on by itself | Sent tab |  |  |
-| S22 | "Not confirmed" warning (`role="alert"`): "Your phone didn't confirm this text…", with "It was sent" and "Send again" | Row |  |  |
-| S23 | A text that did not go out through the phone: "…You can send it yourself from this device." with "Open in Messages", which queues a by-hand record and toasts | Row |  |  |
-| S24 | The same, with no phone number on file: "<name> has no phone number on file, so there is nowhere to send this." | Row |  |  |
-| S25 | A row already answered by a later by-hand send shows no Retry and no by-hand line | Row |  |  |
-| S26 | What went wrong when copying or opening Messages (`role="alert"`) | Row |  |  |
-| S27 | Undo during the 10 seconds | The toast only (and the approval card it was approved on) |  |  |
+| S1 | How many messages match | Card header count | The thread's header (“9 sent, 5 not sent yet”) and the counts on the chips | ✓ |
+| S2 | Filter by student; `?student=` | Select in the card header | `?student=` narrows the list to that student and their parents, with a chip that clears it. The student page has a “Messages” link that does this. Searching a student's name finds them and their parents. The select is gone | ✓ |
+| S3 | Filter by kind (parent report, reminder due soon, reminder late, meeting recap, essay feedback, weekly text); `?kind=` | Select in the card header | “Filter by kind”, a disclosure under the chips holding the same select. It opens by itself when `?kind=` is set and then reads “Kind: Parent report” | ✓ |
+| S4 | `?message=<id>` shows that one message, already open | Address | Opens that person's conversation, scrolls to the message and rings it for a moment | ✓ |
+| S5 | Empty: "Nothing has been sent yet…" | Card body | The list's empty state, same sentence | Read in the code: the preview's sample always has messages |
+| S6 | Empty with filters: "No messages match these filters." and "Clear filters" | Card body | The list's empty state, with “Clear filters”, which clears the search, the chip, the kind and the student | ✓ |
+| S7 | Who it went to: name, "Student" or "Parent of <first name>" with a link to the student | Row | The row in the list (“Student”, “Parent of Kevin”) and the thread's header, where the student's name is the link | ✓ |
+| S8 | Channel, and the language when it is not English | Pills on the row | The quiet line under each bubble (channel, and language when not English); the header says what the person prefers | ✓ |
+| S9 | Kind (a late reminder is red) | Pill on the row | The quiet line under each bubble, in words. A scheduled reminder keeps the coloured pill | ✓ |
+| S10 | "You approved" or "Sent by a reminder rule" | Pill on the row | “Sent by a reminder rule” in the quiet line. “You approved” is left out, as the brief asks | ✓ |
+| S11 | The note, when there is one ("Sent from your own phone", "Sample message, not sent.", "Parent copy of a reminder") | Pill on the row | The quiet line under the bubble | ✓ |
+| S12 | Status in words, counting down during the 10 seconds ("Sending in 8s", "Sent", "Cancelled", "Failed", by-hand wording on a channel that is not connected) | Row | The quiet line under the bubble, in bold; during the hold a countdown line with a bar under the bubble, and “Sending in 8s” on the row in the list | ✓ |
+| S13 | When: the full date and time | Row | The time under each bubble and a line per day; the full date and time on hover and on focus of the bubble (its title and its accessible name) | ✓ |
+| S14 | One line of the message when closed | Row | The row in the list | ✓ |
+| S15 | View / Hide: the whole message, with the student link shown as its placeholder | Row | A bubble always shows the whole message. There is nothing to open | ✓ |
+| S16 | The English version beside a message in another language ("English, for you") | Open row | “Show English” in the line under the bubble; `lang` is on the bubble's text | ✓ |
+| S17 | Copy for <channel>: copies the text with the student's real link, toast "Copied. Paste it into … yourself." | Open row | The copy button beside each bubble (its name is “Copy the message for Email”) | ✓ with the clipboard stood in for; the headless browser refuses a real copy, which showed S26 |
+| S18 | A failed message on a channel Platinum can send on: "Error: …" | Open row | In the status under the bubble: “Failed: <reason>”, in red, and the bubble is outlined in red | ✓ |
+| S19 | Retry on a failed message (deliverable channel, not already sent by hand). Queues it again; toast "Queued again. Undo is on the toast." | Row | “Retry” under the failed bubble. Same handler | ✓ |
+| S20 | A text waiting for the counselor's phone: "Cancel" | Row | “Cancel” under the bubble | ✓ shown by putting such a row in the store; pressing it needs the phone gateway |
+| S21 | While any text waits for the phone, the screen asks the server every 10 seconds, so the row moves on by itself | Sent tab | Unchanged, now on the Messages screen whichever conversation is open | Read in the code: needs the phone gateway |
+| S22 | "Not confirmed" warning (`role="alert"`): "Your phone didn't confirm this text…", with "It was sent" and "Send again" | Row | Under the bubble it belongs to, same wording and buttons | ✓ shown; pressing either needs the phone gateway |
+| S23 | A text that did not go out through the phone: "…You can send it yourself from this device." with "Open in Messages", which queues a by-hand record and toasts | Row | Under the bubble it belongs to | ✓ |
+| S24 | The same, with no phone number on file: "<name> has no phone number on file, so there is nowhere to send this." | Row | Under the bubble it belongs to | ✓ shown by removing the number in the store |
+| S25 | A row already answered by a later by-hand send shows no Retry and no by-hand line | Row | Unchanged rule, now `answeredByHand` in `src/lib/conversations.ts`, with a check | ✓ |
+| S26 | What went wrong when copying or opening Messages (`role="alert"`) | Row | Under the bubble, right-aligned | ✓ |
+| S27 | Undo during the 10 seconds | The toast only (and the approval card it was approved on) | On the bubble during its 10 seconds, calling the same `cancelQueued`. The toast still has it too | ✓ |
 
 ## Messages: Weekly texts
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| W1 | How many texts are still to send this week | Tab count and card header |  |  |
-| W2 | "One short text per student: next meeting, late tasks, what is due, and their task link. You send each one from your own phone." | Card header |  |  |
-| W3 | "Draft all (n)", one at a time; while running "Drafting 3 of 10…", a progress bar and a status line that counts failures; "All drafted" when none is left; a toast at the end | Card header |  |  |
-| W4 | "Each week starts on <day> (change the day). Nothing is texted automatically." | Under the header |  |  |
-| W5 | "How this works": who appears, the parent copy, the student link placeholder | Disclosure |  |  |
-| W6 | Empty: "All of this week's texts are sent or skipped." or "No student needs a text this week…" | Card body |  |  |
-| W7 | A student with no draft yet: name (link), phone number or "no phone number", "Draft", "Skip this week" | Row |  |  |
-| W8 | "Facts used, computed by Platinum" (count): the lines the text is built from, before and after drafting | Disclosure on the row |  |  |
-| W9 | "Also tell parent": offered when the student has a parent to copy and a task to tell them about; ticked from the student's setting; names the parent and their channel; disabled while drafting and once the copy is sent | Row |  |  |
-| W10 | A drafting failure on that row | Row |  |  |
-| W11 | A drafted text: the AI tag, an edit box (the student link shown as its placeholder), saved when focus leaves | Row |  |  |
-| W12 | "n of 320 characters", and "Too long for one text: shorten it." in red, which also disables sending | Row |  |  |
-| W13 | "Leads with: <task>", whose choice it was, whether it is ahead of a more overdue one, and the AI's reason | Row |  |  |
-| W14 | "Used: <thing to remember>" with "Redraft without it" | Row |  |  |
-| W15 | "Fixed template, not AI wording." with the reason, when the draft is a placeholder | Row |  |  |
-| W16 | "Copy": copies with the real link, marks the text sent, toast with the 10-second undo | Row |  |  |
-| W17 | "Open in Messages": opens the device's messaging app with number and text, marks it sent | Row |  |  |
-| W18 | "Draft again" | Row |  |  |
-| W19 | "Add a phone number" (a link to the student's profile) in place of Copy and Open in Messages when there is no number | Row |  |  |
-| W20 | The line under the buttons: what the two buttons do, or "<name> has no phone number on file…" | Row |  |  |
-| W21 | "Nothing was copied… This text is not marked sent." (`role="alert"`) | Row |  |  |
-| W22 | The parent copy: "Parent copy · <channel> to <parent>", language, AI tag, "About: <task>" | Under the student's text |  |  |
-| W23 | The parent copy's warnings: "Fixed template, not AI wording." and "Check before sending: …" (`role="alert"`) | Parent copy |  |  |
-| W24 | The parent copy's edit box, and a second box for the English version | Parent copy |  |  |
-| W25 | "Copy for <channel>": copies, logs the copy as sent on its own, toast. "Copying is your approval of this message on its own. Untick 'Also tell parent' to drop it." | Parent copy |  |  |
-| W26 | A sent parent copy: "Logged as sent", who approved it and when, the text and its English | Parent copy |  |  |
-| W27 | "Done this week" (count): each text sent ("Sent from your phone", approved by, when) or skipped ("Skipped", "Undo") | Second card |  |  |
-| W28 | A parent copy still waiting after the student's text is done stays within reach | Done this week |  |  |
+| W1 | How many texts are still to send this week | Tab count and card header | The Weekly texts chip, and the strip above the rows: “8 weekly texts for this week” | ✓ |
+| W2 | "One short text per student: next meeting, late tasks, what is due, and their task link. You send each one from your own phone." | Card header | “How weekly texts work”, a disclosure in the strip | ✓ |
+| W3 | "Draft all (n)", one at a time; while running "Drafting 3 of 10…", a progress bar and a status line that counts failures; "All drafted" when none is left; a toast at the end | Card header | “Draft all (n)” in the strip, with the same progress line, bar and closing toast. The toast now says “Those conversations say why” | ✓ |
+| W4 | "Each week starts on <day> (change the day). Nothing is texted automatically." | Under the header | “How weekly texts work” in the strip | ✓ |
+| W5 | "How this works": who appears, the parent copy, the student link placeholder | Disclosure | “How weekly texts work” in the strip | ✓ |
+| W6 | Empty: "All of this week's texts are sent or skipped." or "No student needs a text this week…" | Card body | The list's empty state under the Weekly texts chip, same two sentences | Read in the code: the sample always has texts to send |
+| W7 | A student with no draft yet: name (link), phone number or "no phone number", "Draft", "Skip this week" | Row | The student's thread, under “Not sent yet”, in a dashed bubble “This week's text”: “Not drafted yet.”, Draft, Skip this week, and “Text to <name> · <number>” | ✓ |
+| W8 | "Facts used, computed by Platinum" (count): the lines the text is built from, before and after drafting | Disclosure on the row | Behind “Details” in that bubble | ✓ |
+| W9 | "Also tell parent": offered when the student has a parent to copy and a task to tell them about; ticked from the student's setting; names the parent and their channel; disabled while drafting and once the copy is sent | Row | Behind “Details” in that bubble | ✓ |
+| W10 | A drafting failure on that row | Row | In the bubble, above “Details” | Read in the code: a draft does not fail in the preview |
+| W11 | A drafted text: the AI tag, an edit box (the student link shown as its placeholder), saved when focus leaves | Row | In the bubble | ✓ |
+| W12 | "n of 320 characters", and "Too long for one text: shorten it." in red, which also disables sending | Row | In the bubble, under the edit box | ✓ |
+| W13 | "Leads with: <task>", whose choice it was, whether it is ahead of a more overdue one, and the AI's reason | Row | Behind “Details” | ✓ |
+| W14 | "Used: <thing to remember>" with "Redraft without it" | Row | Behind “Details” | ✓ |
+| W15 | "Fixed template, not AI wording." with the reason, when the draft is a placeholder | Row | In the bubble, above the buttons | ✓ |
+| W16 | "Copy": copies with the real link, marks the text sent, toast with the 10-second undo | Row | In the bubble | ✓ |
+| W17 | "Open in Messages": opens the device's messaging app with number and text, marks it sent | Row | In the bubble | ✓ |
+| W18 | "Draft again" | Row | In the bubble | ✓ |
+| W19 | "Add a phone number" (a link to the student's profile) in place of Copy and Open in Messages when there is no number | Row | In the bubble, in place of the two buttons | ✓ shown by removing the number in the store |
+| W20 | The line under the buttons: what the two buttons do, or "<name> has no phone number on file…" | Row | Behind “Details” | ✓ |
+| W21 | "Nothing was copied… This text is not marked sent." (`role="alert"`) | Row | In the bubble | ✓ |
+| W22 | The parent copy: "Parent copy · <channel> to <parent>", language, AI tag, "About: <task>" | Under the student's text | Behind “Details and the parent copy” in the student's bubble, and as its own dashed bubble, “Goes with this week's text”, in the parent's thread | ✓ |
+| W23 | The parent copy's warnings: "Fixed template, not AI wording." and "Check before sending: …" (`role="alert"`) | Parent copy | With the parent copy, in both places | ✓ |
+| W24 | The parent copy's edit box, and a second box for the English version | Parent copy | With the parent copy, in both places | ✓ |
+| W25 | "Copy for <channel>": copies, logs the copy as sent on its own, toast. "Copying is your approval of this message on its own. Untick 'Also tell parent' to drop it." | Parent copy | With the parent copy, in both places | ✓ |
+| W26 | A sent parent copy: "Logged as sent", who approved it and when, the text and its English | Parent copy | With the parent copy behind “Details”, and under “Done this week” | Read in the code |
+| W27 | "Done this week" (count): each text sent ("Sent from your phone", approved by, when) or skipped ("Skipped", "Undo") | Second card | “Done this week”, at the end of the conversation list when the Weekly texts chip is chosen | ✓ |
+| W28 | A parent copy still waiting after the student's text is done stays within reach | Done this week | Under “Done this week”, and in the parent's thread until it is decided | ✓ |
 
 ## Messages: Scheduled reminders
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| Q1 | How many reminders are due | Tab count |  |  |
-| Q2 | Empty: "No reminders are due…" with "See the rules" (Settings) | Card |  |  |
-| Q3 | "To review" (count): "n reminders are in the Inbox for you to approve, from rules set to 'Ask me first'", or that none is waiting; "Review in the Inbox" | First card |  |  |
-| Q4 | "Next daily send" (count): "Rules set to 'Next daily send'. These wait here until you press the button. Nothing goes out on a timer." | Second card |  |  |
-| Q5 | "Run the daily send now" (with "· 3 of 5" when some must go by hand): queues every reminder Platinum can send; toast with how many are queued and how many are left to copy | Second card |  |  |
-| Q6 | "Nothing is scheduled." | Second card |  |  |
-| Q7 | A scheduled reminder: who it goes to, channel, language, kind, the whole text and its English | Row |  |  |
-| Q8 | "Next daily send" on a row Platinum can send | Pill on the row |  |  |
-| Q9 | On a channel that is not connected: "<channel> is not connected. Copy it and send it yourself." and "Copy for <channel>", which copies, records the approval and toasts; a failed copy says the reminder is not marked approved | Row |  |  |
+| Q1 | How many reminders are due | Tab count | The Scheduled chip, and the strip: “10 reminders scheduled” | ✓ |
+| Q2 | Empty: "No reminders are due…" with "See the rules" (Settings) | Card | The list's empty state under the Scheduled chip, with “See the rules” | ✓ shown by switching the rules off in the store |
+| Q3 | "To review" (count): "n reminders are in the Inbox for you to approve, from rules set to 'Ask me first'", or that none is waiting; "Review in the Inbox" | First card | A line in the strip: “6 reminders from rules set to ‘Ask me first’ are waiting for your approval.” with “Show what is to approve”, which chooses the To approve chip. Each is then approved in its thread, or in the Inbox as before. The line is not shown when none is waiting | ✓ |
+| Q4 | "Next daily send" (count): "Rules set to 'Next daily send'. These wait here until you press the button. Nothing goes out on a timer." | Second card | The strip, same sentence | ✓ |
+| Q5 | "Run the daily send now" (with "· 3 of 5" when some must go by hand): queues every reminder Platinum can send; toast with how many are queued and how many are left to copy | Second card | In the strip, same handler and toast | ✓ |
+| Q6 | "Nothing is scheduled." | Second card | Not shown: with nothing scheduled the strip has no reminders part, and the Scheduled chip's empty state says no reminders are due | ✓ |
+| Q7 | A scheduled reminder: who it goes to, channel, language, kind, the whole text and its English | Row | A dashed bubble in that person's thread, “Scheduled for the next daily send”, with “Show English” | ✓ |
+| Q8 | "Next daily send" on a row Platinum can send | Pill on the row | The bubble's label, and “Scheduled” on the row in the list. New on the bubble: “Send now”, which queues that one reminder as the daily send would, and “Skip” (this time, or until turned back on), the Inbox's own skip | ✓ |
+| Q9 | On a channel that is not connected: "<channel> is not connected. Copy it and send it yourself." and "Copy for <channel>", which copies, records the approval and toasts; a failed copy says the reminder is not marked approved | Row | In the bubble, in place of “Send now” | ✓ shown by setting a parent rule to “Next daily send” in the store |
 
 ## Drafts that are also sends (the approval card, as the Inbox shows it)
 
@@ -99,11 +99,11 @@ These are not on the Messages screen today. They are listed because the new thre
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| A1 | "Approve and send", or "Copy for <channel>" on a channel that is not connected (never "Approve and send" there), with the "not connected" line | Inbox card |  |  |
-| A2 | "Edit", "Discard" (with its confirmation), "Skip" on a reminder ("Skip this time", "Skip until I turn it back on") | Inbox card |  |  |
-| A3 | Why it cannot be approved (a blank still in the text, a draft that is too long), and cautions | Inbox card |  |  |
-| A4 | Source line, "Why:", "Sources:", "Show in English" for an assistant draft in another language | Inbox card |  |  |
-| A5 | After approving: "Approved. Sending in n seconds." with Undo, on the card | Inbox card |  |  |
+| A1 | "Approve and send", or "Copy for <channel>" on a channel that is not connected (never "Approve and send" there), with the "not connected" line | Inbox card | The same card, drawn inside a dashed bubble “Draft to approve” in that person's thread. It is still in the Inbox too, from the same list | ✓ |
+| A2 | "Edit", "Discard" (with its confirmation), "Skip" on a reminder ("Skip this time", "Skip until I turn it back on") | Inbox card | The same card | ✓ |
+| A3 | Why it cannot be approved (a blank still in the text, a draft that is too long), and cautions | Inbox card | The same card | Read in the code: the sample has no draft with a blank |
+| A4 | Source line, "Why:", "Sources:", "Show in English" for an assistant draft in another language | Inbox card | The same card | Read in the code: the sample has no assistant draft |
+| A5 | After approving: "Approved. Sending in n seconds." with Undo, on the card | Inbox card | Once approved, the draft leaves “Not sent yet” and is a bubble counting down with Undo; the Inbox's count drops in the same moment | ✓ |
 
 ## Documents: the firm-wide screen
 

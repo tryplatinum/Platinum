@@ -6,7 +6,7 @@ import { Link, Navigate, useParams } from 'react-router-dom'
 import { LogMeetingModal } from '../../components/forms'
 import { StudentSignInModal } from '../../components/account/StudentSignIn'
 import { StudentLinkModal } from '../../components/StudentLinkModal'
-import { Button, PageHeader, StatusPill, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
+import { Button, LinkButton, PageHeader, StatusPill, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { MEETING_APPROVAL_KINDS, essaysFor, findStudent, fullName, summarize } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { useData } from '../../store/store'
@@ -85,6 +85,7 @@ export default function StudentPage() {
         actions={
           <>
             <Button onClick={() => setModal('link')}>Student link</Button>
+            <LinkButton to={`/app/messages?student=${student.id}`}>Messages</LinkButton>
             <Button onClick={() => setModal('signin')}>Sign-in</Button>
             <Button variant="primary" onClick={() => setModal('log')}>
               Log a meeting
