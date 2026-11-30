@@ -1,0 +1,168 @@
+// Offline checks for the pure functions behind the Documents and Messages
+// screens: how documents are grouped, how files are searched and sorted, and
+// how the outbox and everything waiting to go out become conversations.
+// No network, no database, no model.
+//
+//   npm run test:screens      (also part of npm run test:notes)
+
+import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
+import { buildSeed } from '../src/data/seed.js'
+import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, whenShort, whoLine } from '../src/lib/conversations.js'
+import { allPendingApprovals, weeklyTextRows } from '../src/lib/derive.js'
+import { reminderQueue } from '../src/lib/reminders.js'
+import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
+import type { AppData, DocumentType, OutboxMessage, StudentDocument } from '../src/types.js'
+
+let failed = 0
+let count = 0
+function check(name: string, pass: boolean, detail = ''): void {
+  count++
+  if (!pass) failed++
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
+}
+
+const folder = (id: string, name: string, position: number, extra: Partial<DocumentType> = {}): DocumentType => ({ id, name, description: '', sensitivity: 'standard', position, ...extra })
+const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Test scores', 2), folder('f-fin', 'Financial aid', 3, { sensitivity: 'restricted' }), folder('f-other', 'Other', 4)]
+
+// ── A document is never hidden ──────────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const student = seed.students.find((s) => studentFiles(seed, s.id).length > 0)!
+  const docs = studentFiles(seed, student.id)
+  check('the sample has a student with documents and a firm with no folders (the blank tab)', docs.length > 0 && seed.documentTypes.length === 0)
+  const none = filesByFolder(seed, docs)
+  check('with no folders at all, every document is in one plain list', none.folders.length === 0 && none.loose.length === docs.length)
+
+  const withFolders: AppData = { ...seed, documentTypes: FOLDERS }
+  const grouped = filesByFolder(withFolders, docs)
+  const shown = grouped.folders.reduce((n, g) => n + g.docs.length, 0) + grouped.loose.length
+  check('with folders, every document is under one of them and none is left out', shown === docs.length && grouped.loose.length === 0, `${shown} of ${docs.length}`)
+  check('folders come in the firm’s order and only when they hold something', grouped.folders.every((g) => g.docs.length > 0) && grouped.folders.map((g) => g.folder.position).join() === [...grouped.folders.map((g) => g.folder.position)].sort((a, b) => a - b).join())
+
+  const stray: StudentDocument = { id: 'x', studentId: student.id, name: 'A note', kind: 'other', category: 'other', addedOn: '2026-11-01', addedBy: 'counselor', typeId: 'a-folder-that-was-removed' }
+  check('a document whose folder cannot be found shows under the catch-all', filesByFolder(withFolders, [stray]).folders[0]?.folder.name === 'Other')
+  const allArchived: AppData = { ...seed, documentTypes: FOLDERS.map((f) => ({ ...f, archivedAt: '2026-11-01T00:00:00Z' })) }
+  check('…and with no folder still open, it is listed on its own, not dropped', filesByFolder(allArchived, [stray]).loose.length === 1)
+}
+
+// ── The drive: places, search and sort ──────────────────────────────────────
+{
+  const seed = buildSeed()
+  const [kevin, emily] = seed.students
+  let n = 0
+  const file = (studentId: string, typeId: string | undefined, title: string, extra: Partial<StudentDocument> = {}): StudentDocument => ({ id: `d${++n}`, studentId, name: `${title}.pdf`, kind: 'other', category: 'other', addedOn: `2026-11-${String(10 + n).padStart(2, '0')}`, addedBy: 'counselor', typeId, title, originalFilename: `${title.toLowerCase().replaceAll(' ', '-')}.pdf`, storagePath: `f/${studentId}/d${n}/x.pdf`, sizeBytes: n * 1000, mimeType: 'application/pdf', uploadedByKind: 'counselor', fileStatus: 'filed', openedAt: '2026-11-01T00:00:00Z', ...extra })
+  const docs = [
+    file(kevin.id, 'f-tr', 'Transcript'),
+    file(kevin.id, 'f-te', 'SAT score report', { source: 'google_drive', driveFileId: 'x1' }),
+    file(kevin.id, 'f-other', 'IMG_2291', { needsCheck: true, sortedBy: 'auto' }),
+    file(emily.id, 'f-te', 'AP score report', { openedAt: undefined }),
+    file(emily.id, undefined, 'photo', { uploadedByKind: 'student_link', fileStatus: 'sorting' }),
+    file(kevin.id, undefined, 'scan', { fileStatus: 'suggested', aiSuggestion: { typeId: 'f-te', title: 'Practice test', reason: 'r', alternatives: [], sure: true, model: 'm', at: '2026-11-20T00:00:00Z' } }),
+    file('', undefined, 'IMG_4410', { fileStatus: 'suggested', aiSuggestion: { typeId: 'f-te', title: 'A photo', reason: 'r', alternatives: [], sure: false, model: 'm', at: '2026-11-20T00:00:00Z' }, source: 'google_drive' }),
+    file(emily.id, undefined, 'untitled', { fileStatus: 'suggested' }),
+    file(kevin.id, undefined, 'half-sent', { fileStatus: 'uploading' }),
+  ]
+  const data: AppData = { ...seed, documentTypes: FOLDERS, documents: [...seed.documents, ...docs] }
+  const ids = (list: StudentDocument[]) => list.map((d) => d.title ?? d.name).join(', ')
+
+  const firm = filesToFile(data)
+  check('To file is what “Waiting for you” and “Check these” were', ids(firm.waiting) === ids(waitingFiles(data)) && ids(firm.check) === ids(filesToCheck(data)) && firm.waiting.length === 3 && firm.check.length === 1)
+  check('…and for one student, only theirs: never a file with no student', ids(filesToFile(data, kevin.id).waiting) === 'scan' && ids(filesToFile(data, emily.id).waiting) === 'untitled')
+  check('only a suggestion with a folder and a student can be accepted as it stands', docs.filter((d) => canAcceptSuggestion(data, d)).map((d) => d.title).join() === 'scan')
+  check('Recent is filed files and a student’s upload still being sorted, newest first, never one waiting to be filed', ids(recentFiles(data)) === 'photo, AP score report, IMG_2291, SAT score report, Transcript', ids(recentFiles(data)))
+  check('From Google Drive lists what was copied from Drive, filed or not', ids(driveFiles(data)) === 'IMG_4410, SAT score report' && ids(driveFiles(data, kevin.id)) === 'SAT score report')
+  check('an upload still on its way is listed nowhere', !listableFiles(data).some((d) => d.title === 'half-sent'))
+  check('an essay is never a file', listableFiles(data).every((d) => d.kind !== 'essay') && seed.documents.some((d) => d.kind === 'essay'))
+
+  const place = studentFolders(data, kevin.id)
+  check('a student’s place has every folder in the firm’s order, the empty ones too', place.folders.map((g) => g.folder.id).join() === 'f-tr,f-te,f-fin,f-other' && place.folders.find((g) => g.folder.id === 'f-fin')!.docs.length === 0)
+  check('…and every one of their documents is under a folder or listed loose', place.folders.reduce((sum, g) => sum + g.docs.length, 0) + place.loose.length === studentFiles(data, kevin.id).length)
+  check('…a counselor’s upload nobody has filed is not in it', !place.folders.some((g) => g.docs.some((d) => d.title === 'scan')))
+
+  check('search: the title', ids(searchFiles(data, 'transcript')).startsWith('Transcript') || ids(searchFiles(data, 'transcript')).includes('Transcript'))
+  check('search: the original filename', ids(searchFiles(data, 'sat-score-report.pdf')) === 'SAT score report')
+  check('search: the student’s name', searchFiles(data, emily.firstName).length >= 3 && searchFiles(data, emily.firstName).every((d) => d.studentId === emily.id))
+  check('search: the folder’s name', searchFiles(data, 'test scores').some((d) => d.title === 'AP score report') && searchFiles(data, 'test scores').some((d) => d.title === 'SAT score report'))
+  check('search: every word must be found, in any of them', searchFiles(data, `${kevin.firstName} score`).some((d) => d.title === 'SAT score report') && searchFiles(data, `${kevin.firstName} score`).every((d) => d.studentId === kevin.id) && searchFiles(data, 'score zzzz').length === 0)
+  check('search: a waiting file is found by its name, not by the folder the AI only suggested', ids(searchFiles(data, 'scan')) === 'scan' && !searchFiles(data, 'test scores').some((d) => d.title === 'scan'))
+  check('search: inside one student, only theirs', searchFiles(data, 'score', emily.id).every((d) => d.studentId === emily.id))
+  check('search: nothing typed, nothing found', searchFiles(data, '   ').length === 0)
+
+  const filed = docs.filter((d) => d.fileStatus === 'filed')
+  check('sort: by name, both ways', ids(sortFiles(data, filed, 'name', false)) === 'AP score report, IMG_2291, SAT score report, Transcript' && ids(sortFiles(data, filed, 'name', true)) === 'Transcript, SAT score report, IMG_2291, AP score report')
+  check('sort: by date added and by size', sortFiles(data, filed, 'date', true)[0].title === 'AP score report' && sortFiles(data, filed, 'size', false)[0].title === 'Transcript')
+  check('sort: by student and by folder', sortFiles(data, filed, 'student', false).at(-1)!.studentId !== sortFiles(data, filed, 'student', false)[0].studentId && sortFiles(data, filed, 'folder', false)[0].title === 'IMG_2291')
+  check('sort: a file with nothing in that column goes last either way', sortFiles(data, docs, 'student', false).at(-1)!.title === 'IMG_4410' && sortFiles(data, docs, 'student', true).at(-1)!.title === 'IMG_4410')
+  check('sort: the list it is given is left as it was', filed[0].title === 'Transcript')
+}
+
+// ── Messages as conversations ───────────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const kevin = seed.students.find((s) => s.firstName === 'Kevin')!
+  const dad = kevin.parents.find((p) => p.channel === 'wechat') ?? kevin.parents[0]
+  const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
+  const message = (id: string, minutesAgo: number, patch: Partial<OutboxMessage>): OutboxMessage => ({ id, sentAt: iso(minutesAgo), studentId: kevin.id, toKind: 'student', toName: 'Kevin Zhang', channel: 'email', language: 'en', kind: 'reminder_late', body: `message ${id}`, trigger: 'approved', status: 'sent', sendAfter: iso(minutesAgo), ...patch })
+  const extra = [
+    message('a', 3000, { channel: 'email' }),
+    message('b', 2000, { channel: 'text' }),
+    message('c', 1000, { channel: 'email', status: 'failed', error: 'refused' }),
+    message('d', 900, { channel: 'text', status: 'sending', detail: 'phone_unknown' }),
+    message('e', 800, { channel: 'text', status: 'failed', detail: 'phone_failed', body: 'same words' }),
+    message('f', 700, { channel: 'text', body: 'same words', note: HAND_SENT_NOTE }),
+    message('g', 600, { toKind: 'parent', toName: dad.name, parentId: dad.id, channel: 'wechat', language: 'zh-Hans', status: 'failed', body: '您好', bodyEn: 'a nudge at home would help' }),
+    message('h', 500, { toKind: 'parent', toName: dad.name, parentId: undefined, channel: 'email' }),
+  ]
+  const data: AppData = { ...seed, outbox: [...seed.outbox, ...extra] }
+  const list = conversations(data)
+  const mine = list.find((c) => c.id === `student:${kevin.id}`)!
+  const his = list.find((c) => c.id === `parent:${kevin.id}:${dad.id}`)!
+
+  check('one person on two channels is one conversation', new Set(mine.sent.map((m) => m.channel)).size >= 2 && list.filter((c) => c.who === 'student' && c.studentId === kevin.id).length === 1)
+  check('a parent is their own conversation, and an older row with no parent id joins it by name', his.sent.some((m) => m.id === 'g') && his.sent.some((m) => m.id === 'h') && conversationOfMessage(data, extra[7]) === his.id)
+  check('sent messages are oldest first, whatever their status', mine.sent.map((m) => m.sentAt).join() === [...mine.sent.map((m) => m.sentAt)].sort().join() && mine.sent.some((m) => m.status === 'failed'))
+  check('every message in the outbox is in exactly one conversation', list.reduce((n, c) => n + c.sent.length, 0) === data.outbox.length)
+
+  const queue = reminderQueue(data)
+  const inbox = allPendingApprovals(data, queue)
+  const sends = inbox.filter((i) => i.isSend && i.kind !== 'weekly_text' && i.kind !== 'weekly_parent')
+  const counts = filterCounts(list)
+  check('drafts to approve are the Inbox’s own sends, each in one conversation', counts.approve === sends.length && sends.length > 0, `${counts.approve} of ${sends.length}`)
+  check('a draft that is not a message to anyone is in no conversation', inbox.some((i) => !i.isSend) && list.every((c) => c.waiting.every((w) => w.type !== 'draft' || w.item.isSend)))
+  check('scheduled reminders are the queue’s “next daily send” ones', counts.scheduled === queue.filter((r) => r.mode === 'automatic').length && counts.scheduled > 0, String(counts.scheduled))
+  check('weekly texts are this week’s rows, one per student', counts.weekly === weeklyTextRows(data).length && counts.weekly > 0)
+  check('a reminder to a parent waits in the parent’s conversation, not the student’s', list.every((c) => c.waiting.every((w) => w.type !== 'scheduled' || (w.reminder.message.toKind === 'parent') === (c.who === 'parent'))))
+  check('waiting items come from the same keys the Inbox uses', mine.waiting.filter((w) => w.type === 'draft').every((w) => inbox.some((i) => i.key === w.key)))
+  check('a person with only waiting items still has a conversation', list.some((c) => c.sent.length === 0 && c.waiting.length > 0))
+
+  check('needs attention: a failed message on a channel Platinum can deliver on', needsAttention(data.outbox, extra[2]))
+  check('…and a text the phone did not confirm', needsAttention(data.outbox, extra[3]))
+  check('…but not one answered by a later by-hand send of the same words', answeredByHand(data.outbox, extra[4]) && !needsAttention(data.outbox, extra[4]))
+  check('…and not a failure on a channel that is sent by hand anyway', !needsAttention(data.outbox, extra[6]) && his.counts.attention === 0)
+  check('the conversation counts them', mine.counts.attention === 2, String(mine.counts.attention))
+
+  const firstQuiet = list.findIndex((c) => c.counts.attention === 0 && c.counts.drafts === 0)
+  check('anything needing attention or approval sorts first', firstQuiet > 0 && list.slice(firstQuiet).every((c) => c.counts.attention === 0 && c.counts.drafts === 0))
+  const quiet = list.slice(firstQuiet)
+  check('…then by newest activity', quiet.map((c) => c.newestAt).join() === [...quiet.map((c) => c.newestAt)].sort().reverse().join())
+
+  check('filters: each chip passes only conversations that hold such a thing', list.filter((c) => passesFilter(c, 'attention')).every((c) => c.counts.attention > 0) && list.filter((c) => passesFilter(c, 'scheduled')).every((c) => c.counts.scheduled > 0) && list.filter((c) => passesFilter(c, 'all')).length === list.length)
+  check('search: the person’s name', matchesSearch(mine, 'kevin') && !matchesSearch(mine, 'nobody-by-this-name'))
+  check('search: the student’s name finds their parent too', matchesSearch(his, 'kevin zhang'))
+  check('search: message text, and the English version of a message in another language', matchesSearch(mine, 'same words') && matchesSearch(his, 'nudge at home') && matchesSearch(his, '您好'))
+  check('one kind only: sent messages of that kind, nothing waiting', onlyKind(list, 'parent_report').every((c) => c.waiting.length === 0 && c.sent.length > 0 && c.sent.every((m) => m.kind === 'parent_report')))
+  check('who a row is: “Student”, or “Parent of Kevin”', whoLine(mine) === 'Student' && whoLine(his) === 'Parent of Kevin')
+  check('a row’s line is what is waiting when anything is, else the last thing sent', newestLine(mine) === mine.waiting.at(-1)!.text && newestLine({ ...mine, waiting: [] }) === 'same words')
+
+  const now = new Date(2026, 10, 29, 15, 0)
+  check('time: today as a time', whenShort(new Date(2026, 10, 29, 9, 5).toISOString(), now) === '9:05 AM')
+  check('time: this week as a weekday', whenShort(new Date(2026, 10, 26, 9, 5).toISOString(), now) === 'Thu')
+  check('time: older as a date', whenShort(new Date(2026, 10, 2, 9, 5).toISOString(), now) === 'Nov 2' && whenShort(new Date(2025, 10, 2).toISOString(), now) === 'Nov 2, 2025')
+
+  const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
+  check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
+  check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0 } })?.label === 'Scheduled')
+}
+
+console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)
+process.exit(failed === 0 ? 0 : 1)

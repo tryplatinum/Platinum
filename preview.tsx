@@ -10,6 +10,11 @@
 //   signup=confirm                                  sign-up answers "confirm your address first"
 //   signin=none|invited|expired|on|off|young        one student's sign-in, on the student page
 //   lastowner=1                                     the firm page with a single owner
+// Files and Google Drive (preview.files.ts):
+//   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
+//   picker=fail                                     Google's Picker fails to load
+//   sorting=1                                       one student upload the AI is still sorting
+//   Start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive a Drive import through the stand-in Picker.
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
 // Every person, firm and address here is invented.
@@ -24,6 +29,8 @@ import { ToastProvider } from './src/components/ui'
 import { stableId, withFreshIds } from './src/data/ids'
 import { buildSeed } from './src/data/seed'
 import { previewBackend } from './preview.backend'
+import { installPreviewFiles, previewFiles } from './preview.files'
+import { addPreviewSample } from './preview.sample'
 import { supabase } from './src/lib/supabase'
 import { useStore } from './src/store/store'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
@@ -35,6 +42,9 @@ document.documentElement.dataset.theme = params.get('theme') ?? 'light'
 // time, so an address from one run opens in the next. A readable id in ?path= is swapped the same way.
 const readable = buildSeed()
 const seed = withFreshIds(buildSeed(), stableId)
+// Folders, stored files, a message history and this week's texts, so the files screens and Messages have something to show.
+addPreviewSample(seed, { sorting: Boolean(params.get('sorting')) })
+installPreviewFiles()
 
 // ?proposals=1 puts one pending assistant proposal of each kind in the Inbox,
 // so the cards can be looked at and decided without a model.
@@ -170,6 +180,9 @@ window.fetch = async (input, init) => {
   if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPage }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
   // Saving, sending and the hold: answered in memory (preview.backend.ts). Nothing reaches a database or a transport.
+  // Stored files and Google Drive: answered in memory (preview.files.ts).
+  const files = previewFiles(url, init)
+  if (files) return files
   const saved = previewBackend(url, init)
   if (saved) return saved
   return real(input, init)

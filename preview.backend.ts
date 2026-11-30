@@ -98,6 +98,11 @@ export function previewBackend(url: string, init?: RequestInit): Response | unde
   if (path.startsWith('rpc/')) return rpc(path.slice(4), body)
   // Skipping a reminder: the old skip for that key is deleted, then the new one is inserted and read back.
   if (path === 'reminder_skips' && method === 'POST') return json({ id: crypto.randomUUID(), firm_id: 'f', skipped_at: now(), ...body }, 201)
+  // A student link is made the first time a text that carries one is copied or opened in Messages. Only its row is answered:
+  // the token is made in the browser and its hash is never kept here.
+  if (path === 'student_links' && (method === 'POST' || method === 'PATCH')) {
+    return json({ id: crypto.randomUUID(), firm_id: 'f', student_id: body.student_id ?? useStore.getState().data.students[0]?.id, created_by: 'u', created_at: now(), updated_at: now(), revoked_at: null, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString() }, method === 'POST' ? 201 : 200)
+  }
   // Any other table: a write is accepted, a read finds nothing. The preview's data is the store's.
   return json(method === 'GET' || method === 'HEAD' ? [] : null)
 }

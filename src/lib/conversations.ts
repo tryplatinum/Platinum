@@ -1,0 +1,282 @@
+// Messages as conversations. One conversation is one person: a student, or one
+// of a student's parents. A person reached on two channels is still one
+// conversation. It holds what was sent to them, oldest first, and then what is
+// waiting to go out, built from what the app already derives:
+//
+//   * a draft that needs approval and would be sent to them (the Inbox's own
+//     list, allPendingApprovals);
+//   * a reminder scheduled for the next daily send (reminderQueue, mode automatic);
+//   * this week's text to a student, drafted or not (weeklyTextRows), and its
+//     parent copy in that parent's conversation.
+//
+// Nothing here is new state, and nothing here sends: the screen calls the same
+// actions the Inbox, the queue and the weekly texts always called.
+
+import { HAND_SENT_NOTE, PHONE_REASON } from '../../shared/phoneGateway.js'
+import { previewStudentLink } from '../../shared/dispatch.js'
+import type { AppData, ID, OutboxKind, OutboxMessage, Parent, Student, WeeklyText } from '../types'
+import { todayISO } from './dates.js'
+import { canDeliver } from './delivery.js'
+import { allPendingApprovals, fullName, weeklyTextRows, weeklyTextWeek, type ApprovalItem, type WeeklyTextRow } from './derive.js'
+import { reminderQueue, type ReminderDraft } from './reminders.js'
+
+export const KIND_LABEL: Record<OutboxKind, string> = {
+  parent_report: 'Parent report',
+  reminder_upcoming: 'Reminder: due soon',
+  reminder_late: 'Reminder: late',
+  meeting_recap: 'Meeting recap',
+  essay_feedback: 'Essay feedback',
+  weekly_text: 'Weekly text',
+}
+
+/** Something that has not been sent. A conversation shows these after everything that was. */
+export type WaitingItem =
+  /** A draft in the Inbox that would be sent to this person. */
+  | { type: 'draft'; key: string; text: string; item: ApprovalItem }
+  /** A reminder a rule has scheduled for the next daily send. */
+  | { type: 'scheduled'; key: string; text: string; reminder: ReminderDraft }
+  /** This week's text to the student, drafted or not. */
+  | { type: 'weekly'; key: string; text: string; row: WeeklyTextRow }
+  /** The parent copy that goes with a student's weekly text, waiting for its own approval. */
+  | { type: 'weekly_parent'; key: string; text: string; weekly: WeeklyText }
+
+export interface Conversation {
+  /** `student:<id>`, `parent:<studentId>:<parentId>`, or by name for a parent row with no parent on record. */
+  id: string
+  who: 'student' | 'parent'
+  /** The person's name. */
+  name: string
+  studentId: ID
+  parentId?: ID
+  /** Undefined when the student has since been removed. */
+  student?: Student
+  parent?: Parent
+  /** Everything sent to them, whatever its status, oldest first. */
+  sent: OutboxMessage[]
+  waiting: WaitingItem[]
+  counts: { drafts: number; scheduled: number; weekly: number; attention: number }
+  /** For sorting: the newest thing sent, or now when nothing has been and something is waiting. */
+  newestAt: string
+}
+
+/** The same text, logged later as sent by hand, or answered on the phone as sent again: the row needs nothing more. */
+export function answeredByHand(outbox: readonly OutboxMessage[], m: OutboxMessage): boolean {
+  if (m.error === PHONE_REASON.sentAgain) return true
+  return outbox.some((o) => o.id !== m.id && o.note === HAND_SENT_NOTE && o.status !== 'cancelled' && o.studentId === m.studentId && o.toName === m.toName && o.body === m.body && o.sentAt > m.sentAt)
+}
+
+/**
+ * A sent row that still needs the counselor: it failed on a channel Platinum
+ * can deliver on, or the phone did not confirm it, and no later by-hand send
+ * has answered it. The same rule the row's own Retry and warning follow.
+ */
+export function needsAttention(outbox: readonly OutboxMessage[], m: OutboxMessage): boolean {
+  const failed = m.status === 'failed' && canDeliver(m.channel)
+  const notConfirmed = m.status === 'sending' && m.detail === 'phone_unknown'
+  return (failed || notConfirmed) && !answeredByHand(outbox, m)
+}
+
+const studentKey = (studentId: ID) => `student:${studentId}`
+const parentKey = (studentId: ID, parentId: ID | undefined, name: string) => (parentId ? `parent:${studentId}:${parentId}` : `parent:${studentId}:name:${name}`)
+
+/** Which conversation a logged message belongs to. An older parent row with no parent id is matched by name. */
+export function conversationOfMessage(data: AppData, m: Pick<OutboxMessage, 'studentId' | 'toKind' | 'toName' | 'parentId'>): string {
+  if (m.toKind === 'student') return studentKey(m.studentId)
+  const parents = data.students.find((s) => s.id === m.studentId)?.parents ?? []
+  const parent = parents.find((p) => p.id === m.parentId) ?? parents.find((p) => p.name === m.toName)
+  return parentKey(m.studentId, parent?.id ?? m.parentId, m.toName)
+}
+
+/**
+ * Who a draft in the Inbox would be sent to: a conversation id, or undefined
+ * for a draft that is not a message to anyone (a task, notes, a profile change),
+ * and for the weekly text and its parent copy, which have their own items.
+ */
+export function conversationOfDraft(data: AppData, item: ApprovalItem, queue: readonly ReminderDraft[]): string | undefined {
+  if (!item.isSend || item.kind === 'weekly_text' || item.kind === 'weekly_parent') return undefined
+  const student = data.students.find((s) => s.id === item.studentId)
+  if (!student) return undefined
+  if (item.kind === 'reminder') {
+    const draft = queue.find((r) => r.key === item.reminderKey)
+    if (!draft) return undefined
+    return draft.message.toKind === 'parent' ? parentKey(student.id, draft.message.parentId, draft.message.toName) : studentKey(student.id)
+  }
+  if (item.kind === 'report') {
+    const report = data.reports.find((r) => r.id === item.reportId)
+    const parent = student.parents.find((p) => p.id === report?.parentId)
+    if (parent) return parentKey(student.id, parent.id, parent.name)
+  }
+  // Every other draft names who it goes to. A parent is found by name; anyone else is the student.
+  const parent = student.parents.find((p) => p.name === item.toName)
+  return parent ? parentKey(student.id, parent.id, parent.name) : studentKey(student.id)
+}
+
+const oneLine = (text: string) => previewStudentLink(text).replace(/\s+/g, ' ').trim()
+
+/** Every conversation: each person something was sent to, and each person something is waiting for. */
+export function conversations(data: AppData, now = new Date().toISOString()): Conversation[] {
+  const byId = new Map<string, Conversation>()
+  const open = (id: string, studentId: ID, who: 'student' | 'parent', fallbackName: string, parentId?: ID): Conversation => {
+    const found = byId.get(id)
+    if (found) return found
+    const student = data.students.find((s) => s.id === studentId)
+    const parent = who === 'parent' ? student?.parents.find((p) => p.id === parentId) : undefined
+    const made: Conversation = {
+      id,
+      who,
+      name: who === 'student' ? (student ? fullName(student) : fallbackName) : (parent?.name ?? fallbackName),
+      studentId,
+      parentId: parent?.id ?? parentId,
+      student,
+      parent,
+      sent: [],
+      waiting: [],
+      counts: { drafts: 0, scheduled: 0, weekly: 0, attention: 0 },
+      newestAt: '',
+    }
+    byId.set(id, made)
+    return made
+  }
+  /** `parent:<studentId>:<parentId>` back into its parts. */
+  const fromId = (id: string, name: string): Conversation => {
+    const [who, studentId, third, ...rest] = id.split(':')
+    if (who === 'student') return open(id, studentId, 'student', name)
+    return open(id, studentId, 'parent', third === 'name' ? rest.join(':') : name, third === 'name' ? undefined : third)
+  }
+
+  // ── Sent, oldest first ──
+  for (const m of [...data.outbox].sort((a, b) => a.sentAt.localeCompare(b.sentAt))) {
+    const c = fromId(conversationOfMessage(data, m), m.toName)
+    c.sent.push(m)
+    c.newestAt = m.sentAt
+    if (needsAttention(data.outbox, m)) c.counts.attention++
+  }
+
+  // ── Waiting ──
+  const queue = reminderQueue(data)
+  for (const item of allPendingApprovals(data, queue)) {
+    const id = conversationOfDraft(data, item, queue)
+    if (!id) continue
+    const c = fromId(id, item.toName ?? '')
+    c.waiting.push({ type: 'draft', key: item.key, text: oneLine(item.preview), item })
+    c.counts.drafts++
+  }
+  const active = new Set(data.students.filter((s) => !s.archived).map((s) => s.id))
+  for (const reminder of queue) {
+    if (reminder.mode !== 'automatic' || !active.has(reminder.studentId)) continue
+    const m = reminder.message
+    const c = fromId(m.toKind === 'parent' ? parentKey(reminder.studentId, m.parentId, m.toName) : studentKey(reminder.studentId), m.toName)
+    c.waiting.push({ type: 'scheduled', key: `scheduled:${reminder.key}`, text: oneLine(m.body), reminder })
+    c.counts.scheduled++
+  }
+  for (const row of weeklyTextRows(data)) {
+    const c = fromId(studentKey(row.student.id), fullName(row.student))
+    c.waiting.push({ type: 'weekly', key: `weekly:${row.student.id}`, text: row.draft?.body.trim() ? oneLine(row.draft.body) : 'This week’s text is not drafted yet.', row })
+    c.counts.weekly++
+  }
+  // A parent copy waits for its own approval, whether or not the student's text has gone.
+  const weekStart = weeklyTextWeek(data.firm.weeklyTextDay, todayISO())
+  for (const weekly of data.weeklyTexts) {
+    const copy = weekly.parentCopy
+    if (weekly.weekStart !== weekStart || !copy || copy.status !== 'draft' || !active.has(weekly.studentId)) continue
+    const parent = data.students.find((s) => s.id === weekly.studentId)?.parents.find((p) => p.id === copy.parentId)
+    if (!parent) continue
+    const c = fromId(parentKey(weekly.studentId, parent.id, parent.name), parent.name)
+    c.waiting.push({ type: 'weekly_parent', key: `weekly-parent:${weekly.id}`, text: oneLine(copy.body), weekly })
+    c.counts.drafts++
+  }
+
+  for (const c of byId.values()) if (c.waiting.length > 0 && !c.newestAt) c.newestAt = now
+  return [...byId.values()].sort(inOrder)
+}
+
+/** Anything that needs attention or approval first, then whoever was heard about most recently. */
+function inOrder(a: Conversation, b: Conversation): number {
+  const first = (c: Conversation) => (c.counts.attention > 0 || c.counts.drafts > 0 ? 0 : 1)
+  return first(a) - first(b) || b.newestAt.localeCompare(a.newestAt) || a.name.localeCompare(b.name)
+}
+
+// ── Finding and narrowing ───────────────────────────────────────────────────
+
+export type ConversationFilter = 'all' | 'approve' | 'scheduled' | 'weekly' | 'attention'
+
+export const passesFilter = (c: Conversation, filter: ConversationFilter): boolean =>
+  filter === 'all' ||
+  (filter === 'approve' && c.counts.drafts > 0) ||
+  (filter === 'scheduled' && c.counts.scheduled > 0) ||
+  (filter === 'weekly' && c.waiting.some((w) => w.type === 'weekly' || w.type === 'weekly_parent')) ||
+  (filter === 'attention' && c.counts.attention > 0)
+
+/** How many things each filter holds, for its chip. Things, not people: three drafts to one parent count three. */
+export function filterCounts(list: readonly Conversation[]): Record<ConversationFilter, number> {
+  const sum = (pick: (c: Conversation) => number) => list.reduce((n, c) => n + pick(c), 0)
+  return { all: list.length, approve: sum((c) => c.counts.drafts), scheduled: sum((c) => c.counts.scheduled), weekly: sum((c) => c.counts.weekly), attention: sum((c) => c.counts.attention) }
+}
+
+/** Names (the person, and the student for a parent) and the words of every message, the English version included. */
+export function matchesSearch(c: Conversation, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return true
+  const hay = [c.name, c.student ? fullName(c.student) : '', c.student?.localName ?? '', c.parent?.localName ?? '', ...c.sent.flatMap((m) => [m.body, m.bodyEn ?? '']), ...c.waiting.map((w) => w.text)].join('\n').toLowerCase()
+  return words.every((word) => hay.includes(word))
+}
+
+/** The conversation as it is when only one kind of message is wanted (`?kind=`): its sent messages of that kind, and nothing waiting. */
+export function onlyKind(list: readonly Conversation[], kind: string): Conversation[] {
+  return list.flatMap((c) => {
+    const sent = c.sent.filter((m) => m.kind === kind)
+    return sent.length ? [{ ...c, sent, waiting: [], counts: { drafts: 0, scheduled: 0, weekly: 0, attention: c.counts.attention } }] : []
+  })
+}
+
+/** "Student", or "Parent of Kevin". */
+export const whoLine = (c: Conversation) => (c.who === 'student' ? 'Student' : `Parent of ${c.student?.firstName ?? 'a student'}`)
+
+/** The newest thing in a conversation, on one line: what is waiting if anything is, else the last thing sent. */
+export function newestLine(c: Conversation): string {
+  const waiting = c.waiting.at(-1)
+  if (waiting) return waiting.text
+  const last = c.sent.at(-1)
+  return last ? oneLine(last.body) : ''
+}
+
+/** Today as a time, this week as a weekday, older as a date. */
+export function whenShort(iso: string, now = new Date()): string {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000)
+  if (days <= 0) return at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  if (days < 7) return at.toLocaleDateString('en-US', { weekday: 'short' })
+  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** The heading over a day's messages: "Today", "Yesterday", or "Mon, Nov 23". */
+export function dayHeading(iso: string, now = new Date()): string {
+  const at = new Date(iso)
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** The local calendar day of a timestamp, for telling when a new day starts in a thread. */
+export const localDay = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+}
+
+/** The one small badge on a row: what most needs saying about this conversation. */
+export function badgeOf(c: Conversation, now = Date.now()): { label: string; tone: 'accent' | 'bad' | 'warn' | 'neutral' } | undefined {
+  const holding = c.sent.filter((m) => m.status === 'queued' && Date.parse(m.sendAfter) > now).at(-1)
+  if (holding) return { label: `${canDeliver(holding.channel) ? 'Sending in' : 'Undo for'} ${Math.ceil((Date.parse(holding.sendAfter) - now) / 1000)}s`, tone: 'accent' }
+  if (c.counts.attention > 0) {
+    const failed = c.sent.some((m) => m.status === 'failed' && needsAttention(c.sent, m))
+    return { label: failed ? 'Failed' : 'Not confirmed', tone: 'bad' }
+  }
+  if (c.counts.drafts > 0) return { label: c.counts.drafts > 1 ? `${c.counts.drafts} drafts` : 'Draft', tone: 'warn' }
+  if (c.counts.scheduled > 0) return { label: 'Scheduled', tone: 'neutral' }
+  if (c.counts.weekly > 0) return { label: 'Weekly text', tone: 'neutral' }
+  return undefined
+}

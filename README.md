@@ -118,7 +118,7 @@ screen ─▶ src/services/ai.ts ─▶ POST /api/ai ─▶ server/claude.ts ─
 
 ### The weekly text
 
-Messages → **Weekly texts** lists every included student who has a late task, a task due in the next 7 days, or a meeting in the next 7 days. "Draft all" prepares one short text each (under 480 characters) with a progress count, and carries on past a draft that fails.
+Messages → the **Weekly texts** chip lists every included student who has a late task, a task due in the next 7 days, or a meeting in the next 7 days. "Draft all" prepares one short text each (under 480 characters) with a progress count, and carries on past a draft that fails.
 
 - **A week starts on the firm's weekly text day** (default Sunday, set in Settings) and runs for seven days. A student leaves the list when their text is sent or skipped, and comes back when the next week starts. A student can be left out for good with the switch on their profile.
 - **The facts are ours.** The meeting time, task titles, due dates, days late, "and N more" and the link are built in `src/lib/reminders.ts` (who gets a text is decided in `src/lib/derive.ts`). At most four tasks are named, late ones first. The model only chooses the words around them. On return, the code checks that every fact string is in the text unchanged and that the text fits; if not, the fixed template is used and labelled. The counselor's private notes are never sent to this feature.
@@ -222,7 +222,7 @@ student:    POST /api/student start_upload  ─▶ token, limits, declared size 
 - **What is sent to Anthropic:** the first two pages of a PDF (or the image; or the first 4,000 characters of a Word or Excel file), the file's name, the firm's open folders with their one-line descriptions, and the firm's last 20 corrections (title, the AI's folder, the folder a person chose). Inline in the request, never through the Files API. No roster and no student record. Limit 2 at the top of this file applies: these are students' documents.
 - **The model never picks a student.** It reports the name printed on the document; `matchRoster` matches it to the firm's students in code (exact, then ignoring case and order) and gives up when two students match.
 - **A student's upload** is filed automatically: folder and title from the model, `sorted_by auto`, and `needs_check` when the model said it was not sure. The counselor sees "Sorting…" until then.
-- **A counselor's upload** is never filed by the AI. It gets a suggestion and waits under "Waiting for you" on the Documents screen, on no student's page, until a person files it. Choosing a different folder from the suggestion is a correction; the AI's suggestion stays on the row, and that pair is what the next request is shown.
+- **A counselor's upload** is never filed by the AI. It gets a suggestion and waits under "To file" on the Documents screen, on no student's page, until a person files it. Choosing a different folder from the suggestion is a correction; the AI's suggestion stays on the row, and that pair is what the next request is shown.
 - **If the model fails or takes over 40 seconds,** the upload still succeeds: the file goes under Other marked to check, and sorting is tried once more in the background. A folder or title a person set is never overwritten (every automatic write applies only while the row is still in the state the AI found it in).
 - **"Sort files automatically"** (Settings, Folders; owner only, on by default). Off: every upload lands under Other to be checked and nothing is sent to the model. The server reads the setting from the database.
 - **Large photos and HEIC photos are sorted from a reduced copy.** An image over about 3.5 MB cannot be sent to the model as it is, and HEIC (an iPhone's own format) cannot be sent at all, so the server makes a smaller JPEG in memory (turned upright, at most 1568 pixels on its longest edge) and sorts from that. The stored file is never changed, and a photo added through a student link is stored exactly as taken. If the copy cannot be made, the file is sorted from its name alone and always lands under "Check these".
@@ -312,7 +312,10 @@ src/App.tsx               All routes, and redirects from the old URLs
 src/lib/files.ts          Derived facts about files and folders: waiting, to check, new, which folder
 src/services/files.ts     The browser side of files: /api/documents, and uploads straight to storage
 src/store/files.ts        The store's file and folder actions (spread into the one store)
-src/components/files/     UploadWindow, FilingRow (pickers and suggestion), FileRow and preview, FolderSettings
+src/components/files/     Tray (uploads and Drive imports), FilingRow (pickers and suggestion), FileRow and preview, FolderSettings
+src/components/files/browser/   The file browser: Documents laid out like a drive
+src/components/messages/  The conversation list, the thread and its bubbles, the weekly text row
+src/lib/conversations.ts  Messages as conversations: one person, what was sent, what is waiting
 src/screens/counselor/Documents.tsx   The firm-wide Documents screen
 src/screens/student/AddFile.tsx       "Add a file" on the student's own page
 src/lib/collegeBands.ts   Reach, Target or Likely by fixed rules, the thresholds, the basis, the candidate cap

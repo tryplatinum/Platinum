@@ -1,0 +1,73 @@
+// What is known about one file, in words: what it is, whose it is, where it is
+// filed, who added it and when, where it came from, why the AI put it where it
+// did, and whether the student has the same contents twice.
+
+import { Link } from 'react-router-dom'
+import { formatBytes } from '../../../../shared/files'
+import { formatDate } from '../../../lib/dates'
+import { fullName } from '../../../lib/derive'
+import { duplicateOf, fileKind, fileTitle, folderOf, isNewFile, isStoredFile, isWaiting, needsCheck, uploadedBy } from '../../../lib/files'
+import { useData, useStore } from '../../../store/store'
+import type { StudentDocument } from '../../../types'
+import { Pill } from '../../ui'
+
+export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; goneFromDrive?: boolean }) {
+  const data = useData()
+  const me = useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
+  const student = data.students.find((s) => s.id === doc.studentId)
+  const folder = isWaiting(doc) ? undefined : folderOf(data, doc)
+  const stored = isStoredFile(doc)
+  const again = duplicateOf(data, doc.studentId || undefined, doc.contentHash, doc.id)
+  const line = (label: string, value: React.ReactNode) =>
+    value ? (
+      <div className="flex flex-col gap-0.5">
+        <dt className="text-xs font-semibold text-muted">{label}</dt>
+        <dd className="min-w-0 break-words text-sm">{value}</dd>
+      </div>
+    ) : null
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="break-words text-base font-semibold text-heading">{fileTitle(doc)}</h3>
+        <div className="flex flex-wrap gap-1.5 empty:hidden">
+          {isNewFile(doc) && <Pill tone="accent">New</Pill>}
+          {needsCheck(doc) && <Pill tone="warn">Check this</Pill>}
+          {isWaiting(doc) && <Pill tone="warn">Waiting to be filed</Pill>}
+          {goneFromDrive && <Pill>No longer in Drive</Pill>}
+        </div>
+      </div>
+      <dl className="flex flex-col gap-3">
+        {line('Kind', stored ? fileKind(doc) : doc.url ? 'Link: nothing is stored' : 'Name only, no file stored')}
+        {line('Size', doc.sizeBytes !== undefined ? formatBytes(doc.sizeBytes) : undefined)}
+        {line(
+          'Student',
+          student ? (
+            <Link to={`/app/students/${student.id}?tab=documents`} className="tap-link font-medium text-accent underline">
+              {fullName(student)}
+            </Link>
+          ) : (
+            'No student yet'
+          ),
+        )}
+        {line('Folder', folder ? `${folder.name}${folder.archivedAt ? ' (archived)' : ''}${folder.sensitivity !== 'standard' ? ' · only the firm’s owner can open it' : ''}` : isWaiting(doc) ? 'Not filed yet' : undefined)}
+        {line('Added', `${doc.uploadedByKind === 'student_link' ? 'Through the student link' : uploadedBy(doc, student, me)} · ${formatDate(doc.addedOn)}`)}
+        {line('File name', doc.originalFilename)}
+        {doc.source === 'google_drive' &&
+          line(
+            'From Google Drive',
+            doc.driveUrl ? (
+              <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link font-medium text-accent underline">
+                Open it in Drive
+              </a>
+            ) : (
+              'Copied from Drive'
+            ),
+          )}
+        {stored && doc.sortedBy === 'auto' && line('Sorted automatically', doc.aiSuggestion?.reason || 'Filed by the AI with no one checking first.')}
+        {again && line('Same contents', `${student?.firstName ?? 'This student'} already has a file with the same contents: “${fileTitle(again)}”.`)}
+        {line('Link', !stored && doc.url ? <span className="break-all">{doc.url}</span> : undefined)}
+      </dl>
+    </div>
+  )
+}

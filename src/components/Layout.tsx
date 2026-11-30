@@ -16,6 +16,7 @@ import { useData, useStore } from '../store/store'
 import { AiConnection } from './AiConnection'
 import { GOOGLE_RETURN } from './google/GoogleAccount'
 import { AgentPanel, useAgentPanel } from './agent/AgentPanel'
+import { UploadTray } from './files/Tray'
 import { Logo, Spark } from './Logo'
 import { Count, focusPage, useIsLaptop, useMarker } from './motion'
 import { Button, Card, cx, usePageTitle, useConfirm, useToast } from './ui'
@@ -180,6 +181,8 @@ export function CounselorLayout() {
         </main>
         {/* Stays mounted while closed so each thread survives a toggle. */}
         <AgentPanel open={panel.open} onClose={panel.close} />
+        {/* Files on their way in: uploads and Drive imports carry on from screen to screen. */}
+        <UploadTray />
       </div>
     </div>
   )

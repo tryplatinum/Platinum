@@ -7,7 +7,7 @@
 import { Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { FILE_ACCEPT, FILE_TYPES_LABEL } from '../../../shared/files'
-import { useFileDrop } from '../../components/files/UploadWindow'
+import { useFileDrop } from '../../components/files/useFileDrop'
 import { Button, Card, ProgressBar, cx } from '../../components/ui'
 import { studentLinkUpload } from '../../services/files'
 import { useStore } from '../../store/store'
