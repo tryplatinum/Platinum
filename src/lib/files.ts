@@ -29,6 +29,22 @@ export function folderOf(data: AppData, doc: StudentDocument): DocumentType | un
   return folderById(data, doc.typeId) ?? data.documentTypes.find((f) => f.name === FOLDER_FOR_CATEGORY[doc.category]) ?? catchAllFolder(data)
 }
 
+/**
+ * A list of documents as a student's page shows it: under each folder that holds
+ * something, in the firm's order, and then the ones with no folder to go under
+ * (a firm with no folders at all, or none still open). A document is never left out.
+ */
+export function filesByFolder(data: AppData, docs: StudentDocument[]): { folders: { folder: DocumentType; docs: StudentDocument[] }[]; loose: StudentDocument[] } {
+  const under = new Map<ID, StudentDocument[]>()
+  const loose: StudentDocument[] = []
+  for (const doc of docs) {
+    const folder = folderOf(data, doc)
+    if (folder) under.set(folder.id, [...(under.get(folder.id) ?? []), doc])
+    else loose.push(doc)
+  }
+  return { folders: foldersInOrder(data).flatMap((folder) => (under.has(folder.id) ? [{ folder, docs: under.get(folder.id)! }] : [])), loose }
+}
+
 /** The folder new files fall into when nothing better is known. */
 export const catchAllFolder = (data: AppData) => openFolders(data).find((f) => f.name === 'Other') ?? openFolders(data).at(-1)
 

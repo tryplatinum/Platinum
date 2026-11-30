@@ -16,7 +16,7 @@ import { ReminderComposer } from '../../../components/ReminderComposer'
 import { Button, Card, CardHeader, Empty, SectionLabel, cx, inputBase } from '../../../components/ui'
 import { formatDate } from '../../../lib/dates'
 import { daysLate, missingRequestedDocuments, ownerLabel } from '../../../lib/derive'
-import { catchAllFolder, folderOf, foldersInOrder, isSorting, isWaiting, needsCheck, openFolders, studentFiles } from '../../../lib/files'
+import { catchAllFolder, filesByFolder, isSorting, isWaiting, needsCheck, openFolders, studentFiles } from '../../../lib/files'
 import { driveReady, useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { Student } from '../../../types'
@@ -51,9 +51,7 @@ export default function DocumentsTab({ student }: { student: Student }) {
 
   // Every folder that holds something, in the firm's order. An older row with no folder goes by its category.
   const filed = docs.filter((d) => !isSorting(d) && !needsCheck(d))
-  const groups = foldersInOrder(data)
-    .map((folder) => ({ folder, docs: filed.filter((d) => folderOf(data, d)?.id === folder.id) }))
-    .filter((g) => g.docs.length > 0)
+  const { folders: groups, loose } = filesByFolder(data, filed)
 
   return (
     <div {...drop.handlers} className={cx('flex flex-col gap-6 rounded-xl', drop.over && 'outline-2 outline-dashed outline-offset-4 outline-accent')}>
@@ -209,6 +207,17 @@ export default function DocumentsTab({ student }: { student: Student }) {
             </MotionList>
           </Card>
         ))
+      )}
+      {/* No folder to show them under (the firm has none, or none still open): one plain list. Nothing is hidden. */}
+      {loose.length > 0 && (
+        <Card>
+          <CardHeader className="px-5 py-4" title={groups.length > 0 ? 'Not in a folder' : 'Documents'} count={loose.length} />
+          <MotionList itemClassName="border-t border-line">
+            {loose.map((d) => (
+              <FileRow key={d.id} doc={d} goneFromDrive={isGone(d)} />
+            ))}
+          </MotionList>
+        </Card>
       )}
 
       <p className="text-[13px] text-muted">

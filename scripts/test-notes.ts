@@ -168,8 +168,8 @@ check('the student link never selects a meeting’s AI drafts', !/select\('[^']*
   const { readdirSync, statSync } = await import('node:fs')
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => (statSync(`${dir}/${name}`).isDirectory() ? walk(`${dir}/${name}`) : /\.(ts|tsx|html)$/.test(name) ? [`${dir}/${name}`] : []))
   const root = new URL('..', import.meta.url).pathname
-  const importers = ['src', 'api', 'server', 'shared'].flatMap((dir) => walk(`${root}${dir}`)).filter((file) => /preview\.backend|['"]\.\.?\/(\.\.\/)*preview['"]/.test(readFileSync(file, 'utf8')))
-  check('nothing under src, api, server or shared imports the preview or its stand-in backend', importers.length === 0, importers.join(', '))
+  const importers = ['src', 'api', 'server', 'shared'].flatMap((dir) => walk(`${root}${dir}`)).filter((file) => /preview\.(backend|files|sample)|['"]\.\.?\/(\.\.\/)*preview['"]/.test(readFileSync(file, 'utf8')))
+  check('nothing under src, api, server or shared imports the preview, its stand-in backend, its files stand-in or its sample', importers.length === 0, importers.join(', '))
   check('the production entry page does not load the preview', !/preview/.test(readFileSync(`${root}index.html`, 'utf8')))
   const { stableId, withFreshIds } = await import('../src/data/ids.js')
   const { validateQueuePayload } = await import('../shared/outbox.js')
