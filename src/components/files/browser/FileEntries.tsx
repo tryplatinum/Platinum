@@ -200,24 +200,27 @@ export function FileEntries(props: EntriesProps) {
   const studentOf = (doc: StudentDocument) => data.students.find((s) => s.id === doc.studentId)
   const folderName = (doc: StudentDocument) => (isWaiting(doc) ? 'Not filed yet' : (folderOf(data, doc)?.name ?? ''))
   const checkbox = (doc: StudentDocument, title: string) => (
-    <input
-      type="checkbox"
-      className={cx('size-5 shrink-0 accent-[var(--color-accent)] opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100', selected.has(doc.id) && 'opacity-100')}
-      aria-label={`Select ${title}`}
-      checked={selected.has(doc.id)}
-      // A click with Shift held extends the range. The change that follows that same click is then not a toggle.
-      onClick={(e) => {
-        shifted.current = e.shiftKey
-        if (e.shiftKey) pick(doc, 'range')
-      }}
-      onChange={() => {
-        if (shifted.current) shifted.current = false
-        else pick(doc, 'toggle')
-      }}
-    />
+    // The box is small; the label around it is the 44px target, and takes no more room than the box.
+    <label className="-m-3 flex size-11 shrink-0 cursor-pointer items-center justify-center">
+      <input
+        type="checkbox"
+        className={cx('size-5 shrink-0 accent-[var(--color-accent)] opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100', selected.has(doc.id) && 'opacity-100')}
+        aria-label={`Select ${title}`}
+        checked={selected.has(doc.id)}
+        // A click with Shift held extends the range. The change that follows that same click is then not a toggle.
+        onClick={(e) => {
+          shifted.current = e.shiftKey
+          if (e.shiftKey) pick(doc, 'range')
+        }}
+        onChange={() => {
+          if (shifted.current) shifted.current = false
+          else pick(doc, 'toggle')
+        }}
+      />
+    </label>
   )
   const more = (doc: StudentDocument, title: string) => (
-    <Button variant="quiet" className="shrink-0 px-2" aria-label={`More actions for ${title}`} aria-haspopup="menu" onClick={(e) => onMenu(doc, under(e.currentTarget))}>
+    <Button variant="quiet" className="min-w-11 shrink-0 justify-center px-2" aria-label={`More actions for ${title}`} aria-haspopup="menu" onClick={(e) => onMenu(doc, under(e.currentTarget))}>
       <MoreVertical size={20} strokeWidth={1.75} aria-hidden />
     </Button>
   )

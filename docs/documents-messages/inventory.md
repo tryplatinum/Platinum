@@ -2,7 +2,7 @@
 
 Written before any screen changed, from the components on `main` at `51b5324`. One row for every control, state, message and piece of information a counselor can reach. The rule for the run is that nothing is lost: every row must have a place afterwards.
 
-**Where it lives now** is filled in at the end of each stage. **Seen** is ticked only after the row was seen working in `preview.html`. A row that could only be read in the code, because the preview cannot produce it, says so.
+**Where it lives now** was filled in at the end of each stage. **Seen** is ticked (✓) only after the row was seen working in `preview.html`, by a script that clicks through the screen in a headless browser at 1440 and 390 wide. A row the preview cannot produce (it needs the phone gateway, a failure, or data the sample does not have) says “Read in the code” and why: the control is there and its handler is the old one, but nobody watched it work in this run. Every row has a place. None was left out.
 
 Sources read: `src/screens/counselor/Messages.tsx`, `WeeklyTexts.tsx`, `Documents.tsx`, `student/DocumentsTab.tsx`, `src/components/WeeklyTextSend.tsx`, `OpenInMessages.tsx`, `ApprovalCard.tsx`, `files/FileRow.tsx`, `files/FilingRow.tsx`, `files/UploadWindow.tsx`, `google/DrivePicker.tsx`, `google/DriveFolders.tsx`.
 
@@ -75,7 +75,7 @@ Sources read: `src/screens/counselor/Messages.tsx`, `WeeklyTexts.tsx`, `Document
 | W23 | The parent copy's warnings: "Fixed template, not AI wording." and "Check before sending: …" (`role="alert"`) | Parent copy | With the parent copy, in both places | ✓ |
 | W24 | The parent copy's edit box, and a second box for the English version | Parent copy | With the parent copy, in both places | ✓ |
 | W25 | "Copy for <channel>": copies, logs the copy as sent on its own, toast. "Copying is your approval of this message on its own. Untick 'Also tell parent' to drop it." | Parent copy | With the parent copy, in both places | ✓ |
-| W26 | A sent parent copy: "Logged as sent", who approved it and when, the text and its English | Parent copy | With the parent copy behind “Details”, and under “Done this week” | Read in the code |
+| W26 | A sent parent copy: "Logged as sent", who approved it and when, the text and its English | Parent copy | With the parent copy behind “Details”, and under “Done this week” | Read in the code: the copied parent copy was not looked at again afterwards |
 | W27 | "Done this week" (count): each text sent ("Sent from your phone", approved by, when) or skipped ("Skipped", "Undo") | Second card | “Done this week”, at the end of the conversation list when the Weekly texts chip is chosen | ✓ |
 | W28 | A parent copy still waiting after the student's text is done stays within reach | Done this week | Under “Done this week”, and in the parent's thread until it is decided | ✓ |
 
@@ -111,7 +111,7 @@ These are not on the Messages screen today. They are listed because the new thre
 | --- | --- | --- | --- | --- |
 | D1 | "Upload files" | Page header, filled button | “New” in the rail, then “Upload files” | ✓ |
 | D2 | "Add from Google Drive", only when Drive is connected and ready | Page header | “New”, then “Add from Google Drive” | ✓ |
-| D3 | "Reconnect Google in Settings to add from Drive. Files already imported are not affected." (`role="status"`) | Under the header | Under the places in the rail, same sentence | Read in the code in Stage 3; seen in Stage 4 with `google=reconnect` |
+| D3 | "Reconnect Google in Settings to add from Drive. Files already imported are not affected." (`role="status"`) | Under the header | Under the places in the rail, same sentence. The Drive entry of “New” is also shown with it, and goes to Settings | ✓ with `google=reconnect` |
 | D4 | Drop files anywhere on the screen to upload them | Whole screen | Unchanged: drop anywhere on the browser. Dropped inside a student they are for that student; dropped inside or onto a folder, that folder starts chosen in the filing row | ✓ |
 | D5 | Filter by student and by folder (an archived folder says so); "Clear filters"; `?student=`, `?folder=` | Two selects | The places themselves: `?student=` opens that student, `?student=&folder=` that folder, and `?folder=` alone lists that folder across every student. The two selects are gone; the breadcrumb goes back up, and search finds a student or a folder by name | ✓ |
 | D6 | "Waiting for you" (count): uploads nobody has filed, each with its filing row; "…on no student's page until someone does."; empty sentences with and without filters | First card | “To file” in the rail (with its count), the card “Waiting for you”, same sentence and the same filing rows | ✓ |
@@ -128,7 +128,7 @@ These are not on the Messages screen today. They are listed because the new thre
 | T3 | "Link a Drive folder" (Drive ready) | Button | “New”, then “Link a Drive folder” (inside a student) | ✓ |
 | T4 | "Add from Google Drive" (Drive ready) | Button | “New”, then “Add from Google Drive” | ✓ |
 | T5 | "Upload files", for this student | Button | “New”, then “Upload files” | ✓ |
-| T6 | "Reconnect Google in Settings to add from Drive and to sync linked folders…" | Under the buttons | Under the places in the rail, with “and to sync linked folders” on a student's tab | Read in the code in Stage 3; seen in Stage 4 |
+| T6 | "Reconnect Google in Settings to add from Drive and to sync linked folders…" | Under the buttons | Under the places in the rail, with “and to sync linked folders” on a student's tab | ✓ with `google=reconnect` |
 | T7 | "n documents requested and not received": each task, who owes it, how late or when due, "Remind <name>" opening the reminder composer | Card | Unchanged, above the browser | ✓ |
 | T8 | "n uploaded files are waiting to be filed for <name>…" with a link to "Waiting for you" | Banner | In place of the banner: a “To file” card at the top of the student's place, holding the waiting files themselves with the student locked | ✓ |
 | T9 | "Check these" for this student, with the folder shown | Card | The same “To file” card inside the student, and “To file” in the rail narrowed to this student | ✓ |
@@ -170,40 +170,40 @@ These are not on the Messages screen today. They are listed because the new thre
 | R3 | "Yes, put it there" | Row | Unchanged | ✓ |
 | R4 | "The AI is reading it. You do not have to wait…", or "No suggestion for this file…", or "'Sort files automatically' is off…" | Row | Unchanged | ✓ “No suggestion for this file”; the other two sentences read in the code |
 | R5 | Student (type a name; locked when the student is known), Folder (owner-only marked), Title, "Save", "Delete" with its confirmation | Row | Unchanged. The folder a file was dropped into starts chosen | ✓ |
-| R6 | "This student already has the same file: '<title>'. Save to keep both, or Delete to skip this one." | Row | Unchanged | Read in the code |
+| R6 | "This student already has the same file: '<title>'. Save to keep both, or Delete to skip this one." | Row | Unchanged | Read in the code: none of the sample’s waiting files has the same contents as another |
 | R7 | "Filed under <student>, <folder>." or the owner-only sentence | Toast | Unchanged | ✓ |
-| R8 | What went wrong (`role="alert"`) | Row | Unchanged | Read in the code |
+| R8 | What went wrong (`role="alert"`) | Row | Unchanged | Read in the code: nothing fails in the preview |
 
 ## The upload window
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| U1 | "Upload files" or "Upload files for <student>" | Window title |  |  |
-| U2 | A drop area, "Choose files", "PDF, JPEG, PNG, HEIC, Word (.docx) or Excel (.xlsx). Up to 25 MB each." | Window |  |  |
-| U3 | Per file: "Checking…", "Uploading… 40%" with a bar, "Checking the file…" | Window |  |  |
-| U4 | Per file: "<student> already has this exact file: '<title>'." with "Keep both" and "Skip" | Window |  |  |
-| U5 | Per file: "Not uploaded. <reason>" (`role="alert"`) with "Retry" and "Remove" | Window |  |  |
-| U6 | Per file, once uploaded: the filing row (R1 to R8), the student locked when opened from a student | Window |  |  |
-| U7 | Per file, once filed: "Filed under …" (`role="status"`) | Window |  |  |
-| U8 | "n files have a suggestion you can accept as it stands." with "Yes to all suggestions", when two or more | Window |  |  |
-| U9 | The foot: uploads carry on if the window closes; "n files are not filed yet. If you close now, they wait under 'Waiting for you'…"; "Everything here is filed."; "Nothing is shown on a student's page until you file it." | Window |  |  |
+| U1 | "Upload files" or "Upload files for <student>" | Window title | The tray's heading says what is happening (“Adding 3 files…”, “2 to file”, “Everything here is filed”); each filing row says “For <student>.” when the student is fixed | ✓ |
+| U2 | A drop area, "Choose files", "PDF, JPEG, PNG, HEIC, Word (.docx) or Excel (.xlsx). Up to 25 MB each." | Window | “New”, then “Upload files”, opens the device's file chooser; its menu entry says which types and “Up to 25 MB each.” Files can still be dropped anywhere on the browser | ✓ |
+| U3 | Per file: "Checking…", "Uploading… 40%" with a bar, "Checking the file…" | Window | The tray, per file, same words and the same bar | ✓ |
+| U4 | Per file: "<student> already has this exact file: '<title>'." with "Keep both" and "Skip" | Window | The tray, per file, same words and buttons | ✓ |
+| U5 | Per file: "Not uploaded. <reason>" (`role="alert"`) with "Retry" and "Remove" | Window | The tray, per file, same words and buttons | ✓ with a file named “broken” |
+| U6 | Per file, once uploaded: the filing row (R1 to R8), the student locked when opened from a student | Window | The tray, per file: the same filing row, the student locked when added inside a student, the folder already chosen when added inside a folder | ✓ |
+| U7 | Per file, once filed: "Filed under …" (`role="status"`) | Window | The tray, per file, now followed by “Show it in <folder>”, a link to the file's folder | ✓ |
+| U8 | "n files have a suggestion you can accept as it stands." with "Yes to all suggestions", when two or more | Window | The tray, same sentence and button. It counts uploads and Drive files together | ✓ |
+| U9 | The foot: uploads carry on if the window closes; "n files are not filed yet. If you close now, they wait under 'Waiting for you'…"; "Everything here is filed."; "Nothing is shown on a student's page until you file it." | Window | The tray's foot, same sentences, saying “To file” for “Waiting for you”. Closing with unfiled files also says so in a toast. Uploads carry on while the tray is closed or collapsed, and from screen to screen | ✓ |
 
 ## Google Drive
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| G1 | Every Drive control is hidden when the server has no Google settings | Both screens |  |  |
-| G2 | "Add from Google Drive" is hidden until this person has connected Google | Both screens |  |  |
-| G3 | The files window's explanation: "Choose the files… Platinum can open only those files. PDF, JPEG, PNG, HEIC, Word and Excel up to 25 MB. Google Docs, Sheets and Slides are saved as PDFs. Nothing in Drive is changed." | Window |  |  |
-| G4 | "Choose files": opens Google's Picker, several files at once | Window |  |  |
-| G5 | "Google Picker is not set up on this server." and "Google Picker could not be loaded." | Window |  |  |
-| G6 | Per file: "Waiting…", "Copying from Drive…", "Added.", "Added. <student> already has a file with the same contents: '<title>'.", "Already imported.", "Not added. <reason>" | Window |  |  |
-| G7 | "Imported 2 of 3…", "Imported 3 of 3.", "Keep this window open until every file is copied.", "Nothing in Drive was changed.", "Choose more", "Done" | Window |  |  |
-| G8 | An imported file is then filed on the Documents screen, under "Waiting for you" (or straight to a student's "Check these" when sorting is automatic) | Another screen |  |  |
-| G9 | "Link a Drive folder": its explanation, "Choose a folder", the Picker for one folder; the folder appears at once and its first sync starts | Window |  |  |
-| G10 | "Linked Drive folders" (count): "Every file in a linked folder is imported for <name> and kept in sync. Nothing in Drive is changed." | Card on the student's tab | Unchanged, as a card at the top of the student's place | ✓ with the preview's stand-in folder |
+| G1 | Every Drive control is hidden when the server has no Google settings | Both screens | Unchanged: with no Google on the server, “New” has no Drive entry and the browser no Drive card | ✓ with `google=none` |
+| G2 | "Add from Google Drive" is hidden until this person has connected Google | Both screens | Changed as the brief asks: the entry is shown as “Connect Google Drive…” and goes to Settings | ✓ with `google=off` |
+| G3 | The files window's explanation: "Choose the files… Platinum can open only those files. PDF, JPEG, PNG, HEIC, Word and Excel up to 25 MB. Google Docs, Sheets and Slides are saved as PDFs. Nothing in Drive is changed." | Window | One line, “You choose the files. Platinum can open only those. Google Docs, Sheets and Slides are saved as PDFs. Nothing in Drive is changed.”, under the Drive entry of “New” until its first use and always at the top of the tray when it holds Drive files. Which types and “25 MB” are said under “Upload files” and in the tray's foot | ✓ |
+| G4 | "Choose files": opens Google's Picker, several files at once | Window | “New”, then “Add from Google Drive” opens the Picker at once, with no window before it | ✓ with the preview's stand-in Picker |
+| G5 | "Google Picker is not set up on this server." and "Google Picker could not be loaded." | Window | The same two messages, at the top of the tray (`role="alert"`) | ✓ “could not be loaded” with `picker=fail`; “not set up” read in the code |
+| G6 | Per file: "Waiting…", "Copying from Drive…", "Added.", "Added. <student> already has a file with the same contents: '<title>'.", "Already imported.", "Not added. <reason>" | Window | The tray, per file: “Waiting…”, “Copying from Drive…”, then the filing row (with the same-contents sentence under it), “Already imported.”, or “Not added. <reason>” with Retry | ✓ except “Not added”, read in the code |
+| G7 | "Imported 2 of 3…", "Imported 3 of 3.", "Keep this window open until every file is copied.", "Nothing in Drive was changed.", "Choose more", "Done" | Window | The tray's heading counts what is still being added; “Done” closes it; more files are chosen with “New” again. “Keep this window open” no longer applies: the tray can be collapsed or closed and the copies carry on | ✓ |
+| G8 | An imported file is then filed on the Documents screen, under "Waiting for you" (or straight to a student's "Check these" when sorting is automatic) | Another screen | The same tray as an upload: each Drive file gets its filing row there, and is under “To file” if the tray is closed first | ✓ |
+| G9 | "Link a Drive folder": its explanation, "Choose a folder", the Picker for one folder; the folder appears at once and its first sync starts | Window | “New”, then “Link a Drive folder” (inside a student): the same window, with one sentence that the card now shares | ✓ with the stand-in Picker |
+| G10 | "Linked Drive folders" (count): "Every file in a linked folder is imported for <name> and kept in sync. Nothing in Drive is changed." | Card on the student's tab | Unchanged card. Its sentence now says what the folder picker says: “Files Platinum can see in a linked folder are imported… Platinum can only see files in a linked folder that you also picked, or that Platinum created…” | ✓ |
 | G11 | Per folder: name, "Reconnect Google to sync", "Sync stopped", the status sentence (reading, "Imported 12 of 87…", last synced, not synced yet, the two reconnect sentences, the last error), "linked by a colleague" | Card | Unchanged | ✓ name and “Last synced”; the other states read in the code |
-| G12 | Per folder: "Open in Drive", "Sync now" / "Syncing…", "Unlink" with its confirmation and toast, a progress bar | Card | Unchanged | ✓ shown; Sync now pressed in Stage 4 |
+| G12 | Per folder: "Open in Drive", "Sync now" / "Syncing…", "Unlink" with its confirmation and toast, a progress bar | Card | Unchanged | ✓ Sync now pressed; Unlink shown |
 | G13 | Per folder: "n files were not imported" with the list (names for the person who linked it and the owner, reasons only for others), "n files are no longer in Drive. The stored copies are kept.", "n deleted here are not imported again." with "Import them again" | Card | Unchanged | ✓ shown |
 | G14 | "Link another Drive folder" | Card | Unchanged; it opens the same picker as “New”, “Link a Drive folder” | ✓ shown |
-| G15 | A sync starts when the tab opens with a folder last synced over 15 minutes ago, and carries on one that was cut off | Behaviour | Unchanged | Read in the code |
+| G15 | A sync starts when the tab opens with a folder last synced over 15 minutes ago, and carries on one that was cut off | Behaviour | Unchanged | Read in the code: the stand-in folder was synced five minutes ago, so nothing starts |

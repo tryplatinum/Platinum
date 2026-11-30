@@ -1,53 +1,78 @@
 // The one "New" button of the file browser, and what it opens: upload files,
 // add from Google Drive, add a link, and, inside a student, link a Drive folder.
+//
+// Uploads and Drive files both go to the upload tray (files/Tray.tsx). "Upload
+// files" opens the device's own file chooser; "Add from Google Drive" opens
+// Google's Picker, with no window before either.
+//
+// The Drive entry says where Google stands:
+//   * Google is not set up on this server: the entry is not shown;
+//   * this person has not connected Google: "Connect Google Drive…", which goes to Settings;
+//   * Google needs reconnecting: the entry is shown with the reconnect line, and goes to Settings;
+//   * ready: "Add from Google Drive". Until it has been used once, the one line about what Platinum can open is under it.
 
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { FILE_TYPES_LABEL } from '../../../../shared/files'
 import type { LinkedFolder } from '../../../../shared/google'
+import { fullName } from '../../../lib/derive'
 import { catchAllFolder, openFolders } from '../../../lib/files'
 import { driveReady, useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student } from '../../../types'
-import { DrivePicker } from '../../google/DrivePicker'
+import { DRIVE_FILES_LINE, DrivePicker } from '../../google/DrivePicker'
 import { Button, Modal, SectionLabel, cx, inputBase } from '../../ui'
 import { StudentPicker } from '../FilingRow'
-import { UploadWindow } from '../UploadWindow'
+import { addFromDrive, chooseFiles, type TrayContext } from '../Tray'
 import { Menu, under, type MenuItem } from './Menu'
 
 /** Where a new file is for: the student and the folder the browser is in, when it is in one. */
-export interface NewContext {
-  studentId?: ID
-  folderId?: ID
+export type NewContext = TrayContext
+
+const DRIVE_USED = 'platinum.documents.driveUsed'
+const driveUsed = () => {
+  try {
+    return localStorage.getItem(DRIVE_USED) === '1'
+  } catch {
+    return false
+  }
 }
 
-export function NewButton({
-  context,
-  student,
-  onUpload,
-  onLinked,
-  uploads,
-  onUploadsClosed,
-}: {
-  context: NewContext
-  /** The student the browser is inside, if it is inside one. */
-  student?: Student
-  onUpload: (files: File[], context: NewContext) => void
-  onLinked: (folder: LinkedFolder) => void
-  /** Files chosen or dropped, and where they were dropped. */
-  uploads?: { files: File[]; context: NewContext }
-  onUploadsClosed: () => void
-}) {
+export function NewButton({ context, student, onLinked }: { context: NewContext; /** The student the browser is inside, if it is inside one. */ student?: Student; onLinked: (folder: LinkedFolder) => void }) {
   const google = useGoogleStatus()
+  const navigate = useNavigate()
   const [at, setAt] = useState<{ x: number; y: number; right?: number }>()
-  const [drive, setDrive] = useState<'files' | 'folder'>()
+  const [linkingFolder, setLinkingFolder] = useState(false)
   const [linking, setLinking] = useState(false)
   const ready = driveReady(google)
+  const toSettings = () => navigate('/app/settings#google')
 
+  const drive: MenuItem[] = !google?.available
+    ? []
+    : !google.connected || (!google.drive && !google.reconnect)
+      ? [{ label: 'Connect Google Drive…', hint: 'In Settings. Then files can be added from Drive here.', onChoose: toSettings }]
+      : !ready
+        ? [{ label: 'Add from Google Drive', hint: 'Reconnect Google in Settings to add from Drive. Files already imported are not affected.', onChoose: toSettings }]
+        : [
+            {
+              label: 'Add from Google Drive',
+              hint: driveUsed() ? undefined : DRIVE_FILES_LINE,
+              onChoose: () => {
+                try {
+                  localStorage.setItem(DRIVE_USED, '1')
+                } catch {
+                  // Not remembered: the line shows again next time.
+                }
+                void addFromDrive(context, student ? fullName(student) : undefined)
+              },
+            },
+          ]
   const items: MenuItem[] = [
-    { label: 'Upload files', onChoose: () => onUpload([], context) },
-    ...(ready ? [{ label: 'Add from Google Drive', onChoose: () => setDrive('files') }] : []),
+    { label: 'Upload files', hint: `${FILE_TYPES_LABEL}. Up to 25 MB each.`, onChoose: () => chooseFiles(context) },
+    ...drive,
     { label: 'Add a link', hint: 'A name and an address. Nothing is copied from it.', onChoose: () => setLinking(true) },
-    ...(ready && student ? [{ label: 'Link a Drive folder', hint: `Keeps ${student.firstName}’s files in step with a folder in Drive.`, onChoose: () => setDrive('folder') }] : []),
+    ...(ready && student ? [{ label: 'Link a Drive folder', hint: `Brings in ${student.firstName}’s files from a folder in Drive.`, onChoose: () => setLinkingFolder(true) }] : []),
   ]
 
   return (
@@ -57,10 +82,9 @@ export function NewButton({
         New
       </Button>
       {/* "Link another Drive folder" on the linked folders card opens the same picker. */}
-      {ready && student && <button type="button" hidden data-new-link-folder onClick={() => setDrive('folder')} />}
+      {ready && student && <button type="button" hidden data-new-link-folder onClick={() => setLinkingFolder(true)} />}
       {at && <Menu items={items} at={{ x: at.x, y: at.y }} label="New" onClose={() => setAt(undefined)} />}
-      {uploads && <UploadWindow studentId={uploads.context.studentId} folderId={uploads.context.folderId} initialFiles={uploads.files} onClose={onUploadsClosed} />}
-      {drive && <DrivePicker mode={drive} student={student} onClose={() => setDrive(undefined)} onLinked={onLinked} />}
+      {linkingFolder && student && <DrivePicker student={student} onClose={() => setLinkingFolder(false)} onLinked={onLinked} />}
       {linking && <AddLink context={context} student={student} onClose={() => setLinking(false)} />}
     </>
   )

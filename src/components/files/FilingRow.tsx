@@ -1,5 +1,5 @@
 // One uploaded file that is waiting for a person to file it. Used in the upload
-// window and under "Waiting for you" on the Documents screen.
+// tray, under "To file" in Documents, beside a file's preview and in the Inbox.
 //
 // Two parts. The pickers (Student, Folder, title, Save) work at once, without
 // waiting for the AI. The suggestion line appears above them as soon as the AI

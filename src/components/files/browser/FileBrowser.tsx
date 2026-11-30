@@ -29,6 +29,7 @@ import { DriveFolders, goneFromDrive, useLinkedFolders } from '../../google/Driv
 import { MotionList, useRoomFor } from '../../motion'
 import { Button, Card, Empty, Modal, Pill, SegmentedControl, cx, inputBase, useConfirm, useToast } from '../../ui'
 import { FilingRow } from '../FilingRow'
+import { addFiles } from '../Tray'
 import { FileDetails } from './DetailsPanel'
 import { DRAG_TYPE, FileEntries, draggedIds, type FolderEntry } from './FileEntries'
 import { Menu, type MenuItem } from './Menu'
@@ -197,7 +198,6 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
   const [renaming, setRenaming] = useState<{ doc: StudentDocument; title: string }>()
   const [preview, setPreview] = useState<{ ids: ID[]; open: ID }>()
   const [busy, setBusy] = useState(false)
-  const [uploads, setUploads] = useState<{ files: File[]; context: NewContext }>()
 
   /** Does the same thing to each file, one by one through its own store action. Failures are listed by name. */
   const each = async (docs: StudentDocument[], work: (doc: StudentDocument) => Promise<unknown>, done: (count: number) => string) => {
@@ -281,7 +281,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
       setDropping(false)
       if (!e.dataTransfer.files.length || e.dataTransfer.types.includes(DRAG_TYPE)) return
       e.preventDefault()
-      setUploads({ files: [...e.dataTransfer.files], context: here })
+      addFiles([...e.dataTransfer.files], here)
     },
   }
 
@@ -326,7 +326,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
       e.stopPropagation()
       setOverCrumb(undefined)
       setDropping(false)
-      if (!ids) return setUploads({ files: [...e.dataTransfer.files], context: { studentId: student?.id, folderId: target === 'student' ? undefined : target.folder } })
+      if (!ids) return addFiles([...e.dataTransfer.files], { studentId: student?.id, folderId: target === 'student' ? undefined : target.folder })
       const docs = ids.flatMap((id) => byId(id) ?? [])
       // Onto a folder: moved there. Onto the student: there is no folder to move to yet, so the counselor is asked which.
       if (target === 'student') setMoving(docs)
@@ -359,7 +359,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
       onOpen={(doc) => open(doc, list)}
       onMenu={(doc, at) => setMenu({ doc, at })}
       onDropOnFolder={(id, ids) => moveTo(ids.flatMap((x) => byId(x) ?? []), id)}
-      onUploadToFolder={(id, dropped) => (setDropping(false), setUploads({ files: dropped, context: { studentId: student?.id, folderId: id } }))}
+      onUploadToFolder={(id, dropped) => (setDropping(false), addFiles(dropped, { studentId: student?.id, folderId: id }))}
       onConfirmPlace={(doc) => {
         const at = folderOf(data, doc)
         if (at) void each([doc], (d) => confirmPlace(d, at.id), () => `Kept in ${at.name}.`)
@@ -370,7 +370,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
       toolbar={
         withToolbar && selected.size > 0 && list.some((d) => selected.has(d.id)) ? (
           <div role="toolbar" aria-label="Selected files" className="flex min-h-11 flex-wrap items-center gap-2 border-b border-line bg-accent-soft px-3 py-1 sm:px-4">
-            <Button variant="quiet" className="px-2" aria-label="Clear the selection" onClick={() => setSelected(new Set())}>
+            <Button variant="quiet" className="min-w-11 justify-center px-2" aria-label="Clear the selection" onClick={() => setSelected(new Set())}>
               <X size={20} strokeWidth={1.75} aria-hidden />
             </Button>
             <span className="nums text-sm font-semibold text-heading" role="status">
@@ -434,7 +434,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {/* ── Rail: a column at laptop width, a row of chips on a phone ── */}
         <nav aria-label="Places" className="flex shrink-0 flex-col gap-3 lg:w-56">
-          <NewButton context={here} student={student} onUpload={(picked, context) => setUploads({ files: picked, context })} onLinked={linked.linked} uploads={uploads} onUploadsClosed={() => setUploads(undefined)} />
+          <NewButton context={here} student={student} onLinked={linked.linked} />
           <ul className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
             {places.map((p) => (
               <li key={p.key} className="shrink-0">

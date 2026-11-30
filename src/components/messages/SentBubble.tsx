@@ -125,7 +125,7 @@ export function SentBubble({ message: m, marked }: { message: OutboxMessage; /**
   return (
     <li data-message={m.id} className="flex flex-col items-end gap-1">
       <div className="flex max-w-full items-end justify-end gap-1">
-        <Button variant="quiet" className="shrink-0 px-3" aria-label={`Copy the message for ${CHANNEL_LABEL[m.channel]}`} title={`Copy for ${CHANNEL_LABEL[m.channel]}`} onClick={copy}>
+        <Button variant="quiet" className="min-w-11 shrink-0 justify-center px-3" aria-label={`Copy the message for ${CHANNEL_LABEL[m.channel]}`} title={`Copy for ${CHANNEL_LABEL[m.channel]}`} onClick={copy}>
           <Copy size={18} strokeWidth={1.75} aria-hidden />
         </Button>
         <div

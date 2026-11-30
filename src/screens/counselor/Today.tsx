@@ -9,7 +9,7 @@ import { ChevronRight } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApprovalCard } from '../../components/ApprovalCard'
-import { UploadWindow } from '../../components/files/UploadWindow'
+import { chooseFiles } from '../../components/files/Tray'
 import { LogMeetingModal, MeetingFormModal, StudentFormModal } from '../../components/forms'
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { StudentCards } from '../../components/StudentTable'
@@ -31,7 +31,7 @@ const SHOWN = 3
 /** Who to chase first. Everyone else is on Students. */
 const SLIPPING_SHOWN = 5
 
-type Open = { kind: 'log'; studentId?: ID; meetingId?: ID } | { kind: 'schedule'; studentId?: ID } | { kind: 'student' } | { kind: 'upload' }
+type Open = { kind: 'log'; studentId?: ID; meetingId?: ID } | { kind: 'schedule'; studentId?: ID } | { kind: 'student' }
 
 export default function Today() {
   const data = useData()
@@ -61,7 +61,7 @@ export default function Today() {
               Schedule a meeting
             </Button>
             <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
-            <Button onClick={() => setOpen({ kind: 'upload' })}>Upload files</Button>
+            <Button onClick={() => chooseFiles()}>Upload files</Button>
           </>
         }
       />
@@ -112,7 +112,6 @@ export default function Today() {
       {open?.kind === 'log' && <LogMeetingModal studentId={open.studentId} meetingId={open.meetingId} onClose={close} />}
       {open?.kind === 'schedule' && <MeetingFormModal studentId={open.studentId} onClose={close} />}
       {open?.kind === 'student' && <StudentFormModal onClose={close} />}
-      {open?.kind === 'upload' && <UploadWindow initialFiles={[]} onClose={close} />}
     </>
   )
 }

@@ -1,5 +1,22 @@
 # Build log
 
+## Documents as a drive, Messages as a messenger (branch `documents-messages-ui`, from `main` at `51b5324`)
+
+Two rebuilds of existing screens, front-end only. Nothing under `supabase/`, `server/`, `api/`, `shared/outbox.ts` or `shared/dispatch.ts` changed, and `src/store/store.ts`, `src/types.ts` and `src/data/repo.ts` were not touched. The sending path is the same: `sendMessage`, `queue_message`, the 10-second hold, the dispatcher, the allowlist. The Inbox is unchanged.
+
+**Read first:** `docs/documents-messages/inventory.md`. It lists every control and state the old screens had, where each lives now, and whether it was seen working. Before and after screenshots are in `docs/documents-messages/before` and `after`.
+
+- **Stage 1, the preview.** `preview.sample.ts` adds the default folders, about 30 stored files and a message history; `preview.files.ts` answers `/api/documents`, the storage upload, `/api/google` and Google's Picker in memory (`google=none|off|connected|reconnect`, `picker=fail`, `sorting=1`; start vite with `VITE_GOOGLE_PICKER_KEY=preview` to drive an import). `preview.backend.ts` now also answers making a student link. A document that matches no folder is no longer hidden (`filesByFolder` in `src/lib/files.ts`).
+- **Stage 2, Messages.** `src/lib/conversations.ts` (pure) turns the outbox and everything waiting into one conversation per person. `src/components/messages/`: `ConversationList` (search, chips, the batch strip), `Thread` (bubbles, then "Not sent yet"), `SentBubble` (the old Sent row's handlers), `WeeklyTextRow` and `weeklyDrafting` (the old Weekly texts tab's row and its drafting, unchanged). `WeeklyTexts.tsx` is deleted. Addresses: `?student=`, `?kind=`, `?message=`, `?tab=weekly|queue|rules` all still work; `?c=` is the open conversation.
+- **Stage 3, Documents.** `src/components/files/browser/`: `FileBrowser` (rail, breadcrumb, places), `FileEntries` (list and grid, selection, drag), `Menu`, `MoveDialog`, `DetailsPanel`, `PreviewWindow`, `NewMenu`, and `ops.ts` (the file row's own actions as functions). Places are in the address: `?student=`, `?folder=`, `?place=tofile|recent|drive`, `?q=`. `FileRow` and `FilingRow` are still used by the Inbox.
+- **Stage 4, "New" and the tray.** `src/components/files/Tray.tsx` holds uploads and Drive imports in one panel (a small zustand store, mounted once in `Layout.tsx`, so an upload carries on from screen to screen). `UploadWindow.tsx` is deleted; `DrivePicker.tsx` keeps `openPicker` and the folder-linking window. The linked folders card now says what the folder picker says.
+
+**Checks:** `scripts/test-screens.ts` (59 checks, in `test:notes`, also `npm run test:screens`): documents are never hidden, the drive's places, search and sort, and conversations.
+
+**Never run in this branch:** the real Google Picker, a real Drive import or folder sync, the real phone gateway (Cancel, "It was sent", "Send again" were shown, not pressed), real storage, the live database, a real model. Everything was seen only in `preview.html`. The click-through scripts were run from outside the repo and are not committed.
+
+**Still true from before:** run `npm install` once (PGlite is in `package.json` and was never installed on this machine; `test:notes` fails without it by design); migration `20261211000001_agent_proposal_kinds` is still to be pushed; a `git stash` holds an old `database.types.ts` change.
+
 ## Fix: several drafts in one turn sent the assistant round in circles (branch `fix-assistant-several-drafts`, from `main` at `4d958af`)
 
 Asked for four things at once (a meeting, a parent update, a reminder, a profile change), the live assistant answered "I need to stop repeating that call. I'll send it with every field filled in." and then hit the tool-round limit.

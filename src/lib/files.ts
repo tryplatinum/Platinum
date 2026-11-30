@@ -1,5 +1,5 @@
 // Derived facts about stored files and folders, so the student's Documents
-// tab, the firm-wide Documents screen and the upload window all agree.
+// tab, the firm-wide Documents screen and the upload tray all agree.
 //
 // A stored file is a document with a storagePath. Essays and the older
 // name-or-link rows have none and are never treated as files to sort.

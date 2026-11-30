@@ -13,6 +13,7 @@ import { REASON, SYNC_STALE_MS, type LinkedFolder } from '../../../shared/google
 import { todayISO } from '../../lib/dates'
 import { GoogleFailure, callGoogle, driveReady, loadGoogleStatus, useGoogleStatus } from '../../services/google'
 import type { DocumentRow } from '../../services/files'
+import { DRIVE_FOLDER_LINE } from './DrivePicker'
 import { useStore } from '../../store/store'
 import type { ID, Student } from '../../types'
 import { Button, Card, CardHeader, Pill, ProgressBar, useConfirm, useToast } from '../ui'
@@ -140,7 +141,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
 
   return (
     <Card>
-      <CardHeader className="px-5 py-4" title="Linked Drive folders" count={linked.folders.length} sub={`Every file in a linked folder is imported for ${student.firstName} and kept in sync. Nothing in Drive is changed.`} />
+      <CardHeader className="px-5 py-4" title="Linked Drive folders" count={linked.folders.length} sub={`Files Platinum can see in a linked folder are imported for ${student.firstName} and kept in sync. ${DRIVE_FOLDER_LINE}`} />
       {linked.error && (
         <p role="alert" className="border-t border-line px-5 py-3 text-sm text-bad">
           {linked.error}
