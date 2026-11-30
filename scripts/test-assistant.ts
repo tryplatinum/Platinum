@@ -23,6 +23,7 @@ import { fakeGoogle } from '../server/google/fakeDrive.js'
 import { encryptToken } from '../server/google/secrets.js'
 import { formatAnswer } from '../server/agent/format.js'
 import { pageLine } from '../server/agent/page.js'
+import { cutOffInToolCall } from '../server/agent/run.js'
 import { sourcesFromTool } from '../server/agent/sources.js'
 import { AGENT_TOOLS, runTool } from '../server/agent/tools.js'
 import type { AgentContext, Db } from '../server/agent/types.js'
@@ -145,6 +146,11 @@ const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
   check('meeting_times is no longer offered or created', !names.includes('propose_meeting_times') && (await error(general(), 'propose_meeting_times', { studentId: EMILY, slots: [{ when: 'Tue', reason: 'r' }, { when: 'Wed', reason: 'r' }], rationale: 'r' }))?.includes('Unknown tool') === true)
   check('every tool that writes is a propose_ tool', names.filter((n) => !n.startsWith('propose_')).every((n) => /^(get_|list_|search_|find_|prepare_meeting_brief$|essay_brainstorm$)/.test(n)))
   check('no tool name is offered twice', new Set(names).size === names.length)
+  // Several drafts in one turn: the second arrives under the short cap. A cut-off call is asked for again, not run.
+  const call = { type: 'tool_use' as const, id: 't1', name: 'propose_task', input: {}, caller: undefined as never }
+  const words = { type: 'text' as const, text: 'Done.', citations: null }
+  check('a tool call cut off by the token cap is recognised', cutOffInToolCall({ stop_reason: 'max_tokens', content: [call] }))
+  check('a finished tool call, and a reply that only ran long, are not', !cutOffInToolCall({ stop_reason: 'tool_use', content: [call] }) && !cutOffInToolCall({ stop_reason: 'max_tokens', content: [words] }))
 }
 
 // ── find_students ───────────────────────────────────────────────────────────

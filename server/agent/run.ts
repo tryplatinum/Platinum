@@ -36,6 +36,14 @@ export function agentServerError(doing: string, error?: { message?: string } | n
   return new AgentHttpError('server', AGENT_SERVER_MESSAGE, 500)
 }
 
+const FULL_REPLY_TOKENS = 4_000
+const SHORT_REPLY_TOKENS = 200
+
+/** True when the reply ran out of room while it was still writing a tool call. Such a call must not be run. */
+export function cutOffInToolCall(response: Pick<Anthropic.Message, 'stop_reason' | 'content'>): boolean {
+  return response.stop_reason === 'max_tokens' && response.content.some((block) => block.type === 'tool_use')
+}
+
 const maxRounds = () => {
   const n = Number(process.env.AGENT_MAX_ROUNDS)
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 8
@@ -252,12 +260,13 @@ export async function runAgent(args: {
     note('Writing a reply…')
     let response: Anthropic.Message
     const modelStarted = Date.now()
-    try {
-      response = await client.messages.create({
+    // After a proposal, the reply is one or two sentences. A long cap is what
+    // made the model restate the message and translate it.
+    const shortCap = ctx.createdProposals.length > 0
+    const ask = (maxTokens: number) =>
+      client.messages.create({
         model,
-        // After a proposal, the reply is one or two sentences. A long cap is what
-        // made the model restate the message and translate it.
-        max_tokens: ctx.createdProposals.length > 0 ? 200 : 4_000,
+        max_tokens: maxTokens,
         // The loop picks tools and writes short drafts. Thinking made a 50-word
         // draft cost over 1,000 output tokens and most of the wait. On this model
         // "between_tools" is thinking off: no thinking before a reply, only short
@@ -267,6 +276,15 @@ export async function runAgent(args: {
         tools: AGENT_TOOLS,
         messages,
       })
+    try {
+      response = await ask(shortCap ? SHORT_REPLY_TOKENS : FULL_REPLY_TOKENS)
+      // A counselor can ask for several drafts in one turn. The next draft does
+      // not fit in the short cap, so it arrives cut off with fields missing and
+      // the tool refuses it, round after round. Ask again with room to finish.
+      if (shortCap && cutOffInToolCall(response)) {
+        console.debug('[agent] a tool call was cut off by the short cap; asking again with the full one')
+        response = await ask(FULL_REPLY_TOKENS)
+      }
     } catch (error) {
       console.error('[agent] Claude error', error instanceof Error ? error.message : error)
       throw new AgentHttpError('upstream', 'The assistant could not reach Claude. Please try again.', 502)

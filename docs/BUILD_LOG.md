@@ -1,5 +1,14 @@
 # Build log
 
+## Fix: several drafts in one turn sent the assistant round in circles (branch `fix-assistant-several-drafts`, from `main` at `4d958af`)
+
+Asked for four things at once (a meeting, a parent update, a reminder, a profile change), the live assistant answered "I need to stop repeating that call. I'll send it with every field filled in." and then hit the tool-round limit.
+
+- **Cause (read from the code, not seen in the function log).** Once one proposal exists, `server/agent/run.ts` caps the next reply at 200 tokens so the closing sentence stays short. A second draft does not fit in 200 tokens, so its tool call came back cut off (`stop_reason: max_tokens`) with fields missing. The loop ran it anyway, the tool refused it, and the next round had the same cap.
+- **Fix.** When the short cap cuts a reply off inside a tool call (`cutOffInToolCall`), the same round asks again with the full 4,000. The cut-off call is never run. The short cap still applies to a plain closing reply. The second ask is not taken from the daily budget.
+- **Checks.** Two in `scripts/test-assistant.ts`. Not run against Anthropic (`test:agent` was not asked for), so the first real check is the same four-part request on the deployed app.
+- **Still separate:** migration `20261211000001_agent_proposal_kinds`. Until it is pushed, scheduling a meeting from the assistant fails at the insert with "Could not save the proposal."
+
 ## Fix: the assistant crashed on Vercel after PR 40 (branch `fix-assistant-function-imports`, from `main` at `9ad5fef`)
 
 After PR 40 the deployed assistant panel showed "Something went wrong in the assistant. Please try again." That sentence is the browser's fallback in `src/services/agentClient.ts` for a reply with no JSON `message`, which no path in `api/agent.ts` produces: the function itself failed to load.
