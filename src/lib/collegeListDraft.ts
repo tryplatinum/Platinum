@@ -6,9 +6,9 @@
 // No network and no database here, so scripts/test-bands.ts can test all of it.
 // The server module that uses these is server/collegeListDrafts.ts.
 
-import { CIP_PROGRAMS, type CipProgram } from '../../shared/cipPrograms'
+import { CIP_PROGRAMS, type CipProgram } from '../../shared/cipPrograms.js'
 import type { AiSource, AppData, CollegeFit, CollegeListDraft, CollegeListDraftItem, CollegeListPreferences, CollegeRef, ID, ListDraftRun, ListMix, Meeting, SizeBand } from '../types'
-import { byRelevance, DEFAULT_MIX, FITS, MAX_PER_BAND, SIZES, type Candidate } from './collegeBands'
+import { byRelevance, DEFAULT_MIX, FITS, MAX_PER_BAND, SIZES, type Candidate } from './collegeBands.js'
 
 // ── Majors to programs ──────────────────────────────────────────────────────
 // A student's intended majors are free text ("Computer Science"). The directory

@@ -1,5 +1,15 @@
 # Build log
 
+## Fix: the assistant crashed on Vercel after PR 40 (branch `fix-assistant-function-imports`, from `main` at `9ad5fef`)
+
+After PR 40 the deployed assistant panel showed "Something went wrong in the assistant. Please try again." That sentence is the browser's fallback in `src/services/agentClient.ts` for a reply with no JSON `message`, which no path in `api/agent.ts` produces: the function itself failed to load.
+
+- **Cause.** PR 40 made `server/agent/tools.ts` and `shared/caseload.ts` import `src/lib/inbox.ts`, `src/lib/reminders.ts` and `src/data/seed.ts`. Those files imported their neighbours without a `.js` ending. Vite and tsx accept that. Vercel compiles each file on its own and Node resolves strictly, so the function stopped with `ERR_MODULE_NOT_FOUND`. `/api/colleges` had the same fault through `src/lib/collegeListDraft.ts`.
+- **Reproduced offline** by compiling every file on its own with esbuild and importing each `api/*.js` in Node: `agent` and `colleges` failed before the fix, all ten load after it. Not checked against the live deployment (no network access to it from the session that wrote this).
+- **Fix.** `.js` endings on the relative imports in the nine `src/` files the functions reach.
+- **Guard.** `scripts/test-function-imports.ts`, in `test:notes`: walks every file reachable from `api/` and fails on a relative import without `.js`.
+- **Not in this branch:** `package-lock.json` still lacks `@electric-sql/pglite`; migration `20261211000001_agent_proposal_kinds` is still to be pushed.
+
 ## Consolidation (branch `consolidation`, from `main` at `d9548d9`)
 
 No new screens. This run connects what PR 39 left on main. On 2026-11-27 `npx supabase migration list --remote` showed every migration through `20261210000001` on the remote, so the three account migrations from PR 39 have been pushed.

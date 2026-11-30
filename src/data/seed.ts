@@ -8,9 +8,9 @@
 // NOTE: The Chinese text was written by a non-native speaker and needs a
 // native review before it is shown to a Mandarin-speaking parent or counselor.
 
-import { sampleTemplates } from './templateSeed'
-import { addDays, formatDate, formatDateZh, timestampAt, todayISO } from '../lib/dates'
-import { CATEGORY_FOR_KIND, splitContact } from '../store/migrate'
+import { sampleTemplates } from './templateSeed.js'
+import { addDays, formatDate, formatDateZh, timestampAt, todayISO } from '../lib/dates.js'
+import { CATEGORY_FOR_KIND, splitContact } from '../store/migrate.js'
 import type {
   ActivityEvent,
   Actor,
@@ -48,7 +48,7 @@ import {
   kevinBrief,
   kevinMeetingDrafts,
   kevinMeetingTranscript,
-} from './fixtures'
+} from './fixtures.js'
 
 export const DEFAULT_REMINDER_RULES: ReminderRule[] = [
   {

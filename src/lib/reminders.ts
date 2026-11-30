@@ -7,11 +7,11 @@
 //
 // NOTE: Chinese templates need a native-speaker review.
 
-import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch'
+import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
-import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates'
-import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive'
-import { zhGiven, zhGreeting } from './language'
+import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
+import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
+import { zhGiven, zhGreeting } from './language.js'
 
 /** True when a skip still keeps this dedupe key out of the queue. */
 export function skipIsActive(skip: Pick<ReminderSkip, 'until'>, today: ISODate = todayISO()): boolean {
