@@ -56,7 +56,7 @@ export function useFileDrop(onFiles: (files: File[]) => void) {
   }
 }
 
-export function UploadWindow({ studentId, initialFiles, onClose }: { studentId?: ID; initialFiles?: File[]; onClose: () => void }) {
+export function UploadWindow({ studentId, folderId, initialFiles, onClose }: { studentId?: ID; /** The folder the files were dropped into: it starts chosen in each filing row. */ folderId?: ID; initialFiles?: File[]; onClose: () => void }) {
   const data = useData()
   const { uploadFile, suggestFile, fileDocument } = useStore.getState()
   const [items, setItems] = useState<Item[]>([])
@@ -166,7 +166,7 @@ export function UploadWindow({ studentId, initialFiles, onClose }: { studentId?:
               return (
                 <div key={item.key} className="rounded-control border border-line p-3 sm:p-4">
                   {item.stage === 'uploaded' && doc && isWaiting(doc) ? (
-                    <FilingRow doc={doc} lockStudent={Boolean(studentId)} suggesting={item.suggesting} onFiled={(note) => patch(item.key, { stage: 'filed', note })} />
+                    <FilingRow doc={doc} lockStudent={Boolean(studentId)} presetTypeId={folderId} suggesting={item.suggesting} onFiled={(note) => patch(item.key, { stage: 'filed', note })} />
                   ) : (
                     <div className="flex flex-col gap-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">

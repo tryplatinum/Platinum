@@ -131,3 +131,96 @@ export function suggestionLine(data: AppData, doc: StudentDocument): string | un
   const student = data.students.find((s) => s.id === doc.studentId)
   return `Suggested: put this under ${student ? `${fullName(student)}, ` : ''}${folder.name}, as “${suggestion.title}”`
 }
+
+// ── The drive: what each place holds ────────────────────────────────────────
+// The file browser (components/files/browser) asks these. They are pure, so the
+// firm-wide screen and a student's tab always agree, and so they can be checked offline.
+
+/** Everything a files screen may list: every document that is not an essay, for an active student or for no student yet. */
+export function listableFiles(data: AppData, studentId?: ID): StudentDocument[] {
+  const students = active(data)
+  return data.documents.filter((d) => d.kind !== 'essay' && d.fileStatus !== 'uploading' && (studentId ? d.studentId === studentId : !d.studentId || students.has(d.studentId)))
+}
+
+/** "To file": uploads waiting for a person, then files filed without one choosing. For the firm, or for one student. */
+export function filesToFile(data: AppData, studentId?: ID): { waiting: StudentDocument[]; check: StudentDocument[] } {
+  const mine = (d: StudentDocument) => !studentId || d.studentId === studentId
+  return { waiting: waitingFiles(data).filter(mine), check: filesToCheck(data).filter(mine) }
+}
+
+const newestFirst = (a: StudentDocument, b: StudentDocument) => b.addedOn.localeCompare(a.addedOn) || fileTitle(a).localeCompare(fileTitle(b))
+
+/** "Recent": stored files that are filed, or that a student just added and the AI is still sorting, newest first. */
+export function recentFiles(data: AppData, studentId?: ID): StudentDocument[] {
+  return listableFiles(data, studentId)
+    .filter((d) => isStoredFile(d) && d.studentId && (d.fileStatus === 'filed' || isSorting(d)))
+    .sort(newestFirst)
+}
+
+/** "From Google Drive": every stored file that was copied from Drive, filed or not. */
+export function driveFiles(data: AppData, studentId?: ID): StudentDocument[] {
+  return listableFiles(data, studentId)
+    .filter((d) => isStoredFile(d) && d.source === 'google_drive')
+    .sort(newestFirst)
+}
+
+/** A waiting upload whose suggestion can be accepted as it stands: the AI named a folder that exists and a student is known. */
+export const canAcceptSuggestion = (data: AppData, doc: StudentDocument) => isWaiting(doc) && Boolean(doc.aiSuggestion && doc.studentId && folderById(data, doc.aiSuggestion.typeId))
+
+/** What one student's place holds: each folder with what is in it (empty ones too, in the firm's order), and the files with no folder to go under. */
+export function studentFolders(data: AppData, studentId: ID): { folders: { folder: DocumentType; docs: StudentDocument[] }[]; loose: StudentDocument[] } {
+  const filed = studentFiles(data, studentId).filter((d) => !isSorting(d))
+  const { folders, loose } = filesByFolder(data, filed)
+  const held = new Map(folders.map((g) => [g.folder.id, g.docs]))
+  return { folders: foldersInOrder(data).map((folder) => ({ folder, docs: held.get(folder.id) ?? [] })), loose }
+}
+
+/**
+ * Search across everything the person can see: the title, the original
+ * filename, the student's name and the folder's name. Every word has to be
+ * found somewhere. A flat list, newest first.
+ */
+export function searchFiles(data: AppData, query: string, studentId?: ID): StudentDocument[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  return listableFiles(data, studentId)
+    .filter((d) => {
+      const student = data.students.find((s) => s.id === d.studentId)
+      const hay = [fileTitle(d), d.originalFilename ?? '', d.name, student ? fullName(student) : '', student?.localName ?? '', (d.fileStatus === 'filed' || !isStoredFile(d) ? folderOf(data, d)?.name : undefined) ?? ''].join('\n').toLowerCase()
+      return words.every((word) => hay.includes(word))
+    })
+    .sort(newestFirst)
+}
+
+export type FileSortKey = 'name' | 'student' | 'folder' | 'addedBy' | 'date' | 'size'
+
+/** A list of files in the order a column header asks for. Files with nothing in that column go last. */
+export function sortFiles(data: AppData, docs: readonly StudentDocument[], key: FileSortKey, descending: boolean, me?: ID): StudentDocument[] {
+  const student = (d: StudentDocument) => data.students.find((s) => s.id === d.studentId)
+  const text = (d: StudentDocument): string => {
+    switch (key) {
+      case 'name':
+        return fileTitle(d)
+      case 'student': {
+        const s = student(d)
+        return s ? fullName(s) : ''
+      }
+      case 'folder':
+        return folderOf(data, d)?.name ?? ''
+      case 'addedBy':
+        return uploadedBy(d, student(d), me)
+      default:
+        return d.addedOn
+    }
+  }
+  const sorted = [...docs].sort((a, b) => {
+    if (key === 'size') {
+      if (a.sizeBytes === undefined || b.sizeBytes === undefined) return a.sizeBytes === b.sizeBytes ? 0 : a.sizeBytes === undefined ? 1 : -1
+      return (a.sizeBytes - b.sizeBytes) * (descending ? -1 : 1)
+    }
+    const [x, y] = [text(a), text(b)]
+    if (!x || !y) return x === y ? 0 : x ? -1 : 1
+    return x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }) * (descending ? -1 : 1)
+  })
+  return sorted
+}

@@ -10,7 +10,7 @@ import { buildSeed } from '../src/data/seed.js'
 import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, whenShort, whoLine } from '../src/lib/conversations.js'
 import { allPendingApprovals, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
-import { filesByFolder, studentFiles } from '../src/lib/files.js'
+import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
 import type { AppData, DocumentType, OutboxMessage, StudentDocument } from '../src/types.js'
 
 let failed = 0
@@ -43,6 +43,57 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('a document whose folder cannot be found shows under the catch-all', filesByFolder(withFolders, [stray]).folders[0]?.folder.name === 'Other')
   const allArchived: AppData = { ...seed, documentTypes: FOLDERS.map((f) => ({ ...f, archivedAt: '2026-11-01T00:00:00Z' })) }
   check('…and with no folder still open, it is listed on its own, not dropped', filesByFolder(allArchived, [stray]).loose.length === 1)
+}
+
+// ── The drive: places, search and sort ──────────────────────────────────────
+{
+  const seed = buildSeed()
+  const [kevin, emily] = seed.students
+  let n = 0
+  const file = (studentId: string, typeId: string | undefined, title: string, extra: Partial<StudentDocument> = {}): StudentDocument => ({ id: `d${++n}`, studentId, name: `${title}.pdf`, kind: 'other', category: 'other', addedOn: `2026-11-${String(10 + n).padStart(2, '0')}`, addedBy: 'counselor', typeId, title, originalFilename: `${title.toLowerCase().replaceAll(' ', '-')}.pdf`, storagePath: `f/${studentId}/d${n}/x.pdf`, sizeBytes: n * 1000, mimeType: 'application/pdf', uploadedByKind: 'counselor', fileStatus: 'filed', openedAt: '2026-11-01T00:00:00Z', ...extra })
+  const docs = [
+    file(kevin.id, 'f-tr', 'Transcript'),
+    file(kevin.id, 'f-te', 'SAT score report', { source: 'google_drive', driveFileId: 'x1' }),
+    file(kevin.id, 'f-other', 'IMG_2291', { needsCheck: true, sortedBy: 'auto' }),
+    file(emily.id, 'f-te', 'AP score report', { openedAt: undefined }),
+    file(emily.id, undefined, 'photo', { uploadedByKind: 'student_link', fileStatus: 'sorting' }),
+    file(kevin.id, undefined, 'scan', { fileStatus: 'suggested', aiSuggestion: { typeId: 'f-te', title: 'Practice test', reason: 'r', alternatives: [], sure: true, model: 'm', at: '2026-11-20T00:00:00Z' } }),
+    file('', undefined, 'IMG_4410', { fileStatus: 'suggested', aiSuggestion: { typeId: 'f-te', title: 'A photo', reason: 'r', alternatives: [], sure: false, model: 'm', at: '2026-11-20T00:00:00Z' }, source: 'google_drive' }),
+    file(emily.id, undefined, 'untitled', { fileStatus: 'suggested' }),
+    file(kevin.id, undefined, 'half-sent', { fileStatus: 'uploading' }),
+  ]
+  const data: AppData = { ...seed, documentTypes: FOLDERS, documents: [...seed.documents, ...docs] }
+  const ids = (list: StudentDocument[]) => list.map((d) => d.title ?? d.name).join(', ')
+
+  const firm = filesToFile(data)
+  check('To file is what “Waiting for you” and “Check these” were', ids(firm.waiting) === ids(waitingFiles(data)) && ids(firm.check) === ids(filesToCheck(data)) && firm.waiting.length === 3 && firm.check.length === 1)
+  check('…and for one student, only theirs: never a file with no student', ids(filesToFile(data, kevin.id).waiting) === 'scan' && ids(filesToFile(data, emily.id).waiting) === 'untitled')
+  check('only a suggestion with a folder and a student can be accepted as it stands', docs.filter((d) => canAcceptSuggestion(data, d)).map((d) => d.title).join() === 'scan')
+  check('Recent is filed files and a student’s upload still being sorted, newest first, never one waiting to be filed', ids(recentFiles(data)) === 'photo, AP score report, IMG_2291, SAT score report, Transcript', ids(recentFiles(data)))
+  check('From Google Drive lists what was copied from Drive, filed or not', ids(driveFiles(data)) === 'IMG_4410, SAT score report' && ids(driveFiles(data, kevin.id)) === 'SAT score report')
+  check('an upload still on its way is listed nowhere', !listableFiles(data).some((d) => d.title === 'half-sent'))
+  check('an essay is never a file', listableFiles(data).every((d) => d.kind !== 'essay') && seed.documents.some((d) => d.kind === 'essay'))
+
+  const place = studentFolders(data, kevin.id)
+  check('a student’s place has every folder in the firm’s order, the empty ones too', place.folders.map((g) => g.folder.id).join() === 'f-tr,f-te,f-fin,f-other' && place.folders.find((g) => g.folder.id === 'f-fin')!.docs.length === 0)
+  check('…and every one of their documents is under a folder or listed loose', place.folders.reduce((sum, g) => sum + g.docs.length, 0) + place.loose.length === studentFiles(data, kevin.id).length)
+  check('…a counselor’s upload nobody has filed is not in it', !place.folders.some((g) => g.docs.some((d) => d.title === 'scan')))
+
+  check('search: the title', ids(searchFiles(data, 'transcript')).startsWith('Transcript') || ids(searchFiles(data, 'transcript')).includes('Transcript'))
+  check('search: the original filename', ids(searchFiles(data, 'sat-score-report.pdf')) === 'SAT score report')
+  check('search: the student’s name', searchFiles(data, emily.firstName).length >= 3 && searchFiles(data, emily.firstName).every((d) => d.studentId === emily.id))
+  check('search: the folder’s name', searchFiles(data, 'test scores').some((d) => d.title === 'AP score report') && searchFiles(data, 'test scores').some((d) => d.title === 'SAT score report'))
+  check('search: every word must be found, in any of them', searchFiles(data, `${kevin.firstName} score`).some((d) => d.title === 'SAT score report') && searchFiles(data, `${kevin.firstName} score`).every((d) => d.studentId === kevin.id) && searchFiles(data, 'score zzzz').length === 0)
+  check('search: a waiting file is found by its name, not by the folder the AI only suggested', ids(searchFiles(data, 'scan')) === 'scan' && !searchFiles(data, 'test scores').some((d) => d.title === 'scan'))
+  check('search: inside one student, only theirs', searchFiles(data, 'score', emily.id).every((d) => d.studentId === emily.id))
+  check('search: nothing typed, nothing found', searchFiles(data, '   ').length === 0)
+
+  const filed = docs.filter((d) => d.fileStatus === 'filed')
+  check('sort: by name, both ways', ids(sortFiles(data, filed, 'name', false)) === 'AP score report, IMG_2291, SAT score report, Transcript' && ids(sortFiles(data, filed, 'name', true)) === 'Transcript, SAT score report, IMG_2291, AP score report')
+  check('sort: by date added and by size', sortFiles(data, filed, 'date', true)[0].title === 'AP score report' && sortFiles(data, filed, 'size', false)[0].title === 'Transcript')
+  check('sort: by student and by folder', sortFiles(data, filed, 'student', false).at(-1)!.studentId !== sortFiles(data, filed, 'student', false)[0].studentId && sortFiles(data, filed, 'folder', false)[0].title === 'IMG_2291')
+  check('sort: a file with nothing in that column goes last either way', sortFiles(data, docs, 'student', false).at(-1)!.title === 'IMG_4410' && sortFiles(data, docs, 'student', true).at(-1)!.title === 'IMG_4410')
+  check('sort: the list it is given is left as it was', filed[0].title === 'Transcript')
 }
 
 // ── Messages as conversations ───────────────────────────────────────────────

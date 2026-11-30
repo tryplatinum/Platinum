@@ -57,14 +57,33 @@ export function StudentPicker({ value, onChange, disabled, label = 'Student' }: 
   )
 }
 
-export function FilingRow({ doc, lockStudent, suggesting, onFiled, primary }: { doc: StudentDocument; lockStudent?: boolean; suggesting?: boolean; onFiled?: (note: string) => void; /** The one filled button of its view. */ primary?: boolean }) {
+export function FilingRow({
+  doc,
+  lockStudent,
+  suggesting,
+  onFiled,
+  primary,
+  presetTypeId,
+  onOpen,
+}: {
+  doc: StudentDocument
+  lockStudent?: boolean
+  suggesting?: boolean
+  onFiled?: (note: string) => void
+  /** The one filled button of its view. */
+  primary?: boolean
+  /** The folder the file was dropped into. It starts chosen in the picker; the counselor still saves. */
+  presetTypeId?: ID
+  /** Shows an "Open" link beside the filename, for a screen that can show the file. */
+  onOpen?: () => void
+}) {
   const data = useData()
   const toast = useToast()
   const confirm = useConfirm()
   const { fileDocument, deleteFile } = useStore.getState()
   const suggestion = doc.aiSuggestion && folderById(data, doc.aiSuggestion.typeId) ? doc.aiSuggestion : undefined
   const [studentId, setStudentId] = useState<ID | undefined>(doc.studentId || undefined)
-  const [typeId, setTypeId] = useState<ID | undefined>(suggestion?.typeId ?? doc.typeId)
+  const [typeId, setTypeId] = useState<ID | undefined>(presetTypeId ?? suggestion?.typeId ?? doc.typeId)
   const [title, setTitle] = useState(suggestion?.title ?? fileTitle(doc))
   const [touched, setTouched] = useState({ student: false, folder: false, title: false })
   const [busy, setBusy] = useState<'suggestion' | 'save' | 'delete'>()
@@ -73,7 +92,7 @@ export function FilingRow({ doc, lockStudent, suggesting, onFiled, primary }: { 
   // When the AI answers, its suggestion fills whatever the counselor has not set themselves.
   useEffect(() => {
     if (!touched.student && doc.studentId) setStudentId(doc.studentId)
-    if (!touched.folder) setTypeId(suggestion?.typeId ?? doc.typeId ?? undefined)
+    if (!touched.folder) setTypeId(presetTypeId ?? suggestion?.typeId ?? doc.typeId ?? undefined)
     if (!touched.title) setTitle(suggestion?.title ?? fileTitle(doc))
   }, [doc.aiSuggestion, doc.studentId, doc.typeId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -113,6 +132,11 @@ export function FilingRow({ doc, lockStudent, suggesting, onFiled, primary }: { 
         <Pill className="rounded-md">{fileKind(doc)}</Pill>
         <span className="min-w-0 break-all text-sm font-semibold">{doc.originalFilename ?? doc.name}</span>
         {doc.sizeBytes !== undefined && <span className="text-[13px] text-muted">{formatBytes(doc.sizeBytes)}</span>}
+        {onOpen && (
+          <button type="button" className="tap-link text-[13px] font-semibold text-accent underline" aria-label={`Open ${doc.originalFilename ?? doc.name}`} onClick={onOpen}>
+            Open
+          </button>
+        )}
         {doc.source === 'google_drive' &&
           (doc.driveUrl ? (
             <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link text-[13px] font-medium text-ink-soft underline">

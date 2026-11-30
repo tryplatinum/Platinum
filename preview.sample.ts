@@ -156,7 +156,7 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean } =
       aiSuggestion: suggestion && { typeId: folder(suggestion.folder), title: suggestion.title, reason: suggestion.reason, alternatives: [folder('Transcripts and grades')], sure: suggestion.sure, model: 'preview', at: stamp(0, '08:30') },
     })
   }
-  waiting('Kevin', 'scan_20261125.pdf', 412_000, { folder: 'Test scores', title: 'Practice test score report, Oct 2026', reason: 'The page is a score report with section scores and a test date.', sure: true })
+  waiting('Kevin', 'scan_20261125.jpg', 1_412_000, { folder: 'Test scores', title: 'Practice test score report, Oct 2026', reason: 'The page is a score report with section scores and a test date.', sure: true })
   waiting(undefined, 'IMG_4410.heic', 2_750_000, { folder: 'Identity and visa', title: 'Photo of an ID card', reason: 'It looks like an identity card, but the name is not readable.', sure: false })
   waiting('Emily', 'untitled.docx', 15_300)
 

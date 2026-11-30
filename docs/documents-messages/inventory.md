@@ -109,70 +109,70 @@ These are not on the Messages screen today. They are listed because the new thre
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| D1 | "Upload files" | Page header, filled button |  |  |
-| D2 | "Add from Google Drive", only when Drive is connected and ready | Page header |  |  |
-| D3 | "Reconnect Google in Settings to add from Drive. Files already imported are not affected." (`role="status"`) | Under the header |  |  |
-| D4 | Drop files anywhere on the screen to upload them | Whole screen |  |  |
-| D5 | Filter by student and by folder (an archived folder says so); "Clear filters"; `?student=`, `?folder=` | Two selects |  |  |
-| D6 | "Waiting for you" (count): uploads nobody has filed, each with its filing row; "…on no student's page until someone does."; empty sentences with and without filters | First card |  |  |
-| D7 | "Check these" (count): filed without a person choosing; "Nothing to check." | Second card |  |  |
-| D8 | "New" (count): filed and not opened; "Opening a file takes it off this list."; empty sentences | Third card |  |  |
-| D9 | While a student's upload is being sorted, the screen looks again every 4 seconds | Whole screen |  |  |
+| D1 | "Upload files" | Page header, filled button | “New” in the rail, then “Upload files” | ✓ |
+| D2 | "Add from Google Drive", only when Drive is connected and ready | Page header | “New”, then “Add from Google Drive” | ✓ |
+| D3 | "Reconnect Google in Settings to add from Drive. Files already imported are not affected." (`role="status"`) | Under the header | Under the places in the rail, same sentence | Read in the code in Stage 3; seen in Stage 4 with `google=reconnect` |
+| D4 | Drop files anywhere on the screen to upload them | Whole screen | Unchanged: drop anywhere on the browser. Dropped inside a student they are for that student; dropped inside or onto a folder, that folder starts chosen in the filing row | ✓ |
+| D5 | Filter by student and by folder (an archived folder says so); "Clear filters"; `?student=`, `?folder=` | Two selects | The places themselves: `?student=` opens that student, `?student=&folder=` that folder, and `?folder=` alone lists that folder across every student. The two selects are gone; the breadcrumb goes back up, and search finds a student or a folder by name | ✓ |
+| D6 | "Waiting for you" (count): uploads nobody has filed, each with its filing row; "…on no student's page until someone does."; empty sentences with and without filters | First card | “To file” in the rail (with its count), the card “Waiting for you”, same sentence and the same filing rows | ✓ |
+| D7 | "Check these" (count): filed without a person choosing; "Nothing to check." | Second card | “To file”, the card “Check these”. Each file has “It is in the right place” and “Move to” on it | ✓ |
+| D8 | "New" (count): filed and not opened; "Opening a file takes it off this list."; empty sentences | Third card | “Recent” in the rail: filed files, newest first, with “New” on one nobody has opened. Its count in the rail is the number that are new | ✓ |
+| D9 | While a student's upload is being sorted, the screen looks again every 4 seconds | Whole screen | Unchanged, in the browser | ✓ with `sorting=1` |
 
 ## Documents: a student's tab
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| T1 | "Drop files anywhere on this tab, or use the button." and the drop itself, for this student | Top of the tab |  |  |
-| T2 | "Add a link": name, link, folder, Cancel, Add; "A link is recorded as it is; nothing is copied from it…" | Button and form |  |  |
-| T3 | "Link a Drive folder" (Drive ready) | Button |  |  |
-| T4 | "Add from Google Drive" (Drive ready) | Button |  |  |
-| T5 | "Upload files", for this student | Button |  |  |
-| T6 | "Reconnect Google in Settings to add from Drive and to sync linked folders…" | Under the buttons |  |  |
-| T7 | "n documents requested and not received": each task, who owes it, how late or when due, "Remind <name>" opening the reminder composer | Card |  |  |
-| T8 | "n uploaded files are waiting to be filed for <name>…" with a link to "Waiting for you" | Banner |  |  |
-| T9 | "Check these" for this student, with the folder shown | Card |  |  |
-| T10 | "Just added by <name>": the student's uploads still being sorted ("Sorting…") | Card |  |  |
-| T11 | Empty: "No documents for <name> yet…" with "Upload files" | Card |  |  |
-| T12 | One card per folder that holds something, in the firm's order, with its count | Cards |  |  |
-| T13 | "Archived folder: it takes no new files." | Folder card |  |  |
-| T14 | "Only the firm's owner can open files in this folder." | Folder card |  |  |
-| T15 | "Essay drafts live in the Essays tab. A link a student attaches to a task is listed here too." | Foot of the tab |  |  |
-| T16 | A document whose folder cannot be found is not shown at all when the firm has no folders (the blank tab) | Bug |  |  |
+| T1 | "Drop files anywhere on this tab, or use the button." and the drop itself, for this student | Top of the tab | A line in the rail: “Drop files anywhere here to upload them.” The drop is unchanged | ✓ |
+| T2 | "Add a link": name, link, folder, Cancel, Add; "A link is recorded as it is; nothing is copied from it…" | Button and form | “New”, then “Add a link”: the same fields and sentence, in a window. On the firm-wide screen it also asks which student | ✓ |
+| T3 | "Link a Drive folder" (Drive ready) | Button | “New”, then “Link a Drive folder” (inside a student) | ✓ |
+| T4 | "Add from Google Drive" (Drive ready) | Button | “New”, then “Add from Google Drive” | ✓ |
+| T5 | "Upload files", for this student | Button | “New”, then “Upload files” | ✓ |
+| T6 | "Reconnect Google in Settings to add from Drive and to sync linked folders…" | Under the buttons | Under the places in the rail, with “and to sync linked folders” on a student's tab | Read in the code in Stage 3; seen in Stage 4 |
+| T7 | "n documents requested and not received": each task, who owes it, how late or when due, "Remind <name>" opening the reminder composer | Card | Unchanged, above the browser | ✓ |
+| T8 | "n uploaded files are waiting to be filed for <name>…" with a link to "Waiting for you" | Banner | In place of the banner: a “To file” card at the top of the student's place, holding the waiting files themselves with the student locked | ✓ |
+| T9 | "Check these" for this student, with the folder shown | Card | The same “To file” card inside the student, and “To file” in the rail narrowed to this student | ✓ |
+| T10 | "Just added by <name>": the student's uploads still being sorted ("Sorting…") | Card | A card “Just added by <name>” inside the student, same “Sorting…” | ✓ with `sorting=1` |
+| T11 | Empty: "No documents for <name> yet…" with "Upload files" | Card | The empty state of the student's place, same sentence. Uploading is “New” | Read in the code: the sample's students all have documents |
+| T12 | One card per folder that holds something, in the firm's order, with its count | Cards | The student's place: each folder that holds something is a row (or a card in grid view) with its count, in the firm's order. “Show empty folders” lists the rest | ✓ |
+| T13 | "Archived folder: it takes no new files." | Folder card | On the folder's row, and at the top of the folder when it is open | Read in the code: the sample has no archived folder |
+| T14 | "Only the firm's owner can open files in this folder." | Folder card | On the folder's row with a lock, and at the top of the folder when it is open | ✓ |
+| T15 | "Essay drafts live in the Essays tab. A link a student attaches to a task is listed here too." | Foot of the tab | Unchanged, below the browser | ✓ |
+| T16 | A document whose folder cannot be found is not shown at all when the firm has no folders (the blank tab) | Bug | Fixed in Stage 1: such a document shows under the catch-all, or in one plain list when there are no folders. In the browser those are the files listed under the folders | ✓ offline (`test:screens`); the preview always has folders |
 
 ## A file's row (both screens, and the Inbox)
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| F1 | Kind: PDF, Photo, Word, Excel, Link, Note | Row |  |  |
-| F2 | The title. A stored file opens (a preview for a PDF or an image, a download for anything else); a link opens in a new tab; a name-only row is plain text | Row |  |  |
-| F3 | "New" (never opened), "Check this", "No longer in Drive" | Pills |  |  |
-| F4 | The student (a link to their Documents tab) and the folder, where the list is across students or folders | Row |  |  |
-| F5 | Who added it and when: "You", "A colleague", the student's first name, "Parent", or "Added through the student link" | Row |  |  |
-| F6 | "Sorted automatically", with the AI's reason on hover | Row |  |  |
-| F7 | "name only, no file stored" | Row |  |  |
-| F8 | "From Google Drive", a link that opens the file there | Row |  |  |
-| F9 | "It is in the right place" on a file to check | Row |  |  |
-| F10 | "Change…": move to a folder, with "The AI's other suggestions" first, then all open folders, owner-only ones marked | Select on the row |  |  |
-| F11 | Moving into an owner-only folder as someone else: "Filed under X. Only the firm's owner can open files in that folder, so it has left your lists." A link cannot be put there by anyone but the owner, and says so | Toast |  |  |
-| F12 | Rename in place (Save, Cancel, Escape) | Row |  |  |
-| F13 | Delete: "Delete file" confirmation for a stored file, "Remove from the list" for a link or a name | Row |  |  |
-| F14 | What went wrong (`role="alert"`) | Row |  |  |
-| F15 | Preview: the PDF or image, "Opening…", an error, the original filename, "Download" | Window |  |  |
-| F16 | Opening a file marks it opened, which removes "New" | Behaviour |  |  |
+| F1 | Kind: PDF, Photo, Word, Excel, Link, Note | Row | An icon for the kind on each row and card; the kind in words in the grid card and in Details | ✓ |
+| F2 | The title. A stored file opens (a preview for a PDF or an image, a download for anything else); a link opens in a new tab; a name-only row is plain text | Row | Double-click or Enter opens a file; so do “Open” in its More menu and “Open” in the toolbar when one file is selected. A link still opens in a new tab. A name-only row opens to its details | ✓ |
+| F3 | "New" (never opened), "Check this", "No longer in Drive" | Pills | Tags beside the title, same words | ✓ New and Check this; “No longer in Drive” read in the code |
+| F4 | The student (a link to their Documents tab) and the folder, where the list is across students or folders | Row | Columns Student and Folder in flat places (Recent, From Google Drive, search, To file); folded into the line under the name when the list is narrow. The student's name is still the link | ✓ |
+| F5 | Who added it and when: "You", "A colleague", the student's first name, "Parent", or "Added through the student link" | Row | Column “Added by” (“Student link” for a file from the link), folded under the name when narrow; in full in Details | ✓ |
+| F6 | "Sorted automatically", with the AI's reason on hover | Row | Details panel: “Sorted automatically”, with the AI's reason written out | ✓ |
+| F7 | "name only, no file stored" | Row | Under the title: “Name only, no file stored”, or “A link: nothing is stored” | ✓ |
+| F8 | "From Google Drive", a link that opens the file there | Row | Details panel (“From Google Drive”, “Open it in Drive”), and “Open in Drive” in the More menu | ✓ |
+| F9 | "It is in the right place" on a file to check | Row | On the file wherever it is listed, beside “Move to” | ✓ |
+| F10 | "Change…": move to a folder, with "The AI's other suggestions" first, then all open folders, owner-only ones marked | Select on the row | “Move to”: in the More menu, in the toolbar for several files, and by dragging onto a folder. The window lists “The AI's other suggestions” first, then all open folders, owner-only ones marked | ✓ |
+| F11 | Moving into an owner-only folder as someone else: "Filed under X. Only the firm's owner can open files in that folder, so it has left your lists." A link cannot be put there by anyone but the owner, and says so | Toast | Same sentences, as the toast after a move (ops.ts keeps the row's own rule) | Read in the code: the preview's owner sees every folder |
+| F12 | Rename in place (Save, Cancel, Escape) | Row | “Rename” in the More menu, in a small window | ✓ |
+| F13 | Delete: "Delete file" confirmation for a stored file, "Remove from the list" for a link or a name | Row | “Delete” in the More menu and the toolbar, same two confirmations. Several at once: one confirmation naming the count | ✓ |
+| F14 | What went wrong (`role="alert"`) | Row | A line above the list (`role="alert"`), naming each file that failed | Read in the code: nothing fails in the preview |
+| F15 | Preview: the PDF or image, "Opening…", an error, the original filename, "Download" | Window | The preview window: larger, with Previous, Next and “3 of 12”, the details beside it, and Download. A file that cannot be shown says so and offers Download | ✓ |
+| F16 | Opening a file marks it opened, which removes "New" | Behaviour | Unchanged | ✓ |
 
 ## Filing a waiting upload (the filing row)
 
 | Id | What a counselor can see or do | Where it was | Where it lives now | Seen |
 | --- | --- | --- | --- | --- |
-| R1 | Kind, original filename, size, "From Google Drive" | Row |  |  |
-| R2 | "Suggested: put this under <student>, <folder>, as '<title>'", the AI's reason, "The AI was not sure about this one.", "Choose a student below first: the AI never picks one." | Row |  |  |
-| R3 | "Yes, put it there" | Row |  |  |
-| R4 | "The AI is reading it. You do not have to wait…", or "No suggestion for this file…", or "'Sort files automatically' is off…" | Row |  |  |
-| R5 | Student (type a name; locked when the student is known), Folder (owner-only marked), Title, "Save", "Delete" with its confirmation | Row |  |  |
-| R6 | "This student already has the same file: '<title>'. Save to keep both, or Delete to skip this one." | Row |  |  |
-| R7 | "Filed under <student>, <folder>." or the owner-only sentence | Toast |  |  |
-| R8 | What went wrong (`role="alert"`) | Row |  |  |
+| R1 | Kind, original filename, size, "From Google Drive" | Row | Unchanged (the filing row is the same component), with an “Open” link added | ✓ |
+| R2 | "Suggested: put this under <student>, <folder>, as '<title>'", the AI's reason, "The AI was not sure about this one.", "Choose a student below first: the AI never picks one." | Row | Unchanged | ✓ |
+| R3 | "Yes, put it there" | Row | Unchanged | ✓ |
+| R4 | "The AI is reading it. You do not have to wait…", or "No suggestion for this file…", or "'Sort files automatically' is off…" | Row | Unchanged | ✓ “No suggestion for this file”; the other two sentences read in the code |
+| R5 | Student (type a name; locked when the student is known), Folder (owner-only marked), Title, "Save", "Delete" with its confirmation | Row | Unchanged. The folder a file was dropped into starts chosen | ✓ |
+| R6 | "This student already has the same file: '<title>'. Save to keep both, or Delete to skip this one." | Row | Unchanged | Read in the code |
+| R7 | "Filed under <student>, <folder>." or the owner-only sentence | Toast | Unchanged | ✓ |
+| R8 | What went wrong (`role="alert"`) | Row | Unchanged | Read in the code |
 
 ## The upload window
 
@@ -201,9 +201,9 @@ These are not on the Messages screen today. They are listed because the new thre
 | G7 | "Imported 2 of 3…", "Imported 3 of 3.", "Keep this window open until every file is copied.", "Nothing in Drive was changed.", "Choose more", "Done" | Window |  |  |
 | G8 | An imported file is then filed on the Documents screen, under "Waiting for you" (or straight to a student's "Check these" when sorting is automatic) | Another screen |  |  |
 | G9 | "Link a Drive folder": its explanation, "Choose a folder", the Picker for one folder; the folder appears at once and its first sync starts | Window |  |  |
-| G10 | "Linked Drive folders" (count): "Every file in a linked folder is imported for <name> and kept in sync. Nothing in Drive is changed." | Card on the student's tab |  |  |
-| G11 | Per folder: name, "Reconnect Google to sync", "Sync stopped", the status sentence (reading, "Imported 12 of 87…", last synced, not synced yet, the two reconnect sentences, the last error), "linked by a colleague" | Card |  |  |
-| G12 | Per folder: "Open in Drive", "Sync now" / "Syncing…", "Unlink" with its confirmation and toast, a progress bar | Card |  |  |
-| G13 | Per folder: "n files were not imported" with the list (names for the person who linked it and the owner, reasons only for others), "n files are no longer in Drive. The stored copies are kept.", "n deleted here are not imported again." with "Import them again" | Card |  |  |
-| G14 | "Link another Drive folder" | Card |  |  |
-| G15 | A sync starts when the tab opens with a folder last synced over 15 minutes ago, and carries on one that was cut off | Behaviour |  |  |
+| G10 | "Linked Drive folders" (count): "Every file in a linked folder is imported for <name> and kept in sync. Nothing in Drive is changed." | Card on the student's tab | Unchanged, as a card at the top of the student's place | ✓ with the preview's stand-in folder |
+| G11 | Per folder: name, "Reconnect Google to sync", "Sync stopped", the status sentence (reading, "Imported 12 of 87…", last synced, not synced yet, the two reconnect sentences, the last error), "linked by a colleague" | Card | Unchanged | ✓ name and “Last synced”; the other states read in the code |
+| G12 | Per folder: "Open in Drive", "Sync now" / "Syncing…", "Unlink" with its confirmation and toast, a progress bar | Card | Unchanged | ✓ shown; Sync now pressed in Stage 4 |
+| G13 | Per folder: "n files were not imported" with the list (names for the person who linked it and the owner, reasons only for others), "n files are no longer in Drive. The stored copies are kept.", "n deleted here are not imported again." with "Import them again" | Card | Unchanged | ✓ shown |
+| G14 | "Link another Drive folder" | Card | Unchanged; it opens the same picker as “New”, “Link a Drive folder” | ✓ shown |
+| G15 | A sync starts when the tab opens with a folder last synced over 15 minutes ago, and carries on one that was cut off | Behaviour | Unchanged | Read in the code |
