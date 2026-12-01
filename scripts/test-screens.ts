@@ -13,6 +13,8 @@ import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRo
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
 import { quickFind } from '../src/lib/quickFind.js'
+import { firstDir, inView, isStudentSort, lastMeetingText, sortStudents, studentViews } from '../src/lib/studentViews.js'
+import type { StudentSummary } from '../src/lib/derive.js'
 import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, searchInbox, tabCounts, tabOfApproval } from '../src/lib/inbox.js'
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
@@ -313,6 +315,51 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const live = inboxContents(seed)
   const lateRow = live.approvals.find((i) => lateBy(i) !== undefined)
   check('…and the sample’s late reminders carry it on the row', !lateRow || approvalRow(seed, lateRow).daysLate === lateBy(lateRow))
+}
+
+// ── Students: views and sorting ─────────────────────────────────────────────
+{
+  const row = (name: string, extra: { status?: StudentSummary['status']; year?: number; owner?: 'student' | 'parent' | 'counselor'; due?: string; done?: number; total?: number; deadline?: string; met?: string; review?: number } = {}): StudentSummary =>
+    ({
+      student: { id: name, firstName: name, lastName: 'Sample', gradYear: extra.year ?? 2027 },
+      status: extra.status ?? 'on_track',
+      reasons: [],
+      progress: { done: extra.done ?? 0, total: extra.total ?? 0, late: 0 },
+      open: 0,
+      nextDeadline: extra.deadline ? { id: 'd', studentId: name, date: extra.deadline, label: 'Deadline', kind: 'task', late: false } : undefined,
+      waitingOn: extra.owner ? { task: { id: `t-${name}`, dueDate: extra.due ?? '2026-12-10' }, owner: extra.owner, label: 'Someone', daysLate: 0 } : undefined,
+      lastMeeting: extra.met ? { date: extra.met } : undefined,
+      pendingApprovalCount: extra.review ?? 0,
+    }) as unknown as StudentSummary
+  const rows = [
+    row('Cara', { status: 'behind', owner: 'parent', due: '2026-11-20', done: 1, total: 4, deadline: '2026-12-20', met: '2026-10-01', review: 2 }),
+    row('Abel', { status: 'on_track', owner: 'student', due: '2026-12-05', done: 3, total: 4, deadline: '2026-12-03', met: '2026-11-28', year: 2028 }),
+    row('Bea', { status: 'slipping', owner: 'counselor', due: '2026-11-28', done: 2, total: 4, review: 5 }),
+    row('Dov', { status: 'new', year: 2028 }),
+  ]
+  const views = studentViews(rows)
+  const count = (key: string) => views.find((v) => v.key === key)?.count
+  check('the views are the fixed five, then one for each class year, with counts', views.map((v) => v.key).join() === 'all,attention,parent,student,me,class-2027,class-2028' && count('all') === 4 && count('attention') === 2 && count('parent') === 1 && count('student') === 1 && count('me') === 1 && count('class-2027') === 2 && count('class-2028') === 2, views.map((v) => `${v.key}:${v.count}`).join())
+  check('a view holds exactly the students it counts', views.every((v) => rows.filter((s) => inView(s, v.key)).length === v.count) && inView(rows[0], 'parent') && !inView(rows[3], 'student'))
+  check('a view’s label reads as a tab', views.find((v) => v.key === 'class-2028')?.label === 'Class of 2028' && views[1].label === 'Behind or slipping')
+
+  const names = (key?: Parameters<typeof sortStudents>[1], dir?: 'asc' | 'desc') => sortStudents(rows, key, dir).map((s) => s.student.firstName).join()
+  check('with no sort the order given is kept: most urgent first', names() === 'Cara,Abel,Bea,Dov' && sortStudents(rows) !== rows)
+  check('by student, A to Z and back', names('student') === 'Abel,Bea,Cara,Dov' && names('student', 'desc') === 'Dov,Cara,Bea,Abel')
+  check('by status: behind, slipping, just onboarded, on track', names('status') === 'Cara,Bea,Dov,Abel')
+  check('by progress: the least done first, and a student with no tasks last either way', names('progress') === 'Cara,Bea,Abel,Dov' && names('progress', 'desc') === 'Abel,Bea,Cara,Dov')
+  check('by next deadline: the soonest first, none last', names('deadline') === 'Abel,Cara,Bea,Dov' && names('deadline', 'desc') === 'Cara,Abel,Bea,Dov')
+  check('by waiting on: the most overdue first, nothing open last', names('waiting') === 'Cara,Bea,Abel,Dov')
+  check('by last meeting: the longest ago first, never met last', names('meeting') === 'Cara,Abel,Bea,Dov' && names('meeting', 'desc') === 'Abel,Cara,Bea,Dov')
+  check('by to review: the most first when first pressed', firstDir('review') === 'desc' && names('review') === 'Bea,Cara,Abel,Dov' && names('review', 'asc') === 'Abel,Dov,Cara,Bea' && firstDir('student') === 'asc')
+  check('only a known column is a sort', isStudentSort('waiting') && !isStudentSort('name') && !isStudentSort(null))
+
+  const today = '2026-12-01'
+  check('the last meeting in words, in the alert colour past 30 days', lastMeetingText('2026-11-19', today).text === '12 days ago' && !lastMeetingText('2026-11-19', today).alert && !lastMeetingText('2026-11-01', today).alert && lastMeetingText('2026-10-31', today).alert && lastMeetingText('2026-11-30', today).text === 'Yesterday' && lastMeetingText(today, today).text === 'Today' && lastMeetingText(undefined, today).text === 'No meeting yet' && !lastMeetingText(undefined, today).alert)
+
+  const all = summarizeAll(buildSeed())
+  check('on the sample caseload every student is in All and in exactly one class year', studentViews(all)[0].count === all.length && studentViews(all).filter((v) => v.key.startsWith('class-')).reduce((n, v) => n + v.count, 0) === all.length)
+  check('…and sorting drops nobody', isStudentSort('deadline') && sortStudents(all, 'deadline').length === all.length && sortStudents(all, 'meeting', 'desc').length === all.length)
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

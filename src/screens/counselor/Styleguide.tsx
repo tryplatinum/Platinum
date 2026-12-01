@@ -106,6 +106,13 @@ const TABS: TabItem<'one' | 'two' | 'three'>[] = [
   { key: 'three', label: 'Documents' },
 ]
 
+const VIEW_TABS: TabItem<'all' | 'send' | 'files' | 'lists'>[] = [
+  { key: 'all', label: 'All', count: 12 },
+  { key: 'send', label: 'To send', count: 9 },
+  { key: 'files', label: 'Files', count: 3 },
+  { key: 'lists', label: 'College lists', count: 0 },
+]
+
 /** `plain` is for a block that shows cards, so that no card sits inside a card. */
 // Invented, and fixed: the styleguide shows the pieces, not the caseload.
 const SAMPLE_CASELOAD: CaseloadShare[] = [
@@ -517,6 +524,14 @@ export default function Styleguide() {
       <Block title="Tabs, segmented control, filter chips">
         <Tabs tabs={TABS} param="sg" label="Styleguide tabs" />
         <p className="text-[13px] text-muted">Selected: {TABS.find((t) => t.key === tab)?.label}. Arrow keys move between tabs.</p>
+        <Tabs tabs={VIEW_TABS} param="sgv" label="Tabs that sort one list" counts="always" />
+        <p className="text-[13px] text-muted">Tabs that sort one list (the Inbox, Students) always show a count. A tab with nothing in it is muted, not hidden.</p>
+        <div role="group" aria-label="Selected drafts" className="flex max-w-md flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-accent-line bg-accent-soft py-1 pl-4 pr-1">
+          <span className="nums mr-auto text-sm font-semibold text-heading">3 selected</span>
+          <Button>Approve 3</Button>
+          <Button variant="quiet">Clear</Button>
+        </div>
+        <p className="text-[13px] text-muted">The bar shown while rows are ticked: how many, the one thing to do to them, and Clear. The action always opens a confirmation window.</p>
         <Row>
           <SegmentedControl
             label="Language shown"

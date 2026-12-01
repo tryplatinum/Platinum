@@ -1,5 +1,32 @@
 # Build log
 
+## Today, Inbox and Students (branch `today-inbox-students`, from `main` at `e6397b2`)
+
+Three screens rebuilt, front end only. Nothing under `api/`, `server/`, `shared/` or `supabase/` changed, no dependency was added, and approval is as it was: a message's full text is shown before it can be approved, and everything still goes through the Inbox and the outbox.
+
+- **Today** (`src/screens/counselor/Today.tsx`, `src/components/today/`). A greeting and the day in one sentence, quick find (`/` focuses it; Today only), the season line, four tiles, follow-ups, today's schedule as a timeline, the caseload ring, and what the assistant has ready. The calculations are pure functions in `src/lib/today.ts`; quick find's search is `src/lib/quickFind.ts`.
+  - The one background element is `Guilloche.tsx`: a diploma seal's engraved line work, behind the Today header only. Its colour is the new `engrave` token (one value for each theme).
+  - The ring and the season line are hand-written SVG and CSS. The ring's radius is chosen so its circle is 100 round (Chrome ignores `pathLength` on a `<circle>`).
+  - "Open Assistant" opens the layout's panel through `openAssistant()` in `AgentPanel.tsx` (a window event the panel listens for).
+  - Tomorrow's meetings are no longer rows on Today: the schedule is today's, with one line under it saying how many are tomorrow.
+- **Inbox** (`src/screens/counselor/Approvals.tsx`, `src/lib/inbox.ts`). Tabs with counts in `?tab=`, a search, a sort in `?sort=` (anything but "By student" is one flat list), tick boxes with a bar that runs the existing `ApproveAll` over the ticked rows, and "N days late" on a row whose task is overdue. The kind select is gone; an old `?kind=` link still filters and shows as a chip. The list, the reading pane, `?item=`, the keys and the phone behaviour are unchanged.
+  - `ApproveAll` has a `ticked` prop: one item is enough, the button says how many, and when none of the ticked can be approved together it says why instead of showing nothing.
+- **Students** (`src/screens/counselor/Students.tsx`, `src/components/StudentTable.tsx`, `src/lib/studentViews.ts`). Views as tabs with counts in `?view=`, headings that sort in `?sort=` and `?dir=`, one-line rows, and two new columns (Last meeting, To review). Under 720px of room it is the cards with a sort select; Last meeting and To review show in the table from 60rem of room.
+- **Shared.** `Tabs` has `counts="always"` (a tab with nothing in it is muted, not hidden); `StatTile` takes a `chip`; `GoogleEventRow` takes `noTime`. New pieces are on `/app/styleguide`.
+- **Preview.** `preview.html?day=busy` adds four meetings today (two not logged, one with a brief, one without) so the timeline has something on it.
+
+**Checks:** `typecheck`, `lint`, `test:notes` pass. `scripts/test-screens.ts` has 123 checks (60 new: Today, quick find, the Inbox's tabs, search and sort, the Students views and sorting). Screenshots are in `docs/today-inbox-students/`.
+
+**Never run in this branch:** the live database, a real model, Gmail, the phone gateway, a real Google Calendar (the preview has the calendar off, so Google events on the timeline were tested only as a pure function). Everything was seen only in `preview.html`. The click-through scripts were run from outside the repo and are not committed.
+
+**Choices worth knowing before changing these screens:**
+- The Follow-ups tile counts open *tasks* that wait on a student or a parent; the Follow-ups card has one row for each *student* (their oldest open task), so the two numbers differ on purpose. Both link to Students sorted by "Waiting on", since no single view holds them.
+- A caseload row for "On track" or "Just onboarded" has no Students view of its own: it links to Students sorted by status.
+- The assistant card's "drafts" are pending assistant proposals only, not the drafts a meeting produces.
+- June and July are placed at the start of the next application year on the season line.
+
+**Still true from before:** run `npm install` once (PGlite is in `package.json` and was never installed on this machine); migration `20261211000001_agent_proposal_kinds` is still to be pushed.
+
 ## Public /privacy and /terms (branch `claude/project-thread-grm927`, from `main` at `d6f1c79`)
 
 Google will not move the OAuth app to production without a homepage, a privacy policy and (for the consent screen) terms.

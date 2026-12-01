@@ -60,8 +60,8 @@ export function FollowUpRow({ row, open, onToggle }: { row: FollowUp; open: bool
   return (
     <li className="relative border-t border-line first:border-t-0">
       <span aria-hidden className={cx('absolute inset-y-0 left-0 w-[3px]', EDGE[row.lateness])} />
-      <div className="flex items-center gap-3 py-2.5 pl-4 pr-4 sm:pl-5 sm:pr-5">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-2 py-2.5 pl-4 pr-4 sm:flex-row sm:items-center sm:gap-3 sm:pl-5 sm:pr-5">
+        <div className="min-w-0 sm:flex-1">
           <p className="line-clamp-2 text-sm sm:line-clamp-1" title={task.title}>
             <Link to={`/app/students/${student.id}`} className="tap-link font-semibold text-heading hover:text-accent hover:underline">
               {fullName(student)}
@@ -74,11 +74,11 @@ export function FollowUpRow({ row, open, onToggle }: { row: FollowUp; open: bool
           </p>
         </div>
         {row.owner === 'counselor' ? (
-          <LinkButton to={`/app/students/${student.id}`} className="shrink-0" aria-label={`Open ${fullName(student)}`}>
+          <LinkButton to={`/app/students/${student.id}`} className="shrink-0 self-start sm:self-auto" aria-label={`Open ${fullName(student)}`}>
             Open
           </LinkButton>
         ) : (
-          <Button className="shrink-0" aria-expanded={open} aria-label={`${row.owner === 'parent' ? 'Remind parent' : 'Remind student'}: ${fullName(student)}, ${task.title}`} onClick={onToggle}>
+          <Button className="shrink-0 self-start sm:self-auto" aria-expanded={open} aria-label={`${row.owner === 'parent' ? 'Remind parent' : 'Remind student'}: ${fullName(student)}, ${task.title}`} onClick={onToggle}>
             {row.owner === 'parent' ? 'Remind parent' : 'Remind student'}
           </Button>
         )}
