@@ -10,6 +10,7 @@
 //   signup=confirm                                  sign-up answers "confirm your address first"
 //   signin=none|invited|expired|on|off|young        one student's sign-in, on the student page
 //   lastowner=1                                     the firm page with a single owner
+//   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
 // Files and Google Drive (preview.files.ts):
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
 //   picker=fail                                     Google's Picker fails to load
@@ -32,7 +33,7 @@ import { previewBackend } from './preview.backend'
 import { installPreviewFiles, previewFiles } from './preview.files'
 import { addPreviewSample } from './preview.sample'
 import { supabase } from './src/lib/supabase'
-import { useStore } from './src/store/store'
+import { emptyAppData, useStore } from './src/store/store'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
 
@@ -224,7 +225,7 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
 } else if (who === 'student' || who === 'off') {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
 } else {
-  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: seed })
+  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed })
 }
 ;(window as never as { seed: unknown }).seed = seed
 

@@ -8,10 +8,10 @@
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
 import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, whenShort, whoLine } from '../src/lib/conversations.js'
-import { allPendingApprovals, weeklyTextRows } from '../src/lib/derive.js'
+import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
-import type { AppData, DocumentType, OutboxMessage, StudentDocument } from '../src/types.js'
+import type { AppData, DocumentType, MessageDraft, OutboxMessage, StudentDocument } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -162,6 +162,21 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
   check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
   check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0 } })?.label === 'Scheduled')
+}
+
+// ── A message the counselor typed ("Write a message"), which has no template ──
+{
+  const seed = buildSeed()
+  const student = seed.students[0]
+  const parent = student.parents[0]
+  const typed: MessageDraft = { id: 'typed', studentId: student.id, batchId: 'b', toKind: 'parent', parentId: parent.id, toName: parent.name, channel: parent.channel, language: parent.language, kind: 'parent_report', body: 'Hello.', status: 'draft', createdAt: new Date().toISOString() }
+  const data: AppData = { ...seed, messageDrafts: [typed] }
+  const item = messageDraftApproval(data, typed)
+  check('a typed message says it was written by the counselor, not that it came from a template', item.sourceLabel === 'Written by you' && !/template/.test(item.sourceLine ?? ''), item.sourceLine)
+  check('…sits in the Inbox under its student, not under a template’s name', approvalGroups([item])[0]?.groupName === undefined)
+  check('…waits in that parent’s conversation as a draft', (conversations(data).find((c) => c.id === `parent:${student.id}:${parent.id}`)?.counts.drafts ?? 0) === (conversations(seed).find((c) => c.id === `parent:${student.id}:${parent.id}`)?.counts.drafts ?? 0) + 1)
+  const made = messageDraftApproval(data, { ...typed, templateId: 'gone' })
+  check('a draft from a template still names a template', /template/.test(made.sourceLabel) && Boolean(made.groupName))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

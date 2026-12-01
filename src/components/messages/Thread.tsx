@@ -6,7 +6,8 @@
 // A draft to approve is the Inbox's own approval card, drawn here from the same
 // item: deciding it in either place removes it from both. A scheduled reminder
 // is queued by "Send now" exactly as the daily send would queue it. A weekly
-// text is the weekly text row. There is no box for typing a message.
+// text is the weekly text row. There is no box for typing a message here:
+// "Write a message" on the Messages page makes a draft, which then waits in this thread.
 
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'

@@ -161,7 +161,7 @@ export default function EssaysTab({ student }: { student: Student }) {
                 </Button>
               </Empty>
             </Card>
-          ) : collegeGroups.length + summerGroups.length === 0 ? (
+          ) : counts.all === 0 ? null : collegeGroups.length + summerGroups.length === 0 ? (
             <Card>
               <Empty title="No essays match this filter.">
                 <Button onClick={() => setFilter('all')}>Show all</Button>
