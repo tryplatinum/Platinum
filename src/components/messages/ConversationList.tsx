@@ -164,7 +164,18 @@ export function ConversationList({
 
 function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; filter: ConversationFilter; narrowed: boolean; onClearAll: () => void }) {
   const data = useData()
-  if (total === 0) return <Empty title="Nothing has been sent yet. Messages appear here when you approve a report, share a recap or send a reminder." />
+  if (total === 0) {
+    // A new firm: say what to do first, not only what is missing.
+    return data.students.some((s) => !s.archived) ? (
+      <Empty title="Nothing has been sent yet. Press “Write a message” to write one yourself. Reports, recaps and reminders you approve appear here too." />
+    ) : (
+      <Empty title="No messages yet. Messages are to a student or a parent, so add a student first.">
+        <Link to="/app/students" className="tap-link font-semibold text-accent underline">
+          Go to Students
+        </Link>
+      </Empty>
+    )
+  }
   const title =
     filter === 'scheduled'
       ? 'No reminders are due. They appear here when a task is close to its due date or late, according to your rules.'

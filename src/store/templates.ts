@@ -182,7 +182,7 @@ export function templateActions({ get, change, batch, log: logged }: Tools): Tem
           kind: draft.kind,
           body: draft.body,
           trigger: 'approved',
-          note: template ? `From the “${template.name}” template` : 'From a template',
+          note: template ? `From the “${template.name}” template` : draft.templateId ? 'From a template' : 'Written by you',
         })
         change((now) => ({ ...now, messageDrafts: now.messageDrafts.map((d) => (d.id === id ? { ...d, status: 'approved' as const, approval: { by: now.firm.counselorName, byId: me(), at: nowTimestamp() } } : d)) }))
       })

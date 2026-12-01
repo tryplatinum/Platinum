@@ -457,14 +457,16 @@ export function proposalApproval(p: AgentProposal): ApprovalItem {
 export function messageDraftApproval(data: AppData, d: MessageDraft): ApprovalItem {
   const template = data.templates?.find((t) => t.id === d.templateId)
   const name = template?.name ?? 'a template'
+  // No template: the counselor typed it ("Write a message" on Messages).
+  const from = d.templateId ? `From the “${name}” template` : 'Written by you'
   const language = d.language === 'en' ? undefined : ({ 'zh-Hans': 'Simplified Chinese', 'zh-Hant': 'Traditional Chinese' } as const)[d.language]
   return {
     key: `draft:${d.id}`,
     kind: 'template_message',
     studentId: d.studentId,
     sourceKey: `template:${d.batchId}`,
-    sourceLabel: `From the “${name}” template`,
-    sourceLine: `${d.subject ? `Subject: ${d.subject} · ` : ''}From the “${name}” template`,
+    sourceLabel: from,
+    sourceLine: `${d.subject ? `Subject: ${d.subject} · ` : ''}${from}`,
     preview: d.body,
     isSend: true,
     toName: d.toName,
@@ -474,7 +476,7 @@ export function messageDraftApproval(data: AppData, d: MessageDraft): ApprovalIt
     messageDraftId: d.id,
     problem: draftProblems(d.body, d.toKind === 'student')[0],
     caution: d.untranslated && language ? `This template has no ${language} version, so this is the English text. Translate it, or check that English is right for ${d.toName}, before you approve.` : undefined,
-    groupName: `“${name}” template`,
+    groupName: d.templateId ? `“${name}” template` : undefined,
   }
 }
 

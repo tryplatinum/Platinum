@@ -1,5 +1,18 @@
 # Build log
 
+## A blank firm, walked from sign-up (branch `claude/project-thread-grm927`, from `main` at `67efc22`)
+
+The founders want to stop using the sample caseload and go through a counselor's first day on an empty account.
+
+- **How a new account starts (read from the code).** Empty. Sign-up makes the firm and its default folders (`create_firm`, `seed_document_types`); nothing else is written. The sample is loaded only by "Load the sample caseload" on Today or Students. An owner who already loaded it clears it with Settings, "Demo data", "Start empty" (types DELETE; folders and settings stay). No new clear option was needed.
+- **`preview.html?empty=1`**: the preview with a firm that has folders and nothing else, so the first-run path can be driven with no database.
+- **Walked in the preview from empty** (headless Chrome, 1440 wide): every counselor screen with no students; add a student; add a parent; add a task; each student tab; log a meeting with notes; review; Inbox approve; the 10-second hold; Messages; schedule a meeting; weekly text draft; reminder; new template; student link window; Documents "New" menu; Activity. No console errors other than the preview's own 503s for the AI and the assistant.
+- **Dead end found and fixed: no way to type a message.** With no message template (a new firm has none) a counselor could not write to a student or a parent at all. Messages now has **"Write a message"** (`src/components/messages/WriteMessage.tsx`): student, recipient (the student or one parent), text. It makes a `MessageDraft` with no `templateId` through the existing `addMessageDrafts`, so it waits in the Inbox and in the conversation and goes out only through `approveMessageDraft`, `sendMessage`, the hold, the dispatcher and the allowlist. No schema change (`message_drafts.template_id` was already nullable). Such a draft reads "Written by you" (`messageDraftApproval` in `src/lib/derive.ts`, and the outbox note in `src/store/templates.ts`) and is grouped under its student. There is no subject box: the outbox has no subject column and an email's subject comes from its kind (`shared/emailSubject.ts`), which is also true of a message template's subject today.
+- **Two empty states.** Messages with no students says to add a student first and links to Students (it used to say only that nothing had been sent). Adding the first essay no longer shows "No essays match this filter" under the form.
+- **Checks:** `typecheck`, `lint`, `test:notes` pass. Four new checks in `scripts/test-screens.ts` (63 in all).
+- **Not verified:** nothing here was run against the live database, a real sign-up, Gmail, the phone gateway or a model. The deployed site is not reachable from the session that wrote this.
+- **Seen and left alone:** a typed message to a parent is queued as kind `parent_report` and to a student as `weekly_text` (the same as a template message; there is still no outbox kind of its own). A rule-based reminder greets a parent by the whole name on file ("Hello Ngozi Okafor"). After "Add student" the app opens the Profile tab, while parents, tasks and colleges are on Overview.
+
 ## Documents as a drive, Messages as a messenger (branch `documents-messages-ui`, from `main` at `51b5324`)
 
 Two rebuilds of existing screens, front-end only. Nothing under `supabase/`, `server/`, `api/`, `shared/outbox.ts` or `shared/dispatch.ts` changed, and `src/store/store.ts`, `src/types.ts` and `src/data/repo.ts` were not touched. The sending path is the same: `sendMessage`, `queue_message`, the 10-second hold, the dispatcher, the allowlist. The Inbox is unchanged.

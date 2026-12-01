@@ -22,8 +22,9 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { UNDO_SECONDS } from '../../../shared/outbox'
 import { ConversationList } from '../../components/messages/ConversationList'
 import { Thread } from '../../components/messages/Thread'
+import { WriteMessage } from '../../components/messages/WriteMessage'
 import { Reveal, useReveal, useRoomFor } from '../../components/motion'
-import { Card, Empty, PageHeader, usePageTitle } from '../../components/ui'
+import { Button, Card, Empty, PageHeader, usePageTitle } from '../../components/ui'
 import { conversationOfMessage, conversations, filterCounts, matchesSearch, onlyKind, passesFilter, type ConversationFilter } from '../../lib/conversations'
 import { findStudent, fullName } from '../../lib/derive'
 import { REMINDER_MODE_LABEL, reminderQueue } from '../../lib/reminders'
@@ -48,6 +49,8 @@ export default function Messages() {
   const two = useRoomFor(frame, TWO_PANES)
   const heading = useRef<HTMLHeadingElement>(null)
   const [query, setQuery] = useState('')
+  const [writing, setWriting] = useState(false)
+  const canWrite = data.students.some((s) => !s.archived)
 
   const studentId = params.get('student') ?? ''
   const kind = params.get('kind') ?? ''
@@ -142,6 +145,11 @@ export default function Messages() {
             How sending works
           </button>
         }
+        actions={
+          <Button variant="primary" disabled={!canWrite} title={canWrite ? undefined : 'Add a student first.'} onClick={() => setWriting(true)}>
+            Write a message
+          </Button>
+        }
       />
       <Reveal open={how.open} id={how.id} className="-mt-3">
         <p className="rounded-card border border-accent-line bg-accent-soft px-4 py-3 text-sm text-ink-soft">
@@ -172,6 +180,7 @@ export default function Messages() {
           <Card className="flex flex-col">{list}</Card>
         )}
       </div>
+      {writing && <WriteMessage studentId={student?.id} onClose={() => setWriting(false)} onMade={(c) => change({ c, message: undefined, tab: undefined, kind: undefined })} />}
     </>
   )
 }
