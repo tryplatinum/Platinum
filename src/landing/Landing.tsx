@@ -1073,6 +1073,9 @@ export default function Landing() {
 
         <footer className="lp-footer">
           <p>Platinum is a working title for a product in development. The students, parents and messages shown on this page are invented examples.</p>
+          <p>
+            <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>
+          </p>
         </footer>
         <Trace from={from} hot={from ? hot : undefined} />
       </div>

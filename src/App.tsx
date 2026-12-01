@@ -26,6 +26,7 @@ import Settings from './screens/counselor/Settings'
 import Templates from './screens/counselor/Templates'
 import SignIn, { FirmSetup, ResetPassword, SignUp, Start } from './screens/counselor/SignIn'
 import Join from './screens/Join'
+import { Privacy, Terms } from './screens/Legal'
 import { StudentAccount, StudentAccountLayout } from './screens/student/Me'
 import StudentPage from './screens/counselor/StudentPage'
 import Students from './screens/counselor/Students'
@@ -82,6 +83,9 @@ export default function App() {
       <Route path="/start" element={<Start />} />
       <Route path="/join" element={<Join />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      {/* Public, with no sign-in. Google needs both addresses before the app can be published. */}
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
 
       <Route path="/phone-setup" element={<PhoneSetup />} />
 
