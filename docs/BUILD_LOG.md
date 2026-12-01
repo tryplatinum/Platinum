@@ -1,5 +1,9 @@
 # Build log
 
+## Google site verification file (branch `claude/project-thread-lebemi`, from `main` at `853db67`)
+
+`public/googlea3e212f4457003eb.html` is Google Search Console's HTML-file proof that we own the deployed site, needed for Google OAuth brand verification. It must stay byte-for-byte as Google issued it (53 bytes, no trailing newline), and it must stay in the repo after verifying, because Google re-checks it. Vercel serves files in the build output before it applies the rewrite to `index.html` in `vercel.json`, so no routing change was needed. `npm ci` fails on `main` because `package-lock.json` is out of step with `package.json` (the `@typescript/native` platform packages); this branch does not touch that.
+
 ## Today, Inbox and Students (branch `today-inbox-students`, from `main` at `e6397b2`)
 
 Three screens rebuilt, front end only. Nothing under `api/`, `server/`, `shared/` or `supabase/` changed, no dependency was added, and approval is as it was: a message's full text is shown before it can be approved, and everything still goes through the Inbox and the outbox.
