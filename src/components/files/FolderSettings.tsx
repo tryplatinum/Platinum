@@ -11,7 +11,8 @@ import { Button, Card, CardHeader, CheckRow, Pill, cx, inputBase } from '../ui'
 
 const WHO: Record<FolderSensitivity, string> = { standard: 'Everyone in the firm', restricted: 'Owner only', firm_only: 'Owner only (firm paperwork)' }
 
-function FolderForm({ folder, onDone }: { folder?: DocumentType; onDone: () => void }) {
+/** Adds a folder, or changes one. Also the body of "New folder" in the file browser. */
+export function FolderForm({ folder, onDone }: { folder?: DocumentType; onDone: () => void }) {
   const data = useData()
   const { addFolder, updateFolder } = useStore.getState()
   const [name, setName] = useState(folder?.name ?? '')
