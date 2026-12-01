@@ -20,6 +20,11 @@ export function InboxLine({ row, student, className, outcome }: { row: InboxRow;
           <Pill className="shrink-0">{row.pill}</Pill>
         )}
         {who && <span className="truncate text-[13px] text-muted">{who}</span>}
+        {row.daysLate !== undefined && (
+          <span className="nums shrink-0 text-[13px] font-semibold text-bad">
+            {row.daysLate} {row.daysLate === 1 ? 'day' : 'days'} late
+          </span>
+        )}
       </span>
       <span lang={row.item?.language} className="truncate text-sm text-ink">
         {row.line}

@@ -7,8 +7,13 @@
 // place of it where there is not. Nothing is approved from the short row: the
 // text of a message is always shown in full before it can be approved.
 // `?item=` in the address holds the row that is open.
+//
+// On top of that, the list is sorted and narrowed the way a mail inbox is: tabs
+// with counts (`?tab=`), a search, a sort (`?sort=`), and tick boxes to approve
+// several at once through the same confirmation window as "Approve all". The
+// logic is in lib/inbox.ts. Ticking a row never opens or approves it.
 
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApprovalCard, ApproveAll } from '../../components/ApprovalCard'
@@ -17,11 +22,11 @@ import { FilingRow } from '../../components/files/FilingRow'
 import { InboxLine } from '../../components/InboxLine'
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { MotionList, Reveal, focusPage, useLeaving, useRoomFor } from '../../components/motion'
-import { Button, Card, Empty, LinkButton, PageHeader, cx, inputBase, usePageTitle } from '../../components/ui'
+import { Button, Card, Empty, LinkButton, PageHeader, Tabs, cx, inputBase, usePageTitle, useTab } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName, type ApprovalItem } from '../../lib/derive'
 import { isStoredFile } from '../../lib/files'
-import { inboxContents, inboxGroups, inboxSize, rowAfter, type InboxGroup, type InboxRow } from '../../lib/inbox'
+import { INBOX_SORTS, INBOX_TABS, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, rowAfter, searchInbox, tabCounts, type InboxGroup, type InboxRow, type InboxSort } from '../../lib/inbox'
 import { useData, useStore } from '../../store/store'
 
 const FILES = 'files'
@@ -78,21 +83,61 @@ export default function Inbox() {
     else next.delete(key)
     setParams(next, { replace: true })
   }
-  const clearFilters = () => setParams(asked ? { item: asked } : {}, { replace: true })
+  const [query, setQuery] = useState('')
+  const askedSort = params.get('sort')
+  const sort: InboxSort = INBOX_SORTS.find((s) => s.value === askedSort)?.value ?? 'student'
+  // Search, student, kind and tab go. The sort is how the list is read, not what is in it, and stays.
+  const clearFilters = () => {
+    setQuery('')
+    setParams({ ...(asked ? { item: asked } : {}), ...(sort !== 'student' ? { sort } : {}) }, { replace: true })
+  }
 
   const all = inboxContents(data, studentId)
-  const shown = {
-    approvals: all.approvals.filter((i) => !kind || slug(APPROVAL_TYPE_LABEL[i.kind]) === kind),
-    toFile: !kind || kind === FILES ? all.toFile : [],
-    toCheck: !kind || kind === FILES ? all.toCheck : [],
-    listDrafts: !kind || kind === LISTS ? all.listDrafts : [],
-  }
+  // The student, an old link's kind, and the search narrow what there is. The tabs sort that into piles, and count it.
+  const narrowed = searchInbox(
+    data,
+    {
+      approvals: all.approvals.filter((i) => !kind || slug(APPROVAL_TYPE_LABEL[i.kind]) === kind),
+      toFile: !kind || kind === FILES ? all.toFile : [],
+      toCheck: !kind || kind === FILES ? all.toCheck : [],
+      listDrafts: !kind || kind === LISTS ? all.listDrafts : [],
+    },
+    query,
+  )
+  const counts = tabCounts(narrowed)
+  const tabs = INBOX_TABS.map((t) => ({ ...t, count: counts[t.key] }))
+  const tab = useTab(tabs)
+  const shown = inTab(narrowed, tab)
   const count = inboxSize(shown)
-  const filtered = Boolean(studentId || kind)
+  const filtered = Boolean(studentId || kind || query.trim() || tab !== 'all')
   const students = activeStudents(data)
-  const groups = inboxGroups(data, shown)
-  const rows = groups.flatMap((g) => g.rows)
+  // By student: the groups. Any other sort: one flat list, each row naming its student.
+  const flat = sort !== 'student'
+  const groups = flat ? [] : inboxGroups(data, shown)
+  const rows = flat ? inboxFlat(data, shown, sort) : groups.flatMap((g) => g.rows)
   const keys = rows.map((r) => r.key)
+
+  // ── Ticked rows ── Only approvals can be ticked, and only the ticked rows still in the list count.
+  const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set())
+  const tick = (key: string) =>
+    setTicks((was) => {
+      const next = new Set(was)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  const tickedItems = rows.flatMap((r) => (r.item && ticks.has(r.key) ? [r.item] : []))
+
+  // "/" puts the cursor in the search.
+  const search = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('dialog[open]')) return
+      e.preventDefault()
+      search.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // While a file is being sorted, ask the server how it is going, so it appears here by itself.
   const refreshFiles = useStore((s) => s.refreshFiles)
@@ -110,7 +155,7 @@ export default function Inbox() {
     setClosed(new Set(closedGroups))
   }
   /** The rows the arrow keys move through: a closed group is passed over. */
-  const reachable = groups.filter((g) => !closed.has(g.id)).flatMap((g) => g.rows.map((r) => r.key))
+  const reachable = flat ? keys : groups.filter((g) => !closed.has(g.id)).flatMap((g) => g.rows.map((r) => r.key))
 
   const frame = useRef<HTMLDivElement>(null)
   const two = useRoomFor(frame, TWO_PANES)
@@ -217,31 +262,61 @@ export default function Inbox() {
     return () => window.removeEventListener('keydown', onKey)
   }) // Subscribed again on every render: the handler reads what is on screen now.
 
+  const kindLabel = KINDS.find((k) => k.value === kind)?.label
   const filters = (
-    <div className="flex flex-wrap items-center gap-2">
-      <select aria-label="Filter by student" className={`${inputBase} min-w-0 flex-1`} value={student?.id ?? ''} onChange={(e) => setFilter('student', e.target.value)}>
-        <option value="">All students</option>
-        {/* An archived student can still be named in the address. */}
-        {student?.archived && <option value={student.id}>{fullName(student)}</option>}
-        {students.map((s) => (
-          <option key={s.id} value={s.id}>
-            {fullName(s)}
-          </option>
-        ))}
-      </select>
-      <select aria-label="Filter by kind" className={`${inputBase} min-w-0 flex-1`} value={kind ?? ''} onChange={(e) => setFilter('kind', e.target.value)}>
-        <option value="">All kinds</option>
-        {KINDS.map((k) => (
-          <option key={k.value} value={k.value}>
-            {k.label}
-          </option>
-        ))}
-      </select>
-      {filtered && count > 0 && (
-        <Button variant="quiet" onClick={clearFilters}>
-          Clear filters
-        </Button>
+    <div className="flex flex-col gap-2">
+      <div className="relative">
+        <Search size={18} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+        <input ref={search} type="search" aria-label="Search the Inbox" aria-keyshortcuts="/" placeholder="Search by student, recipient, kind or text" className={cx(inputBase, 'w-full pl-10')} value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Filter by student" className={`${inputBase} min-w-0 flex-1`} value={student?.id ?? ''} onChange={(e) => setFilter('student', e.target.value)}>
+          <option value="">All students</option>
+          {/* An archived student can still be named in the address. */}
+          {student?.archived && <option value={student.id}>{fullName(student)}</option>}
+          {students.map((s) => (
+            <option key={s.id} value={s.id}>
+              {fullName(s)}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Sort" className={`${inputBase} min-w-0 flex-1`} value={sort} onChange={(e) => setFilter('sort', e.target.value === 'student' ? '' : e.target.value)}>
+          {INBOX_SORTS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {(kindLabel || (filtered && count > 0)) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {/* A kind comes only from a link made before the tabs: it can be seen and taken off, not chosen. */}
+          {kindLabel && (
+            <button type="button" onClick={() => setFilter('kind', '')} aria-label={`Remove the filter: ${kindLabel}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-accent bg-accent-soft-2 px-3 text-[13px] font-semibold text-accent-hover">
+              {kindLabel}
+              <X size={16} strokeWidth={1.75} aria-hidden />
+            </button>
+          )}
+          {filtered && count > 0 && (
+            <Button variant="quiet" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
       )}
+    </div>
+  )
+
+  /** Shown while any row is ticked: how many, the same "Approve all" over just those, and a way out. */
+  const tickBar = tickedItems.length > 0 && (
+    <div role="group" aria-label="Selected drafts" className="motion-fade flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-accent-line bg-accent-soft py-1 pl-4 pr-1">
+      <span role="status" className="nums mr-auto text-sm font-semibold text-heading">
+        {tickedItems.length} selected
+      </span>
+      <ApproveAll items={tickedItems} ticked title={tickedItems.length === 1 ? 'Approve the selected draft?' : `Approve the ${tickedItems.length} selected drafts?`} />
+      <Button variant="quiet" onClick={() => setTicks(new Set())}>
+        Clear
+      </Button>
     </div>
   )
 
@@ -251,10 +326,17 @@ export default function Inbox() {
     </Empty>
   )
 
-  const list = (
+  const select = { ids: ticks, toggle: tick }
+  const list = flat ? (
+    <MotionList as="div" stagger label="To review" itemClassName="border-b border-line last:border-b-0">
+      {rows.map((row) => (
+        <RowButton key={row.key} row={row} selected={row.key === selected?.key} onOpen={open} select={select} spaced />
+      ))}
+    </MotionList>
+  ) : (
     <MotionList as="div" stagger label="To review" itemClassName="border-b border-line last:border-b-0">
       {groups.map((g) => (
-        <Group key={g.id} group={g} open={!closed.has(g.id)} onToggle={() => toggle(g.id)} selected={selected?.key} onOpen={open} />
+        <Group key={g.id} group={g} open={!closed.has(g.id)} onToggle={() => toggle(g.id)} selected={selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
   )
@@ -303,14 +385,16 @@ export default function Inbox() {
     <div ref={frame} className={cx('flex min-w-0 flex-col gap-4', two && 'h-[calc(100dvh-57px-3rem)] min-h-[26rem] lg:h-[calc(100dvh-4rem)]')}>
       <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} sub={count === 0 ? 'Nothing to review.' : `${count} to review`} />
       <OnTheirWay />
+      <Tabs tabs={tabs} label="What to review" counts="always" />
 
       {two ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,380px)_minmax(0,1fr)] gap-4">
           <div className="flex min-h-0 flex-col gap-3">
             {filters}
+            {tickBar}
             <Card className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{count === 0 ? <p className="px-4 py-6 text-center text-sm text-muted">Nothing in the list.</p> : list}</Card>
             <p className="text-xs text-muted">
-              <span className="font-semibold">Keys</span> · <Kbd>↑</Kbd> <Kbd>↓</Kbd> or <Kbd>J</Kbd> <Kbd>K</Kbd> move · <Kbd>E</Kbd> edit · <Kbd>⌘</Kbd> or <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> approve
+              <span className="font-semibold">Keys</span> · <Kbd>/</Kbd> search · <Kbd>↑</Kbd> <Kbd>↓</Kbd> or <Kbd>J</Kbd> <Kbd>K</Kbd> move · <Kbd>E</Kbd> edit · <Kbd>⌘</Kbd> or <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> approve
             </p>
           </div>
           <Card className="min-h-0 overflow-y-auto overscroll-contain">
@@ -322,7 +406,10 @@ export default function Inbox() {
       ) : (
         <>
           {/* Stays in view, under the bar at the top. */}
-          <div className="sticky top-[57px] z-10 -mx-4 -my-2 bg-canvas px-4 py-2 sm:-mx-6 sm:px-6 lg:top-0 lg:mx-0 lg:px-0">{filters}</div>
+          <div className="sticky top-[57px] z-10 -mx-4 -my-2 flex flex-col gap-2 bg-canvas px-4 py-2 sm:-mx-6 sm:px-6 lg:top-0 lg:mx-0 lg:px-0">
+            {filters}
+            {tickBar}
+          </div>
           {count === 0 ? <Card className="motion-page">{nothing}</Card> : <Card>{list}</Card>}
         </>
       )}
@@ -357,7 +444,7 @@ function Kbd({ children }: { children: ReactNode }) {
 }
 
 /** One group: its name opens and closes it, and what can be done to all of it stays beside the name. */
-function Group({ group, open, onToggle, selected, onOpen }: { group: InboxGroup; open: boolean; onToggle: () => void; selected?: string; onOpen: (key: string) => void }) {
+function Group({ group, open, onToggle, selected, onOpen, select }: { group: InboxGroup; open: boolean; onToggle: () => void; selected?: string; onOpen: (key: string) => void; select: Ticks }) {
   const bodyId = useId()
   const items = group.rows.flatMap((r) => (r.item ? [r.item] : []))
   const name = group.source ? `${group.name}, ${group.source}` : group.name
@@ -380,7 +467,7 @@ function Group({ group, open, onToggle, selected, onOpen }: { group: InboxGroup;
       <Reveal open={open} id={bodyId}>
         <MotionList label={name} itemClassName="border-t border-line">
           {group.rows.map((row) => (
-            <RowButton key={row.key} row={row} selected={row.key === selected} onOpen={onOpen} />
+            <RowButton key={row.key} row={row} selected={row.key === selected} onOpen={onOpen} select={select} />
           ))}
         </MotionList>
       </Reveal>
@@ -402,21 +489,30 @@ function GroupAction({ group, items }: { group: InboxGroup; items: ApprovalItem[
   )
 }
 
-function RowButton({ row, selected: chosen, onOpen }: { row: InboxRow; selected: boolean; onOpen: (key: string) => void }) {
+/** Which rows are ticked, and how to tick one. */
+interface Ticks {
+  ids: ReadonlySet<string>
+  toggle: (key: string) => void
+}
+
+function RowButton({ row, selected: chosen, onOpen, select, spaced }: { row: InboxRow; selected: boolean; onOpen: (key: string) => void; select: Ticks; /** In a flat list, a row with no tick box keeps the box's width, so the rows line up. */ spaced?: boolean }) {
   // A row on its way out is no longer the open one: the mark is on the next row at once, and does not travel.
   const leaving = useLeaving()
   const selected = chosen && !leaving
   return (
-    <button
-      type="button"
-      data-inbox-row={row.key}
-      aria-current={selected ? 'true' : undefined}
-      aria-label={row.label}
-      onClick={() => onOpen(row.key)}
-      className={cx('flex min-h-11 w-full items-center border-l-2 py-2.5 pl-3.5 pr-4 text-left transition-none', selected ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2')}
-    >
-      <InboxLine row={row} className="flex-1" outcome={leaving ? decided.get(row.key) : undefined} />
-    </button>
+    <div className={cx('flex items-stretch border-l-2 transition-none', selected ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2')}>
+      {/* Only an approval can be ticked. Ticking is not opening: the box is beside the row's button, not inside it. */}
+      {row.item ? (
+        <label className="flex w-10 shrink-0 cursor-pointer items-center justify-end">
+          <input type="checkbox" className="h-5 w-5" disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} />
+        </label>
+      ) : (
+        spaced && <span className="w-10 shrink-0" />
+      )}
+      <button type="button" data-inbox-row={row.key} aria-current={selected ? 'true' : undefined} aria-label={row.label} onClick={() => onOpen(row.key)} className="flex min-h-11 min-w-0 flex-1 items-center py-2.5 pl-3 pr-4 text-left">
+        <InboxLine row={row} className="flex-1" outcome={leaving ? decided.get(row.key) : undefined} />
+      </button>
+    </div>
   )
 }
 

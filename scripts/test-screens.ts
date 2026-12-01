@@ -13,6 +13,8 @@ import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRo
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
 import { quickFind } from '../src/lib/quickFind.js'
+import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, searchInbox, tabCounts, tabOfApproval } from '../src/lib/inbox.js'
+import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
 import { summarizeAll } from '../src/lib/derive.js'
@@ -263,6 +265,54 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     const done = seed.tasks.find((t) => t.status === 'done')
     return !done || !quickFind(seed, done.title).some((g) => g.name === 'Tasks' && g.results.some((r) => r.key === `t:${done.id}`))
   })())
+}
+
+// ── Inbox: tabs, search and sort ────────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const [kevin, emily] = seed.students
+  const item = (key: string, kind: ApprovalItem['kind'], extra: Partial<ApprovalItem> = {}): ApprovalItem => ({ key, kind, studentId: kevin.id, sourceKey: 's', sourceLabel: 'Source', sourceLine: 'Source line', preview: `Text of ${key}`, isSend: false, sortAt: '2026-11-20', ...extra })
+  const sends: ApprovalItem['kind'][] = ['weekly_text', 'weekly_parent', 'reminder', 'parent_update', 'report', 'recap', 'agent_message', 'agent_parent_update', 'template_message']
+  const rest: ApprovalItem['kind'][] = ['notes', 'task', 'profile', 'remember', 'essay', 'agent_task', 'agent_profile_change', 'agent_meeting_times', 'agent_schedule_meeting', 'agent_apply_template', 'agent_task_change', 'agent_add_college']
+  check('“To send” is every kind that queues or hands over a message', sends.every((k) => tabOfApproval({ kind: k, isSend: false }) === 'send'))
+  check('…and anything else marked as a send', tabOfApproval({ kind: 'task', isSend: true }) === 'send')
+  check('“From meetings” is the rest of the approvals', rest.every((k) => tabOfApproval({ kind: k, isSend: false }) === 'meetings'))
+
+  const doc = (id: string, studentId: string, title: string, addedOn: string): StudentDocument => ({ id, studentId, name: `${title}.pdf`, title, kind: 'other', category: 'other', addedOn, addedBy: 'counselor' })
+  const c = {
+    approvals: [
+      item('a', 'reminder', { isSend: true, toName: 'Zhang Wei', sortDue: '2026-11-25', sortAt: '2026-12-01' }),
+      item('b', 'task', { sortAt: '2026-11-28T10:00:00Z' }),
+      item('c', 'report', { isSend: true, studentId: emily.id, toName: 'Chen Chih-hao', preview: 'Hello about the supplement', sortAt: '2026-11-10' }),
+      item('d', 'reminder', { isSend: true, studentId: emily.id, sortDue: '2026-11-20', sortAt: '2026-12-01' }),
+      item('e', 'notes', { sortAt: '2026-11-30T09:00:00Z' }),
+    ],
+    toFile: [doc('f1', kevin.id, 'Scan of transcript', '2026-11-29')],
+    toCheck: [doc('f2', emily.id, 'AP scores', '2026-11-05')],
+    listDrafts: [{ id: 'l1', studentId: kevin.id, status: 'draft', createdAt: '2026-11-15T00:00:00Z' }] as AppData['collegeListDrafts'],
+  }
+  const counts = tabCounts(c)
+  check('the tabs count what they hold, and All is the Inbox count', counts.all === inboxSize(c) && counts.send === 3 && counts.meetings === 2 && counts.files === 2 && counts.lists === 1 && counts.send + counts.meetings + counts.files + counts.lists === counts.all, JSON.stringify(counts))
+  check('each tab holds only its own, and All holds everything', INBOX_TABS.every((t) => inboxSize(inTab(c, t.key)) === counts[t.key]) && inTab(c, 'files').approvals.length === 0 && inTab(c, 'send').toFile.length === 0 && inTab(c, 'all') === c)
+
+  const found = (q: string) => searchInbox(seed, c, q)
+  check('search finds by the student’s name', found(emily.firstName).approvals.map((i) => i.key).join() === 'c,d' && found(emily.firstName).toCheck.length === 1 && found(emily.firstName).toFile.length === 0)
+  check('…by who it goes to', found('zhang wei').approvals.some((i) => i.key === 'a') && found('chih-hao').approvals.map((i) => i.key).join() === 'c')
+  check('…by the kind', found('reminder').approvals.map((i) => i.key).join() === 'a,d' && found('Parent report').approvals.map((i) => i.key).join() === 'c')
+  check('…by the text of the draft, every word in any order', found('supplement hello').approvals.map((i) => i.key).join() === 'c' && inboxSize(found('supplement zzz')) === 0)
+  check('…a file by its title, and nothing typed changes nothing', found('transcript').toFile.length === 1 && found('transcript').approvals.length === 0 && found('  ') === c)
+  check('the counts follow the search', tabCounts(found(emily.firstName)).send === 2 && tabCounts(found(emily.firstName)).files === 1 && tabCounts(found(emily.firstName)).lists === 0)
+
+  const order = (sort: 'urgent' | 'newest' | 'oldest') => inboxFlat(seed, c, sort).map((r) => r.key).join()
+  check('most urgent first: the earliest due date, then what has none, newest first', order('urgent') === 'd,a,e,file:f1,b,list:l1,c,file:f2', order('urgent'))
+  check('newest first, and oldest first is the reverse reading', order('newest').startsWith('a,d,e,file:f1,b') && order('oldest').startsWith('file:f2,c,list:l1'), `${order('newest')} / ${order('oldest')}`)
+  check('a flat row names its student, and nothing is dropped', inboxFlat(seed, c, 'newest').length === inboxSize(c) && inboxFlat(seed, c, 'newest')[0].who.startsWith(`${kevin.firstName} ${kevin.lastName}`))
+  check('by student is still the grouped order, with every row in it', inboxGroups(seed, c).flatMap((g) => g.rows).length === inboxSize(c))
+
+  check('a row says how late its task is, once the due date has passed', lateBy({ sortDue: '2026-11-25' }, '2026-12-01') === 6 && lateBy({ sortDue: '2026-12-01' }, '2026-12-01') === undefined && lateBy({ sortDue: '2026-12-05' }, '2026-12-01') === undefined && lateBy({}, '2026-12-01') === undefined)
+  const live = inboxContents(seed)
+  const lateRow = live.approvals.find((i) => lateBy(i) !== undefined)
+  check('…and the sample’s late reminders carry it on the row', !lateRow || approvalRow(seed, lateRow).daysLate === lateBy(lateRow))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)
