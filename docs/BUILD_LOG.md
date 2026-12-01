@@ -1,5 +1,16 @@
 # Build log
 
+## Public /privacy and /terms (branch `claude/project-thread-grm927`, from `main` at `d6f1c79`)
+
+Google will not move the OAuth app to production without a homepage, a privacy policy and (for the consent screen) terms.
+
+- `src/screens/Legal.tsx`: `/privacy` and `/terms`, outside the sign-in gate, linked from the landing page's footer. **A first draft by the founders, not reviewed by a lawyer.**
+- The privacy page says what the code does with Google data: `drive.file` (picked files copied in, Drive never changed), `gmail.send` (approved email only), `calendar.events.owned` (read for the screen, not stored; only its own events written, no guests), the encrypted refresh token, the AI provider reading the first pages of an imported file when automatic filing is on, no sale, no ads, no model training, the Limited Use sentence, disconnecting and deletion. **Change the page when `server/google/`, `server/transport/gmail.ts` or `server/documentSorting.ts` change what they do.**
+- The contact address is `VITE_CONTACT_EMAIL`, set in Vercel, so no address is in the repository. Until it is set the pages show a line with no address.
+- No founder is named (the repository's rule on real names).
+- `index.html` still has `noindex`. Publishing does not need the pages indexed; Google's verification review may ask for the homepage to be reachable, which it is.
+- Checks: `typecheck`, `lint`, `test:notes` pass. Seen in the preview only.
+
 ## "New folder" inside Documents (branch `claude/project-thread-grm927`, from `main` at `7486c4f`)
 
 William, walking a blank firm: there was no way to make a folder from Documents; "Add a folder" existed only in Settings.
