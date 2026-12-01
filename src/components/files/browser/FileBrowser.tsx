@@ -466,7 +466,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
               to add from Drive{fixed ? ' and to sync linked folders' : ''}. Files already imported are not affected.
             </p>
           )}
-          <p className="hidden text-[13px] text-muted lg:block">Drop files anywhere here to upload them. Folders are the firm’s: change them in Settings.</p>
+          <p className="hidden text-[13px] text-muted lg:block">Drop files anywhere here to upload them. Folders are the firm’s: add one from “New”, change them in Settings.</p>
         </nav>
 
         {/* ── Main pane ── */}

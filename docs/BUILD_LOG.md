@@ -1,5 +1,14 @@
 # Build log
 
+## "New folder" inside Documents (branch `claude/project-thread-grm927`, from `main` at `7486c4f`)
+
+William, walking a blank firm: there was no way to make a folder from Documents; "Add a folder" existed only in Settings.
+
+- The "New" menu of the file browser (`src/components/files/browser/NewMenu.tsx`) has **"New folder"**. It opens the same form Settings uses (`FolderForm`, now exported from `FolderSettings.tsx`) and calls the same `addFolder`. A toast names the folder, because a student's page hides a folder until it holds a file.
+- Folders are still the firm's: one list for every student, no folders inside folders, no folder for one student only. A folder made here appears for all students.
+- Still owner only. `document_types_insert` checks `is_firm_owner`, so for a counselor the entry is shown switched off with the reason. Letting a counselor add folders needs a migration; not done.
+- Checks: `typecheck`, `lint`, `test:notes` pass. Seen in `preview.html?empty=1` only, not against the live database.
+
 ## A blank firm, walked from sign-up (branch `claude/project-thread-grm927`, from `main` at `67efc22`)
 
 The founders want to stop using the sample caseload and go through a counselor's first day on an empty account.
