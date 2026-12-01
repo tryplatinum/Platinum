@@ -1,6 +1,7 @@
-// Offline checks for the pure functions behind the Documents and Messages
-// screens: how documents are grouped, how files are searched and sorted, and
-// how the outbox and everything waiting to go out become conversations.
+// Offline checks for the pure functions behind the screens: how documents are
+// grouped, how files are searched and sorted, how the outbox and everything
+// waiting to go out become conversations, and what Today, the Inbox and
+// Students count, sort and show.
 // No network, no database, no model.
 //
 //   npm run test:screens      (also part of npm run test:notes)
@@ -11,7 +12,11 @@ import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCo
 import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
-import type { AppData, DocumentType, MessageDraft, OutboxMessage, StudentDocument } from '../src/types.js'
+import { quickFind } from '../src/lib/quickFind.js'
+import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
+import { addDays } from '../src/lib/dates.js'
+import { summarizeAll } from '../src/lib/derive.js'
+import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, StudentDocument, Task } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -177,6 +182,87 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('…waits in that parent’s conversation as a draft', (conversations(data).find((c) => c.id === `parent:${student.id}:${parent.id}`)?.counts.drafts ?? 0) === (conversations(seed).find((c) => c.id === `parent:${student.id}:${parent.id}`)?.counts.drafts ?? 0) + 1)
   const made = messageDraftApproval(data, { ...typed, templateId: 'gone' })
   check('a draft from a template still names a template', /template/.test(made.sourceLabel) && Boolean(made.groupName))
+}
+
+// ── Today ───────────────────────────────────────────────────────────────────
+{
+  const at = (h: number) => new Date(2026, 11, 1, h, 0)
+  check('the greeting follows the clock', greeting(at(8)) === 'Good morning' && greeting(at(12)) === 'Good afternoon' && greeting(at(17)) === 'Good afternoon' && greeting(at(18)) === 'Good evening')
+  check('the day in one sentence', daySentence({ meetings: 2, toReview: 5, attention: 3 }) === '2 meetings today, 5 to review, 3 students behind or slipping.', daySentence({ meetings: 2, toReview: 5, attention: 3 }))
+  check('…in the singular', daySentence({ meetings: 1, toReview: 0, attention: 1 }) === '1 meeting today, nothing to review, 1 student behind or slipping.')
+  check('…and it says so plainly when all three are zero', daySentence({ meetings: 0, toReview: 0, attention: 0 }) === 'No meetings today, nothing to review, and no student is behind or slipping.')
+
+  const seed = buildSeed()
+  const today = '2026-12-01'
+  const [a, b, c, d] = seed.students
+  let n = 0
+  const task = (studentId: string, owner: Task['owner'], due: number, extra: Partial<Task> = {}): Task => ({ id: `t${++n}`, studentId, title: `Task ${n}`, category: 'other', owner, dueDate: addDays(today, due), status: 'todo', createdOn: today, source: 'counselor', attachments: [], ...(owner === 'parent' ? { ownerParentId: seed.students.find((s) => s.id === studentId)!.parents[0]?.id } : {}), ...extra } as Task)
+  const tasks = [task(a.id, 'student', -9), task(a.id, 'parent', 4), task(b.id, 'parent', -2), task(c.id, 'counselor', 2), task(d.id, 'student', 20), task(d.id, 'student', -30, { status: 'done' })]
+  const sent = '2026-11-28T10:00:00Z'
+  const data: AppData = { ...seed, tasks, outbox: [{ id: 'o1', taskId: tasks[2].id, sentAt: sent } as OutboxMessage], students: seed.students.map((s, i) => (i === 4 ? { ...s, archived: true } : s)) }
+  const counts = followUpCounts(data, today)
+  check('the Follow-ups tile counts open tasks that wait on a student or a parent, and how many are late', counts.open === 4 && counts.overdue === 2, JSON.stringify(counts))
+  check('lateness is late, within three days, or later', latenessOf({ dueDate: addDays(today, -1) }, today) === 'late' && latenessOf({ dueDate: today }, today) === 'soon' && latenessOf({ dueDate: addDays(today, 3) }, today) === 'soon' && latenessOf({ dueDate: addDays(today, 4) }, today) === 'later')
+
+  // followUps reads each student's summary, which is worked out against the real clock: test its order and its fields on rows built here.
+  const all = summarizeAll(seed)
+  const rows = followUps(seed, all)
+  check('follow-ups have one row for each student who is waiting on someone', rows.length === all.filter((s) => s.waitingOn).length && new Set(rows.map((r) => r.student.id)).size === rows.length)
+  check('…the most overdue first', rows.every((r, i) => i === 0 || rows[i - 1].daysLate >= r.daysLate), rows.map((r) => r.daysLate).join())
+  check('…each with who it waits on and the edge its lateness gives it', rows.every((r) => r.label.length > 0 && r.lateness === latenessOf(r.task) && (r.daysLate > 0) === (r.lateness === 'late')))
+  const reminded = seed.tasks.find((t) => rows.some((r) => r.task.id === t.id))!
+  check('…and when it was last reminded', followUps({ ...seed, outbox: [{ id: 'o', taskId: reminded.id, sentAt: sent } as OutboxMessage] }, all).find((r) => r.task.id === reminded.id)?.remindedAt === sent)
+
+  const meeting = (id: string, studentId: string, date: string, time: string, extra: Partial<Meeting> = {}): Meeting => ({ id, studentId, title: id, date, time, durationMin: 30, status: 'scheduled', ...extra })
+  const meetings = [meeting('later', a.id, today, '16:00'), meeting('morning', b.id, today, '09:00'), meeting('old', c.id, addDays(today, -2), '15:00'), meeting('tomorrow', d.id, addDays(today, 1), '10:00'), meeting('held', d.id, today, '08:00', { status: 'completed', transcript: 'notes' })]
+  const day = meetingsForToday({ ...seed, meetings }, new Date(2026, 11, 1, 12, 0), today)
+  const event = (id: string, date: string, time?: string) => ({ id, title: id, date, time, cancelled: false })
+  const schedule = todaySchedule(day.list, [event('lunch', today, '12:30'), event('holiday', today), event('other-day', addDays(today, 1), '09:00'), { ...event('off', today, '11:00'), cancelled: true }], today)
+  check('the schedule puts meetings held and not logged first, then today in time order with Google events', schedule.entries.map((e) => e.key).join() === 'old,morning,g:holiday,held,g:lunch,later', schedule.entries.map((e) => e.key).join())
+  check('…marks the unlogged ones, and counts tomorrow apart', schedule.entries.filter((e) => e.kind === 'meeting' && e.unlogged).length === 2 && schedule.tomorrow === 1)
+
+  const load = caseload(all)
+  check('the caseload lists every status with its count and share', load.total === all.length && load.parts.map((p) => p.status).join() === 'behind,slipping,on_track,new' && load.parts.reduce((x, p) => x + p.count, 0) === all.length && Math.abs(load.parts.reduce((x, p) => x + p.share, 0) - 1) < 1e-9)
+  const years = classYears(all)
+  check('…and narrows to one class year', years.length > 1 && caseload(all, years[0]).total === all.filter((s) => s.student.gradYear === years[0]).length && years.join() === [...years].sort().join())
+  check('an empty caseload has shares of zero, not a division by nothing', caseload([]).parts.every((p) => p.share === 0 && p.count === 0))
+  check('a share reads as a whole percent, and never as nothing when there is something', shareText(0.333) === '33%' && shareText(0) === '0%' && shareText(0.004) === '<1%')
+
+  const college = (id: string, studentId: string, due: number | undefined, status: CollegeApp['status'] = 'in_progress'): CollegeApp => ({ id, studentId, name: `College ${id}`, plan: 'RD', deadline: due === undefined ? undefined : addDays(today, due), status, fit: 'Target' })
+  const colleges = [college('1', a.id, 14), college('2', b.id, 14), college('3', a.id, 15), college('4', a.id, 61), college('5', a.id, -1), college('6', a.id, 30, 'submitted'), college('7', a.id, undefined), college('8', seed.students[4].id, 20)]
+  const season = seasonLine({ ...data, colleges }, today)
+  check('the season runs from August to May and knows where today is', season.start === '2026-08-01' && season.end === '2027-05-31' && season.today > 0.39 && season.today < 0.42 && season.months.length === 10 && season.months[0].label === 'Aug' && season.months[0].at === 0, String(season.today))
+  check('a tick for each day in the next 60 with an open application due, students named', season.ticks.length === 2 && season.ticks[0].deadlines.length === 2 && season.ticks[1].deadlines[0].college === 'College 3 RD' && season.ticks.every((t) => t.at > season.today), JSON.stringify(season.ticks.map((t) => [t.date, t.deadlines.length])))
+  check('with no deadlines the line has only today', seasonLine({ ...data, colleges: [] }, today).ticks.length === 0)
+  check('June and July belong to the year about to start', seasonLine(data, '2027-06-15').start === '2027-08-01' && seasonLine(data, '2027-06-15').today === 0 && seasonLine(data, '2027-05-31').today === 1)
+  check('ticks too close to tell apart are one stop', tickStops(season.ticks).length === 1 && tickStops([{ date: 'a', at: 0.1, deadlines: [] }, { date: 'b', at: 0.2, deadlines: [] }]).length === 2)
+
+  check('the assistant card counts its own pending drafts and the briefs ready for today', (() => {
+    const brief = { agenda: [], questions: [], source: { kind: 'placeholder' as const, reason: 'test' }, preparedOn: today }
+    const r = assistantReady({ ...seed, meetings: [meeting('x', a.id, today, '10:00', { brief }), meeting('y', a.id, addDays(today, 1), '10:00', { brief }), meeting('z', b.id, today, '11:00')], agentProposals: [{ id: 'p', studentId: a.id, threadId: 't', kind: 'task', payload: {}, rationale: '', sources: [], status: 'pending', createdAt: sent }, { id: 'q', studentId: a.id, threadId: 't', kind: 'task', payload: {}, rationale: '', sources: [], status: 'approved', createdAt: sent }] } as AppData, today)
+    return r.drafts === 1 && r.briefs === 1
+  })())
+
+  // Quick find
+  const kevin = seed.students[0]
+  const found = quickFind(seed, kevin.firstName)
+  check('quick find groups what it finds, students first', found[0]?.name === 'Students' && found[0].results[0].to === `/app/students/${kevin.id}`)
+  check('…finds a parent, a task, a meeting and a file by name', (() => {
+    const parent = kevin.parents[0]
+    const t = seed.tasks.find((x) => x.status !== 'done')!
+    const m = seed.meetings[0]
+    const f = seed.documents[0]
+    const names = (q: string) => quickFind(seed, q).map((g) => g.name)
+    return names(parent.name).includes('Parents') && names(t.title).includes('Tasks') && names(m.title).includes('Meetings') && names(f.title ?? f.name).includes('Files')
+  })())
+  check('…every word must match, in any order, whatever the case', quickFind(seed, `${kevin.lastName.toUpperCase()} ${kevin.firstName.toLowerCase()}`)[0]?.results[0]?.label === `${kevin.firstName} ${kevin.lastName}` && quickFind(seed, `${kevin.firstName} zzzz`).length === 0)
+  check('…an empty box finds nothing, and a group is cut to its limit with the whole count kept', quickFind(seed, '  ').length === 0 && quickFind(seed, 'a', 2).every((g) => g.results.length <= 2 && g.total >= g.results.length) && quickFind(seed, 'a', 2).some((g) => g.total > 2))
+  const archived: AppData = { ...seed, students: seed.students.map((s) => (s.id === kevin.id ? { ...s, archived: true } : s)) }
+  check('…an archived student, and what is theirs, is not found', quickFind(archived, kevin.firstName).every((g) => g.results.every((r) => !r.to.includes(kevin.id))))
+  check('…a done task is not found', (() => {
+    const done = seed.tasks.find((t) => t.status === 'done')
+    return !done || !quickFind(seed, done.title).some((g) => g.name === 'Tasks' && g.results.some((r) => r.key === `t:${done.id}`))
+  })())
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

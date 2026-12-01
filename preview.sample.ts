@@ -55,7 +55,23 @@ interface Extra {
   colleague?: boolean
 }
 
-export function addPreviewSample(seed: AppData, options: { sorting?: boolean } = {}): void {
+export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /** Meetings today, so Today's timeline has something on it. */ busyDay?: boolean } = {}): void {
+  if (options.busyDay) {
+    const today = todayISO()
+    const [a, b, c, d] = seed.students
+    const clock = (hoursFromNow: number) => {
+      const h = Math.min(23, Math.max(0, new Date().getHours() + hoursFromNow))
+      return `${String(h).padStart(2, '0')}:${hoursFromNow < 0 ? '00' : '30'}`
+    }
+    const meeting = (id: string, studentId: string, title: string, date: string, time: string, extra: Partial<AppData['meetings'][number]> = {}): AppData['meetings'][number] => ({ id: stableId(`busy-${id}`), studentId, title, date, time, durationMin: 30, status: 'scheduled', ...extra })
+    seed.meetings.push(
+      // Two days ago and never logged; earlier today and not logged; later today with and without a brief.
+      meeting('1', a.id, 'Essay check-in', day(2), '15:00', { location: 'Zoom' }),
+      meeting('2', b.id, 'College list review', today, clock(-3), { location: 'In person' }),
+      meeting('3', c.id, 'Application review', today, clock(1), { location: 'Zoom', brief: { headline: 'Two supplements are still open.', agenda: [{ topic: 'Supplements', why: 'Two are due next week.' }], questions: ['Which supplement is furthest along?'], source: 'placeholder', preparedOn: today } }),
+      meeting('4', d.id, 'Financial aid forms', today, clock(3)),
+    )
+  }
   // ── Folders ──
   seed.documentTypes = FOLDERS.map(([name, description, sensitivity], i) => ({ id: stableId(`folder-${i + 1}`), name, description, sensitivity, position: i + 1 }))
   const folder = (name: string) => seed.documentTypes.find((f) => f.name === name)!.id

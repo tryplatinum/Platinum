@@ -1,111 +1,136 @@
-// Today: where the day starts. Three numbers, then what is waiting for me, who
-// I am meeting, and who is slipping. Everything here is worked out from data
-// already loaded (lib/today.ts, lib/inbox.ts, lib/derive.ts): opening the page
-// asks nobody for anything. Each control is the one used elsewhere, doing the
-// same job. A draft is the Inbox's short row, and opens in place to the whole
-// card, so it is read in full before it is approved.
+// Today: the overview a counselor opens first. A greeting and the day in one
+// sentence, the application year as a line, four numbers, then the day's
+// schedule, what is waiting to be reviewed, who is waiting on whom, the
+// caseload by status, and what the assistant has ready.
+//
+// Every number is worked out from data already loaded (lib/today.ts,
+// lib/inbox.ts, lib/derive.ts): opening the page asks nobody for anything
+// except the counselor's own calendar, when it is connected. Each control is
+// the one used elsewhere, doing the same job. A draft is the Inbox's short row
+// and opens in place to the whole card, so it is read in full before it is
+// approved; a reminder is drafted by the same composer and waits in the Inbox.
 
 import { ChevronRight } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useId, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { openAssistant } from '../../components/agent/AgentPanel'
 import { ApprovalCard } from '../../components/ApprovalCard'
 import { chooseFiles } from '../../components/files/Tray'
 import { LogMeetingModal, MeetingFormModal, StudentFormModal } from '../../components/forms'
-import { OnTheirWay } from '../../components/OnTheirWay'
-import { StudentCards } from '../../components/StudentTable'
 import { InboxLine } from '../../components/InboxLine'
-import { MotionList, Reveal } from '../../components/motion'
-import { AiErrorNote, Button, Card, CardHeader, Empty, LinkButton, PageHeader, Pill, StatTile, Thinking, useAi, usePageTitle } from '../../components/ui'
-import { CalendarLine, GoogleChangeNote, GoogleEventRow, looseEvents } from '../../components/google/CalendarBits'
-import { useCalendarEvents } from '../../lib/calendarSync'
-import { addDays, formatDateLong, formatRelative, formatTime, todayISO } from '../../lib/dates'
-import { findStudent, fullName, pendingInMeeting, summarizeAll } from '../../lib/derive'
+import { Spark } from '../../components/Logo'
+import { MotionList, Reveal, useIsLaptop } from '../../components/motion'
+import { OnTheirWay } from '../../components/OnTheirWay'
+import { FollowUpsCard } from '../../components/today/FollowUps'
+import { Guilloche } from '../../components/today/Guilloche'
+import { QuickFind } from '../../components/today/QuickFind'
+import { ScheduleCard } from '../../components/today/Schedule'
+import { SeasonLine } from '../../components/today/SeasonLine'
+import { STATUS_DOT, StatusRing } from '../../components/today/StatusRing'
+import { Button, Card, CardHeader, Empty, STATUS_LABEL, StatTile, cx, inputBase, usePageTitle } from '../../components/ui'
+import { formatDateLong, todayISO } from '../../lib/dates'
+import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
-import { meetingsForToday, slippingStudents, waitingSpread, type TodayMeeting } from '../../lib/today'
-import { prepareBrief } from '../../services/workflows'
+import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, meetingsForToday, seasonLine, shareText, slippingStudents, waitingSpread } from '../../lib/today'
 import { useData, useStore } from '../../store/store'
 import type { ID } from '../../types'
 
 /** Enough to clear a few before the first meeting, and no more than a screen. */
 const SHOWN = 3
-/** Who to chase first. Everyone else is on Students. */
-const SLIPPING_SHOWN = 5
 
 type Open = { kind: 'log'; studentId?: ID; meetingId?: ID } | { kind: 'schedule'; studentId?: ID } | { kind: 'student' }
 
 export default function Today() {
   const data = useData()
   const [open, setOpen] = useState<Open>()
-  const all = summarizeAll(data)
+  const laptop = useIsLaptop()
+  const all = useMemo(() => summarizeAll(data), [data])
   const inbox = inboxContents(data)
   const waiting = inboxSize(inbox)
   const slipping = slippingStudents(all)
   const meetings = meetingsForToday(data)
+  const season = useMemo(() => seasonLine(data), [data])
+  const chase = useMemo(() => followUps(data, all), [data, all])
+  const owed = followUpCounts(data)
   usePageTitle('Today')
 
   const close = () => setOpen(undefined)
   const none = all.length === 0
   const today = meetings.list.filter((m) => m.when === 'today').length
+  const name = data.firm.counselorFirstName.trim()
+
+  const schedule = <ScheduleCard meetings={meetings} onLog={(studentId, meetingId) => setOpen({ kind: 'log', studentId, meetingId })} onSchedule={() => setOpen({ kind: 'schedule' })} />
+  const review = <WaitingCard waiting={waiting} inbox={inbox} />
+  const follow = <FollowUpsCard rows={chase} />
+  const load = <CaseloadCard all={all} />
+  const assistant = <AssistantCard />
 
   return (
     <>
-      <PageHeader
-        above={formatDateLong(todayISO())}
-        title="Today"
-        actions={
-          <>
-            <Button variant="primary" disabled={none} onClick={() => setOpen({ kind: 'log' })}>
-              Log a meeting
-            </Button>
-            <Button disabled={none} onClick={() => setOpen({ kind: 'schedule' })}>
-              Schedule a meeting
-            </Button>
-            <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
-            <Button onClick={() => chooseFiles()}>Upload files</Button>
-          </>
-        }
-      />
+      <header className="relative">
+        {/* The engraving bleeds to the top and the right edge of the page, and is cut off there. */}
+        <div aria-hidden className="pointer-events-none absolute -right-4 -top-6 bottom-[-4.5rem] left-0 overflow-hidden sm:-right-6 lg:-right-10 lg:-top-8">
+          <Guilloche className="engraving-fade absolute -right-40 -top-44 h-[30rem] w-[30rem] lg:-right-24 lg:-top-48 lg:h-[40rem] lg:w-[40rem]" />
+        </div>
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <p className="mb-1 text-[13px] text-muted">{formatDateLong(todayISO())}</p>
+            {/* Focus lands here when the page changes, so a screen reader says where it is. */}
+            <h1 tabIndex={-1} className="text-[28px] font-semibold leading-tight tracking-tight focus:outline-none">
+              {greeting()}
+              {name && `, ${name}`}
+            </h1>
+            <p className="mt-1 text-sm text-ink-soft">{none ? 'No students yet. Add the first one to start the day here.' : daySentence({ meetings: today, toReview: waiting, attention: slipping.length })}</p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-2 lg:w-[30rem] lg:items-end">
+            {!none && <QuickFind className="w-full" />}
+            <div className="flex w-full flex-wrap gap-2 lg:justify-end">
+              <Button variant="primary" disabled={none} onClick={() => setOpen({ kind: 'log' })}>
+                Log a meeting
+              </Button>
+              <Button disabled={none} onClick={() => setOpen({ kind: 'schedule' })}>
+                Schedule
+              </Button>
+              <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
+              <Button onClick={() => chooseFiles()}>Upload files</Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <SeasonLine season={season} className="relative" />
 
       {none ? (
         <NewFirm onAdd={() => setOpen({ kind: 'student' })} />
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
             <StatTile to="/app/meetings" value={today} label={today === 1 ? 'Meeting today' : 'Meetings today'} />
             <StatTile to="/app" value={waiting} label="To review" />
-            <StatTile to="/app/students" value={slipping.length} label="Needs attention" tone={slipping.some((s) => s.status === 'behind') ? 'bad' : slipping.length > 0 ? 'warn' : undefined} />
+            <StatTile to="/app/students?sort=waiting" value={owed.open} label="Follow-ups" chip={owed.overdue > 0 ? { text: `${owed.overdue} overdue`, tone: 'bad' } : undefined} />
+            <StatTile to="/app/students?view=attention" value={slipping.length} label="Needs attention" tone={slipping.some((s) => s.status === 'behind') ? 'bad' : slipping.length > 0 ? 'warn' : undefined} />
           </div>
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-            <WaitingCard waiting={waiting} inbox={inbox} />
-            <div className="flex min-w-0 flex-col gap-6">
-              <MeetingsCard meetings={meetings} onOpen={setOpen} />
-              <GoogleToday />
-              <Card>
-                <CardHeader
-                  size="section"
-                  className="px-4 py-2 sm:px-5"
-                  title="Needs attention"
-                  count={slipping.length}
-                  action={
-                    <Link to="/app/students" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">
-                      All students
-                    </Link>
-                  }
-                />
-                <div className="border-t border-line">
-                  {slipping.length === 0 ? <Empty title="Nobody needs attention: no student is behind or slipping." /> : <StudentCards rows={slipping.slice(0, SLIPPING_SHOWN)} brief />}
-                  {slipping.length > SLIPPING_SHOWN && (
-                    <p className="border-t border-line px-4 py-1 text-sm text-muted sm:px-5">
-                      {slipping.length - SLIPPING_SHOWN} more.{' '}
-                      <Link to="/app/students" className="tap-link font-semibold text-accent hover:underline">
-                        All students
-                      </Link>
-                    </p>
-                  )}
-                </div>
-              </Card>
+          {laptop ? (
+            <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] items-start gap-6">
+              <div className="flex min-w-0 flex-col gap-6">
+                {follow}
+                {review}
+              </div>
+              <div className="flex min-w-0 flex-col gap-6">
+                {schedule}
+                {load}
+                {assistant}
+              </div>
             </div>
-          </div>
+          ) : (
+            <>
+              {schedule}
+              {review}
+              {follow}
+              {load}
+              {assistant}
+            </>
+          )}
         </>
       )}
 
@@ -120,7 +145,7 @@ function NewFirm({ onAdd }: { onAdd: () => void }) {
   const loadSample = useStore((s) => s.loadSample)
   return (
     <Card>
-      <Empty title="No students yet. Add your first student to start, or load the invented sample caseload to look around.">
+      <Empty title="No students yet. Add your first student to start, or load the invented sample caseload to look around. Meetings, drafts to review, follow-ups and the caseload appear here once there is a student.">
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="primary" onClick={onAdd}>
             Add student
@@ -132,173 +157,7 @@ function NewFirm({ onAdd }: { onAdd: () => void }) {
   )
 }
 
-// ── Meetings ────────────────────────────────────────────────────────────────
-
-function MeetingsCard({ meetings, onOpen }: { meetings: ReturnType<typeof meetingsForToday>; onOpen: (open: Open) => void }) {
-  const { list, next } = meetings
-  const heading = (m: TodayMeeting, i: number) => (i === 0 || list[i - 1].when !== m.when ? { earlier: 'Not logged yet', today: 'Today', tomorrow: 'Tomorrow' }[m.when] : undefined)
-  const calendar = (
-    <Link to="/app/meetings?view=calendar" className="inline-flex min-h-11 shrink-0 items-center text-sm font-semibold text-accent hover:underline">
-      Calendar
-    </Link>
-  )
-  // Nothing today or tomorrow is one line, not a card with a heading over a sentence.
-  if (list.length === 0)
-    return (
-      <Card className="flex items-center justify-between gap-3 px-4 py-1 sm:px-5">
-        <h2 className="sr-only">Meetings</h2>
-        <p className="py-2 text-sm text-ink-soft">
-          No meetings today or tomorrow.{' '}
-          {next ? (
-            <>
-              Next:{' '}
-              <Link to={`/app/meetings?student=${next.student.id}`} className="tap-link font-semibold text-accent hover:underline">
-                {fullName(next.student)}
-              </Link>
-              , {formatDateLong(next.meeting.date)} at {formatTime(next.meeting.time)} ({formatRelative(next.meeting.date)}).
-            </>
-          ) : (
-            'Nothing is scheduled.'
-          )}
-        </p>
-        {calendar}
-      </Card>
-    )
-  return (
-    <Card>
-      <CardHeader size="section" className="px-4 py-2 sm:px-5" title="Meetings" action={calendar} />
-      <MotionList itemClassName="border-t border-line">
-        {list.map((m, i) => (
-          <MeetingRow key={m.meeting.id} item={m} heading={heading(m, i)} onOpen={onOpen} />
-        ))}
-      </MotionList>
-    </Card>
-  )
-}
-
-function MeetingRow({ item, heading, onOpen }: { item: TodayMeeting; heading?: string; onOpen: (open: Open) => void }) {
-  const { meeting: m, student, when, over } = item
-  const { busy, error, run } = useAi()
-  const navigate = useNavigate()
-  const page = `/app/meetings?student=${student.id}`
-  const held = m.status === 'completed'
-  const drafts = pendingInMeeting(m)
-  /** Held, or its time has passed, and nothing was written down. */
-  const unlogged = !m.transcript && (held || over)
-
-  const state: ReactNode = held ? (
-    drafts > 0 ? (
-      <Pill tone="accent">Held · review ready</Pill>
-    ) : m.transcript ? (
-      <Pill tone="good">Held</Pill>
-    ) : (
-      <Pill tone="warn">Held · no notes</Pill>
-    )
-  ) : over ? (
-    <Pill tone="warn">Not logged</Pill>
-  ) : m.brief ? (
-    <Pill tone="good">Brief ready</Pill>
-  ) : (
-    <Pill>No brief yet</Pill>
-  )
-
-  return (
-    <div>
-      {heading && <p className="bg-canvas px-5 py-2 text-xs font-semibold text-muted">{heading}</p>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
-        <div className="nums w-20 shrink-0 text-sm font-semibold">
-          {formatTime(m.time)}
-          {when === 'earlier' && <span className="block text-xs font-normal text-muted">{formatRelative(m.date)}</span>}
-        </div>
-        <div className="min-w-[12rem] flex-1">
-          <Link to={`/app/students/${student.id}`} className="tap-link text-sm font-semibold text-heading hover:text-accent hover:underline">
-            {fullName(student)}
-          </Link>
-          <p className="text-[13px] text-muted">
-            {m.title}
-            {m.location && ` · ${m.location}`}
-          </p>
-          <CalendarLine meeting={m} />
-        </div>
-        {state}
-        <div className="flex flex-wrap gap-2">
-          {unlogged ? (
-            <Button variant="remind" onClick={() => onOpen({ kind: 'log', studentId: student.id, meetingId: m.id })}>
-              Log this meeting
-            </Button>
-          ) : held ? (
-            <LinkButton to={page}>{drafts > 0 ? 'Review' : 'Open'}</LinkButton>
-          ) : m.brief ? (
-            <LinkButton to={page}>Open brief</LinkButton>
-          ) : (
-            <Button
-              busy={busy}
-              onClick={() =>
-                void run(async () => {
-                  await prepareBrief(m.id)
-                  navigate(page)
-                })
-              }
-            >
-              Prepare AI brief
-            </Button>
-          )}
-        </div>
-        {(busy || error) && (
-          <div className="basis-full">
-            {busy && <Thinking inline label="AI is preparing the brief…" />}
-            <AiErrorNote message={error} />
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** Today's and tomorrow's events from the counselor's own Google Calendar, beside Platinum's meetings. Shown only when the calendar is on. */
-function GoogleToday() {
-  const data = useData()
-  const today = todayISO()
-  const tomorrow = addDays(today, 1)
-  const google = useCalendarEvents(today, tomorrow)
-  if (!google.on) return null
-  const loose = looseEvents(google.events, data.meetings)
-  const linked = data.meetings.filter((m) => m.googleEventId && (m.date === today || m.date === tomorrow))
-  return (
-    <Card>
-      <CardHeader
-        size="section"
-        className="px-4 py-2 sm:px-5"
-        title="From Google Calendar"
-        count={loose.length}
-        action={
-          <Button variant="quiet" busy={google.loading} onClick={google.refresh} aria-label="Refresh from Google Calendar">
-            Refresh
-          </Button>
-        }
-      />
-      <div className="flex flex-col gap-2 border-t border-line px-4 py-3 sm:px-5">
-        {google.error && (
-          <p role="alert" className="text-[13px] text-bad">
-            {google.error}
-          </p>
-        )}
-        {linked.map((m) => (
-          <GoogleChangeNote key={m.id} meeting={m} events={google.events} name={m.title} />
-        ))}
-        {loose.length === 0 && !google.error && <p className="text-sm text-muted">{google.loading ? 'Reading your calendar…' : 'Nothing else on your calendar today or tomorrow.'}</p>}
-        {loose.map((e) => (
-          <div key={e.id}>
-            {e.date === tomorrow && <p className="mb-1 text-xs font-semibold text-muted">Tomorrow</p>}
-            <GoogleEventRow event={e} />
-          </div>
-        ))}
-      </div>
-    </Card>
-  )
-}
-
-// ── Waiting ─────────────────────────────────────────────────────────────────
+// ── To review ───────────────────────────────────────────────────────────────
 
 function WaitingCard({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeof inboxContents> }) {
   const data = useData()
@@ -359,5 +218,104 @@ function WaitingRow({ row, open, onToggle }: { row: InboxRow; open: boolean; onT
         <ApprovalCard item={row.item} className="border-t border-line bg-canvas" />
       </Reveal>
     </div>
+  )
+}
+
+// ── Caseload ────────────────────────────────────────────────────────────────
+
+/** Where a status row leads: the Students view that lists those students. */
+function studentsLink(status: StudentStatus, year?: number): string {
+  const attention = status === 'behind' || status === 'slipping'
+  if (year) return `/app/students?view=class-${year}&sort=status${attention ? '' : '&dir=desc'}`
+  return attention ? '/app/students?view=attention' : '/app/students?sort=status&dir=desc'
+}
+
+function CaseloadCard({ all }: { all: StudentSummary[] }) {
+  const years = classYears(all)
+  const [picked, setPicked] = useState<number>()
+  // A class year that has left the caseload falls back to everyone.
+  const year = picked && years.includes(picked) ? picked : undefined
+  const { total, parts } = caseload(all, year)
+  return (
+    <Card>
+      <CardHeader
+        size="section"
+        className="px-4 py-2 sm:px-5"
+        title="Caseload"
+        action={
+          years.length > 1 ? (
+            <select aria-label="Class year" className={cx(inputBase, 'min-w-0')} value={year ?? ''} onChange={(e) => setPicked(Number(e.target.value) || undefined)}>
+              <option value="">All class years</option>
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  Class of {y}
+                </option>
+              ))}
+            </select>
+          ) : undefined
+        }
+      />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line px-4 py-4 sm:px-5">
+        {/* Drawn again when the class year changes, as a new picture. */}
+        <StatusRing key={year ?? 'all'} parts={parts} total={total} className="mx-auto w-32 shrink-0" />
+        <ul className="min-w-[13rem] flex-1">
+          {parts.map((p) => (
+            <li key={p.status} className="border-t border-line first:border-t-0">
+              <Link to={studentsLink(p.status, year)} className="flex min-h-11 items-center gap-2.5 rounded-control text-sm hover:bg-surface-2">
+                <span aria-hidden className={cx('ml-1 h-2.5 w-2.5 shrink-0 rounded-full', STATUS_DOT[p.status])} />
+                <span className="flex-1 font-semibold text-heading">{STATUS_LABEL[p.status]}</span>
+                <span className="nums text-ink-soft">
+                  {p.count} {p.count === 1 ? 'student' : 'students'}
+                </span>
+                <span className="nums w-10 pr-1 text-right text-muted">{shareText(p.share)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  )
+}
+
+// ── Assistant ───────────────────────────────────────────────────────────────
+
+function AssistantCard() {
+  const data = useData()
+  const { drafts, briefs } = assistantReady(data)
+  return (
+    <Card>
+      <CardHeader
+        size="section"
+        className="px-4 py-2 sm:px-5"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Spark size={16} />
+            Assistant
+          </span>
+        }
+        action={<Button onClick={openAssistant}>Open Assistant</Button>}
+      />
+      <div className="border-t border-line px-4 py-3 text-sm sm:px-5">
+        {drafts === 0 && briefs === 0 ? (
+          <p className="text-ink-soft">Ask it who to chase first, what is waiting for review, or who you are meeting this week. Anything it drafts waits in the Inbox for you to approve.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {drafts > 0 && (
+              <li>
+                <span className="nums font-semibold text-heading">{drafts}</span> {drafts === 1 ? 'draft' : 'drafts'} from the assistant waiting for review.{' '}
+                <Link to="/app" className="tap-link font-semibold text-accent hover:underline">
+                  Open the Inbox
+                </Link>
+              </li>
+            )}
+            {briefs > 0 && (
+              <li>
+                <span className="nums font-semibold text-heading">{briefs}</span> {briefs === 1 ? 'brief' : 'briefs'} prepared for today’s meetings.
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+    </Card>
   )
 }

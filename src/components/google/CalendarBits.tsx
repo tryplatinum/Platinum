@@ -36,13 +36,13 @@ export function changeFor(meeting: Meeting, events: CalendarEvent[]): { change: 
 }
 
 /** One event from Google, marked as Google's, with the way to make it a meeting. */
-export function GoogleEventRow({ event, className }: { event: CalendarEvent; className?: string }) {
+export function GoogleEventRow({ event, className, noTime }: { event: CalendarEvent; className?: string; /** Where the time is already beside the row (Today's timeline). */ noTime?: boolean }) {
   const [linking, setLinking] = useState(false)
   return (
     <div className={cx('flex flex-col gap-1 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-2 text-left', className)}>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Pill>Google</Pill>
-        <span className="nums text-xs font-semibold text-muted">{event.time ? formatTime(event.time) : 'All day'}</span>
+        {!noTime && <span className="nums text-xs font-semibold text-muted">{event.time ? formatTime(event.time) : 'All day'}</span>}
       </span>
       <span className="break-words text-[13px] font-semibold text-ink">{event.title}</span>
       {event.location && <span className="break-words text-xs text-muted">{event.location}</span>}
