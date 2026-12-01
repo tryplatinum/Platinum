@@ -116,18 +116,21 @@ export function PageHeader({ title, above, sub, pill, actions }: { title: ReactN
  * One number a counselor reads at a glance, and the way to what it counts.
  * It is tinted only when the number calls for it: `warn` or `bad`.
  */
-export function StatTile({ to, value, label, tone }: { to: string; value: number; label: string; tone?: 'warn' | 'bad' }) {
+export function StatTile({ to, value, label, tone, chip }: { to: string; value: number; label: string; tone?: 'warn' | 'bad'; /** A second, smaller number that qualifies the first: "3 overdue". */ chip?: { text: string; tone: Tone } }) {
   return (
     <Link
       to={to}
       data-press
-      aria-label={`${value} ${label}`}
+      aria-label={`${value} ${label}${chip ? `, ${chip.text}` : ''}`}
       className={cx(
         'flex min-h-11 min-w-0 flex-col gap-1 rounded-card border px-3 py-3 transition-colors sm:px-4',
         tone === 'bad' ? 'border-bad-line bg-bad-tint hover:bg-bad-soft' : tone === 'warn' ? 'border-line bg-warn-soft' : 'border-line bg-surface hover:bg-surface-2',
       )}
     >
-      <span className={cx('nums font-display text-[28px] font-semibold leading-none', tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-heading')}>{value}</span>
+      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className={cx('nums font-display text-[28px] font-semibold leading-none', tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-heading')}>{value}</span>
+        {chip && <Pill tone={chip.tone}>{chip.text}</Pill>}
+      </span>
       <span className="text-[13px] leading-snug text-ink-soft">{label}</span>
     </Link>
   )
@@ -519,7 +522,7 @@ export function useTab<T extends string>(tabs: TabItem<T>[], param = 'tab'): T {
 }
 
 /** Tabs kept in the URL, so a link can point at one. Arrow keys move between them. */
-export function Tabs<T extends string>({ tabs, param = 'tab', label }: { tabs: TabItem<T>[]; param?: string; label: string }) {
+export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: { tabs: TabItem<T>[]; param?: string; label: string; /** `always`: every tab shows its count, and a tab with nothing in it is muted, not hidden. For tabs that sort one list. */ counts?: 'always' }) {
   const [params, setParams] = useSearchParams()
   const current = useTab(tabs, param)
   const select = (key: T) => {
@@ -569,11 +572,12 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label }: { tabs: T
           onClick={() => select(t.key)}
           className={cx(
             'min-h-11 shrink-0 whitespace-nowrap px-3 text-sm',
-            current === t.key ? 'font-semibold text-accent' : 'font-medium text-muted hover:text-heading',
+            current === t.key ? 'font-semibold text-accent' : counts === 'always' && t.count ? 'font-medium text-ink-soft hover:text-heading' : 'font-medium text-muted hover:text-heading',
           )}
         >
           {t.label}
           {t.count !== undefined && t.count > 0 && <Count value={t.count} className="ml-1.5 inline-block rounded-full bg-accent-soft-2 px-1.5 text-xs font-semibold text-accent-hover" />}
+          {counts === 'always' && t.count === 0 && <span className="nums ml-1.5 text-xs font-medium">0</span>}
         </button>
       ))}
     </div>

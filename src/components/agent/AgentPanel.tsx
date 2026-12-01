@@ -152,9 +152,23 @@ function withoutRetry(messages: Bubble[], text: string): Bubble[] {
   return messages.filter((message) => !(message.role === 'notice' && message.retryText === text))
 }
 
+const OPEN_EVENT = 'platinum:open-assistant'
+
+/** Opens the panel from a page (Today's Assistant card). The panel itself lives in the layout. */
+export const openAssistant = () => window.dispatchEvent(new Event(OPEN_EVENT))
+
 /** Open or closed, plus Cmd+J / Ctrl+J. Cmd+K is reserved for the command bar. */
 export function useAgentPanel() {
   const [open, setOpen] = useState(readOpen)
+
+  useEffect(() => {
+    const onOpen = () => {
+      setOpen(true)
+      writeOpen(true)
+    }
+    window.addEventListener(OPEN_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_EVENT, onOpen)
+  }, [])
 
   const toggle = useCallback(() => {
     setOpen((current) => {

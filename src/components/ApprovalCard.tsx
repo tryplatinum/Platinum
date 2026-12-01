@@ -363,7 +363,7 @@ export function SendState({ messageId }: { messageId: ID }) {
 }
 
 /** "Approve all" for a group, with the confirmation that says how many items and how many messages. */
-export function ApproveAll({ items, title = 'Approve all in this group?' }: { items: ApprovalItem[]; title?: string }) {
+export function ApproveAll({ items, title = 'Approve all in this group?', ticked = false }: { items: ApprovalItem[]; title?: string; /** The items are ones a counselor ticked, not a whole group: one is enough, and the button says how many. */ ticked?: boolean }) {
   const toast = useToast()
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
@@ -383,7 +383,8 @@ export function ApproveAll({ items, title = 'Approve all in this group?' }: { it
   ]
     .filter(Boolean)
     .join(' ')
-  if (items.length < 2 || approvable.length === 0) return null
+  if (ticked && items.length > 0 && approvable.length === 0) return <span className="text-[13px] text-ink-soft">{leftLine || 'These cannot be approved together.'}</span>
+  if (items.length < (ticked ? 1 : 2) || approvable.length === 0) return null
 
   const approveAll = async () => {
     setConfirming(false)
@@ -409,7 +410,7 @@ export function ApproveAll({ items, title = 'Approve all in this group?' }: { it
     <>
       {/* Secondary: the filled button is the decision on one draft. */}
       <Button onClick={() => setConfirming(true)} busy={working}>
-        {left > 0 ? `Approve ${approvable.length} of ${items.length}` : 'Approve all'}
+        {left > 0 ? `Approve ${approvable.length} of ${items.length}` : ticked ? `Approve ${approvable.length}` : 'Approve all'}
       </Button>
       {confirming && (
         <Modal title={title} onClose={() => setConfirming(false)}>

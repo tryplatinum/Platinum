@@ -1,17 +1,22 @@
-// The students, most urgent first: progress, the next deadline, and who things
-// are waiting on. A table where there is room for one, and stacked cards on a
-// phone, so nothing is off the side of the screen. A remind button opens a
-// drafted reminder underneath. Today uses the same cards for students who are
-// slipping.
+// The students: status, progress, the next deadline, who things are waiting on,
+// the last meeting and what is waiting to be reviewed. A table where there is
+// room for one, each row one line high so more students fit on a screen, with
+// headings that sort. Stacked cards on a phone, so nothing is off the side of
+// the screen, with a select to sort by. A remind button opens a drafted
+// reminder underneath. `StudentCards` with `brief` is the short list of who
+// needs chasing.
 
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { Fragment, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { daysFromToday, formatDate } from '../lib/dates'
 import { dueText, fullName, lastReminder, statusText, type StudentSummary } from '../lib/derive'
+import { STUDENT_SORTS, firstDir, lastMeetingText, type SortDir, type StudentSortKey } from '../lib/studentViews'
 import { useData } from '../store/store'
 import { useRoomFor } from './motion'
 import { ReminderComposer } from './ReminderComposer'
-import { Button, DateChip, LinkButton, ProgressWithCount, StatusPill, cx } from './ui'
+import { STATUS_DOT } from './today/StatusRing'
+import { Button, LinkButton, ProgressWithCount, StatusPill, cx, inputBase } from './ui'
 
 /** Deadlines this close are shown in the alert colour. */
 const NEAR_DAYS = 10
@@ -22,10 +27,66 @@ export interface Selection {
   toggle: (id: string) => void
 }
 
-export function StudentTable({ rows, select }: { rows: StudentSummary[]; select?: Selection }) {
+/** The order the rows are in, and how to change it. No `key` is the order given: most urgent first. */
+export interface Sorting {
+  key?: StudentSortKey
+  dir: SortDir
+  onSort: (key: StudentSortKey | undefined, dir?: SortDir) => void
+}
+
+export function StudentTable({ rows, select, sort }: { rows: StudentSummary[]; select?: Selection; sort?: Sorting }) {
   const box = useRef<HTMLDivElement>(null)
-  const wide = useRoomFor(box, 680)
-  return <div ref={box}>{wide ? <Table rows={rows} select={select} /> : <StudentCards rows={rows} select={select} />}</div>
+  const wide = useRoomFor(box, 720)
+  return (
+    <div ref={box} className="@container">
+      {wide ? (
+        <Table rows={rows} select={select} sort={sort} />
+      ) : (
+        <>
+          {sort && <SortSelect sort={sort} />}
+          <StudentCards rows={rows} select={select} />
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Where there are cards and no headings to press: the same orders, as one select. */
+function SortSelect({ sort }: { sort: Sorting }) {
+  const value = sort.key ? `${sort.key}:${sort.dir}` : ''
+  return (
+    <div className="border-b border-line px-4 py-2 sm:px-5">
+      <select
+        aria-label="Sort students"
+        className={cx(inputBase, 'w-full')}
+        value={value}
+        onChange={(e) => {
+          const [key, dir] = e.target.value.split(':') as [StudentSortKey | '', SortDir]
+          sort.onSort(key || undefined, dir)
+        }}
+      >
+        <option value="">Most urgent first</option>
+        {STUDENT_SORTS.flatMap((s) =>
+          [firstDir(s.key), firstDir(s.key) === 'asc' ? 'desc' : 'asc'].map((dir) => (
+            <option key={`${s.key}:${dir}`} value={`${s.key}:${dir}`}>
+              {s.label}: {SORT_WORDS[s.key][dir === 'asc' ? 0 : 1]}
+            </option>
+          )),
+        )}
+      </select>
+    </div>
+  )
+}
+
+/** What ascending and descending mean for each column, in words. */
+const SORT_WORDS: Record<StudentSortKey, [asc: string, desc: string]> = {
+  student: ['A to Z', 'Z to A'],
+  status: ['behind first', 'on track first'],
+  progress: ['least done first', 'most done first'],
+  deadline: ['soonest first', 'latest first'],
+  waiting: ['most overdue first', 'due latest first'],
+  meeting: ['longest ago first', 'most recent first'],
+  review: ['fewest first', 'most first'],
 }
 
 /** The tick box for one student. The whole 44px square is the target. */
@@ -39,54 +100,54 @@ function Tick({ s, select }: { s: StudentSummary; select: Selection }) {
 
 // ── The pieces both shapes share ────────────────────────────────────────────
 
-function Who({ s }: { s: StudentSummary }) {
-  return (
-    <>
-      <Link to={`/app/students/${s.student.id}`} className="tap-link font-semibold text-heading hover:text-accent hover:underline">
-        {fullName(s.student)}
-      </Link>
-      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-        Class of {s.student.gradYear}
-        <StatusPill status={s.status} />
-      </div>
-    </>
-  )
-}
-
 function Progress({ s }: { s: StudentSummary }) {
   return s.progress.total > 0 ? <ProgressWithCount progress={s.progress} status={s.status} text={statusText(s)} /> : <span className="text-[13px] text-muted">No tasks yet</span>
 }
 
-function NextDeadline({ s }: { s: StudentSummary }) {
+/** Progress on one line: the count, a short bar that draws once, and how many are late. */
+function ProgressLine({ s }: { s: StudentSummary }) {
+  const { done, total, late } = s.progress
+  if (total === 0) return <span className="text-[13px] text-muted">No tasks yet</span>
+  return (
+    <span className="flex items-center gap-2 whitespace-nowrap">
+      <span className="nums w-9 text-[13px] font-semibold">
+        {done}/{total}
+      </span>
+      <span role="img" aria-label={`${done} of ${total} tasks done`} className="h-1.5 w-12 overflow-hidden rounded-full bg-track">
+        <span className={cx('motion-bar-draw block h-full origin-left', STATUS_DOT[s.status])} style={{ transform: `scaleX(${done / total})` }} />
+      </span>
+      {late > 0 && <span className="nums text-xs font-semibold text-bad">{late} late</span>}
+    </span>
+  )
+}
+
+/** The next deadline on one line: the date, in the alert colour when it is near, then what is due. */
+function DeadlineLine({ s }: { s: StudentSummary }) {
   const d = s.nextDeadline
   if (!d) return <span className="text-[13px] text-muted">No deadline set</span>
   const near = daysFromToday(d.date) <= NEAR_DAYS
   return (
-    <div className="flex items-center gap-3">
-      <DateChip date={d.date} tone={near ? 'bad' : 'neutral'} />
-      <div className="min-w-0">
-        <div className="font-semibold">{d.label}</div>
-        <div className={cx('text-xs font-semibold', near ? 'text-bad' : 'text-muted')}>{dueText(d.date)}</div>
-      </div>
-    </div>
+    <span className="block truncate" title={`${d.label}, ${dueText(d.date)}`}>
+      <span className={cx('nums font-semibold', near && 'text-bad')}>{formatDate(d.date)}</span>
+      <span> · {d.label}</span>
+      <span className="sr-only">, {dueText(d.date)}</span>
+    </span>
   )
 }
 
-function Waiting({ s }: { s: StudentSummary }) {
-  const data = useData()
-  const w = s.waitingOn
-  if (!w) return <span className="text-[13px] text-muted">Nothing open</span>
-  const reminded = lastReminder(data, w.task.id)
+function LastMeeting({ s }: { s: StudentSummary }) {
+  const { text, alert } = lastMeetingText(s.lastMeeting?.date)
+  return <span className={cx('nums whitespace-nowrap text-[13px]', alert ? 'font-semibold text-bad' : s.lastMeeting ? 'text-ink' : 'text-muted')}>{text}</span>
+}
+
+/** How many drafts wait for review, as the way to them. */
+function ToReview({ s }: { s: StudentSummary }) {
+  const n = s.pendingApprovalCount
+  if (n === 0) return <span className="nums text-[13px] text-muted">0</span>
   return (
-    <div className="min-w-0">
-      <div>
-        <span className="font-semibold">{w.label}:</span> {w.task.title}
-      </div>
-      <div className={cx('text-xs', w.daysLate > 0 ? 'font-semibold text-bad' : 'text-muted')}>
-        {w.daysLate > 0 ? `${w.daysLate} ${w.daysLate === 1 ? 'day' : 'days'} late` : `due ${formatDate(w.task.dueDate)}`}
-        {reminded && <span className="font-normal text-muted"> · reminded {formatDate(reminded.slice(0, 10))}</span>}
-      </div>
-    </div>
+    <Link to={`/app?student=${s.student.id}`} aria-label={`${n} to review for ${fullName(s.student)}`} className="tap-link nums font-semibold text-accent hover:underline">
+      {n}
+    </Link>
   )
 }
 
@@ -183,6 +244,12 @@ export function StudentCards({ rows, brief = false, select }: { rows: StudentSum
             <Progress s={s} />
             <div className="text-[13px] leading-snug">
               <p className="truncate">
+                <span className="text-muted">Last meeting: </span>
+                <LastMeeting s={s} />
+                <span className="text-muted"> · To review: </span>
+                <ToReview s={s} />
+              </p>
+              <p className="truncate">
                 <span className="text-muted">Next: </span>
                 {d ? (
                   <>
@@ -211,7 +278,36 @@ export function StudentCards({ rows, brief = false, select }: { rows: StudentSum
 
 // ── Table ───────────────────────────────────────────────────────────────────
 
-function Table({ rows, select }: { rows: StudentSummary[]; select?: Selection }) {
+/** A column heading. With `sort` it is a button: press to sort by the column, press again to reverse. */
+function Heading({ id, label, sort, className }: { id: StudentSortKey; label: string; sort?: Sorting; className?: string }) {
+  if (!sort)
+    return (
+      <th scope="col" className={cx('px-3 py-3 font-semibold', className)}>
+        {label}
+      </th>
+    )
+  const mine = sort.key === id
+  const Icon = !mine ? ChevronsUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+  return (
+    <th scope="col" aria-sort={mine ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cx('font-semibold', className)}>
+      <button
+        type="button"
+        title={`Sort by ${label.toLowerCase()}: ${SORT_WORDS[id][(mine ? sort.dir === 'asc' : firstDir(id) === 'desc') ? 1 : 0]}`}
+        onClick={() => sort.onSort(id, mine ? (sort.dir === 'asc' ? 'desc' : 'asc') : firstDir(id))}
+        className={cx('inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-control px-2 hover:bg-chip', mine ? 'text-heading' : 'text-muted')}
+      >
+        {label}
+        <Icon size={14} strokeWidth={2} aria-hidden className={mine ? 'text-accent' : 'opacity-60'} />
+      </button>
+    </th>
+  )
+}
+
+/** The two columns that only fit a wide table. Below that they are a sort away, and on the student's page. */
+const WIDE = 'hidden @min-[60rem]:table-cell'
+
+function Table({ rows, select, sort }: { rows: StudentSummary[]; select?: Selection; sort?: Sorting }) {
+  const data = useData()
   const [reminding, setReminding] = useState<string>()
   return (
     <div className="overflow-hidden rounded-card">
@@ -219,56 +315,77 @@ function Table({ rows, select }: { rows: StudentSummary[]; select?: Selection })
         <thead>
           <tr className="bg-surface-2 text-left text-xs text-muted">
             {select && (
-              <th scope="col" className="w-11 py-3 pl-3">
+              <th scope="col" className="w-11 pl-3">
                 <span className="sr-only">Select</span>
               </th>
             )}
-            <th scope="col" className={cx('py-3 pr-5 font-semibold', select ? 'pl-2' : 'pl-5')}>
-              Student
+            <Heading id="student" label="Student" sort={sort} className={cx('w-[15%]', !select && 'pl-3')} />
+            <Heading id="status" label="Status" sort={sort} className="w-px" />
+            <Heading id="progress" label="Progress" sort={sort} className="w-px" />
+            <Heading id="deadline" label="Next deadline" sort={sort} className="w-[18%]" />
+            <Heading id="waiting" label="Waiting on" sort={sort} className="w-[40%]" />
+            <th scope="col" className="w-px">
+              <span className="sr-only">Remind or open</span>
             </th>
-            <th scope="col" className="w-[22%] px-3 py-3 font-semibold">
-              Progress
-            </th>
-            <th scope="col" className="px-3 py-3 font-semibold">
-              Next deadline
-            </th>
-            <th scope="col" className="py-3 pl-3 pr-5 font-semibold">
-              Waiting on
-            </th>
+            <Heading id="meeting" label="Last meeting" sort={sort} className={cx('w-px', WIDE)} />
+            <Heading id="review" label="To review" sort={sort} className={cx('w-px', WIDE)} />
           </tr>
         </thead>
         <tbody>
           {rows.map((s) => {
             const open = reminding === s.student.id
+            const w = s.waitingOn
+            const reminded = w && lastReminder(data, w.task.id)
             return (
               <Fragment key={s.student.id}>
                 <tr className="border-t border-line align-middle transition-colors hover:bg-surface-2">
                   {select && (
-                    <td className="py-2 pl-3">
+                    <td className="pl-3">
                       <Tick s={s} select={select} />
                     </td>
                   )}
-                  <td className={cx('py-4 pr-5', select ? 'pl-2' : 'pl-5')}>
-                    <Who s={s} />
+                  <td className={cx('max-w-0 truncate py-1.5 pr-3', select ? 'pl-3' : 'pl-5')}>
+                    <Link to={`/app/students/${s.student.id}`} title={`${fullName(s.student)}, class of ${s.student.gradYear}`} className="tap-link font-semibold text-heading hover:text-accent hover:underline">
+                      {fullName(s.student)}
+                    </Link>
+                    <span className="nums ml-1.5 hidden text-xs text-muted @min-[78rem]:inline" aria-label={`Class of ${s.student.gradYear}`}>
+                      ’{String(s.student.gradYear).slice(2)}
+                    </span>
                   </td>
-                  <td className="px-3 py-4">
-                    <Progress s={s} />
+                  <td className="px-2 py-1.5">
+                    <StatusPill status={s.status} />
                   </td>
-                  <td className="px-3 py-4">
-                    <NextDeadline s={s} />
+                  <td className="px-2 py-1.5">
+                    <ProgressLine s={s} />
                   </td>
-                  <td className="py-4 pl-3 pr-5">
-                    <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
-                      <Waiting s={s} />
-                      <Act s={s} open={open} onToggle={() => setReminding(open ? undefined : s.student.id)} className="shrink-0 self-start xl:self-auto" />
-                    </div>
+                  <td className="max-w-0 px-2 py-1.5">
+                    <DeadlineLine s={s} />
+                  </td>
+                  <td className="max-w-0 px-2 py-1.5">
+                    {w ? (
+                      <span className="block truncate" title={`${w.label}: ${w.task.title}${reminded ? `. Reminded ${formatDate(reminded.slice(0, 10))}` : ''}`}>
+                        <span className={w.daysLate > 0 ? 'font-semibold text-bad' : 'text-muted'}>{w.daysLate > 0 ? `${w.daysLate} ${w.daysLate === 1 ? 'day' : 'days'} late` : `Due ${formatDate(w.task.dueDate)}`}</span>
+                        <span className="font-semibold"> · {w.label}:</span> {w.task.title}
+                      </span>
+                    ) : (
+                      <span className="text-[13px] text-muted">Nothing open</span>
+                    )}
+                  </td>
+                  <td className="py-1.5 pl-1 pr-3 text-right">
+                    <Act s={s} open={open} short onToggle={() => setReminding(open ? undefined : s.student.id)} className="whitespace-nowrap" />
+                  </td>
+                  <td className={cx('px-2 py-1.5', WIDE)}>
+                    <LastMeeting s={s} />
+                  </td>
+                  <td className={cx('py-1.5 pl-2 pr-5 text-right', WIDE)}>
+                    <ToReview s={s} />
                   </td>
                 </tr>
-                {open && s.waitingOn && (
+                {open && w && (
                   <tr>
-                    <td colSpan={select ? 5 : 4} className="px-5 pb-4">
+                    <td colSpan={select ? 9 : 8} className="px-5 pb-4 pt-1">
                       <div className="motion-rise">
-                        <ReminderComposer student={s.student} task={s.waitingOn.task} onDone={() => setReminding(undefined)} />
+                        <ReminderComposer student={s.student} task={w.task} onDone={() => setReminding(undefined)} />
                       </div>
                     </td>
                   </tr>

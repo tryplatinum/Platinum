@@ -5,6 +5,12 @@
 import { BellRing, FolderOpen } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { InboxLine } from '../../components/InboxLine'
+import { FollowUpRow } from '../../components/today/FollowUps'
+import { Guilloche } from '../../components/today/Guilloche'
+import { SeasonLine } from '../../components/today/SeasonLine'
+import { STATUS_DOT, StatusRing } from '../../components/today/StatusRing'
+import { addDays } from '../../lib/dates'
+import { latenessOf, seasonLine, type CaseloadShare, type FollowUp } from '../../lib/today'
 import { Logo, Spark } from '../../components/Logo'
 import { Count, MotionList, Reveal, TimeLeft, useLeaving, useReveal } from '../../components/motion'
 import { TEMPLATE_KINDS, TEMPLATE_KIND_LABEL } from '../../../shared/templates'
@@ -16,6 +22,7 @@ import {
   ApprovalStamp,
   Button,
   Card,
+  cx,
   CardHeader,
   CheckCircle,
   CheckRow,
@@ -39,6 +46,7 @@ import {
   SegmentedControl,
   SendLabel,
   Skeleton,
+  STATUS_LABEL,
   StatTile,
   StatusPill,
   Tabs,
@@ -98,7 +106,39 @@ const TABS: TabItem<'one' | 'two' | 'three'>[] = [
   { key: 'three', label: 'Documents' },
 ]
 
+const VIEW_TABS: TabItem<'all' | 'send' | 'files' | 'lists'>[] = [
+  { key: 'all', label: 'All', count: 12 },
+  { key: 'send', label: 'To send', count: 9 },
+  { key: 'files', label: 'Files', count: 3 },
+  { key: 'lists', label: 'College lists', count: 0 },
+]
+
 /** `plain` is for a block that shows cards, so that no card sits inside a card. */
+// Invented, and fixed: the styleguide shows the pieces, not the caseload.
+const SAMPLE_CASELOAD: CaseloadShare[] = [
+  { status: 'behind', count: 2, share: 0.2 },
+  { status: 'slipping', count: 2, share: 0.2 },
+  { status: 'on_track', count: 5, share: 0.5 },
+  { status: 'new', count: 1, share: 0.1 },
+]
+const SAMPLE_SEASON = {
+  ...seasonLine({ students: [], colleges: [] } as never),
+  ticks: [9, 12, 31, 45].map((days, i) => {
+    const date = addDays(todayISO(), days)
+    const base = seasonLine({ students: [], colleges: [] } as never)
+    return { date, at: Math.min(1, base.today + days / 303), deadlines: [{ studentId: `s${i}`, student: ['Sample Student', 'Another Student', 'Third Student', 'Sample Student'][i], college: ['Alder University EA', 'Vine College ED', 'Alder University RD', 'Lindqvist Institute RD'][i] }] }
+  }),
+}
+const sampleFollowUp = (id: string, name: string, title: string, owner: FollowUp['owner'], label: string, due: number, remindedAt?: string): FollowUp => {
+  const dueDate = addDays(todayISO(), due)
+  return { student: { id, firstName: name, lastName: 'Sample', parents: [] } as never, task: { id, title, dueDate, owner } as never, owner, label, daysLate: Math.max(0, -due), lateness: latenessOf({ dueDate }), remindedAt }
+}
+const SAMPLE_FOLLOW_UPS = [
+  sampleFollowUp('a', 'First', 'Upload the tax return', 'parent', 'Mom (Sample Parent)', -6, addDays(todayISO(), -2)),
+  sampleFollowUp('b', 'Second', 'Send the essay draft', 'student', 'Second', 2),
+  sampleFollowUp('c', 'Third', 'Write the counselor letter', 'counselor', 'You', 12),
+]
+
 function Block({ title, children, plain }: { title: string; children: ReactNode; plain?: boolean }) {
   if (plain) {
     return (
@@ -351,10 +391,11 @@ export default function Styleguide() {
       </Block>
 
       <Block title="Numbers and short rows">
-        <div className="grid max-w-xl grid-cols-3 gap-2 sm:gap-4">
+        <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
           <StatTile to="/app/styleguide" value={2} label="Meetings today" />
           <StatTile to="/app/styleguide" value={4} label="Slipping" tone="warn" />
           <StatTile to="/app/styleguide" value={3} label="Behind" tone="bad" />
+          <StatTile to="/app/styleguide" value={12} label="Follow-ups" chip={{ text: '3 overdue', tone: 'bad' }} />
         </div>
         <p className="text-[13px] text-muted">A stat tile is a link to what it counts. It is tinted only when the number calls for it, and it does not count up.</p>
         <Card className="max-w-md">
@@ -389,6 +430,36 @@ export default function Styleguide() {
         <PhoneFold label="A long card" count={10}>
           <Card className="p-4 text-sm">On a phone this starts closed under its name. Where there is room it is simply shown.</Card>
         </PhoneFold>
+      </Block>
+
+      <Block title="Today">
+        <div className="relative h-40 overflow-hidden rounded-card border border-line bg-canvas">
+          <Guilloche className="engraving-fade absolute -right-24 -top-48 h-[40rem] w-[40rem]" />
+        </div>
+        <p className="text-[13px] text-muted">The engraving: the line work of a diploma seal, in silver at very low contrast (the `engrave` token, one value for each theme). Behind the Today header and nowhere else, fading out before it reaches the heading. Never behind running text, never on a card.</p>
+        <SeasonLine season={SAMPLE_SEASON} />
+        <p className="text-[13px] text-muted">The season line: August to May, a diamond for today, a tick for each college deadline in the next 60 days. Point at a tick, or tab to it, for the students and the college. Ticks too close to tell apart are one stop.</p>
+        <div className="flex flex-wrap items-center gap-6">
+          <StatusRing parts={SAMPLE_CASELOAD} total={10} className="w-32" />
+          <ul className="text-sm">
+            {SAMPLE_CASELOAD.map((p) => (
+              <li key={p.status} className="flex min-h-8 items-center gap-2.5">
+                <span aria-hidden className={cx('h-2.5 w-2.5 rounded-full', STATUS_DOT[p.status])} />
+                <span className="w-32 font-semibold text-heading">{STATUS_LABEL[p.status]}</span>
+                <span className="nums text-ink-soft">{p.count}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="text-[13px] text-muted">The ring draws once when it arrives and is always beside the same counts in words. Hand-written SVG, no chart library.</p>
+        <Card className="max-w-xl">
+          <ul>
+            {SAMPLE_FOLLOW_UPS.map((row) => (
+              <FollowUpRow key={row.task.id} row={row} open={false} onToggle={() => {}} />
+            ))}
+          </ul>
+        </Card>
+        <p className="text-[13px] text-muted">A follow-up row: the left edge is late, due within three days, or later, and the words say the same. One button a row.</p>
       </Block>
 
       <Block title="Inputs">
@@ -453,6 +524,14 @@ export default function Styleguide() {
       <Block title="Tabs, segmented control, filter chips">
         <Tabs tabs={TABS} param="sg" label="Styleguide tabs" />
         <p className="text-[13px] text-muted">Selected: {TABS.find((t) => t.key === tab)?.label}. Arrow keys move between tabs.</p>
+        <Tabs tabs={VIEW_TABS} param="sgv" label="Tabs that sort one list" counts="always" />
+        <p className="text-[13px] text-muted">Tabs that sort one list (the Inbox, Students) always show a count. On Students a view with nothing in it is muted. In the Inbox it is hidden, unless it is the one chosen.</p>
+        <div role="group" aria-label="Selected drafts" className="flex max-w-md flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-accent-line bg-accent-soft py-1 pl-4 pr-1">
+          <span className="nums mr-auto text-sm font-semibold text-heading">3 selected</span>
+          <Button>Approve 3</Button>
+          <Button variant="quiet">Clear</Button>
+        </div>
+        <p className="text-[13px] text-muted">The bar shown while rows are ticked: how many, the one thing to do to them, and Clear. The action always opens a confirmation window. A tick box shows when its row is pointed at or focused, and on every row once one is ticked; a group’s heading has a “Select all” tick and no button.</p>
         <Row>
           <SegmentedControl
             label="Language shown"

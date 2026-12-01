@@ -1,6 +1,7 @@
-// Offline checks for the pure functions behind the Documents and Messages
-// screens: how documents are grouped, how files are searched and sorted, and
-// how the outbox and everything waiting to go out become conversations.
+// Offline checks for the pure functions behind the screens: how documents are
+// grouped, how files are searched and sorted, how the outbox and everything
+// waiting to go out become conversations, and what Today, the Inbox and
+// Students count, sort and show.
 // No network, no database, no model.
 //
 //   npm run test:screens      (also part of npm run test:notes)
@@ -11,7 +12,15 @@ import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCo
 import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
-import type { AppData, DocumentType, MessageDraft, OutboxMessage, StudentDocument } from '../src/types.js'
+import { quickFind } from '../src/lib/quickFind.js'
+import { firstDir, inView, isStudentSort, lastMeetingText, sortStudents, studentViews } from '../src/lib/studentViews.js'
+import type { StudentSummary } from '../src/lib/derive.js'
+import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
+import type { ApprovalItem } from '../src/lib/derive.js'
+import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
+import { addDays } from '../src/lib/dates.js'
+import { summarizeAll } from '../src/lib/derive.js'
+import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, StudentDocument, Task } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -177,6 +186,204 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('…waits in that parent’s conversation as a draft', (conversations(data).find((c) => c.id === `parent:${student.id}:${parent.id}`)?.counts.drafts ?? 0) === (conversations(seed).find((c) => c.id === `parent:${student.id}:${parent.id}`)?.counts.drafts ?? 0) + 1)
   const made = messageDraftApproval(data, { ...typed, templateId: 'gone' })
   check('a draft from a template still names a template', /template/.test(made.sourceLabel) && Boolean(made.groupName))
+}
+
+// ── Today ───────────────────────────────────────────────────────────────────
+{
+  const at = (h: number) => new Date(2026, 11, 1, h, 0)
+  check('the greeting follows the clock', greeting(at(8)) === 'Good morning' && greeting(at(12)) === 'Good afternoon' && greeting(at(17)) === 'Good afternoon' && greeting(at(18)) === 'Good evening')
+  check('the day in one sentence', daySentence({ meetings: 2, toReview: 5, attention: 3 }) === '2 meetings today, 5 to review, 3 students behind or slipping.', daySentence({ meetings: 2, toReview: 5, attention: 3 }))
+  check('…in the singular', daySentence({ meetings: 1, toReview: 0, attention: 1 }) === '1 meeting today, nothing to review, 1 student behind or slipping.')
+  check('…and it says so plainly when all three are zero', daySentence({ meetings: 0, toReview: 0, attention: 0 }) === 'No meetings today, nothing to review, and no student is behind or slipping.')
+
+  const seed = buildSeed()
+  const today = '2026-12-01'
+  const [a, b, c, d] = seed.students
+  let n = 0
+  const task = (studentId: string, owner: Task['owner'], due: number, extra: Partial<Task> = {}): Task => ({ id: `t${++n}`, studentId, title: `Task ${n}`, category: 'other', owner, dueDate: addDays(today, due), status: 'todo', createdOn: today, source: 'counselor', attachments: [], ...(owner === 'parent' ? { ownerParentId: seed.students.find((s) => s.id === studentId)!.parents[0]?.id } : {}), ...extra } as Task)
+  const tasks = [task(a.id, 'student', -9), task(a.id, 'parent', 4), task(b.id, 'parent', -2), task(c.id, 'counselor', 2), task(d.id, 'student', 20), task(d.id, 'student', -30, { status: 'done' })]
+  const sent = '2026-11-28T10:00:00Z'
+  const data: AppData = { ...seed, tasks, outbox: [{ id: 'o1', taskId: tasks[2].id, sentAt: sent } as OutboxMessage], students: seed.students.map((s, i) => (i === 4 ? { ...s, archived: true } : s)) }
+  const counts = followUpCounts(data, today)
+  check('the Follow-ups tile counts open tasks that wait on a student or a parent, and how many are late', counts.open === 4 && counts.overdue === 2, JSON.stringify(counts))
+  check('lateness is late, within three days, or later', latenessOf({ dueDate: addDays(today, -1) }, today) === 'late' && latenessOf({ dueDate: today }, today) === 'soon' && latenessOf({ dueDate: addDays(today, 3) }, today) === 'soon' && latenessOf({ dueDate: addDays(today, 4) }, today) === 'later')
+
+  // followUps reads each student's summary, which is worked out against the real clock: test its order and its fields on rows built here.
+  const all = summarizeAll(seed)
+  const rows = followUps(seed, all)
+  check('follow-ups have one row for each student who is waiting on someone', rows.length === all.filter((s) => s.waitingOn).length && new Set(rows.map((r) => r.student.id)).size === rows.length)
+  check('…the most overdue first', rows.every((r, i) => i === 0 || rows[i - 1].daysLate >= r.daysLate), rows.map((r) => r.daysLate).join())
+  check('…each with who it waits on and the edge its lateness gives it', rows.every((r) => r.label.length > 0 && r.lateness === latenessOf(r.task) && (r.daysLate > 0) === (r.lateness === 'late')))
+  const reminded = seed.tasks.find((t) => rows.some((r) => r.task.id === t.id))!
+  check('…and when it was last reminded', followUps({ ...seed, outbox: [{ id: 'o', taskId: reminded.id, sentAt: sent } as OutboxMessage] }, all).find((r) => r.task.id === reminded.id)?.remindedAt === sent)
+
+  const meeting = (id: string, studentId: string, date: string, time: string, extra: Partial<Meeting> = {}): Meeting => ({ id, studentId, title: id, date, time, durationMin: 30, status: 'scheduled', ...extra })
+  const meetings = [meeting('later', a.id, today, '16:00'), meeting('morning', b.id, today, '09:00'), meeting('old', c.id, addDays(today, -2), '15:00'), meeting('tomorrow', d.id, addDays(today, 1), '10:00'), meeting('held', d.id, today, '08:00', { status: 'completed', transcript: 'notes' })]
+  const day = meetingsForToday({ ...seed, meetings }, new Date(2026, 11, 1, 12, 0), today)
+  const event = (id: string, date: string, time?: string) => ({ id, title: id, date, time, cancelled: false })
+  const schedule = todaySchedule(day.list, [event('lunch', today, '12:30'), event('holiday', today), event('other-day', addDays(today, 1), '09:00'), { ...event('off', today, '11:00'), cancelled: true }], today)
+  check('the schedule puts meetings held and not logged first, then today in time order with Google events', schedule.entries.map((e) => e.key).join() === 'old,morning,g:holiday,held,g:lunch,later', schedule.entries.map((e) => e.key).join())
+  check('…marks the unlogged ones, and counts tomorrow apart', schedule.entries.filter((e) => e.kind === 'meeting' && e.unlogged).length === 2 && schedule.tomorrow === 1)
+
+  const load = caseload(all)
+  check('the caseload lists every status with its count and share', load.total === all.length && load.parts.map((p) => p.status).join() === 'behind,slipping,on_track,new' && load.parts.reduce((x, p) => x + p.count, 0) === all.length && Math.abs(load.parts.reduce((x, p) => x + p.share, 0) - 1) < 1e-9)
+  const years = classYears(all)
+  check('…and narrows to one class year', years.length > 1 && caseload(all, years[0]).total === all.filter((s) => s.student.gradYear === years[0]).length && years.join() === [...years].sort().join())
+  check('an empty caseload has shares of zero, not a division by nothing', caseload([]).parts.every((p) => p.share === 0 && p.count === 0))
+  check('a share reads as a whole percent, and never as nothing when there is something', shareText(0.333) === '33%' && shareText(0) === '0%' && shareText(0.004) === '<1%')
+
+  const college = (id: string, studentId: string, due: number | undefined, status: CollegeApp['status'] = 'in_progress'): CollegeApp => ({ id, studentId, name: `College ${id}`, plan: 'RD', deadline: due === undefined ? undefined : addDays(today, due), status, fit: 'Target' })
+  const colleges = [college('1', a.id, 14), college('2', b.id, 14), college('3', a.id, 15), college('4', a.id, 61), college('5', a.id, -1), college('6', a.id, 30, 'submitted'), college('7', a.id, undefined), college('8', seed.students[4].id, 20)]
+  const season = seasonLine({ ...data, colleges }, today)
+  check('the season runs from August to May and knows where today is', season.start === '2026-08-01' && season.end === '2027-05-31' && season.today > 0.39 && season.today < 0.42 && season.months.length === 10 && season.months[0].label === 'Aug' && season.months[0].at === 0, String(season.today))
+  check('a tick for each day in the next 60 with an open application due, students named', season.ticks.length === 2 && season.ticks[0].deadlines.length === 2 && season.ticks[1].deadlines[0].college === 'College 3 RD' && season.ticks.every((t) => t.at > season.today), JSON.stringify(season.ticks.map((t) => [t.date, t.deadlines.length])))
+  check('with no deadlines the line has only today', seasonLine({ ...data, colleges: [] }, today).ticks.length === 0)
+  check('June and July belong to the year about to start', seasonLine(data, '2027-06-15').start === '2027-08-01' && seasonLine(data, '2027-06-15').today === 0 && seasonLine(data, '2027-05-31').today === 1)
+  check('ticks too close to tell apart are one stop', tickStops(season.ticks).length === 1 && tickStops([{ date: 'a', at: 0.1, deadlines: [] }, { date: 'b', at: 0.2, deadlines: [] }]).length === 2)
+
+  check('the assistant card counts its own pending drafts and the briefs ready for today', (() => {
+    const brief = { agenda: [], questions: [], source: { kind: 'placeholder' as const, reason: 'test' }, preparedOn: today }
+    const r = assistantReady({ ...seed, meetings: [meeting('x', a.id, today, '10:00', { brief }), meeting('y', a.id, addDays(today, 1), '10:00', { brief }), meeting('z', b.id, today, '11:00')], agentProposals: [{ id: 'p', studentId: a.id, threadId: 't', kind: 'task', payload: {}, rationale: '', sources: [], status: 'pending', createdAt: sent }, { id: 'q', studentId: a.id, threadId: 't', kind: 'task', payload: {}, rationale: '', sources: [], status: 'approved', createdAt: sent }] } as AppData, today)
+    return r.drafts === 1 && r.briefs === 1
+  })())
+
+  // Quick find
+  const kevin = seed.students[0]
+  const found = quickFind(seed, kevin.firstName)
+  check('quick find groups what it finds, students first', found[0]?.name === 'Students' && found[0].results[0].to === `/app/students/${kevin.id}`)
+  check('…finds a parent, a task, a meeting and a file by name', (() => {
+    const parent = kevin.parents[0]
+    const t = seed.tasks.find((x) => x.status !== 'done')!
+    const m = seed.meetings[0]
+    const f = seed.documents[0]
+    const names = (q: string) => quickFind(seed, q).map((g) => g.name)
+    return names(parent.name).includes('Parents') && names(t.title).includes('Tasks') && names(m.title).includes('Meetings') && names(f.title ?? f.name).includes('Files')
+  })())
+  check('…every word must match, in any order, whatever the case', quickFind(seed, `${kevin.lastName.toUpperCase()} ${kevin.firstName.toLowerCase()}`)[0]?.results[0]?.label === `${kevin.firstName} ${kevin.lastName}` && quickFind(seed, `${kevin.firstName} zzzz`).length === 0)
+  check('…an empty box finds nothing, and a group is cut to its limit with the whole count kept', quickFind(seed, '  ').length === 0 && quickFind(seed, 'a', 2).every((g) => g.results.length <= 2 && g.total >= g.results.length) && quickFind(seed, 'a', 2).some((g) => g.total > 2))
+  const archived: AppData = { ...seed, students: seed.students.map((s) => (s.id === kevin.id ? { ...s, archived: true } : s)) }
+  check('…an archived student, and what is theirs, is not found', quickFind(archived, kevin.firstName).every((g) => g.results.every((r) => !r.to.includes(kevin.id))))
+  check('…a done task is not found', (() => {
+    const done = seed.tasks.find((t) => t.status === 'done')
+    return !done || !quickFind(seed, done.title).some((g) => g.name === 'Tasks' && g.results.some((r) => r.key === `t:${done.id}`))
+  })())
+}
+
+// ── Inbox: tabs, search and sort ────────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const [kevin, emily] = seed.students
+  const item = (key: string, kind: ApprovalItem['kind'], extra: Partial<ApprovalItem> = {}): ApprovalItem => ({ key, kind, studentId: kevin.id, sourceKey: 's', sourceLabel: 'Source', sourceLine: 'Source line', preview: `Text of ${key}`, isSend: false, sortAt: '2026-11-20', ...extra })
+  const sends: ApprovalItem['kind'][] = ['weekly_text', 'weekly_parent', 'reminder', 'parent_update', 'report', 'recap', 'agent_message', 'agent_parent_update', 'template_message']
+  const rest: ApprovalItem['kind'][] = ['notes', 'task', 'profile', 'remember', 'essay', 'agent_task', 'agent_profile_change', 'agent_meeting_times', 'agent_schedule_meeting', 'agent_apply_template', 'agent_task_change', 'agent_add_college']
+  check('“To send” is every kind that queues or hands over a message', sends.every((k) => tabOfApproval({ kind: k, isSend: false }) === 'send'))
+  check('…and anything else marked as a send', tabOfApproval({ kind: 'task', isSend: true }) === 'send')
+  check('“From meetings” is the rest of the approvals', rest.every((k) => tabOfApproval({ kind: k, isSend: false }) === 'meetings'))
+
+  const doc = (id: string, studentId: string, title: string, addedOn: string): StudentDocument => ({ id, studentId, name: `${title}.pdf`, title, kind: 'other', category: 'other', addedOn, addedBy: 'counselor' })
+  const c = {
+    approvals: [
+      item('a', 'reminder', { isSend: true, toName: 'Zhang Wei', sortDue: '2026-11-25', sortAt: '2026-12-01' }),
+      item('b', 'task', { sortAt: '2026-11-28T10:00:00Z' }),
+      item('c', 'report', { isSend: true, studentId: emily.id, toName: 'Chen Chih-hao', preview: 'Hello about the supplement', sortAt: '2026-11-10' }),
+      item('d', 'reminder', { isSend: true, studentId: emily.id, sortDue: '2026-11-20', sortAt: '2026-12-01' }),
+      item('e', 'notes', { sortAt: '2026-11-30T09:00:00Z' }),
+    ],
+    toFile: [doc('f1', kevin.id, 'Scan of transcript', '2026-11-29')],
+    toCheck: [doc('f2', emily.id, 'AP scores', '2026-11-05')],
+    listDrafts: [{ id: 'l1', studentId: kevin.id, status: 'draft', createdAt: '2026-11-15T00:00:00Z' }] as AppData['collegeListDrafts'],
+  }
+  const counts = tabCounts(c)
+  check('the tabs count what they hold, and All is the Inbox count', counts.all === inboxSize(c) && counts.send === 3 && counts.meetings === 2 && counts.files === 2 && counts.lists === 1 && counts.send + counts.meetings + counts.files + counts.lists === counts.all, JSON.stringify(counts))
+  check('each tab holds only its own, and All holds everything', INBOX_TABS.every((t) => inboxSize(inTab(c, t.key)) === counts[t.key]) && inTab(c, 'files').approvals.length === 0 && inTab(c, 'send').toFile.length === 0 && inTab(c, 'all') === c)
+
+  const found = (q: string) => searchInbox(seed, c, q)
+  check('search finds by the student’s name', found(emily.firstName).approvals.map((i) => i.key).join() === 'c,d' && found(emily.firstName).toCheck.length === 1 && found(emily.firstName).toFile.length === 0)
+  check('…by who it goes to', found('zhang wei').approvals.some((i) => i.key === 'a') && found('chih-hao').approvals.map((i) => i.key).join() === 'c')
+  check('…by the kind', found('reminder').approvals.map((i) => i.key).join() === 'a,d' && found('Parent report').approvals.map((i) => i.key).join() === 'c')
+  check('…by the text of the draft, every word in any order', found('supplement hello').approvals.map((i) => i.key).join() === 'c' && inboxSize(found('supplement zzz')) === 0)
+  check('…a file by its title, and nothing typed changes nothing', found('transcript').toFile.length === 1 && found('transcript').approvals.length === 0 && found('  ') === c)
+  check('the counts follow the search', tabCounts(found(emily.firstName)).send === 2 && tabCounts(found(emily.firstName)).files === 1 && tabCounts(found(emily.firstName)).lists === 0)
+
+  const order = (sort: 'urgent' | 'newest' | 'oldest') => inboxFlat(seed, c, sort).map((r) => r.key).join()
+  check('most urgent first: the earliest due date, then what has none, newest first', order('urgent') === 'd,a,e,file:f1,b,list:l1,c,file:f2', order('urgent'))
+  check('newest first, and oldest first is the reverse reading', order('newest').startsWith('a,d,e,file:f1,b') && order('oldest').startsWith('file:f2,c,list:l1'), `${order('newest')} / ${order('oldest')}`)
+  check('a flat row names its student, and nothing is dropped', inboxFlat(seed, c, 'newest').length === inboxSize(c) && inboxFlat(seed, c, 'newest')[0].who.startsWith(`${kevin.firstName} ${kevin.lastName}`))
+  check('by student is still the grouped order, with every row in it', inboxGroups(seed, c).flatMap((g) => g.rows).length === inboxSize(c))
+
+  // By student: one group for each student, whatever the drafts came from.
+  const mixed = {
+    ...c,
+    approvals: [
+      item('n', 'notes', { sourceKey: 'meeting-1', sortAt: '2026-11-30T09:00:00Z' }),
+      item('r1', 'reminder', { sourceKey: 'reminders', isSend: true, sortDue: '2026-11-28', sortAt: '2026-12-01' }),
+      item('t', 'task', { sourceKey: 'meeting-2', sortAt: '2026-11-20T09:00:00Z' }),
+      item('r2', 'reminder', { sourceKey: 'reminders', isSend: true, sortDue: '2026-11-21', sortAt: '2026-12-01' }),
+      item('x', 'report', { studentId: emily.id, sourceKey: 'report', isSend: true, sortAt: '2026-11-29' }),
+      item('m1', 'template_message', { sourceKey: 'batch-1', groupName: 'Early deadline nudge', isSend: true, sortAt: '2026-11-27' }),
+      item('m2', 'template_message', { studentId: emily.id, sourceKey: 'batch-1', groupName: 'Early deadline nudge', isSend: true, sortAt: '2026-11-27' }),
+    ],
+  }
+  const grouped = inboxGroups(seed, mixed, '2026-12-01')
+  const ofKevin = grouped.filter((g) => g.studentId === kevin.id)
+  check('by student: one heading for each student, however many sources', ofKevin.length === 1 && grouped.filter((g) => g.studentId === emily.id).length === 1 && ofKevin[0].name === `${kevin.firstName} ${kevin.lastName}` && !('source' in ofKevin[0]), grouped.map((g) => `${g.name}:${g.rows.length}`).join(' | '))
+  check('…its rows the most late first, then the newest', ofKevin[0].rows.map((r) => r.key).join() === 'r2,r1,n,t', ofKevin[0].rows.map((r) => r.key).join())
+  const batch = grouped.find((g) => g.id === 'batch-1')
+  check('…a template’s batch keeps its own group, under the template’s name, each row naming its student', batch?.name === 'Early deadline nudge' && batch.rows.length === 2 && batch.studentId === undefined && batch.rows[0].who.startsWith(kevin.firstName))
+  check('…files and college list drafts after, and nothing dropped', grouped.at(-2)?.id === 'files' && grouped.at(-1)?.id === 'lists' && grouped.flatMap((g) => g.rows).length === inboxSize(mixed))
+
+  const withCounts = INBOX_TABS.map((t) => ({ ...t, count: t.key === 'all' ? 5 : t.key === 'send' ? 5 : 0 }))
+  check('a tab with nothing in it is hidden, except All and the one chosen', visibleTabs(withCounts, 'all').map((t) => t.key).join() === 'all,send' && visibleTabs(withCounts, 'files').map((t) => t.key).join() === 'all,send,files' && visibleTabs(INBOX_TABS.map((t) => ({ ...t, count: 0 })), 'all').map((t) => t.key).join() === 'all')
+
+  check('a row says how late its task is, once the due date has passed', lateBy({ sortDue: '2026-11-25' }, '2026-12-01') === 6 && lateBy({ sortDue: '2026-12-01' }, '2026-12-01') === undefined && lateBy({ sortDue: '2026-12-05' }, '2026-12-01') === undefined && lateBy({}, '2026-12-01') === undefined)
+  const live = inboxContents(seed)
+  const lateRow = live.approvals.find((i) => lateBy(i) !== undefined)
+  check('…and the sample’s late reminders carry it on the row', !lateRow || approvalRow(seed, lateRow).daysLate === lateBy(lateRow))
+}
+
+// ── Students: views and sorting ─────────────────────────────────────────────
+{
+  const row = (name: string, extra: { status?: StudentSummary['status']; year?: number; owner?: 'student' | 'parent' | 'counselor'; due?: string; done?: number; total?: number; deadline?: string; met?: string; review?: number } = {}): StudentSummary =>
+    ({
+      student: { id: name, firstName: name, lastName: 'Sample', gradYear: extra.year ?? 2027 },
+      status: extra.status ?? 'on_track',
+      reasons: [],
+      progress: { done: extra.done ?? 0, total: extra.total ?? 0, late: 0 },
+      open: 0,
+      nextDeadline: extra.deadline ? { id: 'd', studentId: name, date: extra.deadline, label: 'Deadline', kind: 'task', late: false } : undefined,
+      waitingOn: extra.owner ? { task: { id: `t-${name}`, dueDate: extra.due ?? '2026-12-10' }, owner: extra.owner, label: 'Someone', daysLate: 0 } : undefined,
+      lastMeeting: extra.met ? { date: extra.met } : undefined,
+      pendingApprovalCount: extra.review ?? 0,
+    }) as unknown as StudentSummary
+  const rows = [
+    row('Cara', { status: 'behind', owner: 'parent', due: '2026-11-20', done: 1, total: 4, deadline: '2026-12-20', met: '2026-10-01', review: 2 }),
+    row('Abel', { status: 'on_track', owner: 'student', due: '2026-12-05', done: 3, total: 4, deadline: '2026-12-03', met: '2026-11-28', year: 2028 }),
+    row('Bea', { status: 'slipping', owner: 'counselor', due: '2026-11-28', done: 2, total: 4, review: 5 }),
+    row('Dov', { status: 'new', year: 2028 }),
+  ]
+  const views = studentViews(rows)
+  const count = (key: string) => views.find((v) => v.key === key)?.count
+  check('the views are the fixed five, then one for each class year, with counts', views.map((v) => v.key).join() === 'all,attention,parent,student,me,class-2027,class-2028' && count('all') === 4 && count('attention') === 2 && count('parent') === 1 && count('student') === 1 && count('me') === 1 && count('class-2027') === 2 && count('class-2028') === 2, views.map((v) => `${v.key}:${v.count}`).join())
+  check('a view holds exactly the students it counts', views.every((v) => rows.filter((s) => inView(s, v.key)).length === v.count) && inView(rows[0], 'parent') && !inView(rows[3], 'student'))
+  check('a view’s label reads as a tab', views.find((v) => v.key === 'class-2028')?.label === 'Class of 2028' && views[1].label === 'Behind or slipping')
+
+  const names = (key?: Parameters<typeof sortStudents>[1], dir?: 'asc' | 'desc') => sortStudents(rows, key, dir).map((s) => s.student.firstName).join()
+  check('with no sort the order given is kept: most urgent first', names() === 'Cara,Abel,Bea,Dov' && sortStudents(rows) !== rows)
+  check('by student, A to Z and back', names('student') === 'Abel,Bea,Cara,Dov' && names('student', 'desc') === 'Dov,Cara,Bea,Abel')
+  check('by status: behind, slipping, just onboarded, on track', names('status') === 'Cara,Bea,Dov,Abel')
+  check('by progress: the least done first, and a student with no tasks last either way', names('progress') === 'Cara,Bea,Abel,Dov' && names('progress', 'desc') === 'Abel,Bea,Cara,Dov')
+  check('by next deadline: the soonest first, none last', names('deadline') === 'Abel,Cara,Bea,Dov' && names('deadline', 'desc') === 'Cara,Abel,Bea,Dov')
+  check('by waiting on: the most overdue first, nothing open last', names('waiting') === 'Cara,Bea,Abel,Dov')
+  check('by last meeting: the longest ago first, never met last', names('meeting') === 'Cara,Abel,Bea,Dov' && names('meeting', 'desc') === 'Abel,Cara,Bea,Dov')
+  check('by to review: the most first when first pressed', firstDir('review') === 'desc' && names('review') === 'Bea,Cara,Abel,Dov' && names('review', 'asc') === 'Abel,Dov,Cara,Bea' && firstDir('student') === 'asc')
+  check('only a known column is a sort', isStudentSort('waiting') && !isStudentSort('name') && !isStudentSort(null))
+
+  const today = '2026-12-01'
+  check('the last meeting in words, in the alert colour past 30 days', lastMeetingText('2026-11-19', today).text === '12 days ago' && !lastMeetingText('2026-11-19', today).alert && !lastMeetingText('2026-11-01', today).alert && lastMeetingText('2026-10-31', today).alert && lastMeetingText('2026-11-30', today).text === 'Yesterday' && lastMeetingText(today, today).text === 'Today' && lastMeetingText(undefined, today).text === 'No meeting yet' && !lastMeetingText(undefined, today).alert)
+
+  const all = summarizeAll(buildSeed())
+  check('on the sample caseload every student is in All and in exactly one class year', studentViews(all)[0].count === all.length && studentViews(all).filter((v) => v.key.startsWith('class-')).reduce((n, v) => n + v.count, 0) === all.length)
+  check('…and sorting drops nobody', isStudentSort('deadline') && sortStudents(all, 'deadline').length === all.length && sortStudents(all, 'meeting', 'desc').length === all.length)
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

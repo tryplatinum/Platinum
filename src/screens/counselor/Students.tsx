@@ -1,17 +1,19 @@
-// The Students page: a line about the whole caseload, then the student table
-// with search and "Add student". Archived students are listed below and can be
-// restored.
+// The Students page: a line about the whole caseload, views as tabs with
+// counts (`?view=`), then the student table with search, sortable headings
+// (`?sort=`, `?dir=`) and "Add student". Archived students are listed below and
+// can be restored. The views and the sorting are in lib/studentViews.ts.
 
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { StudentFormModal } from '../../components/forms'
 import { StudentTable } from '../../components/StudentTable'
 import { ApplyTemplate, TemplatePicker } from '../../components/templates'
 import type { Template } from '../../types'
-import { Button, Card, Empty, PageHeader, cx, inputBase, usePageTitle } from '../../components/ui'
+import { Button, Card, Empty, PageHeader, Tabs, cx, inputBase, usePageTitle, useTab } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { classLabel, fullName, summarizeAll } from '../../lib/derive'
 import { inboxCount } from '../../lib/inbox'
+import { STUDENT_SORTS, firstDir, inView, isStudentSort, sortStudents, studentViews, type SortDir, type StudentSortKey } from '../../lib/studentViews'
 import { useData, useStore } from '../../store/store'
 
 export default function Students() {
@@ -23,15 +25,43 @@ export default function Students() {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [choosing, setChoosing] = useState(false)
   const [applying, setApplying] = useState<Template>()
+  const [params, setParams] = useSearchParams()
   const all = summarizeAll(data)
-  const rows = all.filter((s) => `${fullName(s.student)} ${s.student.localName ?? ''} ${s.student.school}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const found = all.filter((s) => `${fullName(s.student)} ${s.student.localName ?? ''} ${s.student.school}`.toLowerCase().includes(query.trim().toLowerCase()))
+  // The views count what the search has left, so a tab's number is what pressing it shows.
+  const views = studentViews(found)
+  const view = useTab(views, 'view')
+  const askedSort = params.get('sort')
+  const sortKey = isStudentSort(askedSort) ? askedSort : undefined
+  const dir: SortDir = sortKey ? (params.get('dir') === 'desc' ? 'desc' : params.get('dir') === 'asc' ? 'asc' : firstDir(sortKey)) : 'asc'
+  const rows = sortStudents(
+    found.filter((s) => inView(s, view)),
+    sortKey,
+    dir,
+  )
+  const onSort = (key: StudentSortKey | undefined, to?: SortDir) => {
+    const next = new URLSearchParams(params)
+    next.delete('sort')
+    next.delete('dir')
+    if (key) {
+      next.set('sort', key)
+      // The direction a column starts in is left out of the address.
+      if (to && to !== firstDir(key)) next.set('dir', to)
+    }
+    setParams(next, { replace: true })
+  }
+  const clearView = () => {
+    const next = new URLSearchParams(params)
+    next.delete('view')
+    setParams(next, { replace: true })
+  }
   const behind = all.filter((s) => s.status === 'behind').length
   const late = all.reduce((n, s) => n + s.progress.late, 0)
   const waiting = inboxCount(data)
   const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
   const archived = data.students.filter((s) => s.archived)
   /** The ticked students, in the order they are listed. */
-  const chosen = all.filter((s) => picked.has(s.student.id)).map((s) => s.student)
+  const chosen = rows.filter((s) => picked.has(s.student.id)).map((s) => s.student)
 
   return (
     <>
@@ -45,7 +75,18 @@ export default function Students() {
           </>
         }
         title="Students"
-        sub={all.length > 0 ? 'Most urgent first: behind, then by next deadline.' : undefined}
+        sub={
+          all.length === 0 ? undefined : sortKey ? (
+            <>
+              Sorted by {STUDENT_SORTS.find((s) => s.key === sortKey)?.label.toLowerCase()}.{' '}
+              <button type="button" className="tap-link font-medium text-accent hover:underline" onClick={() => onSort(undefined)}>
+                Most urgent first
+              </button>
+            </>
+          ) : (
+            'Most urgent first: behind, then by next deadline.'
+          )
+        }
         actions={
           <>
             <input className={cx(inputBase, 'min-w-0 flex-1 sm:w-56 sm:flex-none')} type="search" placeholder="Search by name or school" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -55,6 +96,8 @@ export default function Students() {
           </>
         }
       />
+
+      {all.length > 0 && <Tabs tabs={views} param="view" label="Views" counts="always" />}
 
       <Card>
         {all.length === 0 ? (
@@ -66,9 +109,13 @@ export default function Students() {
               <Button onClick={loadSample}>Load the sample caseload</Button>
             </div>
           </Empty>
-        ) : rows.length === 0 ? (
+        ) : found.length === 0 ? (
           <Empty title={`No student matches “${query}”.`}>
             <Button onClick={() => setQuery('')}>Clear search</Button>
+          </Empty>
+        ) : rows.length === 0 ? (
+          <Empty title={`No student is in “${views.find((v) => v.key === view)?.label}”${query.trim() ? ` and matches “${query.trim()}”` : ''}.`}>
+            <Button onClick={clearView}>All students</Button>
           </Empty>
         ) : (
           <>
@@ -86,6 +133,7 @@ export default function Students() {
             )}
             <StudentTable
               rows={rows}
+              sort={{ key: sortKey, dir, onSort }}
               select={{
                 ids: picked,
                 toggle: (id) =>

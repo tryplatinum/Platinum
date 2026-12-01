@@ -25,6 +25,7 @@
   --color-ink-soft: #23436b; /* emphasised secondary text, chip text */
   --color-muted: #53647a; /* secondary text */
   --color-silver: #adb7c7; /* decoration only, never text */
+  --color-engrave: rgb(127 140 160 / 0.34); /* the engraved line work behind the Today header: decoration only */
 
   /* Filled buttons only. `on-primary` is the text on them. */
   --color-primary: #11284b;
@@ -121,6 +122,7 @@
   --color-ink: #e6ebf1;
   --color-ink-soft: #d7e2ef;
   --color-muted: #adb7c7;
+  --color-engrave: rgb(173 183 199 / 0.2);
 
   /* Porcelain, the lightest thing on a dark page, so a filled button is the strongest element on it. */
   --color-primary: var(--color-heading);
@@ -605,6 +607,30 @@ dialog[open]::backdrop {
 @utility motion-progress {
   transform-origin: left;
   transition: transform var(--duration-progress) var(--ease-brand);
+}
+
+/* Today's ring, and a progress bar where it is asked for, draw once when they
+   arrive. Only `from` is given: each ends at the value it already has. */
+@keyframes ring-draw {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+@keyframes bar-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@utility motion-ring {
+  animation: ring-draw var(--duration-spark) var(--ease-brand) backwards;
+}
+@utility motion-bar-draw {
+  animation: bar-draw var(--duration-progress) var(--ease-brand) backwards;
+}
+
+/* The engraving fades out from its centre, so it is gone before it reaches the heading or the cards. */
+@utility engraving-fade {
+  mask-image: radial-gradient(closest-side, black 30%, transparent 96%);
 }
 
 /* The task check mark draws when ticked. It is a transition for the same
