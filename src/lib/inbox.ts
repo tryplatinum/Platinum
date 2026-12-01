@@ -63,10 +63,8 @@ export interface InboxRow {
 
 export interface InboxGroup {
   id: string
-  /** The student's name, or "Files", or "College list drafts". */
+  /** The student's name, a template's name, "Files", or "College list drafts". */
   name: string
-  /** "Reminder", "From meeting on Nov 20". */
-  source?: string
   studentId?: ID
   rows: InboxRow[]
 }
@@ -95,19 +93,35 @@ export function approvalRow(data: AppData, item: ApprovalItem, nameStudent = fal
   }
 }
 
-/** Everything in the Inbox in the order it is shown: drafts by student and source, then files, then college list drafts. */
-export function inboxGroups(data: AppData, c: InboxContents): InboxGroup[] {
-  const groups: InboxGroup[] = []
+const time = (stamp: string | undefined) => Date.parse(stamp ?? '') || 0
+
+/**
+ * Everything in the Inbox in the order it is shown: one group for each student
+ * (whatever the drafts came from: the row's pill says the kind), then files,
+ * then college list drafts. A student with the most pressing draft comes
+ * first. Inside a group the most late row is first, then the newest.
+ */
+export function inboxGroups(data: AppData, c: InboxContents, today: ISODate = todayISO()): InboxGroup[] {
+  const lateFirst = (a: ApprovalItem, b: ApprovalItem) => (lateBy(b, today) ?? 0) - (lateBy(a, today) ?? 0) || time(b.sortAt) - time(a.sortAt)
+  const found: { group: InboxGroup; items: ApprovalItem[]; named: boolean }[] = []
+  const ofStudent = new Map<ID, ApprovalItem[]>()
   for (const g of approvalGroups(c.approvals)) {
     const student = findStudent(data, g.studentId)
     if (!student) continue
     // Drafts made together from a template: one group under the template's name, each row saying whose it is.
     if (g.groupName) {
-      groups.push({ id: g.sourceKey, name: g.groupName, rows: g.items.map((item) => approvalRow(data, item, true)) })
+      found.push({ group: { id: g.sourceKey, name: g.groupName, rows: [] }, items: [...g.items], named: true })
       continue
     }
-    groups.push({ id: `${g.studentId}:${g.sourceKey}`, name: fullName(student), source: g.sourceLabel, studentId: g.studentId, rows: g.items.map((item) => approvalRow(data, item)) })
+    const items = ofStudent.get(g.studentId)
+    if (items) items.push(...g.items)
+    else {
+      const first = [...g.items]
+      ofStudent.set(g.studentId, first)
+      found.push({ group: { id: `student:${g.studentId}`, name: fullName(student), studentId: g.studentId, rows: [] }, items: first, named: false })
+    }
   }
+  const groups = found.map(({ group, items, named }) => ({ ...group, rows: items.sort(lateFirst).map((item) => approvalRow(data, item, named)) }))
   const files = fileRows(data, c)
   if (files.length > 0) groups.push({ id: 'files', name: 'Files', rows: files })
   const lists = listRows(data, c)
@@ -164,6 +178,9 @@ const SEND_KINDS: ReadonlySet<ApprovalKind> = new Set<ApprovalKind>(['weekly_tex
  */
 export const tabOfApproval = (item: Pick<ApprovalItem, 'kind' | 'isSend'>): 'send' | 'meetings' => (item.isSend || SEND_KINDS.has(item.kind) ? 'send' : 'meetings')
 
+/** The tabs to show: one with nothing in it is left out, except All and the one that is chosen. */
+export const visibleTabs = <T extends { key: InboxTab; count: number }>(tabs: T[], current: InboxTab): T[] => tabs.filter((t) => t.key === 'all' || t.count > 0 || t.key === current)
+
 const NONE: InboxContents = { approvals: [], toFile: [], toCheck: [], listDrafts: [] }
 
 /** What one tab holds. */
@@ -213,8 +230,6 @@ export const INBOX_SORTS: { value: InboxSort; label: string }[] = [
   { value: 'newest', label: 'Newest first' },
   { value: 'oldest', label: 'Oldest first' },
 ]
-
-const time = (stamp: string | undefined) => Date.parse(stamp ?? '') || 0
 
 /**
  * The Inbox as one flat list, each row naming its student. `urgent`: the

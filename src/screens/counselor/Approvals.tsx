@@ -12,21 +12,28 @@
 // with counts (`?tab=`), a search, a sort (`?sort=`), and tick boxes to approve
 // several at once through the same confirmation window as "Approve all". The
 // logic is in lib/inbox.ts. Ticking a row never opens or approves it.
+//
+// The list column is kept quiet. "By student" is one heading for each student.
+// A heading has a "Select all" tick and no button: approving several is always
+// the selection bar's. A tick box shows when its row is pointed at or focused,
+// and on every row once one is ticked; on a touch screen "Select" turns them
+// on. The student and the sort are two small menus on one line.
 
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApprovalCard, ApproveAll } from '../../components/ApprovalCard'
 import { FileRow } from '../../components/files/FileRow'
 import { FilingRow } from '../../components/files/FilingRow'
+import { Menu, type MenuItem } from '../../components/files/browser/Menu'
 import { InboxLine } from '../../components/InboxLine'
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { MotionList, Reveal, focusPage, useLeaving, useRoomFor } from '../../components/motion'
 import { Button, Card, Empty, LinkButton, PageHeader, Tabs, cx, inputBase, usePageTitle, useTab } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
-import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName, type ApprovalItem } from '../../lib/derive'
+import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName } from '../../lib/derive'
 import { isStoredFile } from '../../lib/files'
-import { INBOX_SORTS, INBOX_TABS, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, rowAfter, searchInbox, tabCounts, type InboxGroup, type InboxRow, type InboxSort } from '../../lib/inbox'
+import { INBOX_SORTS, INBOX_TABS, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, rowAfter, searchInbox, tabCounts, visibleTabs, type InboxGroup, type InboxRow, type InboxSort } from '../../lib/inbox'
 import { useData, useStore } from '../../store/store'
 
 const FILES = 'files'
@@ -52,6 +59,21 @@ const OUTCOME = { approved: 'Approved', copied: 'Copied', discarded: 'Discarded'
 
 /** The list and the open draft sit side by side when the page is at least this wide. */
 const TWO_PANES = 760
+
+/** What the sort's button says. */
+const SORT_WORDS: Record<InboxSort, string> = { student: 'Sorted by student', urgent: 'Most urgent first', newest: 'Newest first', oldest: 'Oldest first' }
+
+/** A screen with nothing to point with: a tick box cannot show on hover there. */
+function useTouch() {
+  const [touch, setTouch] = useState(() => window.matchMedia('(hover: none)').matches)
+  useEffect(() => {
+    const query = window.matchMedia('(hover: none)')
+    const read = () => setTouch(query.matches)
+    query.addEventListener('change', read)
+    return () => query.removeEventListener('change', read)
+  }, [])
+  return touch
+}
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
 
@@ -105,8 +127,10 @@ export default function Inbox() {
     query,
   )
   const counts = tabCounts(narrowed)
-  const tabs = INBOX_TABS.map((t) => ({ ...t, count: counts[t.key] }))
-  const tab = useTab(tabs)
+  const everyTab = INBOX_TABS.map((t) => ({ ...t, count: counts[t.key] }))
+  const tab = useTab(everyTab)
+  // A tab with nothing in it is not shown, unless it is the one chosen.
+  const tabs = visibleTabs(everyTab, tab)
   const shown = inTab(narrowed, tab)
   const count = inboxSize(shown)
   const filtered = Boolean(studentId || kind || query.trim() || tab !== 'all')
@@ -125,7 +149,20 @@ export default function Inbox() {
       if (!next.delete(key)) next.add(key)
       return next
     })
+  /** Ticks or unticks several at once: a heading's "Select all". */
+  const tickAll = (some: string[], on: boolean) =>
+    setTicks((was) => {
+      const next = new Set(was)
+      for (const key of some) if (on) next.add(key)
+      else next.delete(key)
+      return next
+    })
   const tickedItems = rows.flatMap((r) => (r.item && ticks.has(r.key) ? [r.item] : []))
+  // The boxes: on every row once one is ticked. Before that, on the row pointed at or focused; on a touch screen, after "Select".
+  const touch = useTouch()
+  const [selecting, setSelecting] = useState(false)
+  const boxes: Ticks['show'] = tickedItems.length > 0 || (touch && selecting) ? 'always' : touch ? 'never' : 'hover'
+  const canTick = rows.some((r) => r.item)
 
   // "/" puts the cursor in the search.
   const search = useRef<HTMLInputElement>(null)
@@ -269,41 +306,48 @@ export default function Inbox() {
         <Search size={18} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
         <input ref={search} type="search" aria-label="Search the Inbox" aria-keyshortcuts="/" placeholder="Search by student, recipient, kind or text" className={cx(inputBase, 'w-full pl-10')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Filter by student" className={`${inputBase} min-w-0 flex-1`} value={student?.id ?? ''} onChange={(e) => setFilter('student', e.target.value)}>
-          <option value="">All students</option>
-          {/* An archived student can still be named in the address. */}
-          {student?.archived && <option value={student.id}>{fullName(student)}</option>}
-          {students.map((s) => (
-            <option key={s.id} value={s.id}>
-              {fullName(s)}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Sort" className={`${inputBase} min-w-0 flex-1`} value={sort} onChange={(e) => setFilter('sort', e.target.value === 'student' ? '' : e.target.value)}>
-          {INBOX_SORTS.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </div>
-      {(kindLabel || (filtered && count > 0)) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {/* A kind comes only from a link made before the tabs: it can be seen and taken off, not chosen. */}
-          {kindLabel && (
-            <button type="button" onClick={() => setFilter('kind', '')} aria-label={`Remove the filter: ${kindLabel}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-accent bg-accent-soft-2 px-3 text-[13px] font-semibold text-accent-hover">
-              {kindLabel}
-              <X size={16} strokeWidth={1.75} aria-hidden />
+      <div className="flex flex-wrap items-center gap-x-1">
+        <MenuButton
+          label="Filter by student"
+          text={student ? fullName(student) : 'All students'}
+          set={Boolean(student)}
+          items={[
+            { label: 'All students', current: !student, onChoose: () => setFilter('student', '') },
+            // An archived student can still be named in the address.
+            ...(student?.archived ? [student] : []).concat(students).map((s, i) => ({ label: fullName(s), current: s.id === student?.id, divide: i === 0, onChoose: () => setFilter('student', s.id) })),
+          ]}
+        />
+        <MenuButton label="Sort" text={SORT_WORDS[sort]} set={sort !== 'student'} items={INBOX_SORTS.map((s) => ({ label: s.label, current: s.value === sort, onChoose: () => setFilter('sort', s.value === 'student' ? '' : s.value) }))} />
+        {/* A kind comes only from a link made before the tabs: it can be seen and taken off, not chosen. */}
+        {kindLabel && (
+          <button type="button" onClick={() => setFilter('kind', '')} aria-label={`Remove the filter: ${kindLabel}`} className="inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-[13px] font-semibold text-accent hover:bg-accent-soft">
+            {kindLabel}
+            <X size={16} strokeWidth={1.75} aria-hidden />
+          </button>
+        )}
+        {filtered && (
+          <button type="button" onClick={clearFilters} className={QUIET}>
+            Clear filters
+          </button>
+        )}
+        <span className="ml-auto flex items-center">
+          {touch && canTick && (
+            <button
+              type="button"
+              aria-pressed={selecting}
+              onClick={() => {
+                // Leaving it puts the list back as it was: nothing stays ticked out of sight.
+                if (selecting) setTicks(new Set())
+                setSelecting(!selecting)
+              }}
+              className={cx(QUIET, selecting && 'text-accent')}
+            >
+              {selecting ? 'Cancel' : 'Select'}
             </button>
           )}
-          {filtered && count > 0 && (
-            <Button variant="quiet" onClick={clearFilters}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-      )}
+          {two && <Keys />}
+        </span>
+      </div>
     </div>
   )
 
@@ -326,11 +370,11 @@ export default function Inbox() {
     </Empty>
   )
 
-  const select = { ids: ticks, toggle: tick }
+  const select: Ticks = { ids: ticks, toggle: tick, all: tickAll, show: boxes }
   const list = flat ? (
     <MotionList as="div" stagger label="To review" itemClassName="border-b border-line last:border-b-0">
       {rows.map((row) => (
-        <RowButton key={row.key} row={row} selected={row.key === selected?.key} onOpen={open} select={select} spaced />
+        <RowButton key={row.key} row={row} selected={row.key === selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
   ) : (
@@ -388,14 +432,11 @@ export default function Inbox() {
       <Tabs tabs={tabs} label="What to review" counts="always" />
 
       {two ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,380px)_minmax(0,1fr)] gap-4">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-4">
           <div className="flex min-h-0 flex-col gap-3">
             {filters}
             {tickBar}
             <Card className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{count === 0 ? <p className="px-4 py-6 text-center text-sm text-muted">Nothing in the list.</p> : list}</Card>
-            <p className="text-xs text-muted">
-              <span className="font-semibold">Keys</span> · <Kbd>/</Kbd> search · <Kbd>↑</Kbd> <Kbd>↓</Kbd> or <Kbd>J</Kbd> <Kbd>K</Kbd> move · <Kbd>E</Kbd> edit · <Kbd>⌘</Kbd> or <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> approve
-            </p>
           </div>
           <Card className="min-h-0 overflow-y-auto overscroll-contain">
             <div ref={pane} role="region" aria-label={selected ? selected.label : 'Nothing is open'} data-focus-home tabIndex={-1} className="min-h-full focus:outline-none">
@@ -443,29 +484,154 @@ function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="rounded-md border border-line-strong px-1 font-sans text-xs font-semibold text-ink-soft">{children}</kbd>
 }
 
-/** One group: its name opens and closes it, and what can be done to all of it stays beside the name. */
+/** A small text button: the menus, "Clear filters", "Select". */
+const QUIET = 'inline-flex min-h-11 max-w-full items-center gap-1 rounded-control px-2 text-[13px] font-semibold text-ink-soft hover:bg-surface-2 hover:text-heading'
+
+/** A choice of one, as a quiet button that says the choice and opens a menu of the others. */
+function MenuButton({ label, text, items, set }: { label: string; text: string; items: MenuItem[]; /** Something other than the usual is chosen. */ set: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number }>()
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(at)}
+        aria-label={`${label}: ${text}`}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect()
+          setAt({ x: box.left, y: box.bottom + 4 })
+        }}
+        className={cx(QUIET, 'min-w-0', set && 'text-accent')}
+      >
+        <span className="max-w-44 truncate">{text}</span>
+        <ChevronDown size={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
+      </button>
+      {at && <Menu items={items} at={at} label={label} onClose={() => setAt(undefined)} />}
+    </>
+  )
+}
+
+/** "?": the keys, in a small window under the button. */
+function Keys() {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLSpanElement>(null)
+  const id = useId()
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      root.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown', away, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', away, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  const keys: [ReactNode, string][] = [
+    [<Kbd>/</Kbd>, 'Search'],
+    [
+      <>
+        <Kbd>↑</Kbd> <Kbd>↓</Kbd> or <Kbd>J</Kbd> <Kbd>K</Kbd>
+      </>,
+      'Move',
+    ],
+    [<Kbd>E</Kbd>, 'Edit'],
+    [
+      <>
+        <Kbd>⌘</Kbd> or <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd>
+      </>,
+      'Approve',
+    ],
+  ]
+  return (
+    <span ref={root} className="relative">
+      <button type="button" aria-label="Keyboard shortcuts" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} className="inline-flex h-11 w-11 items-center justify-center rounded-control hover:bg-surface-2">
+        <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full border border-line-strong text-[13px] font-semibold text-ink-soft">
+          ?
+        </span>
+      </button>
+      {open && (
+        <div id={id} role="group" aria-label="Keyboard shortcuts" className="motion-fade absolute right-0 top-full z-20 mt-1 w-64 rounded-control border border-line-strong bg-surface p-3 shadow-float">
+          <dl className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 text-[13px]">
+            {keys.map(([key, does]) => (
+              <div key={does} className="contents">
+                <dt className="text-ink-soft">{does}</dt>
+                <dd className="text-right text-muted">{key}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </span>
+  )
+}
+
+/** Which rows are ticked, how to tick one or several, and when the boxes show. */
+interface Ticks {
+  ids: ReadonlySet<string>
+  toggle: (key: string) => void
+  all: (keys: string[], on: boolean) => void
+  /** `hover`: on the row pointed at or focused. `always`: on every row. `never`: a touch screen before "Select". */
+  show: 'hover' | 'always' | 'never'
+}
+
+/** The box's place at the start of a row or a heading. Hidden until pointed at or focused, it keeps its room, so nothing moves. */
+function TickBox({ select, inside, ...box }: { select: Ticks; /** The hover group it answers to. */ inside: 'row' | 'head' } & React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
+  const quiet = inside === 'row' ? 'opacity-0 focus-within:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100' : 'opacity-0 focus-within:opacity-100 group-focus-within/head:opacity-100 group-hover/head:opacity-100'
+  return (
+    <label className={cx('flex w-9 shrink-0 cursor-pointer items-center justify-end', select.show === 'hover' && quiet)}>
+      <input type="checkbox" className="h-5 w-5" {...box} />
+    </label>
+  )
+}
+
+/** One group: its name opens and closes it. Its tick is "Select all": approving is the selection bar's. */
 function Group({ group, open, onToggle, selected, onOpen, select }: { group: InboxGroup; open: boolean; onToggle: () => void; selected?: string; onOpen: (key: string) => void; select: Ticks }) {
   const bodyId = useId()
-  const items = group.rows.flatMap((r) => (r.item ? [r.item] : []))
-  const name = group.source ? `${group.name}, ${group.source}` : group.name
+  const canTick = group.rows.flatMap((r) => (r.item ? [r.key] : []))
+  const ticked = canTick.filter((k) => select.ids.has(k)).length
+  const every = canTick.length > 0 && ticked === canTick.length
   return (
     <div>
-      <div className="flex items-center justify-between gap-x-2 bg-canvas px-1">
+      <div className="group/head flex items-center border-l-2 border-transparent bg-canvas pr-1">
+        {select.show !== 'never' &&
+          (canTick.length > 0 ? (
+            <TickBox
+              select={select}
+              inside="head"
+              title="Select all"
+              aria-label={`Select all: ${group.name}`}
+              checked={every}
+              ref={(el) => {
+                if (el) el.indeterminate = ticked > 0 && !every
+              }}
+              onChange={() => select.all(canTick, !every)}
+            />
+          ) : (
+            <span className="w-9 shrink-0" />
+          ))}
         <h2 className="min-w-0 flex-1 font-sans text-sm">
-          <button type="button" aria-expanded={open} aria-controls={bodyId} aria-label={`${name}, ${group.rows.length}`} onClick={onToggle} className="flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-left font-semibold text-heading hover:bg-surface-2">
+          <button type="button" aria-expanded={open} aria-controls={bodyId} aria-label={`${group.name}, ${group.rows.length}`} onClick={onToggle} className="flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-left font-semibold text-heading hover:bg-surface-2">
             <ChevronRight size={20} strokeWidth={1.75} className="motion-chevron shrink-0 text-muted" aria-hidden />
             {/* One line: the name gives way, the count never does. */}
-            <span className="min-w-0 truncate" title={name}>
+            <span className="min-w-0 truncate" title={group.name}>
               {group.name}
-              {group.source && <span className="font-medium text-ink-soft"> · {group.source}</span>}
             </span>
             <span className="nums shrink-0 font-medium text-muted">· {group.rows.length}</span>
           </button>
         </h2>
-        <GroupAction group={group} items={items} />
+        {group.id === 'files' && (
+          <Link to="/app/documents" className="inline-flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-accent hover:underline">
+            Open Documents
+          </Link>
+        )}
       </div>
       <Reveal open={open} id={bodyId}>
-        <MotionList label={name} itemClassName="border-t border-line">
+        <MotionList label={group.name} itemClassName="border-t border-line">
           {group.rows.map((row) => (
             <RowButton key={row.key} row={row} selected={row.key === selected} onOpen={onOpen} select={select} />
           ))}
@@ -475,41 +641,15 @@ function Group({ group, open, onToggle, selected, onOpen, select }: { group: Inb
   )
 }
 
-function GroupAction({ group, items }: { group: InboxGroup; items: ApprovalItem[] }) {
-  if (group.id === 'files')
-    return (
-      <Link to="/app/documents" className="inline-flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-accent hover:underline">
-        Open Documents
-      </Link>
-    )
-  return (
-    <span className="shrink-0 px-1 empty:hidden">
-      <ApproveAll items={items} />
-    </span>
-  )
-}
-
-/** Which rows are ticked, and how to tick one. */
-interface Ticks {
-  ids: ReadonlySet<string>
-  toggle: (key: string) => void
-}
-
-function RowButton({ row, selected: chosen, onOpen, select, spaced }: { row: InboxRow; selected: boolean; onOpen: (key: string) => void; select: Ticks; /** In a flat list, a row with no tick box keeps the box's width, so the rows line up. */ spaced?: boolean }) {
+function RowButton({ row, selected: chosen, onOpen, select }: { row: InboxRow; selected: boolean; onOpen: (key: string) => void; select: Ticks }) {
   // A row on its way out is no longer the open one: the mark is on the next row at once, and does not travel.
   const leaving = useLeaving()
   const selected = chosen && !leaving
   return (
-    <div className={cx('flex items-stretch border-l-2 transition-none', selected ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2')}>
+    <div className={cx('group/row flex items-stretch border-l-2 transition-none', selected ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2')}>
       {/* Only an approval can be ticked. Ticking is not opening: the box is beside the row's button, not inside it. */}
-      {row.item ? (
-        <label className="flex w-10 shrink-0 cursor-pointer items-center justify-end">
-          <input type="checkbox" className="h-5 w-5" disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} />
-        </label>
-      ) : (
-        spaced && <span className="w-10 shrink-0" />
-      )}
-      <button type="button" data-inbox-row={row.key} aria-current={selected ? 'true' : undefined} aria-label={row.label} onClick={() => onOpen(row.key)} className="flex min-h-11 min-w-0 flex-1 items-center py-2.5 pl-3 pr-4 text-left">
+      {select.show !== 'never' && (row.item ? <TickBox select={select} inside="row" disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} /> : <span className="w-9 shrink-0" />)}
+      <button type="button" data-inbox-row={row.key} aria-current={selected ? 'true' : undefined} aria-label={row.label} onClick={() => onOpen(row.key)} className={cx('flex min-h-11 min-w-0 flex-1 items-center py-2.5 pr-4 text-left', select.show === 'never' ? 'pl-4' : 'pl-3')}>
         <InboxLine row={row} className="flex-1" outcome={leaving ? decided.get(row.key) : undefined} />
       </button>
     </div>

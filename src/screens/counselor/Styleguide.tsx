@@ -525,13 +525,13 @@ export default function Styleguide() {
         <Tabs tabs={TABS} param="sg" label="Styleguide tabs" />
         <p className="text-[13px] text-muted">Selected: {TABS.find((t) => t.key === tab)?.label}. Arrow keys move between tabs.</p>
         <Tabs tabs={VIEW_TABS} param="sgv" label="Tabs that sort one list" counts="always" />
-        <p className="text-[13px] text-muted">Tabs that sort one list (the Inbox, Students) always show a count. A tab with nothing in it is muted, not hidden.</p>
+        <p className="text-[13px] text-muted">Tabs that sort one list (the Inbox, Students) always show a count. On Students a view with nothing in it is muted. In the Inbox it is hidden, unless it is the one chosen.</p>
         <div role="group" aria-label="Selected drafts" className="flex max-w-md flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-accent-line bg-accent-soft py-1 pl-4 pr-1">
           <span className="nums mr-auto text-sm font-semibold text-heading">3 selected</span>
           <Button>Approve 3</Button>
           <Button variant="quiet">Clear</Button>
         </div>
-        <p className="text-[13px] text-muted">The bar shown while rows are ticked: how many, the one thing to do to them, and Clear. The action always opens a confirmation window.</p>
+        <p className="text-[13px] text-muted">The bar shown while rows are ticked: how many, the one thing to do to them, and Clear. The action always opens a confirmation window. A tick box shows when its row is pointed at or focused, and on every row once one is ticked; a group’s heading has a “Select all” tick and no button.</p>
         <Row>
           <SegmentedControl
             label="Language shown"

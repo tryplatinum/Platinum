@@ -15,7 +15,7 @@ import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFi
 import { quickFind } from '../src/lib/quickFind.js'
 import { firstDir, inView, isStudentSort, lastMeetingText, sortStudents, studentViews } from '../src/lib/studentViews.js'
 import type { StudentSummary } from '../src/lib/derive.js'
-import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, searchInbox, tabCounts, tabOfApproval } from '../src/lib/inbox.js'
+import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
@@ -310,6 +310,30 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('newest first, and oldest first is the reverse reading', order('newest').startsWith('a,d,e,file:f1,b') && order('oldest').startsWith('file:f2,c,list:l1'), `${order('newest')} / ${order('oldest')}`)
   check('a flat row names its student, and nothing is dropped', inboxFlat(seed, c, 'newest').length === inboxSize(c) && inboxFlat(seed, c, 'newest')[0].who.startsWith(`${kevin.firstName} ${kevin.lastName}`))
   check('by student is still the grouped order, with every row in it', inboxGroups(seed, c).flatMap((g) => g.rows).length === inboxSize(c))
+
+  // By student: one group for each student, whatever the drafts came from.
+  const mixed = {
+    ...c,
+    approvals: [
+      item('n', 'notes', { sourceKey: 'meeting-1', sortAt: '2026-11-30T09:00:00Z' }),
+      item('r1', 'reminder', { sourceKey: 'reminders', isSend: true, sortDue: '2026-11-28', sortAt: '2026-12-01' }),
+      item('t', 'task', { sourceKey: 'meeting-2', sortAt: '2026-11-20T09:00:00Z' }),
+      item('r2', 'reminder', { sourceKey: 'reminders', isSend: true, sortDue: '2026-11-21', sortAt: '2026-12-01' }),
+      item('x', 'report', { studentId: emily.id, sourceKey: 'report', isSend: true, sortAt: '2026-11-29' }),
+      item('m1', 'template_message', { sourceKey: 'batch-1', groupName: 'Early deadline nudge', isSend: true, sortAt: '2026-11-27' }),
+      item('m2', 'template_message', { studentId: emily.id, sourceKey: 'batch-1', groupName: 'Early deadline nudge', isSend: true, sortAt: '2026-11-27' }),
+    ],
+  }
+  const grouped = inboxGroups(seed, mixed, '2026-12-01')
+  const ofKevin = grouped.filter((g) => g.studentId === kevin.id)
+  check('by student: one heading for each student, however many sources', ofKevin.length === 1 && grouped.filter((g) => g.studentId === emily.id).length === 1 && ofKevin[0].name === `${kevin.firstName} ${kevin.lastName}` && !('source' in ofKevin[0]), grouped.map((g) => `${g.name}:${g.rows.length}`).join(' | '))
+  check('…its rows the most late first, then the newest', ofKevin[0].rows.map((r) => r.key).join() === 'r2,r1,n,t', ofKevin[0].rows.map((r) => r.key).join())
+  const batch = grouped.find((g) => g.id === 'batch-1')
+  check('…a template’s batch keeps its own group, under the template’s name, each row naming its student', batch?.name === 'Early deadline nudge' && batch.rows.length === 2 && batch.studentId === undefined && batch.rows[0].who.startsWith(kevin.firstName))
+  check('…files and college list drafts after, and nothing dropped', grouped.at(-2)?.id === 'files' && grouped.at(-1)?.id === 'lists' && grouped.flatMap((g) => g.rows).length === inboxSize(mixed))
+
+  const withCounts = INBOX_TABS.map((t) => ({ ...t, count: t.key === 'all' ? 5 : t.key === 'send' ? 5 : 0 }))
+  check('a tab with nothing in it is hidden, except All and the one chosen', visibleTabs(withCounts, 'all').map((t) => t.key).join() === 'all,send' && visibleTabs(withCounts, 'files').map((t) => t.key).join() === 'all,send,files' && visibleTabs(INBOX_TABS.map((t) => ({ ...t, count: 0 })), 'all').map((t) => t.key).join() === 'all')
 
   check('a row says how late its task is, once the due date has passed', lateBy({ sortDue: '2026-11-25' }, '2026-12-01') === 6 && lateBy({ sortDue: '2026-12-01' }, '2026-12-01') === undefined && lateBy({ sortDue: '2026-12-05' }, '2026-12-01') === undefined && lateBy({}, '2026-12-01') === undefined)
   const live = inboxContents(seed)
