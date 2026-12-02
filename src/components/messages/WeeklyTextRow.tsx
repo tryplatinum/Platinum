@@ -19,7 +19,7 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { WEEKLY_TEXT_MAX, weeklyTextFactLines, weeklyTextFacts } from '../../lib/reminders'
 import { useData, useStore } from '../../store/store'
 import type { Student, WeeklyText } from '../../types'
-import { AiErrorNote, AiTag, Button, CheckRow, Disclosure, Note, Pill, cx, textareaClass, useToast } from '../ui'
+import { AiErrorNote, AiTag, Button, CheckRow, Disclosure, Note, Paper, cx, paperEditClass, useToast } from '../ui'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from '../WeeklyTextSend'
 import { draftWeekly, parentChoice, setTellParent, useWeeklyDrafting } from './weeklyDrafting'
 
@@ -43,8 +43,8 @@ export function WeeklyTextRow({ row }: { row: Row }) {
   const over = weeklyTextTooLong(text)
 
   const skip = (
-    <Button variant="quiet" aria-label={`Skip ${student.firstName} this week`} onClick={() => skipWeeklyText(student.id, row.weekStart)}>
-      Skip this week
+    <Button variant="text" aria-label={`Skip ${student.firstName} this week`} onClick={() => skipWeeklyText(student.id, row.weekStart)}>
+      Skip
     </Button>
   )
   const tell = parent.offered && parent.parent && (
@@ -52,15 +52,15 @@ export function WeeklyTextRow({ row }: { row: Row }) {
       checked={parent.ticked}
       disabled={busy || draft?.parentCopy?.status === 'sent'}
       onChange={(checked) => setTellParent(row, checked)}
-      hint={draft ? `${parent.parent.name}, by ${CHANNEL_LABEL[parent.parent.channel]}. A separate short message, approved on its own.` : `${parent.parent.name}, by ${CHANNEL_LABEL[parent.parent.channel]}`}
+      hint={`${parent.parent.name} · ${CHANNEL_LABEL[parent.parent.channel]}`}
     >
       Also tell parent
     </CheckRow>
   )
   const factsUsed = (
     <div>
-      <p className="text-xs font-semibold text-muted">Facts used, computed by Platinum · {facts.length}</p>
-      <ul className="mt-1 space-y-0.5 rounded-control border border-line p-3 text-[13px] leading-relaxed text-ink-soft">
+      <p className="text-caption text-muted">Facts used</p>
+      <ul className="text-caption text-muted">
         {facts.map((line) => (
           <li key={line} className="break-words">
             {line}
@@ -70,25 +70,21 @@ export function WeeklyTextRow({ row }: { row: Row }) {
     </div>
   )
   const to = (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
-      <span>
-        Text to{' '}
-        <Link to={`/app/students/${student.id}`} className="tap-link font-semibold text-accent hover:underline">
-          {fullName(student)}
-        </Link>
-        {' · '}
-        {phone || 'no phone number'}
-      </span>
-      {draft?.source && <AiTag source={draft.source} />}
-    </p>
+    <span>
+      To{' '}
+      <Link to={`/app/students/${student.id}`} className="text-accent hover:underline">
+        {fullName(student)}
+      </Link>
+      {' · '}
+      {phone || 'no phone number'}
+    </span>
   )
 
   // Nothing to read yet: draft it, or skip the week. The facts are a press away.
   if (!draft) {
     return (
-      <div className="flex flex-col gap-2">
-        {to}
-        <p className="text-sm text-ink-soft">Not drafted yet.</p>
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-caption text-muted">{to} · Not drafted</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => onDraft()} busy={busy} aria-label={`Draft the text to ${student.firstName}`}>
             {busy ? 'Drafting…' : 'Draft'}
@@ -107,51 +103,44 @@ export function WeeklyTextRow({ row }: { row: Row }) {
   }
 
   return (
-    <div className="motion-fade flex flex-col gap-2">
-      {to}
-      <textarea
-        className={cx(textareaClass, 'min-h-32')}
-        aria-label={`Text to ${student.firstName}`}
-        value={previewStudentLink(text)}
-        onChange={(e) => setText(e.target.value.split(STUDENT_LINK_PREVIEW).join(STUDENT_LINK_PLACEHOLDER))}
-        onBlur={() => updateWeeklyText(draft.id, text)}
-      />
-      <p className={cx('nums text-[13px]', over ? 'font-semibold text-bad' : 'text-muted')} aria-live="polite">
-        {weeklyTextLength(text)} of {WEEKLY_TEXT_MAX} characters{over && '. Too long for one text: shorten it.'}
+    <div className="motion-fade flex max-w-[680px] flex-col gap-2">
+      <Paper to={to} ai={draft.source ?? false} className="w-full">
+        <textarea
+          className={cx(paperEditClass, 'min-h-32')}
+          aria-label={`Text to ${student.firstName}`}
+          value={previewStudentLink(text)}
+          onChange={(e) => setText(e.target.value.split(STUDENT_LINK_PREVIEW).join(STUDENT_LINK_PLACEHOLDER))}
+          onBlur={() => updateWeeklyText(draft.id, text)}
+        />
+      </Paper>
+      <p className={cx('nums text-caption', over ? 'text-bad' : 'text-muted')} aria-live="polite">
+        {weeklyTextLength(text)} of {WEEKLY_TEXT_MAX}
+        {over && '. Too long for one text.'}
       </p>
-      {draft.source?.kind === 'placeholder' && (
-        <Note tone="warn">
-          <strong>Fixed template, not AI wording.</strong> {draft.source.reason}
-        </Note>
-      )}
+      {draft.source?.kind === 'placeholder' && <Note tone="warn">Fixed template, not AI wording.</Note>}
       <AiErrorNote message={error} />
       <div className="flex flex-wrap items-center gap-2">
         <WeeklyTextSend draft={draft} student={student} text={text}>
-          <Button variant="quiet" onClick={() => onDraft()} busy={busy}>
-            {busy ? 'Drafting…' : 'Draft again'}
+          <Button variant="text" onClick={() => onDraft()} busy={busy}>
+            {busy ? 'Drafting' : 'Redraft'}
           </Button>
         </WeeklyTextSend>
         {skip}
       </div>
-      <Disclosure label={draft.parentCopy ? 'Details and the parent copy' : 'Details'}>
+      <Disclosure label={draft.parentCopy ? 'Details and parent copy' : 'Details'}>
         <div className="flex flex-col gap-3 pb-1">
           {factsUsed}
           {draft.lead && (
-            <p className="text-[13px] text-ink-soft">
-              <strong>Leads with:</strong> {draft.lead.title}
-              <span className="text-muted">
-                {' '}
-                · the AI’s choice of the most urgent task{draft.lead.changedOrder ? ', ahead of one that is more overdue' : ', which is also the most overdue'}
-                {draft.lead.reason && `. Its reason: ${draft.lead.reason}`}
-              </span>
+            <p className="text-caption text-muted">
+              Leads with: {draft.lead.title}
+              {draft.lead.changedOrder && ', ahead of one more overdue'}
+              {draft.lead.reason && `. ${draft.lead.reason}`}
             </p>
           )}
           {draft.usedNote && (
-            <p className="flex flex-wrap items-center gap-2 text-[13px] text-ink-soft">
-              <span>
-                <strong>Used:</strong> {draft.usedNote.text}
-              </span>
-              <Button variant="quiet" className="-my-2" disabled={busy} onClick={() => onDraft({ useNotes: false })}>
+            <p className="text-caption flex flex-wrap items-center gap-2 text-muted">
+              <span>Used: {draft.usedNote.text}</span>
+              <Button variant="text" disabled={busy} onClick={() => onDraft({ useNotes: false })}>
                 Redraft without it
               </Button>
             </p>
@@ -172,22 +161,22 @@ export function WeeklyDone() {
   const done = weeklyTextsDone(data)
   if (done.length === 0) return null
   return (
-    <section aria-label="Done this week" className="border-t border-line">
-      <h3 className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted">Done this week · {done.length}</h3>
-      <ul>
+    <section aria-label="Done this week">
+      <h3 className="nums text-caption pb-1 font-sans text-muted">Done this week · {done.length}</h3>
+      <ul className="border-t border-line">
         {done.map((w) => {
           const student = findStudent(data, w.studentId)
           return (
-            <li key={w.id} className="flex flex-col gap-2 px-4 py-2 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-x-2">
-                <span className="font-semibold">{student ? fullName(student) : 'Removed student'}</span>
-                <span className="flex flex-wrap items-center gap-2">
+            <li key={w.id} className="flex flex-col gap-2 border-b border-line py-2">
+              <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-2">
+                <span className="text-row">{student ? fullName(student) : 'Removed student'}</span>
+                <span className="flex flex-wrap items-center gap-3">
                   {w.status === 'sent' ? (
-                    <Pill tone="good">Sent from your phone</Pill>
+                    <span className="text-caption text-good">Sent from your phone</span>
                   ) : (
                     <>
-                      <Pill>Skipped</Pill>
-                      <Button variant="quiet" aria-label={`Undo skipping ${student?.firstName ?? 'this student'}`} onClick={() => unskip(w.id)}>
+                      <span className="text-caption text-muted">Skipped</span>
+                      <Button variant="text" aria-label={`Undo skipping ${student?.firstName ?? 'this student'}`} onClick={() => unskip(w.id)}>
                         Undo
                       </Button>
                     </>
@@ -195,7 +184,7 @@ export function WeeklyDone() {
                 </span>
               </div>
               {w.status === 'sent' && w.approval && (
-                <span className="text-[13px] text-muted">
+                <span className="text-caption text-muted">
                   Approved by {w.approval.by}, {formatTimestamp(w.approval.at)}
                 </span>
               )}
@@ -233,52 +222,58 @@ export function ParentCopyBlock({ text, student, bare }: { text: WeeklyText; stu
   const channel = CHANNEL_LABEL[copy.channel]
 
   return (
-    <div className={cx('flex flex-col gap-2', !bare && 'rounded-lg bg-canvas p-3')}>
+    <div data-bare={bare || undefined} className="flex max-w-[680px] flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-muted">
-          Parent copy · {channel} to {parent.name}
+        <span className="text-caption text-muted">
+          To {parent.name} · {channel}
           {copy.language !== 'en' && ` · ${LANGUAGE_LABEL[copy.language]}`}
         </span>
         <AiTag source={copy.source} />
-        {sent && <Pill tone="good">Logged as sent</Pill>}
+        {sent && <span className="text-caption text-good">Logged as sent</span>}
         {sent && copy.approval && (
-          <span className="text-[13px] text-muted">
+          <span className="text-caption text-muted">
             Approved by {copy.approval.by}, {formatTimestamp(copy.approval.at)}
           </span>
         )}
       </div>
-      {task && <p className="text-[13px] text-muted">About: {task.title}</p>}
-      {!sent && copy.source.kind === 'placeholder' && (
-        <p className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-          <strong>Fixed template, not AI wording.</strong> {copy.source.reason}
-        </p>
-      )}
+      {task && <p className="text-caption text-muted">About: {task.title}</p>}
+      {!sent && copy.source.kind === 'placeholder' && <p className="text-caption text-warn">Fixed template, not AI wording.</p>}
       {!sent &&
         copy.warnings?.map((w) => (
-          <p key={w} role="alert" className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-            Check before sending: {w}
+          <p key={w} role="alert" className="text-caption text-warn">
+            Check: {w}
           </p>
         ))}
       {sent ? (
         <>
-          <p lang={copy.language} className="whitespace-pre-wrap rounded-lg bg-surface px-3 py-2.5 text-sm leading-relaxed">
+          <Paper lang={copy.language}>
             {copy.body}
-          </p>
-          {copy.bodyEn && <p className="whitespace-pre-wrap px-1 text-[13px] leading-relaxed text-muted">English: {copy.bodyEn}</p>}
+            {copy.bodyEn && (
+              <span lang="en" className="mt-4 block border-t border-paper-edge pt-4">
+                <span className="text-caption block text-muted">English</span>
+                {copy.bodyEn}
+              </span>
+            )}
+          </Paper>
         </>
       ) : (
         <>
-          <textarea
-            className={cx(textareaClass, 'min-h-24')}
-            lang={copy.language}
-            aria-label={`Message to ${parent.name}`}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            onBlur={() => updateWeeklyParentCopy(text.id, { body })}
-          />
-          {bodyEn !== undefined && (
-            <textarea className={textareaClass} rows={3} aria-label="English version, for your records" value={bodyEn} onChange={(e) => setBodyEn(e.target.value)} onBlur={() => updateWeeklyParentCopy(text.id, { bodyEn })} />
-          )}
+          <div className="paper flex flex-col gap-4">
+            <textarea
+              className={cx(paperEditClass, 'min-h-24')}
+              lang={copy.language}
+              aria-label={`Message to ${parent.name}`}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onBlur={() => updateWeeklyParentCopy(text.id, { body })}
+            />
+            {bodyEn !== undefined && (
+              <div className="border-t border-paper-edge pt-4">
+                <span className="text-caption block text-muted">English</span>
+                <textarea className={paperEditClass} rows={3} aria-label="English version, for your records" value={bodyEn} onChange={(e) => setBodyEn(e.target.value)} onBlur={() => updateWeeklyParentCopy(text.id, { bodyEn })} />
+              </div>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               disabled={!body.trim()}
@@ -291,7 +286,7 @@ export function ParentCopyBlock({ text, student, bare }: { text: WeeklyText; stu
             >
               Copy for {channel}
             </Button>
-            <span className="text-[13px] text-muted">Copying is your approval of this message on its own. Untick “Also tell parent” to drop it.</span>
+            <span className="text-caption text-muted">Copying approves this message.</span>
           </div>
         </>
       )}

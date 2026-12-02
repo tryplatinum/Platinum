@@ -51,9 +51,6 @@ export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; o
           onClose()
         }}
       >
-        <p className="text-sm text-ink-soft">
-          This makes a draft. <strong className="text-ink">Nothing is sent</strong> until you approve it in the Inbox or in the conversation.
-        </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Student">
             <select
@@ -83,17 +80,15 @@ export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; o
           </Field>
         </div>
         <Field label="Message">
-          <textarea data-autofocus required rows={6} lang={language} className={textareaClass} value={body} onChange={(e) => setBody(e.target.value)} />
+          <textarea data-autofocus required rows={6} lang={language} className={`${textareaClass} font-paper text-[17px] leading-7`} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
-        <p className="text-[13px] text-muted">
-          Goes by {CHANNEL_LABEL[channel]}
-          {channel === 'email' ? ', under a standard subject line' : ''}
-          {parent && language !== 'en' ? `. ${parent.name} reads ${LANGUAGE_LABEL[language]}, and the message is sent as you write it` : ''}. The channel is the one {parent ? 'this parent' : 'the student'} prefers, set on the student’s page.
+        <p className="text-caption text-muted">
+          {[CHANNEL_LABEL[channel], parent && language !== 'en' && `${LANGUAGE_LABEL[language]}, sent as written`].filter(Boolean).join(' · ')}. Nothing is sent until you approve.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!student || !body.trim()}>
-            Put the draft in the Inbox
+            Save draft
           </Button>
         </div>
       </form>

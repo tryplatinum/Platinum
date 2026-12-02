@@ -1,8 +1,9 @@
-// One message that was sent (or queued, cancelled, or failed), as a bubble on
-// the right of its thread. Everything the old Sent row could do sits on the
-// bubble it belongs to: Undo during the 10 seconds, Retry, Cancel while a text
-// waits for the phone, the "not confirmed" warning with its two answers, the
-// by-hand line with "Open in Messages", Copy, and the English version.
+// One message that was sent (or queued, cancelled, or failed), as an entry on
+// its thread's line: the words on Paper, then one caption saying how it went.
+// Everything the old Sent row could do sits with the message it belongs to:
+// Undo during the 10 seconds, Retry, Cancel while a text waits for the phone,
+// the "not confirmed" warning with its two answers, the by-hand line with
+// "Open in Messages", Copy, and the English version.
 //
 // The handlers are the old row's, moved here unchanged. Retry and "Send again"
 // queue through sendMessage like any approved send. Nothing here calls a transport.
@@ -22,13 +23,13 @@ import { copyText, textWithStudentLink } from '../../lib/studentLinks'
 import { callPhone, phoneReason } from '../../services/phone'
 import { useData, useStore } from '../../store/store'
 import type { OutboxMessage } from '../../types'
-import { TimeLeft } from '../motion'
+import { HoldRing } from '../motion'
 import { OpenInMessages } from '../OpenInMessages'
-import { Button, cx, useToast } from '../ui'
+import { Button, Paper, cx, useToast } from '../ui'
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
 
-export function SentBubble({ message: m, marked }: { message: OutboxMessage; /** Arrived at by a link to this message: shown marked for a moment. */ marked?: boolean }) {
+export function SentBubble({ message: m, marked, dated }: { message: OutboxMessage; /** Arrived at by a link to this message: shown marked for a moment. */ marked?: boolean; /** Say the day as well as the time: there is no date column beside it. */ dated?: boolean }) {
   const toast = useToast()
   const sendMessage = useStore((s) => s.sendMessage)
   const reload = useStore((s) => s.reload)
@@ -120,75 +121,63 @@ export function SentBubble({ message: m, marked }: { message: OutboxMessage; /**
   const cancelled = m.status === 'cancelled'
   const note = m.note?.replace('Legacy simulated send.', 'Sample message, not sent.')
   const full = formatTimestamp(m.sentAt)
-  const time = new Date(m.sentAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const time = `${dated ? `${new Date(m.sentAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ` : ''}${new Date(m.sentAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
 
   return (
-    <li data-message={m.id} className="flex flex-col items-end gap-1">
-      <div className="flex max-w-full items-end justify-end gap-1">
-        <Button variant="quiet" className="min-w-11 shrink-0 justify-center px-3" aria-label={`Copy the message for ${CHANNEL_LABEL[m.channel]}`} title={`Copy for ${CHANNEL_LABEL[m.channel]}`} onClick={copy}>
-          <Copy size={18} strokeWidth={1.75} aria-hidden />
-        </Button>
-        <div
-          tabIndex={0}
-          aria-label={`${KIND_LABEL[m.kind]} by ${CHANNEL_LABEL[m.channel]}, ${full}. ${messageStatusLabel(m, now)}.`}
-          title={full}
-          className={cx(
-            'min-w-0 max-w-[min(70%,40rem)] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed transition-shadow',
-            failed ? 'border-2 border-bad bg-surface text-ink' : cancelled ? 'border border-line bg-surface-2 text-ink-soft' : 'bg-accent text-on-primary',
-            marked && 'ring-4 ring-accent-soft-2',
-          )}
-        >
-          <p lang={m.language} className="whitespace-pre-wrap break-words">
-            {previewStudentLink(m.body)}
-          </p>
+    <div data-message={m.id} data-status={m.status} className="flex flex-col items-start gap-2">
+      <div
+        tabIndex={0}
+        aria-label={`${KIND_LABEL[m.kind]} by ${CHANNEL_LABEL[m.channel]}, ${full}. ${messageStatusLabel(m, now)}.`}
+        title={full}
+        className={cx('w-full max-w-[680px] rounded-card transition-shadow', marked && 'shadow-[0_0_0_3px_var(--color-accent-soft-2)]', cancelled && 'opacity-60')}
+      >
+        <Paper to={[KIND_LABEL[m.kind], CHANNEL_LABEL[m.channel], m.language !== 'en' && LANGUAGE_LABEL[m.language]].filter(Boolean).join(' · ')} lang={m.language}>
+          {previewStudentLink(m.body)}
           {english && m.bodyEn && (
-            <p className={cx('mt-2 whitespace-pre-wrap break-words border-t pt-2 text-[13px]', failed || cancelled ? 'border-line' : 'border-on-primary/30')}>
-              <span className="block text-xs font-semibold opacity-80">English, for you</span>
+            <span lang="en" className="mt-4 block border-t border-paper-edge pt-4">
+              <span className="text-caption block text-muted">English</span>
               {previewStudentLink(m.bodyEn)}
-            </p>
+            </span>
           )}
-        </div>
+        </Paper>
       </div>
 
-      {/* One quiet line: how it went, and when. The full date and time are on hover and focus of the bubble. */}
-      <p className="max-w-full text-right text-[13px] text-muted">
-        {CHANNEL_LABEL[m.channel]}
-        {m.language !== 'en' && ` · ${LANGUAGE_LABEL[m.language]}`}
-        {` · ${KIND_LABEL[m.kind]} · `}
-        <span className={cx('font-semibold', failed ? 'text-bad' : 'text-ink')}>{messageStatusLabel(m, now)}</span>
-        {m.trigger !== 'approved' && ' · Sent by a reminder rule'}
-        {note && ` · ${note}`}
-        {' · '}
-        <time dateTime={m.sentAt} title={full}>
-          {time}
-        </time>
+      {/* One quiet line: how it went, and when. The full date and time are on hover and focus of the Paper. */}
+      <p className="text-caption flex max-w-full flex-wrap items-center gap-x-2 text-muted">
+        <span className={failed ? 'text-bad' : 'text-ink'}>{messageStatusLabel(m, now)}</span>
+        {m.trigger !== 'approved' && <span>· By a reminder rule</span>}
+        {note && <span>· {note}</span>}
+        <span>
+          ·{' '}
+          <time dateTime={m.sentAt} title={full}>
+            {time}
+          </time>
+        </span>
         {m.bodyEn && (
-          <>
-            {' · '}
-            <button type="button" className="tap-link font-semibold text-accent hover:underline" aria-expanded={english} onClick={() => setEnglish(!english)}>
-              {english ? 'Hide English' : 'Show English'}
-            </button>
-          </>
+          <button type="button" className="text-accent hover:underline" aria-expanded={english} onClick={() => setEnglish(!english)}>
+            {english ? 'Hide English' : 'Show English'}
+          </button>
         )}
+        <button type="button" className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-control text-muted hover:text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Copy the message for ${CHANNEL_LABEL[m.channel]}`} title={`Copy for ${CHANNEL_LABEL[m.channel]}`} onClick={copy}>
+          <Copy size={16} strokeWidth={1.75} aria-hidden />
+        </button>
       </p>
 
       {counting && (
-        <div className="flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
-          <span className="flex flex-col items-end gap-1">
-            <span className="nums text-[13px] font-semibold text-ink">
-              {canDeliver(m.channel) ? 'Sending in' : 'Approved to send by hand. Undo for'} {left} {left === 1 ? 'second' : 'seconds'}.
-            </span>
-            <TimeLeft from={m.approvedAt ?? m.sentAt} until={m.sendAfter} className="text-accent" />
+        <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
+          <HoldRing from={m.approvedAt ?? m.sentAt} until={m.sendAfter} className="text-primary" />
+          <span className="nums text-caption text-ink">
+            {canDeliver(m.channel) ? 'Sending in' : 'Approved to send by hand. Undo for'} {left} {left === 1 ? 'second' : 'seconds'}.
           </span>
           {/* The database has to have queued it before it can be cancelled. */}
-          <Button disabled={!confirmed} busy={undoing} onClick={undo}>
+          <Button variant="text" disabled={!confirmed} busy={undoing} onClick={undo}>
             Undo
           </Button>
         </div>
       )}
 
       {(failed && !sentByHand && canDeliver(m.channel)) || waitingForPhone ? (
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap gap-2">
           {failed && !sentByHand && canDeliver(m.channel) && <Button onClick={retry}>Retry</Button>}
           {waitingForPhone && (
             <Button busy={busy} onClick={() => void askPhone('cancel', { outboxId: m.id })}>
@@ -199,8 +188,8 @@ export function SentBubble({ message: m, marked }: { message: OutboxMessage; /**
       ) : null}
 
       {notConfirmed && (
-        <div role="alert" className="flex max-w-[min(100%,34rem)] flex-col gap-2 rounded-lg bg-warn-soft px-3 py-2">
-          <p className="text-[13px] text-warn">{NOT_CONFIRMED}</p>
+        <div role="alert" className="flex max-w-[680px] flex-col items-start gap-2">
+          <p className="text-caption text-warn">{NOT_CONFIRMED}</p>
           <div className="flex flex-wrap gap-2">
             <Button busy={busy} onClick={() => void askPhone('resolve', { outboxId: m.id, sent: true })}>
               It was sent
@@ -212,10 +201,8 @@ export function SentBubble({ message: m, marked }: { message: OutboxMessage; /**
         </div>
       )}
       {byHand && (
-        <div className="flex max-w-[min(100%,34rem)] flex-wrap items-center gap-3 rounded-lg bg-surface-2 px-3 py-2">
-          <p className="min-w-0 flex-1 basis-48 text-[13px] text-ink-soft">
-            {phone ? 'This text did not go out through your phone. You can send it yourself from this device.' : `${m.toName} has no phone number on file, so there is nowhere to send this.`}
-          </p>
+        <div className="flex max-w-[680px] flex-wrap items-center gap-3">
+          <p className="text-caption min-w-0 flex-1 basis-48 text-muted">{phone ? 'Not sent through your phone. Send it from this device.' : `${m.toName} has no phone number on file.`}</p>
           {phone && (
             <OpenInMessages
               phone={phone}
@@ -231,10 +218,10 @@ export function SentBubble({ message: m, marked }: { message: OutboxMessage; /**
         </div>
       )}
       {handError && (
-        <p role="alert" className="max-w-[min(100%,34rem)] text-right text-[13px] text-bad">
+        <p role="alert" className="text-caption max-w-[680px] text-bad">
           {handError}
         </p>
       )}
-    </li>
+    </div>
   )
 }
