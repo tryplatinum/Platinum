@@ -23,13 +23,13 @@ export const weeklyTextLength = (text: string) => text.length + linkRoom(text)
 export const weeklyTextTooLong = (text: string) => weeklyTextLength(text) > WEEKLY_TEXT_MAX
 
 /** `text` is what is on screen, which may not be saved yet. `children` follow the two buttons. */
-export function WeeklyTextSend({ draft, student, text, children, primary }: { draft: WeeklyText; student: Student; text: string; children?: ReactNode; /** The one filled button of its view. */ primary?: boolean }) {
+export function WeeklyTextSend({ draft, student, text, children, primary, keys }: { draft: WeeklyText; student: Student; text: string; children?: ReactNode; /** The one filled button of its view. */ primary?: boolean; /** The key printed on Copy, where a key presses it. */ keys?: string }) {
   const { updateWeeklyText, sendWeeklyText } = useStore.getState()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const phone = student.phone?.trim()
-  if (!phone) return <LinkButton to={`/app/students/${student.id}?tab=profile`}>Add a phone number</LinkButton>
+  if (!phone) return <LinkButton to={`/app/students/${student.id}?tab=profile`}>Add phone</LinkButton>
 
   const disabled = busy || !text.trim() || weeklyTextTooLong(text)
   const approve = (via: 'copy' | 'sms') => {
@@ -51,7 +51,7 @@ export function WeeklyTextSend({ draft, student, text, children, primary }: { dr
   }
   return (
     <>
-      <Button variant={primary ? 'primary' : 'secondary'} data-action="approve" disabled={disabled} aria-busy={busy} onClick={() => void copy()}>
+      <Button variant={primary ? 'primary' : 'quiet'} data-action="approve" keys={keys} disabled={disabled} aria-busy={busy} onClick={() => void copy()}>
         Copy
       </Button>
       <OpenInMessages
@@ -67,7 +67,7 @@ export function WeeklyTextSend({ draft, student, text, children, primary }: { dr
       />
       {children}
       {error && (
-        <p role="alert" className="basis-full text-[13px] text-bad">
+        <p role="alert" className="text-caption basis-full text-bad">
           {error} This text is not marked sent.
         </p>
       )}
@@ -78,10 +78,8 @@ export function WeeklyTextSend({ draft, student, text, children, primary }: { dr
 /** What the buttons do, or why there are none. */
 export function WeeklyTextSendNote({ student }: { student: Student }) {
   return (
-    <p className="text-[13px] text-muted">
-      {student.phone?.trim()
-        ? '“Open in Messages” needs a messaging app on this device. If nothing opens, use Copy. Either one counts as your approval and marks this text sent.'
-        : `${student.firstName} has no phone number on file, so there is nowhere to send this.`}
+    <p className="text-caption text-muted">
+      {student.phone?.trim() ? 'Copy or Open in Messages marks it sent.' : `${student.firstName} has no phone number.`}
     </p>
   )
 }

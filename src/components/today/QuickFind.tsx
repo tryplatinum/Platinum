@@ -8,7 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { quickFind } from '../../lib/quickFind'
 import { useData } from '../../store/store'
-import { cx, inputBase } from '../ui'
+import { cx, searchClass } from '../ui'
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
 
@@ -49,7 +49,7 @@ export function QuickFind({ className }: { className?: string }) {
   let n = -1
   return (
     <div className={cx('relative', className)}>
-      <Search size={18} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+      <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
       <input
         ref={field}
         type="search"
@@ -61,8 +61,8 @@ export function QuickFind({ className }: { className?: string }) {
         aria-autocomplete="list"
         aria-keyshortcuts="/"
         autoComplete="off"
-        placeholder="Find a student, task or file"
-        className={cx(inputBase, 'w-full pl-10 pr-10')}
+        placeholder="Search"
+        className={cx(searchClass, 'pr-10')}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
@@ -90,9 +90,7 @@ export function QuickFind({ className }: { className?: string }) {
         }}
       />
       {!query && (
-        <kbd aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-line-strong px-1.5 font-sans text-xs font-semibold text-muted">
-          /
-        </kbd>
+        <kbd aria-hidden className="text-caption pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-sans text-muted after:content-['/']" />
       )}
       <div
         id={`${id}-list`}
@@ -101,16 +99,16 @@ export function QuickFind({ className }: { className?: string }) {
         hidden={!shown}
         // Pressing a result must not take focus from the field before the press lands.
         onMouseDown={(e) => e.preventDefault()}
-        className="motion-fade absolute inset-x-0 top-full z-30 mt-1 max-h-[min(28rem,60dvh)] overflow-y-auto overscroll-contain rounded-card border border-line bg-surface py-1 text-left shadow-float"
+        className="float motion-menu absolute inset-x-0 top-full z-30 mt-1 max-h-[min(28rem,60dvh)] overflow-y-auto overscroll-contain p-2 text-left"
       >
-        {shown && flat.length === 0 && <p className="px-3 py-3 text-sm text-muted">Nothing matches “{query.trim()}”. It looks at students, parents, open tasks, meetings and file names.</p>}
+        {shown && flat.length === 0 && <p className="text-body px-3 py-2 text-muted">Nothing matches “{query.trim()}”.</p>}
         {shown &&
           groups.map((g) => (
             <div key={g.name} role="group" aria-label={g.name}>
-              <p aria-hidden className="flex justify-between px-3 pb-1 pt-2 text-xs font-semibold text-muted">
+              <p aria-hidden className="text-caption flex justify-between px-3 pb-1 pt-2 text-muted">
                 <span>{g.name}</span>
                 {g.total > g.results.length && (
-                  <span className="nums font-medium">
+                  <span className="nums">
                     {g.results.length} of {g.total}
                   </span>
                 )}
@@ -119,9 +117,9 @@ export function QuickFind({ className }: { className?: string }) {
                 n++
                 const i = n
                 return (
-                  <div key={r.key} id={`${id}-${i}`} role="option" aria-selected={i === at} onMouseMove={() => setActive(i)} onClick={() => go(r.to)} className={cx('flex min-h-11 cursor-pointer flex-col justify-center px-3 py-1.5', i === at && 'bg-accent-soft')}>
-                    <span className="truncate text-sm font-semibold text-heading">{r.label}</span>
-                    <span className="truncate text-xs text-muted">{r.sub}</span>
+                  <div key={r.key} id={`${id}-${i}`} role="option" aria-selected={i === at} onMouseMove={() => setActive(i)} onClick={() => go(r.to)} className={cx('flex min-h-11 cursor-pointer flex-col justify-center rounded-control px-3 py-1', i === at && 'bg-surface-2')}>
+                    <span className="text-label truncate text-heading">{r.label}</span>
+                    <span className="text-caption truncate text-muted">{r.sub}</span>
                   </div>
                 )
               })}

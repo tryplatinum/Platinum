@@ -1,35 +1,35 @@
 // Inbox. Every AI draft and pending send is reviewed here (edited, approved or
-// discarded) before anything leaves the firm. Files to file or check and draft
-// college lists are here too.
+// discarded) before anything leaves the firm. Files to file or check, draft
+// college lists and unread replies are here too.
 //
-// It is a triage view. The list is short rows in groups; choosing a row shows
-// the whole draft, with its actions, beside the list where there is room and in
-// place of it where there is not. Nothing is approved from the short row: the
-// text of a message is always shown in full before it can be approved.
-// `?item=` in the address holds the row that is open.
+// It is a flow: decide one thing and the next is open at once. The list is on
+// the left, short rows under one heading for each student; the reading pane on
+// the right shows the whole of the open row, a message on Paper, with its
+// buttons in a bar that stays at the bottom and their keys printed on them.
+// Nothing is approved from the short row: the text of a message is always
+// shown in full before it can be approved. `?item=` holds the open row.
 //
-// On top of that, the list is sorted and narrowed the way a mail inbox is: tabs
-// with counts (`?tab=`), a search, a sort (`?sort=`), and tick boxes to approve
-// several at once through the same confirmation window as "Approve all". The
-// logic is in lib/inbox.ts. Ticking a row never opens or approves it.
-//
-// The list column is kept quiet. "By student" is one heading for each student.
-// A heading has a "Select all" tick and no button: approving several is always
-// the selection bar's. A tick box shows when its row is pointed at or focused,
-// and on every row once one is ticked; on a touch screen "Select" turns them
-// on. The student and the sort are two small menus on one line.
+// The list is narrowed the way a mail inbox is: tabs with counts (`?tab=`), a
+// search, a student and a sort (`?sort=`) as two text menus, and tick boxes to
+// approve several at once through the same confirmation as ever. A tick box
+// shows on the row pointed at or focused, and on every row once one is ticked;
+// on a touch screen "Select" turns them on. Ticking never opens or approves.
+// Below 1024px there is one column: the list, and a row opens in its place.
 
-import { ChevronDown, ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronUp, Search, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { ApprovalCard, ApproveAll } from '../../components/ApprovalCard'
+import { useSearchParams } from 'react-router-dom'
+import { ApprovalCard, ApproveAll, isPaperItem } from '../../components/ApprovalCard'
 import { FileRow } from '../../components/files/FileRow'
 import { FilingRow } from '../../components/files/FilingRow'
-import { Menu, type MenuItem } from '../../components/files/browser/Menu'
+import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { InboxLine } from '../../components/InboxLine'
+import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
-import { MotionList, Reveal, focusPage, useLeaving, useRoomFor } from '../../components/motion'
-import { Button, Card, Empty, LinkButton, PageHeader, Tabs, cx, inputBase, usePageTitle, useTab } from '../../components/ui'
+import { MOD_KEY, MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
+import { usePeek } from '../../components/Peek'
+import { Portrait } from '../../components/Portrait'
+import { Button, LinkButton, PageHeader, Paper, SectionLink, Tabs, cx, searchClass, usePageTitle, useTab } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { replyFromName } from '../../lib/conversations'
 import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName } from '../../lib/derive'
@@ -60,10 +60,10 @@ const decided = new Map<string, string>()
 const OUTCOME = { approved: 'Approved', copied: 'Copied', discarded: 'Discarded', skipped: 'Skipped' } as const
 
 /** The list and the open draft sit side by side when the page is at least this wide. */
-const TWO_PANES = 760
+const TWO_PANES = 700
 
 /** What the sort's button says. */
-const SORT_WORDS: Record<InboxSort, string> = { student: 'Sorted by student', urgent: 'Most urgent first', newest: 'Newest first', oldest: 'Oldest first' }
+const SORT_WORDS: Record<InboxSort, string> = { student: 'By student', urgent: 'Most urgent', newest: 'Newest', oldest: 'Oldest' }
 
 /** A screen with nothing to point with: a tick box cannot show on hover there. */
 function useTouch() {
@@ -204,6 +204,8 @@ export default function Inbox() {
   // Worked out while rendering, so a decided row is never shown for a frame
   // after it has gone: the next row takes its place in the same render.
   const [sel, setSel] = useState<Selection>({ keys: [], item: asked, asked })
+  /** The row Undo has just put back: it returns the way it left. */
+  const back = useRef<string>(undefined)
   let next = sel
   if (asked !== next.asked) next = { ...next, asked, item: asked }
   if (keys.join('\n') !== next.keys.join('\n')) {
@@ -216,7 +218,10 @@ export default function Inbox() {
       } else if (next.keys.length > 0 || keys.length > 0) item = undefined
     } else if (gone && keys.includes(gone) && !next.keys.includes(gone)) {
       // Undo put it back. It is opened again, unless the counselor has gone back to the list on a phone.
-      if (two || item) item = gone
+      if (two || item) {
+        item = gone
+        back.current = gone
+      }
       gone = undefined
     }
     next = { ...next, keys, item, gone }
@@ -272,7 +277,6 @@ export default function Inbox() {
   }, [next.item])
 
   // ── Keys ──
-  const pane = useRef<HTMLDivElement>(null)
   const position = reachable.join('\n')
   useEffect(() => {
     if (!two) return
@@ -296,6 +300,15 @@ export default function Inbox() {
       } else if (e.key === 'e') {
         e.preventDefault()
         press('edit')
+      } else if (e.key === 'x') {
+        // Ticks the open row. Only an approval can be ticked.
+        const row = rows.find((r) => r.key === next.item)
+        if (!row?.item) return
+        e.preventDefault()
+        tick(row.key)
+      } else if (e.key === 'Escape' && ticks.size > 0) {
+        e.preventDefault()
+        setTicks(new Set())
       }
     }
     window.addEventListener('keydown', onKey)
@@ -303,13 +316,30 @@ export default function Inbox() {
   }) // Subscribed again on every render: the handler reads what is on screen now.
 
   const kindLabel = KINDS.find((k) => k.value === kind)?.label
+  const peek = usePeek()
+
+  /** Shown while any row is ticked, in place of the search: how many, the same "Approve all" over just those, and a way out. */
+  const tickBar = tickedItems.length > 0 && (
+    <div role="group" aria-label="Selected drafts" className="motion-fade flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+      <span role="status" className="nums text-label mr-auto text-heading">
+        {tickedItems.length} selected
+      </span>
+      <ApproveAll items={tickedItems} ticked primary title={tickedItems.length === 1 ? 'Approve the selected draft?' : `Approve the ${tickedItems.length} selected drafts?`} />
+      <Button variant="text" onClick={() => setTicks(new Set())}>
+        Clear
+      </Button>
+    </div>
+  )
+
   const filters = (
-    <div className="flex flex-col gap-2">
-      <div className="relative">
-        <Search size={18} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-        <input ref={search} type="search" aria-label="Search the Inbox" aria-keyshortcuts="/" placeholder="Search by student, recipient, kind or text" className={cx(inputBase, 'w-full pl-10')} value={query} onChange={(e) => setQuery(e.target.value)} />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-1">
+    <div className="flex flex-col gap-1">
+      {tickBar || (
+        <div className="relative">
+          <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input ref={search} type="search" aria-label="Search the Inbox" aria-keyshortcuts="/" placeholder="Search" className={searchClass} value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4">
         <MenuButton
           label="Filter by student"
           text={student ? fullName(student) : 'All students'}
@@ -323,147 +353,240 @@ export default function Inbox() {
         <MenuButton label="Sort" text={SORT_WORDS[sort]} set={sort !== 'student'} items={INBOX_SORTS.map((s) => ({ label: s.label, current: s.value === sort, onChoose: () => setFilter('sort', s.value === 'student' ? '' : s.value) }))} />
         {/* A kind comes only from a link made before the tabs: it can be seen and taken off, not chosen. */}
         {kindLabel && (
-          <button type="button" onClick={() => setFilter('kind', '')} aria-label={`Remove the filter: ${kindLabel}`} className="inline-flex min-h-11 items-center gap-1 rounded-control px-2 text-[13px] font-semibold text-accent hover:bg-accent-soft">
+          <button type="button" onClick={() => setFilter('kind', '')} aria-label={`Remove the filter: ${kindLabel}`} className={cx(QUIET, 'text-accent')}>
             {kindLabel}
             <X size={16} strokeWidth={1.75} aria-hidden />
           </button>
         )}
         {filtered && (
-          <button type="button" onClick={clearFilters} className={QUIET}>
+          <button type="button" onClick={clearFilters} className={cx(QUIET, 'text-accent')}>
             Clear filters
           </button>
         )}
-        <span className="ml-auto flex items-center">
-          {touch && canTick && (
-            <button
-              type="button"
-              aria-pressed={selecting}
-              onClick={() => {
-                // Leaving it puts the list back as it was: nothing stays ticked out of sight.
-                if (selecting) setTicks(new Set())
-                setSelecting(!selecting)
-              }}
-              className={cx(QUIET, selecting && 'text-accent')}
-            >
-              {selecting ? 'Cancel' : 'Select'}
-            </button>
-          )}
-          {two && <Keys />}
-        </span>
+        {touch && canTick && (
+          <button
+            type="button"
+            aria-pressed={selecting}
+            onClick={() => {
+              // Leaving it puts the list back as it was: nothing stays ticked out of sight.
+              if (selecting) setTicks(new Set())
+              setSelecting(!selecting)
+            }}
+            className={cx(QUIET, 'ml-auto', selecting && 'text-accent')}
+          >
+            {selecting ? 'Cancel' : 'Select'}
+          </button>
+        )}
       </div>
     </div>
   )
 
-  /** Shown while any row is ticked: how many, the same "Approve all" over just those, and a way out. */
-  const tickBar = tickedItems.length > 0 && (
-    <div role="group" aria-label="Selected drafts" className="motion-fade flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-accent-line bg-accent-soft py-1 pl-4 pr-1">
-      <span role="status" className="nums mr-auto text-sm font-semibold text-heading">
-        {tickedItems.length} selected
-      </span>
-      <ApproveAll items={tickedItems} ticked title={tickedItems.length === 1 ? 'Approve the selected draft?' : `Approve the ${tickedItems.length} selected drafts?`} />
-      <Button variant="quiet" onClick={() => setTicks(new Set())}>
-        Clear
-      </Button>
-    </div>
-  )
-
-  const nothing = (
-    <Empty title={filtered ? 'Nothing to review matches these filters.' : 'Nothing to review. Drafts from meetings, reports, reminders and the assistant appear here for you to approve.'}>
-      {filtered ? <Button onClick={clearFilters}>Clear filters</Button> : <LinkButton to="/app/today">Back to Today</LinkButton>}
-    </Empty>
-  )
+  /** Nothing left on this tab: the spark, drawn once, and two words. With a search or a filter on, the way back out. */
+  const nothing =
+    studentId || kind || query.trim() ? (
+      <div className="flex flex-col items-start gap-4">
+        <p className="text-lede text-muted">Nothing matches.</p>
+        <Button onClick={clearFilters}>Clear filters</Button>
+      </div>
+    ) : (
+      <div data-zero className="flex flex-col items-start gap-3">
+        <Spark size={24} motion="draw" className="[--spark-draw:600ms]" />
+        <p className="text-lede text-muted">All clear.</p>
+      </div>
+    )
 
   const select: Ticks = { ids: ticks, toggle: tick, all: tickAll, show: boxes }
   const list = flat ? (
-    <MotionList as="div" stagger label="To review" itemClassName="border-b border-line last:border-b-0">
+    <MotionList as="div" stagger label="To review" itemClassName="border-b border-line">
       {rows.map((row) => (
         <RowButton key={row.key} row={row} selected={row.key === selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
   ) : (
-    <MotionList as="div" stagger label="To review" itemClassName="border-b border-line last:border-b-0">
+    <MotionList as="div" stagger label="To review">
       {groups.map((g) => (
         <Group key={g.id} group={g} open={!closed.has(g.id)} onToggle={() => toggle(g.id)} selected={selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
   )
 
+  const pane = useRef<HTMLDivElement>(null)
+  const at = selected ? keys.indexOf(selected.key) : -1
+  const step = (by: 1 | -1) => {
+    const order = reachable.length > 0 ? reachable : keys
+    const here = selected ? order.indexOf(selected.key) : -1
+    open(order[Math.min(order.length - 1, Math.max(0, here + by))], 'keys')
+  }
+  const selectedStudent = selected?.studentId ? findStudent(data, selected.studentId) : undefined
+  const title = selected ? (selected.item ? `${selected.pill}${selected.item.toName ? ` to ${selected.item.toName}` : ''}` : selected.label.split(', ')[0]) : ''
+  const Heading = two ? 'h2' : 'h1'
+  // The next draft waits for the one before it to leave.
+  const [arrival] = useState(() => ({ delay: 0, at: 0 }))
   const detail = selected && (
-    <OpenRow key={selected.key}>
-      {/* In two panes the page keeps its own h1; alone, this is the page's heading. */}
-      {two ? (
-        <h2 ref={heading} tabIndex={-1} className="border-b border-line px-4 py-3 text-base focus:outline-none sm:px-5">
-          {selected.label}
-        </h2>
-      ) : (
-        <h1 ref={heading} tabIndex={-1} className="border-b border-line px-4 py-3 text-base focus:outline-none sm:px-5">
-          {selected.label}
-        </h1>
-      )}
-      <Detail row={selected} />
+    <OpenRow key={selected.key} returned={back.current === selected.key} delay={Date.now() - arrival.at < 200 ? arrival.delay : 0}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-4">
+        {/* In two panes the page keeps its own h1; alone, this is the page's heading. */}
+        <Heading ref={heading} tabIndex={-1} className="text-section min-w-0 outline-none">
+          {title}
+        </Heading>
+        {selectedStudent && (
+          <button type="button" onClick={() => peek.open(selectedStudent.id)} className="text-label min-h-8 text-accent hover:underline">
+            {fullName(selectedStudent)}
+          </button>
+        )}
+        <span className="ml-auto flex items-center gap-1">
+          <span className="nums text-caption text-muted">
+            {at + 1} of {keys.length}
+          </span>
+          {two && (
+            <>
+              <button type="button" aria-label="Previous" disabled={at <= 0} onClick={() => step(-1)} className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading disabled:opacity-45">
+                <ChevronUp size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+              <button type="button" aria-label="Next" disabled={at >= keys.length - 1} onClick={() => step(1)} className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading disabled:opacity-45">
+                <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+            </>
+          )}
+        </span>
+      </div>
+      <Detail
+        row={selected}
+        primary={tickedItems.length === 0}
+        keys={two}
+        onDecide={(how) => {
+          decided.set(selected.key, how)
+          const approved = how === 'Approved' || how === 'Copied'
+          const paper = Boolean(selected.item && isPaperItem(selected.item))
+          arrival.at = Date.now()
+          arrival.delay = approved && paper && !reducedMotion() ? 240 : 0
+          if (approved) stamp(pane.current, paper)
+        }}
+      />
     </OpenRow>
   )
+  // Said once it has been shown: the next row is not the one that came back.
+  useEffect(() => {
+    back.current = undefined
+  }, [next.item])
+
+  const help = (
+    <dl className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2">
+      {(
+        [
+          ['Move', '↑ ↓ or J K'],
+          ['Approve', `${MOD_KEY}↵`],
+          ['Edit', 'E'],
+          ['Tick', 'X'],
+          ['Clear ticks', 'Esc'],
+          ['Search', '/'],
+        ] as const
+      ).map(([does, key]) => (
+        <div key={does} className="contents">
+          <dt>{does}</dt>
+          <dd className="text-caption text-right text-muted">{key}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+  const tabRow = <Tabs tabs={tabs} label="What to review" counts="always" />
 
   // ── One column, a row open: the draft in place of the list ──
   if (alone && selected) {
-    const at = keys.indexOf(selected.key)
     return (
-      <div ref={frame} className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="quiet" className="-ml-3" onClick={() => open(undefined)}>
-            <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
-            Back to Inbox
+      <div ref={frame} className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2 max-lg:pr-12">
+          <Button variant="text" onClick={() => open(undefined)}>
+            <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
+            Back
           </Button>
-          <span className="nums text-[13px] text-muted">
-            {at + 1} of {keys.length} to review
-          </span>
         </div>
         <OnTheirWay />
-        <Card>
-          <div ref={pane} role="region" aria-label={selected.label} data-focus-home tabIndex={-1} className="focus:outline-none">
-            {detail}
-          </div>
-        </Card>
+        <div ref={pane} role="region" aria-label={selected.label} data-focus-home tabIndex={-1} className="flex min-h-[calc(100dvh-240px)] flex-col focus:outline-none">
+          {detail}
+        </div>
       </div>
     )
   }
 
   return (
-    <div ref={frame} className={cx('flex min-w-0 flex-col gap-4', two && 'h-[calc(100dvh-57px-3rem)] min-h-[26rem] lg:h-[calc(100dvh-4rem)]')}>
-      <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} sub={count === 0 ? 'Nothing to review.' : `${count} to review`} />
-      <OnTheirWay />
-      <Tabs tabs={tabs} label="What to review" counts="always" />
+    <div ref={frame} className={cx('flex min-w-0 flex-col', two ? 'h-[calc(100dvh-136px)] min-h-[480px] gap-8' : 'gap-4')}>
+      <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} beside={two ? tabRow : undefined} help={two ? help : undefined} />
+      {!two && tabRow}
 
       {two ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-4">
-          <div className="flex min-h-0 flex-col gap-3">
+        <div className="grid min-h-0 flex-1 grid-cols-[380px_minmax(0,1fr)]">
+          <div className="flex min-h-0 flex-col gap-2 border-r border-line pr-6">
+            <OnTheirWay />
             {filters}
-            {tickBar}
-            <Card className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{count === 0 ? <p className="px-4 py-6 text-center text-sm text-muted">Nothing in the list.</p> : list}</Card>
+            <div className="-mx-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3">{list}</div>
           </div>
-          <Card className="min-h-0 overflow-y-auto overscroll-contain">
-            <div ref={pane} role="region" aria-label={selected ? selected.label : 'Nothing is open'} data-focus-home tabIndex={-1} className="min-h-full focus:outline-none">
-              {detail ?? <div className="motion-page flex min-h-full flex-col justify-center">{nothing}</div>}
-            </div>
-          </Card>
+          <div ref={pane} role="region" aria-label={selected ? selected.label : 'Nothing is open'} data-focus-home tabIndex={-1} className="flex min-h-0 flex-col overflow-y-auto overscroll-contain pl-8 focus:outline-none">
+            {detail ?? <div className="motion-page">{nothing}</div>}
+          </div>
         </div>
       ) : (
         <>
-          {/* Stays in view, under the bar at the top. */}
-          <div className="sticky top-[57px] z-10 -mx-4 -my-2 flex flex-col gap-2 bg-canvas px-4 py-2 sm:-mx-6 sm:px-6 lg:top-0 lg:mx-0 lg:px-0">
-            {filters}
-            {tickBar}
-          </div>
-          {count === 0 ? <Card className="motion-page">{nothing}</Card> : <Card>{list}</Card>}
+          <OnTheirWay />
+          {/* Stays in view while the list scrolls under it. */}
+          <div className="sticky top-0 z-10 -my-2 bg-surface py-2">{filters}</div>
+          {count === 0 ? <div className="motion-page">{nothing}</div> : list}
         </>
       )}
     </div>
   )
 }
 
-/** The open draft. When it is decided while it holds focus, focus stays in its place for the next one. */
-function OpenRow({ children }: { children: ReactNode }) {
+/**
+ * The approval stamp. A picture of the draft as it was stays where it was for
+ * a moment: on Paper the spark draws at its top right and fills, then the
+ * sheet moves 16px to the right and fades. Anything else just moves away.
+ * Nothing waits for it: the decision is already made and the next draft is
+ * already open beneath. Nothing in the picture can be pressed or read.
+ */
+function stamp(pane: HTMLElement | null, paper: boolean): void {
+  const el = pane?.querySelector<HTMLElement>('[data-stamp]')
+  if (!pane || !el || reducedMotion()) return
+  const frame = pane.getBoundingClientRect()
+  const box = el.getBoundingClientRect()
+  const wrap = document.createElement('div')
+  wrap.setAttribute('aria-hidden', 'true')
+  wrap.inert = true
+  wrap.dataset.stampGhost = paper ? 'paper' : 'plain'
+  wrap.style.cssText = `position:fixed;z-index:15;pointer-events:none;overflow:hidden;left:${frame.left}px;top:${frame.top}px;width:${frame.width + 24}px;height:${frame.height}px`
+  const copy = el.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('[id]').forEach((part) => part.removeAttribute('id'))
+  copy.style.cssText = `position:absolute;left:${box.left - frame.left}px;top:${box.top - frame.top}px;width:${box.width}px`
+  copy.classList.add(paper ? 'motion-stamp-out' : 'motion-stamp-out-now')
+  const sheet = paper ? copy.querySelector<HTMLElement>('[data-paper]') : null
+  if (sheet) {
+    // The spark that says "approved" takes the place of the one that said "drafted".
+    sheet.querySelectorAll<HTMLElement>('[data-spark]').forEach((mark) => (mark.style.visibility = 'hidden'))
+    const NS = 'http://www.w3.org/2000/svg'
+    const mark = document.createElementNS(NS, 'svg')
+    mark.setAttribute('viewBox', '0 0 24 24')
+    mark.setAttribute('width', '20')
+    mark.setAttribute('height', '20')
+    mark.setAttribute('fill', 'currentColor')
+    mark.setAttribute('class', 'motion-spark-draw text-primary')
+    mark.style.cssText = 'position:absolute;right:20px;top:20px'
+    const path = document.createElementNS(NS, 'path')
+    path.setAttribute('pathLength', '1')
+    path.setAttribute('d', SPARK_PATH)
+    mark.append(path)
+    sheet.style.position = 'relative'
+    sheet.append(mark)
+  }
+  wrap.append(copy)
+  document.body.append(wrap)
+  setTimeout(() => wrap.remove(), paper ? 460 : 220)
+}
+
+/** The open draft. It rises in after the one before it; one that Undo brings back returns the way it left. When it is decided while it holds focus, focus stays in its place for the next one. */
+function OpenRow({ children, returned, delay }: { children: ReactNode; returned: boolean; delay: number }) {
   const root = useRef<HTMLDivElement>(null)
+  // Fixed when it appears: a later render must not start the arrival again.
+  const [how] = useState({ returned, delay })
   useLayoutEffect(() => {
     const el = root.current
     return () => {
@@ -477,99 +600,26 @@ function OpenRow({ children }: { children: ReactNode }) {
     }
   }, [])
   return (
-    <div ref={root} className="motion-fade">
+    <div ref={root} data-open-row className={cx('flex min-h-full flex-1 flex-col', how.returned ? 'motion-stamp-back' : 'motion-next-in')} style={how.delay ? { animationDelay: `${how.delay}ms`, animationFillMode: 'backwards' } : undefined}>
       {children}
     </div>
   )
 }
 
-function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded-md border border-line-strong px-1 font-sans text-xs font-semibold text-ink-soft">{children}</kbd>
-}
+/** A small text button: the menus, "Clear", "Select". */
+const QUIET = 'text-label inline-flex min-h-8 max-w-full items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11'
 
-/** A small text button: the menus, "Clear filters", "Select". */
-const QUIET = 'inline-flex min-h-11 max-w-full items-center gap-1 rounded-control px-2 text-[13px] font-semibold text-ink-soft hover:bg-surface-2 hover:text-heading'
-
-/** A choice of one, as a quiet button that says the choice and opens a menu of the others. */
+/** A choice of one, as text that says the choice and opens a menu of the others. */
 function MenuButton({ label, text, items, set }: { label: string; text: string; items: MenuItem[]; /** Something other than the usual is chosen. */ set: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number }>()
   return (
     <>
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={Boolean(at)}
-        aria-label={`${label}: ${text}`}
-        onClick={(e) => {
-          const box = e.currentTarget.getBoundingClientRect()
-          setAt({ x: box.left, y: box.bottom + 4 })
-        }}
-        className={cx(QUIET, 'min-w-0', set && 'text-accent')}
-      >
+      <button type="button" {...opensMenu((el) => setAt(under(el)))} aria-expanded={Boolean(at)} aria-label={`${label}: ${text}`} className={cx(QUIET, 'min-w-0', set && 'text-accent')}>
         <span className="max-w-44 truncate">{text}</span>
         <ChevronDown size={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
       </button>
       {at && <Menu items={items} at={at} label={label} onClose={() => setAt(undefined)} />}
     </>
-  )
-}
-
-/** "?": the keys, in a small window under the button. */
-function Keys() {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLSpanElement>(null)
-  const id = useId()
-  useEffect(() => {
-    if (!open) return
-    const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false)
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      root.current?.querySelector('button')?.focus()
-    }
-    document.addEventListener('pointerdown', away, true)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-  const keys: [ReactNode, string][] = [
-    [<Kbd>/</Kbd>, 'Search'],
-    [
-      <>
-        <Kbd>↑</Kbd> <Kbd>↓</Kbd> or <Kbd>J</Kbd> <Kbd>K</Kbd>
-      </>,
-      'Move',
-    ],
-    [<Kbd>E</Kbd>, 'Edit'],
-    [
-      <>
-        <Kbd>⌘</Kbd> or <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd>
-      </>,
-      'Approve',
-    ],
-  ]
-  return (
-    <span ref={root} className="relative">
-      <button type="button" aria-label="Keyboard shortcuts" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} className="inline-flex h-11 w-11 items-center justify-center rounded-control hover:bg-surface-2">
-        <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full border border-line-strong text-[13px] font-semibold text-ink-soft">
-          ?
-        </span>
-      </button>
-      {open && (
-        <div id={id} role="group" aria-label="Keyboard shortcuts" className="motion-fade absolute right-0 top-full z-20 mt-1 w-64 rounded-control border border-line-strong bg-surface p-3 shadow-float">
-          <dl className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 text-[13px]">
-            {keys.map(([key, does]) => (
-              <div key={does} className="contents">
-                <dt className="text-ink-soft">{does}</dt>
-                <dd className="text-right text-muted">{key}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      )}
-    </span>
   )
 }
 
@@ -586,13 +636,13 @@ interface Ticks {
 function TickBox({ select, inside, ...box }: { select: Ticks; /** The hover group it answers to. */ inside: 'row' | 'head' } & React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
   const quiet = inside === 'row' ? 'opacity-0 focus-within:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100' : 'opacity-0 focus-within:opacity-100 group-focus-within/head:opacity-100 group-hover/head:opacity-100'
   return (
-    <label className={cx('flex w-9 shrink-0 cursor-pointer items-center justify-end', select.show === 'hover' && quiet)}>
-      <input type="checkbox" className="h-5 w-5" {...box} />
+    <label className={cx('flex h-10 w-7 shrink-0 cursor-pointer items-center', select.show === 'hover' && quiet)}>
+      <input type="checkbox" className="h-4 w-4" {...box} />
     </label>
   )
 }
 
-/** One group: its name opens and closes it. Its tick is "Select all": approving is the selection bar's. */
+/** One group: a portrait, the student's name and how many. Its name opens and closes it. Its tick is "Select all": approving is the selection bar's. */
 function Group({ group, open, onToggle, selected, onOpen, select }: { group: InboxGroup; open: boolean; onToggle: () => void; selected?: string; onOpen: (key: string) => void; select: Ticks }) {
   const bodyId = useId()
   const canTick = group.rows.flatMap((r) => (r.item ? [r.key] : []))
@@ -600,7 +650,7 @@ function Group({ group, open, onToggle, selected, onOpen, select }: { group: Inb
   const every = canTick.length > 0 && ticked === canTick.length
   return (
     <div>
-      <div className="group/head flex items-center border-l-2 border-transparent bg-canvas pr-1">
+      <div className="group/head sticky top-0 z-[1] flex items-center bg-surface">
         {select.show !== 'never' &&
           (canTick.length > 0 ? (
             <TickBox
@@ -615,26 +665,22 @@ function Group({ group, open, onToggle, selected, onOpen, select }: { group: Inb
               onChange={() => select.all(canTick, !every)}
             />
           ) : (
-            <span className="w-9 shrink-0" />
+            <span className="w-7 shrink-0" />
           ))}
-        <h2 className="min-w-0 flex-1 font-sans text-sm">
-          <button type="button" aria-expanded={open} aria-controls={bodyId} aria-label={`${group.name}, ${group.rows.length}`} onClick={onToggle} className="flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-left font-semibold text-heading hover:bg-surface-2">
-            <ChevronRight size={20} strokeWidth={1.75} className="motion-chevron shrink-0 text-muted" aria-hidden />
+        <h2 className="min-w-0 flex-1 font-sans">
+          <button type="button" aria-expanded={open} aria-controls={bodyId} aria-label={`${group.name}, ${group.rows.length}`} onClick={onToggle} className="flex min-h-10 w-full min-w-0 items-center gap-2 text-left">
+            {group.studentId && <Portrait name={group.name} id={group.studentId} size={24} />}
             {/* One line: the name gives way, the count never does. */}
-            <span className="min-w-0 truncate" title={group.name}>
+            <span className="text-label min-w-0 truncate text-heading" title={group.name}>
               {group.name}
             </span>
-            <span className="nums shrink-0 font-medium text-muted">· {group.rows.length}</span>
+            <span className="nums text-caption shrink-0 text-muted">{group.rows.length}</span>
           </button>
         </h2>
-        {group.id === 'files' && (
-          <Link to="/app/documents" className="inline-flex min-h-11 shrink-0 items-center px-2 text-sm font-semibold text-accent hover:underline">
-            Open Documents
-          </Link>
-        )}
+        {group.id === 'files' && <SectionLink to="/app/documents">Documents</SectionLink>}
       </div>
       <Reveal open={open} id={bodyId}>
-        <MotionList label={group.name} itemClassName="border-t border-line">
+        <MotionList label={group.name} itemClassName="border-b border-line">
           {group.rows.map((row) => (
             <RowButton key={row.key} row={row} selected={row.key === selected} onOpen={onOpen} select={select} />
           ))}
@@ -649,12 +695,24 @@ function RowButton({ row, selected: chosen, onOpen, select }: { row: InboxRow; s
   const leaving = useLeaving()
   const selected = chosen && !leaving
   return (
-    <div className={cx('group/row flex items-stretch border-l-2 transition-none', selected ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2')}>
+    <div data-selected={selected} className="row group/row flex min-h-16 items-center">
       {/* Only an approval can be ticked. Ticking is not opening: the box is beside the row's button, not inside it. */}
-      {select.show !== 'never' && (row.item ? <TickBox select={select} inside="row" disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} /> : <span className="w-9 shrink-0" />)}
-      <button type="button" data-inbox-row={row.key} aria-current={selected ? 'true' : undefined} aria-label={row.label} onClick={() => onOpen(row.key)} className={cx('flex min-h-11 min-w-0 flex-1 items-center py-2.5 pr-4 text-left', select.show === 'never' ? 'pl-4' : 'pl-3')}>
+      {select.show !== 'never' && (row.item ? <TickBox select={select} inside="row" disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} /> : <span className="w-7 shrink-0" />)}
+      <button type="button" data-inbox-row={row.key} aria-current={selected ? 'true' : undefined} aria-label={row.label} onClick={() => onOpen(row.key)} className="flex min-h-16 min-w-0 flex-1 items-center py-2 text-left">
         <InboxLine row={row} className="flex-1" outcome={leaving ? decided.get(row.key) : undefined} />
       </button>
+    </div>
+  )
+}
+
+/** The bar that stays at the bottom of the reading pane, for the rows that are not approvals. */
+function PaneBar({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="sticky bottom-0 z-10 mt-auto flex flex-col gap-1 bg-surface max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))]">
+      {note && <p className="text-caption text-muted">{note}</p>}
+      <div data-action-bar className="flex min-h-16 flex-wrap items-center gap-2 border-t border-line py-2">
+        {children}
+      </div>
     </div>
   )
 }
@@ -664,64 +722,66 @@ function RowButton({ row, selected: chosen, onOpen, select }: { row: InboxRow; s
  * plain text only. There is nothing to approve: it leaves the Inbox once its
  * thread has been opened, or when it is marked as read here.
  */
-function ReplyDetail({ row, reply }: { row: InboxRow; reply: Reply }) {
+function ReplyDetail({ row, reply, onDecide }: { row: InboxRow; reply: Reply; onDecide: (how: string) => void }) {
   const markRepliesSeen = useStore((s) => s.markRepliesSeen)
   return (
-    <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-      <p className="text-[13px] text-muted">
-        <span className="font-semibold text-heading">{replyFromName(reply)}</span>
-        {reply.fromName && ` · ${reply.fromAddress}`} · Email · {formatTimestamp(reply.receivedAt)}
-      </p>
-      {reply.body ? <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-md border border-line-strong px-4 py-2.5 text-sm leading-relaxed">{reply.body}</p> : <p className="text-sm text-muted">No text in this reply.</p>}
-      {reply.attachments > 0 && (
-        <p className="text-[13px] text-muted">
-          {reply.attachments} {reply.attachments === 1 ? 'attachment' : 'attachments'}, open {reply.attachments === 1 ? 'it' : 'them'} in Gmail.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
+    <>
+      <div className="flex flex-col gap-3 pb-6" data-stamp="plain">
+        <Paper
+          to={
+            <>
+              From {replyFromName(reply)}
+              {reply.fromName && ` · ${reply.fromAddress}`} · Email · {formatTimestamp(reply.receivedAt)}
+            </>
+          }
+        >
+          {reply.body || <span className="text-muted">No text in this reply.</span>}
+        </Paper>
+        {reply.attachments > 0 && (
+          <p className="text-caption text-muted">
+            {reply.attachments} {reply.attachments === 1 ? 'attachment' : 'attachments'} in Gmail
+          </p>
+        )}
+      </div>
+      <PaneBar note="Reply from your email.">
         {row.to && (
-          <LinkButton variant="primary" to={row.to}>
+          <LinkButton variant="primary" data-action="approve" to={row.to}>
             Open the conversation
           </LinkButton>
         )}
         <Button
           onClick={() => {
-            decided.set(row.key, 'Read')
+            onDecide('Read')
             markRepliesSeen([reply.id])
           }}
         >
           Mark as read
         </Button>
-      </div>
-      <p className="text-[13px] text-muted">To answer, reply from your own email. Platinum does not send from here.</p>
-    </div>
+      </PaneBar>
+    </>
   )
 }
 
 /** The whole of one row: the shared approval card, the filing row, or the way into a list draft. */
-function Detail({ row }: { row: InboxRow }) {
+function Detail({ row, primary, keys, onDecide }: { row: InboxRow; /** Nothing is ticked: this row's decision is the one filled button. */ primary: boolean; /** The keys work here (two panes), so they are printed on the buttons. */ keys: boolean; onDecide: (how: string) => void }) {
   const data = useData()
   const student = row.studentId ? findStudent(data, row.studentId) : undefined
-  if (row.item) return <ApprovalCard item={row.item} primary showStudent onDecide={(how) => decided.set(row.key, OUTCOME[how])} />
-  if (row.toFile)
-    return (
-      <div className="px-4 py-4 sm:px-5">
-        <FilingRow doc={row.toFile} primary />
-      </div>
-    )
+  if (row.item) return <ApprovalCard item={row.item} primary={primary} bar keys={keys} onDecide={(how) => onDecide(OUTCOME[how])} />
+  if (row.toFile) return <FilingRow doc={row.toFile} primary />
   if (row.toCheck) return <FileRow doc={row.toCheck} showStudent />
-  if (row.reply) return <ReplyDetail row={row} reply={row.reply} />
+  if (row.reply) return <ReplyDetail row={row} reply={row.reply} onDecide={onDecide} />
   if (row.listDraft && student)
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-        <span className="text-sm">
-          <span className="font-semibold">{fullName(student)}</span>
-          <span className="text-muted"> · drafted {formatTimestamp(row.listDraft.createdAt)}</span>
-        </span>
-        <LinkButton variant="primary" to={`/app/students/${student.id}/list-draft`} aria-label={`Open ${fullName(student)}’s college list draft`}>
-          Open draft
-        </LinkButton>
-      </div>
+      <>
+        <p className="text-body pb-6" data-stamp="plain">
+          Drafted {formatTimestamp(row.listDraft.createdAt)}
+        </p>
+        <PaneBar>
+          <LinkButton variant="primary" data-action="approve" to={`/app/students/${student.id}/list-draft`} aria-label={`Open ${fullName(student)}’s college list draft`}>
+            Open draft
+          </LinkButton>
+        </PaneBar>
+      </>
     )
   return null
 }

@@ -22,17 +22,16 @@ export function StatusRing({ parts, total, className }: { parts: CaseloadShare[]
   return (
     <div role="img" aria-label={`${total} active ${total === 1 ? 'student' : 'students'}: ${words}`} className={cx('relative aspect-square', className)}>
       <svg viewBox="0 0 40 40" className="block h-full w-full -rotate-90" aria-hidden>
-        <circle cx="20" cy="20" r={R} fill="none" strokeWidth="3.6" className="stroke-track" />
+        <circle cx="20" cy="20" r={R} fill="none" strokeWidth="3" className="stroke-track" />
         {shown.map((p) => {
           const length = Math.max(0.6, p.share * 100 - gap)
           const offset = -start
           start += p.share * 100
-          return <circle key={p.status} cx="20" cy="20" r={R} fill="none" strokeWidth="3.6" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={offset} className={cx('motion-ring', STATUS_STROKE[p.status])} />
+          return <circle key={p.status} cx="20" cy="20" r={R} fill="none" strokeWidth="3" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={offset} className={cx('motion-ring', STATUS_STROKE[p.status])} />
         })}
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center" aria-hidden>
-        <span className="nums font-display text-[28px] font-semibold leading-none text-heading">{total}</span>
-        <span className="mt-1 text-xs text-muted">active</span>
+      <div className="absolute inset-0 flex items-center justify-center" aria-hidden>
+        <span className="text-numeral">{total}</span>
       </div>
     </div>
   )
