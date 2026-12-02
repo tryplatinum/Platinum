@@ -172,8 +172,8 @@ export function Facts({ facts, line, className, labelWidth = 'w-28' }: { facts: 
 /**
  * A page of two columns: the main one, a 1px line, the side one. The line is
  * as tall as the shorter column and has 32px either side. The side column's
- * right edge is the Page content's right edge. Below 1024px the columns stack
- * and there is no line.
+ * right edge is the Page content's right edge. Where the content is under
+ * 700px wide the columns stack and there is no line.
  */
 export function Columns({ main, side, sideWidth = 320, className }: { main: ReactNode; side: ReactNode; sideWidth?: number; className?: string }) {
   const a = useRef<HTMLDivElement>(null)
@@ -192,13 +192,16 @@ export function Columns({ main, side, sideWidth = 320, className }: { main: Reac
     return () => watch.disconnect()
   }, [])
   return (
-    <div data-columns className={cx('grid items-start gap-y-12 lg:gap-x-8 lg:[grid-template-columns:minmax(0,1fr)_1px_var(--side)]', className)} style={{ '--side': `${sideWidth}px` } as CSSProperties}>
-      <div ref={a} className="min-w-0">
-        {main}
-      </div>
-      <div ref={rule} data-column-rule aria-hidden className="w-px bg-line max-lg:hidden" />
-      <div ref={b} className="min-w-0">
-        {side}
+    // Measured against its own width, not the window's: beside the peek or the assistant the Page is narrower, and the columns stack.
+    <div data-columns className={cx('@container', className)}>
+      <div className="grid items-start gap-y-12 @[700px]:gap-x-8 @[700px]:[grid-template-columns:minmax(0,1fr)_1px_var(--side)]" style={{ '--side': `${sideWidth}px` } as CSSProperties}>
+        <div ref={a} className="min-w-0">
+          {main}
+        </div>
+        <div ref={rule} data-column-rule aria-hidden className="hidden w-px bg-line @[700px]:block" />
+        <div ref={b} className="min-w-0">
+          {side}
+        </div>
       </div>
     </div>
   )
@@ -213,7 +216,7 @@ export function Columns({ main, side, sideWidth = 320, className }: { main: Reac
 export function DecisionBar({ note, children, className, label = 'Decide' }: { note?: ReactNode; children: ReactNode; className?: string; label?: string }) {
   return (
     <div data-decision-bar role="group" aria-label={label} className={cx('sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-3 max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))]', className)}>
-      {note && <p className="text-caption min-w-0 basis-full text-muted sm:order-last sm:ml-auto sm:basis-auto">{note}</p>}
+      {note && <div className="text-caption min-w-0 basis-full text-muted sm:mr-auto sm:basis-auto">{note}</div>}
       {children}
     </div>
   )

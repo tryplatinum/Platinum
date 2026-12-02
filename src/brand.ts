@@ -13,6 +13,13 @@ export const LOGO_FULL = {
   ratio: 1436 / 371,
 } as const
 
+/** The same crop for a dark surface: no background, the ink in porcelain. Made by `npm run build:brand`. */
+export const LOGO_FULL_LIGHT = {
+  src: '/brand/logo-light-240.webp',
+  src2x: '/brand/logo-light-480.webp',
+  ratio: 1436 / 371,
+} as const
+
 /** The symbol alone, in a square. */
 export const LOGO_SYMBOL = { src: '/brand/symbol-192.webp', ratio: 1 } as const
 

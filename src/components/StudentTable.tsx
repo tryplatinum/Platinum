@@ -19,8 +19,8 @@ import { Portrait } from './Portrait'
 import { ReminderComposer } from './ReminderComposer'
 import { Button, LinkButton, ProgressRing, Status, cx } from './ui'
 
-/** Deadlines this close are shown in the alert colour. */
-const NEAR_DAYS = 10
+/** A deadline is red only when it is late or this close; otherwise it is ink. */
+const NEAR_DAYS = 3
 
 /** Ticking students, for doing one thing to several of them. */
 export interface Selection {
@@ -85,7 +85,7 @@ function Deadline({ s }: { s: StudentSummary }) {
   const d = s.nextDeadline
   if (!d) return <span className="text-caption text-muted">None</span>
   return (
-    <span className={cx('nums text-caption whitespace-nowrap', daysFromToday(d.date) <= NEAR_DAYS ? 'text-bad' : 'text-muted')} title={`${d.label}, ${dueText(d.date)}`}>
+    <span className={cx('nums text-caption whitespace-nowrap', daysFromToday(d.date) <= NEAR_DAYS ? 'text-bad' : 'text-ink')} title={`${d.label}, ${dueText(d.date)}`}>
       {formatDate(d.date)}
       <span className="sr-only">, {d.label}</span>
     </span>

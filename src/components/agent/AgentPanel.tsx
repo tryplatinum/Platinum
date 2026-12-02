@@ -73,9 +73,14 @@ function emptyThread(): ThreadUi {
   return { ...EMPTY_THREAD, messages: [] }
 }
 
+/** Below 1024px the panel covers the whole screen, so it is never open at launch there. */
+const PHONE = '(max-width: 1023px)'
+
+/** Remembered for this tab only: a new tab or a new visit starts with the page clear. */
 function readOpen(): boolean {
   try {
-    return localStorage.getItem(OPEN_KEY) === 'open'
+    if (window.matchMedia(PHONE).matches) return false
+    return sessionStorage.getItem(OPEN_KEY) === 'open'
   } catch {
     return false
   }
@@ -83,7 +88,9 @@ function readOpen(): boolean {
 
 function writeOpen(open: boolean) {
   try {
-    localStorage.setItem(OPEN_KEY, open ? 'open' : 'closed')
+    sessionStorage.setItem(OPEN_KEY, open ? 'open' : 'closed')
+    // The older, lasting copy made the panel come back on every load.
+    localStorage.removeItem(OPEN_KEY)
   } catch {
     // Private mode, or storage disabled. The panel still toggles until reload.
   }
