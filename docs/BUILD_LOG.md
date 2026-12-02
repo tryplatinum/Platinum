@@ -1,5 +1,30 @@
 # Build log
 
+## "The Page and the Line": the redesign (branch `page-and-line`, from `main` at `c5fd7c3`)
+
+Front end only. Nothing changed under `api/`, `server/`, `shared/`, `supabase/`, `src/services/`, `src/store/`, `src/lib/calendarSync.ts` or `src/lib/approvalSends.ts`, and there is no migration. One new dependency: `@fontsource-variable/newsreader`. Before and after pictures and the measurements are in `docs/redesign/` (start at `docs/redesign/README.md`).
+
+**How the app is put together now**
+- **Desk, Page, Paper, Float.** `src/index.css` holds the tokens (new: `paper`, `paper-edge`, `under`, `thread`, `faint`, `portrait-1..6`), the ten type roles as utilities (`text-display`, `text-title`, `text-section`, `text-row`, `text-body`, `text-label`, `text-caption`, `text-lede`, `text-letter`, `text-numeral`) and the surfaces (`page`, `float-page`, `float`, `paper`, `row`). Tailwind's own size names are set to the roles (`text-xs` is 13px), so nothing can be under 13px. `min-h-11` is 40px with a mouse and 44px under a finger.
+- **Shell** (`src/components/Layout.tsx`): the sidebar on the desk (Search, New, six places, More, Assistant, account), one `<main class="page">`, and below 1024px a bottom bar with a round New button. `actions.tsx` holds the five New actions; `CommandBar.tsx` is ⌘K; `Peek.tsx` is the student beside the list (`?peek=`).
+- **Shared pieces** (`src/components/ui.tsx`, `Portrait.tsx`, `Line.tsx`, `settings.tsx`, `StudentColumn.tsx`): `Section` replaces `Card` on pages (no page renders `Card`), `Paper` holds anything written to a family, `Status` is a dot and a word, `KindIcon` replaces kind chips, buttons are Primary, Quiet or Text (the old `secondary`, `remind` and `danger` names map onto them), `Tabs` are text with a sliding underline. `/app/styleguide` shows each in every state.
+- **Movement** is all in `index.css`; `useGo()` in `motion.tsx` is the navigation that uses a view transition. It must not wait on `requestAnimationFrame` inside the transition's update: frames are held then, and the page froze for four seconds when it did.
+- **Checks:** `scripts/check-contrast.ts` (`npm run test:contrast`, now part of `test:notes`) reads both themes out of `index.css` and checks 112 pairs. Light `--color-warn` moved from `#986319` to `#956118` so it reaches 4.5:1 on `accent-soft`. `src/landing/landing.css` still carries the old value as a fallback.
+
+**Differences from the specification** (the full list is in the pull request)
+- An action that is no longer always visible: a college's plan, deadline, Remove and "Find in the directory" open under that row's "Edit" on the student page. Reminder rule descriptions in Settings are tooltips.
+- Removed sentences that were not actions: Today's "Next: …" and "Tomorrow: 2 meetings" lines, and the "Open Messages" link in the on-their-way line (rows have Undo).
+- Meetings: the review still shows each item's own Approve, Edit and Discard beside the section's "Approve", and the word count went up because all six parts are open.
+- A draft inside a Messages thread is not a Primary button, to keep one Primary per view.
+- `?tab=queue` on Messages opens the Queue tab; the Scheduled filter is `?tab=scheduled`.
+- Not wired: an AI draft fading in line by line (`Paper` takes `arriving`, no page passes it). Loading skeletons and failed-load states exist as components and on Firm and the workspace splash; the other pages read data already loaded and have no load of their own.
+- Portrait initials are 40% of the portrait, so 16, 19 and 26px at the three large sizes, and one letter at 24px.
+- The screens were driven with puppeteer from a scratch folder, not Playwright: neither is a dependency of this repository and only one new dependency was allowed.
+
+**Not seen in the preview:** the assistant's own reply and proposal Papers (the preview has no agent backend), a real student link (`/s`), Back closing the peek in a real browser history (the preview uses a memory router; Escape takes the same path), the sign-in first-paint motion, the row-to-header portrait morph.
+
+**Checks:** `typecheck`, `lint` and `test:notes` pass. No model, no live database, no deploy.
+
 ## Replies to emails, shown in Platinum (branch `gmail-replies`, from `main` at `81257a0`)
 
 When a student or parent replies to an email Platinum sent from a counselor's Gmail, the reply shows in that person's thread on Messages and as a row in the Inbox. Email only. Nothing is sent by this.

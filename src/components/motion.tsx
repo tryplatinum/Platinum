@@ -388,8 +388,8 @@ export function useGo(): (to: To, options?: NavigateOptions & { from?: Element |
       () =>
         new Promise<void>((done) => {
           flushSync(() => void navigate(to, rest))
-          // The router commits inside a React transition: give it a frame to land.
-          requestAnimationFrame(() => requestAnimationFrame(() => done()))
+          // The router commits inside a React transition: give it a moment to land. Not a frame: frames are held while the old page is pictured.
+          setTimeout(done, 30)
         }),
     )
     // Ending it early rejects `ready`: that is expected, and not an error.
