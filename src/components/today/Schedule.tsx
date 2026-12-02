@@ -101,7 +101,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
         </p>
       )}
       {entries.length === 0 ? (
-        <p className="text-body flex flex-wrap items-center gap-x-3 text-muted">
+        <p className="text-row -mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-3 border-b border-line text-muted">
           Nothing today.
           <Button variant="text" onClick={actions.onSchedule}>
             Schedule

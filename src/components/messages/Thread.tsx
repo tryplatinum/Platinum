@@ -122,7 +122,7 @@ export function Thread({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-col gap-1 pb-4">
+      <header data-heading-row className="mb-4 flex shrink-0 flex-col gap-1 border-b border-line pb-3">
         {onBack && (
           <Button variant="text" className="self-start" onClick={onBack}>
             <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
@@ -143,6 +143,9 @@ export function Thread({
               </button>
             </>
           )}
+          {/* Where an answer will arrive: on the heading's row, not a line by itself under the thread. */}
+          <span aria-hidden>·</span>
+          <span>{repliesOn || c.replies.length > 0 ? 'Email replies show here.' : 'Replies go to your email.'}</span>
         </p>
       </header>
 
@@ -150,7 +153,6 @@ export function Thread({
         {entries.length === 0 && c.waiting.length === 0 && <p className="text-lede text-muted">Nothing sent yet.</p>}
         {/* Beside the list there is room for the date column. In one column the date is in each entry's caption. */}
         <Line entries={line} times={scrolls} label={`Messages with ${c.name}`} indent={(e) => scrolls && replyKeys.has(e.key)} />
-        <p className={cx('text-caption pb-4 text-muted', scrolls ? 'pl-[100px]' : 'pl-9')}>{repliesOn || c.replies.length > 0 ? 'Email replies show here.' : 'Replies go to your email.'}</p>
       </div>
     </div>
   )

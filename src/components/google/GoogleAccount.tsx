@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { GoogleFailure, callGoogle, loadGoogleStatus, startGoogleConnect, takeGoogleStatus, useGoogleStatus } from '../../services/google'
 import type { GoogleStatus } from '../../../shared/google'
 import { SettingRow } from '../settings'
-import { Button, ErrorLine, Section, StateDot, useConfirm } from '../ui'
+import { Button, ErrorLine, Facts, Section, StateDot, useConfirm } from '../ui'
 
 const reasonOf = (error: unknown) => (error instanceof GoogleFailure ? error.message : 'Something went wrong. Please try again.')
 
@@ -26,9 +26,7 @@ export function GoogleAccount() {
   // Said once, as a caption: the server has no Google settings.
   if (!status?.available)
     return (
-      <Section title="Google">
-        <p className="text-caption text-muted">{status ? 'Google is not set up on this server.' : ''}</p>
-      </Section>
+      <Section title="Google">{status && <Facts facts={[{ label: 'Google', value: 'Google is not set up on this server.' }]} />}</Section>
     )
 
   const run = async (work: () => Promise<unknown>) => {
@@ -74,11 +72,11 @@ export function GoogleAccount() {
   }
 
   const on = status.connected && !status.reconnect
-  const driveCaption = status.connected && status.reconnect ? 'Google ended this connection. Reconnect to use it again.' : status.connected && status.driveReconnect ? 'Reconnect Drive. Imported files are not affected.' : 'Opens only files you pick. Never changes them.'
+  const driveCaption = status.connected && status.reconnect ? 'Google ended this connection.' : status.connected && status.driveReconnect ? 'Imported files are not affected.' : 'Opens only files you pick.'
 
   return (
     <Section title="Google" count={status.connected ? <span className="break-all">{status.address}</span> : undefined}>
-      <div className="motion-fade border-t border-line">
+      <div className="motion-fade">
         <SettingRow
           label="Drive"
           state={!status.connected ? <StateDot tone="neutral">Not connected</StateDot> : status.reconnect || status.driveReconnect ? <StateDot tone="warn">Needs reconnecting</StateDot> : <StateDot tone="good">Connected</StateDot>}
@@ -106,7 +104,7 @@ export function GoogleAccount() {
           )}
         </SettingRow>
         {on && (
-          <SettingRow label="Gmail" state={<StateDot tone={status.gmail ? 'good' : 'neutral'}>{status.gmail ? 'On' : 'Off'}</StateDot>} caption={status.replies ? 'Sends mail you approve. Reads only replies to it.' : 'Sends mail you approve. Cannot read your inbox.'}>
+          <SettingRow label="Gmail" state={<StateDot tone={status.gmail ? 'good' : 'neutral'}>{status.gmail ? 'On' : 'Off'}</StateDot>} caption={status.replies ? 'Sends approved mail and reads only its replies.' : 'Sends approved mail and cannot read your inbox.'}>
             {!status.gmail && (
               <Button busy={busy} aria-label="Turn on sending from Gmail" onClick={() => void turnOnGmail()}>
                 Turn on
@@ -122,7 +120,7 @@ export function GoogleAccount() {
                 <StateDot tone={status.calendar ? 'good' : 'neutral'}>{status.calendar ? 'On' : 'Off'}</StateDot>
               </span>
             }
-            caption="Shows your calendar. Adds meetings you schedule."
+            caption="Shows your calendar and adds scheduled meetings."
           >
             {status.calendar ? (
               <Button busy={busy} aria-label="Turn off Google Calendar" onClick={() => void turnOffCalendar()}>

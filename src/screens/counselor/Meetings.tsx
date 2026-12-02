@@ -44,6 +44,7 @@ export default function Meetings() {
     <>
       <PageHeader
         title="Meetings"
+        rule
         beside={<Tabs tabs={VIEWS} param="view" label="Meetings view" />}
         actions={
           <>
@@ -162,7 +163,7 @@ function ByStudent({ summaries, onModal }: { summaries: StudentSummary[]; onModa
               if (rows.length === 0) return null
               return (
                 <div key={g}>
-                  <div className="text-caption pb-1 text-muted">{g}</div>
+                  <div className="text-caption border-b border-line pb-2 text-muted">{g}</div>
                   {rows.map((s) => {
                     const active = selected?.student.id === s.student.id
                     return (
@@ -213,7 +214,7 @@ function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; on
   return (
     <div className="flex min-w-0 flex-col gap-12">
       <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-line pb-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-section">
@@ -313,7 +314,7 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
   return (
     <div className="flex flex-col gap-12">
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
           <div className="flex items-center gap-2">
             <Button aria-label="Previous week" className="w-10 px-0! pointer-coarse:w-11" onClick={() => setOffset(offset - 1)}>
               <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
@@ -350,7 +351,7 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
         )}
 
         {/* Seven columns where there is room for them, and one day under another where there is not. No cells: a day is a heading and its dots. */}
-        <div className="@container border-y border-line">
+        <div className="@container border-b border-line">
           <div key={start} className="motion-page grid grid-cols-1 @min-[52rem]:grid-cols-7 @min-[52rem]:gap-4">
             {days.map((day) => {
               const isToday = day === today

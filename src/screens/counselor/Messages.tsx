@@ -143,6 +143,7 @@ export default function Messages() {
     <>
       <PageHeader
         title="Messages"
+        rule
         beside={<Tabs tabs={TABS} label="Messages view" />}
         actions={
           <Button variant="primary" disabled={!canWrite} title={canWrite ? undefined : 'Add a student first.'} onClick={write}>

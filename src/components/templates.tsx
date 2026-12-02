@@ -31,7 +31,7 @@ import { draftFor, mainParent, placeholderValues, planRows } from '../lib/templa
 import type { TemplateTask } from '../store/templates'
 import { useData, useStore } from '../store/store'
 import type { AppData, ID, OwnerType, Student, Template } from '../types'
-import { Button, Disclosure, Empty, Field, Modal, Note, Pill, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
+import { Button, Disclosure, Empty, Field, Modal, ModalFooter, Note, Pill, Section, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
 
 // Working out what a template makes for one student is in src/lib/templateUse.ts, shared with the assistant's proposals.
 export { draftFor, mainParent, placeholderValues }
@@ -180,7 +180,7 @@ function ApplyPlan({ template, students, onClose }: { template: Template; studen
   return (
     <Modal title={`${template.name}: ${who(students)}`} onClose={onClose} wide typed>
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-ink-soft">These are the tasks this plan will add, with real dates. Change or remove any row first. Nothing is added until you press the button.</p>
+        <p className="text-sm text-ink-soft">These are the tasks this plan will add, with real dates. Change or remove any row first.</p>
         {needsDate && (
           <Field label={plan.dateLabel || 'The date this plan counts back from'} className="self-start">
             <input type="date" data-autofocus className={inputBase} value={anchor} onChange={(e) => setAnchor(e.target.value)} />
@@ -197,14 +197,13 @@ function ApplyPlan({ template, students, onClose }: { template: Template; studen
             </Disclosure>
           ))
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-caption text-muted">{needsDate && !anchor ? '' : total}</span>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!ready} onClick={() => void add()}>
-            Add {plural(rows.length, 'task')}
-          </Button>
-        </div>
       </div>
+      <ModalFooter note={needsDate && !anchor ? 'Nothing is added until you press the button.' : total}>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={!ready} onClick={() => void add()}>
+          Add {plural(rows.length, 'task')}
+        </Button>
+      </ModalFooter>
     </Modal>
   )
 }
@@ -218,14 +217,15 @@ function GiveHandout({ template, students, onClose }: { template: Template; stud
     <Modal title={`${template.name}: ${who(students)}`} onClose={onClose} wide>
       <div className="flex flex-col gap-4">
         <p className="text-sm text-ink-soft">
-          Each student gets a task, “Complete: {template.name}”, with the handout on it. It shows on their own page with their other tasks. Nothing is sent to anyone.
+          Each student gets a task, “Complete: {template.name}”, with the handout on it. It shows on their own page with their other tasks.
         </p>
         <HandoutPreview content={content} />
         {content.source === 'link' && <Note>Platinum attaches this link as it is. It does not copy the document or change who can open it: check in Google Docs that each student can.</Note>}
         <Field label="Due" className="self-start">
           <input type="date" data-autofocus className={inputBase} value={due} onChange={(e) => setDue(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+      </div>
+      <ModalFooter note="Nothing is sent to anyone.">
           <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="primary"
@@ -238,8 +238,7 @@ function GiveHandout({ template, students, onClose }: { template: Template; stud
           >
             Give to {students.length === 1 ? students[0].firstName : plural(students.length, 'student')}
           </Button>
-        </div>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }
@@ -306,8 +305,8 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {blocked > 0 && <span className="mr-auto text-caption text-muted">{plural(blocked, 'draft')} will need a blank filled in before it can be approved.</span>}
+      </div>
+      <ModalFooter note={blocked > 0 ? `${plural(blocked, 'draft')} will need a blank filled in before it can be approved.` : 'Nothing is sent until you approve.'}>
           <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="primary"
@@ -320,8 +319,7 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
           >
             Put {plural(drafts.length, 'draft')} in the Inbox
           </Button>
-        </div>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }
@@ -341,6 +339,9 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
   const [error, setError] = useState<string>()
   const saveTemplate = useStore((s) => s.saveTemplate)
   const toast = useToast()
+  const [start] = useState(() => JSON.stringify(content))
+  /** Save is shown once something changed: a Save that cannot be pressed says nothing. */
+  const changed = name !== (template?.name ?? '') || JSON.stringify(content) !== start
   const save = () => {
     try {
       const cleaned = kind === 'task_plan' ? { ...(content as TaskPlanContent), tasks: (content as TaskPlanContent).tasks.filter((t) => t.title.trim()) } : content
@@ -354,16 +355,17 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
   return (
     <Modal title={template ? `Edit: ${template.name}` : `New ${TEMPLATE_KIND_LABEL[kind].toLowerCase()}`} onClose={onClose} wide typed>
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-8"
         onSubmit={(e) => {
           e.preventDefault()
           save()
         }}
       >
-        <p className="text-caption text-muted">{TEMPLATE_KIND_PURPOSE[kind]}</p>
-        <Field label="Name">
-          <input data-autofocus className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-        </Field>
+        <Section title="Template" sub={TEMPLATE_KIND_PURPOSE[kind]}>
+          <Field label="Name">
+            <input data-autofocus className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+          </Field>
+        </Section>
         {kind === 'task_plan' && <PlanFields value={content as TaskPlanContent} onChange={setContent} />}
         {kind === 'message' && <MessageFields value={content as MessageContent} onChange={setContent} />}
         {kind === 'handout' && <HandoutFields value={content as HandoutContent} onChange={setContent} />}
@@ -372,12 +374,14 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
             {error}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
+        <ModalFooter className="mt-0">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary">
-            {template ? 'Save' : 'Make template'}
-          </Button>
-        </div>
+          {changed && (
+            <Button type="submit" variant="primary">
+              {template ? 'Save' : 'Make template'}
+            </Button>
+          )}
+        </ModalFooter>
       </form>
     </Modal>
   )
@@ -387,10 +391,18 @@ function PlanFields({ value, onChange }: { value: TaskPlanContent; onChange: (v:
   const set = (i: number, p: Partial<PlanTask>) => onChange({ ...value, tasks: value.tasks.map((t, j) => (j === i ? { ...t, ...p } : t)) })
   const needsDate = planNeedsDate(value)
   return (
-    <>
-      <ul className="flex flex-col gap-2">
+    <Section
+      title="Tasks"
+      count={value.tasks.length}
+      action={
+        <Button variant="text" onClick={() => onChange({ ...value, tasks: [...value.tasks, { title: '', owner: 'student', due: { from: needsDate ? 'before_date' : 'after_assigned', days: 7 } }] })}>
+          Add a task
+        </Button>
+      }
+    >
+      <ul className="flex flex-col">
         {value.tasks.map((t, i) => (
-          <li key={i} className="flex flex-col gap-2 rounded-control bg-canvas p-2">
+          <li key={i} className="flex flex-col gap-2 border-b border-line pb-4 pt-3 first:pt-0">
             <div className="flex flex-wrap items-end gap-2">
               <Field label={`Task ${i + 1}`} className="min-w-[12rem] flex-1">
                 <input className={inputClass} value={t.title} onChange={(e) => set(i, { title: e.target.value })} maxLength={200} />
@@ -422,15 +434,12 @@ function PlanFields({ value, onChange }: { value: TaskPlanContent; onChange: (v:
           </li>
         ))}
       </ul>
-      <Button className="self-start" onClick={() => onChange({ ...value, tasks: [...value.tasks, { title: '', owner: 'student', due: { from: needsDate ? 'before_date' : 'after_assigned', days: 7 } }] })}>
-        Add a task
-      </Button>
       {needsDate && (
-        <Field label="What the picked date is called" hint="Asked for when the plan is used, for example “Application deadline”.">
+        <Field className="mt-4" label="What the picked date is called" hint="Asked for when the plan is used, for example “Application deadline”.">
           <input className={inputClass} value={value.dateLabel ?? ''} onChange={(e) => onChange({ ...value, dateLabel: e.target.value || undefined })} maxLength={80} />
         </Field>
       )}
-    </>
+    </Section>
   )
 }
 
@@ -440,19 +449,17 @@ function MessageFields({ value, onChange }: { value: MessageContent; onChange: (
   const setBody = (text: string) => onChange({ ...value, bodies: { ...value.bodies, [lang]: lang === 'en' ? text : text || undefined } })
   const unknown = unknownPlaceholders(Object.values(value.bodies).join(' '))
   return (
-    <>
-      <div className="flex flex-wrap gap-3">
+    <Section title="Message">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Goes to">
           <select className={inputBase} value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value as MessageContent['to'] })}>
             <option value="student">The student</option>
             <option value="parent">The student’s parent</option>
           </select>
         </Field>
-        <Field label="Subject, for email" className="min-w-[12rem] flex-1" hint="Kept with the template and shown on the draft.">
+        <Field label="Subject, for email" hint="Kept with the template and shown on the draft.">
           <input className={inputClass} value={value.subject ?? ''} onChange={(e) => onChange({ ...value, subject: e.target.value || undefined })} maxLength={160} />
         </Field>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
         <Field label="Language of this version">
           <select className={inputBase} value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}>
             {(['en', 'zh-Hans', 'zh-Hant'] as const).map((l) => (
@@ -480,43 +487,49 @@ function MessageFields({ value, onChange }: { value: MessageContent; onChange: (
           </select>
         </Field>
       </div>
-      <Field label={`Message in ${LANGUAGE_LABEL[lang]}`} hint={value.to === 'parent' ? 'A parent gets the version in their language. Where there is none, the draft uses the English one and says so.' : undefined}>
+      {/* One hint, directly under the field it explains. */}
+      <Field
+        className="mt-4"
+        label={`Message in ${LANGUAGE_LABEL[lang]}`}
+        hint={`Blanks are filled from each student’s record. One that cannot be filled blocks approval.${value.to === 'parent' ? ' A parent gets their language, or the English version where there is none.' : ''}`}
+      >
         <textarea lang={lang} className={textareaClass} rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
-      <p className="text-caption text-muted">Blanks are filled in by Platinum from each student’s record when the template is used. A blank it cannot fill is shown on the draft and blocks approval.</p>
       {unknown.length > 0 && (
-        <p role="alert" className="text-caption font-semibold text-bad">
+        <p role="alert" className="text-caption mt-2 font-semibold text-bad">
           {unknown.map((u) => `{{${u}}}`).join(', ')} {unknown.length === 1 ? 'is' : 'are'} not on the list of blanks. Use “Add a blank”.
         </p>
       )}
-    </>
+    </Section>
   )
 }
 
 function HandoutFields({ value, onChange }: { value: HandoutContent; onChange: (v: HandoutContent) => void }): ReactNode {
   return (
-    <>
-      <Field label="The handout is">
+    <Section title="Handout">
+      <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="The handout is" className={value.source === 'text' ? 'sm:col-span-2 sm:max-w-[50%]' : undefined}>
         <select className={inputBase} value={value.source} onChange={(e) => onChange(e.target.value === 'text' ? { source: 'text', text: '' } : { source: 'link', url: '' })}>
           <option value="text">Written here</option>
           <option value="link">A link, such as a Google Doc</option>
         </select>
       </Field>
       {value.source === 'text' ? (
-        <Field label="Text" hint="Shown to the student as written, line for line.">
+        <Field label="Text" className="sm:col-span-2" hint="Shown to the student as written, line for line.">
           <textarea className={textareaClass} rows={12} value={value.text} onChange={(e) => onChange({ source: 'text', text: e.target.value })} />
         </Field>
       ) : (
         <>
-          <Field label="Address" hint="Platinum attaches the link as it is. It does not copy the document or change who can open it.">
-            <input className={inputClass} inputMode="url" placeholder="https://docs.google.com/…" value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} />
-          </Field>
           <Field label="What to call it">
             <input className={inputClass} value={value.label ?? ''} onChange={(e) => onChange({ ...value, label: e.target.value || undefined })} maxLength={160} />
           </Field>
+          <Field label="Address" className="sm:col-span-2" hint="Platinum attaches the link as it is. It does not copy the document or change who can open it.">
+            <input className={inputClass} inputMode="url" placeholder="https://docs.google.com/…" value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} />
+          </Field>
         </>
       )}
-    </>
+      </div>
+    </Section>
   )
 }
 

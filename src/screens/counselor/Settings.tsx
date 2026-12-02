@@ -12,7 +12,7 @@ import { FolderSettings } from '../../components/files/FolderSettings'
 import { GoogleAccount } from '../../components/google/GoogleAccount'
 import { YourPhone } from '../../components/phone/YourPhone'
 import { SettingRow } from '../../components/settings'
-import { Button, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { Button, Facts, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { WEEKDAYS } from '../../lib/derive'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
@@ -96,9 +96,30 @@ function FirmForm() {
   const [counselor, setCounselor] = useState(firm.counselorName)
   const unchanged = name.trim() === firm.name && counselor.trim() === firm.counselorName
   return (
-    <Section title="You">
+    <Section
+      title="You"
+      footer={
+        // Shown only once something changed: a Save that cannot be pressed says nothing.
+        unchanged ? undefined : (
+          <>
+            <Button
+              onClick={() => {
+                setName(firm.name)
+                setCounselor(firm.counselorName)
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="settings-you" variant="primary">
+              Save
+            </Button>
+          </>
+        )
+      }
+    >
       <form
-        className="flex flex-col border-t border-line"
+        id="settings-you"
+        className="flex flex-col"
         onSubmit={(e) => {
           e.preventDefault()
           const next = { name: name.trim() || firm.name, counselorName: counselor.trim() || firm.counselorName }
@@ -114,9 +135,6 @@ function FirmForm() {
         <SettingRow label={<label htmlFor="settings-firm-name">Firm name</label>}>
           <input id="settings-firm-name" className={cx(inputBase, 'w-64 max-w-full')} value={name} onChange={(e) => setName(e.target.value)} />
         </SettingRow>
-        <Button type="submit" variant="primary" className="mt-4 self-start" disabled={unchanged}>
-          Save
-        </Button>
       </form>
     </Section>
   )
@@ -130,9 +148,8 @@ function ReminderRules() {
   const { reminderRules: rules, firm } = useData()
   const { updateRule, updateFirm } = useStore.getState()
   return (
-    <Section title="Reminders">
-      <p className="text-caption mb-3 text-muted">Nothing sends on a timer.</p>
-      <div className="border-t border-line">
+    <Section title="Reminders" sub="Nothing sends on a timer.">
+      <div>
         {rules.map((rule) => (
           <SettingRow key={rule.id} label={<span title={rule.description}>{rule.label}</span>}>
             {rule.id !== 'student_late' && rule.id !== 'parent_late' && (
@@ -165,7 +182,7 @@ function AppearanceSetting() {
   const { appearance, theme } = useAppearance()
   return (
     <Section title="Appearance">
-      <div className="border-t border-line">
+      <div>
         <SettingRow label="Theme" caption={appearance === 'auto' ? `Showing ${theme} now.` : 'Kept in this browser.'}>
           <SegmentedControl<Appearance>
             label="Theme"
@@ -196,66 +213,81 @@ function DemoData() {
   if (!owner) {
     return (
       <Section title="Data">
-        <p className="text-caption text-muted">Only an owner can reset or empty the firm.</p>
+        <Facts facts={[{ label: 'Reset or empty', value: 'Only an owner can reset or empty the firm.' }]} />
       </Section>
     )
   }
   return (
     <Section title="Data">
-      <div className="border-t border-line">
-        <SettingRow label="Reset demo" caption="Deletes everything. Loads the sample caseload.">
-          <Button
-            variant="danger"
-            busy={busy === 'reset'}
-            disabled={Boolean(busy)}
-            onClick={async () => {
-              // Deleting a firm's data cannot be undone, so it takes a typed word, not a click.
-              const yes = await confirm({
-                title: 'Reset demo',
-                body: 'Reset to the sample caseload? This permanently deletes every student, task, meeting and message in your firm and loads the invented demo students.',
-                action: 'Reset demo',
-                word: 'RESET',
-                wrongWord: 'Nothing was changed. Type RESET exactly to confirm.',
-              })
-              if (!yes) return
-              setBusy('reset')
-              // Said only once it has happened: a counselor who is not the owner can be refused.
-              const done = await resetDemo()
-              setBusy(undefined)
-              if (!done) return
-              navigate('/app/today')
-              toast('Sample caseload loaded.')
-            }}
-          >
-            Reset demo
-          </Button>
-        </SettingRow>
-        <SettingRow label="Start empty" caption="Deletes every student, task, meeting and message.">
-          <Button
-            variant="danger"
-            busy={busy === 'empty'}
-            disabled={Boolean(busy)}
-            onClick={async () => {
-              const yes = await confirm({
-                title: 'Start empty',
-                body: 'Start with an empty firm? This permanently deletes every student, task, meeting and message in your firm.',
-                action: 'Start empty',
-                word: 'DELETE',
-                wrongWord: 'Nothing was changed. Type DELETE exactly to confirm.',
-              })
-              if (!yes) return
-              setBusy('empty')
-              const done = await startEmpty()
-              setBusy(undefined)
-              if (!done) return
-              navigate('/app/students')
-              toast('Empty firm ready. Add your first student.')
-            }}
-          >
-            Start empty
-          </Button>
-        </SettingRow>
-      </div>
+      <Facts
+        labelWidth="w-28 self-center"
+        facts={[
+          {
+            label: 'Reset demo',
+            value: (
+              <span className="flex items-center justify-between gap-x-4">
+                <span className="text-body min-w-0 flex-1">Deletes everything and loads the sample caseload.</span>
+                  <Button
+                    variant="danger"
+                    busy={busy === 'reset'}
+                    disabled={Boolean(busy)}
+                    onClick={async () => {
+                      // Deleting a firm's data cannot be undone, so it takes a typed word, not a click.
+                      const yes = await confirm({
+                        title: 'Reset demo',
+                        body: 'Reset to the sample caseload? This permanently deletes every student, task, meeting and message in your firm and loads the invented demo students.',
+                        action: 'Reset demo',
+                        word: 'RESET',
+                        wrongWord: 'Nothing was changed. Type RESET exactly to confirm.',
+                      })
+                      if (!yes) return
+                      setBusy('reset')
+                      // Said only once it has happened: a counselor who is not the owner can be refused.
+                      const done = await resetDemo()
+                      setBusy(undefined)
+                      if (!done) return
+                      navigate('/app/today')
+                      toast('Sample caseload loaded.')
+                    }}
+                  >
+                    Reset demo
+                  </Button>
+              </span>
+            ),
+          },
+          {
+            label: 'Start empty',
+            value: (
+              <span className="flex items-center justify-between gap-x-4">
+                <span className="text-body min-w-0 flex-1">Deletes every student, task, meeting and message.</span>
+                  <Button
+                    variant="danger"
+                    busy={busy === 'empty'}
+                    disabled={Boolean(busy)}
+                    onClick={async () => {
+                      const yes = await confirm({
+                        title: 'Start empty',
+                        body: 'Start with an empty firm? This permanently deletes every student, task, meeting and message in your firm.',
+                        action: 'Start empty',
+                        word: 'DELETE',
+                        wrongWord: 'Nothing was changed. Type DELETE exactly to confirm.',
+                      })
+                      if (!yes) return
+                      setBusy('empty')
+                      const done = await startEmpty()
+                      setBusy(undefined)
+                      if (!done) return
+                      navigate('/app/students')
+                      toast('Empty firm ready. Add your first student.')
+                    }}
+                  >
+                    Start empty
+                  </Button>
+              </span>
+            ),
+          },
+        ]}
+      />
     </Section>
   )
 }

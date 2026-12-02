@@ -30,7 +30,7 @@ import { QuickFind } from '../../components/today/QuickFind'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Empty, KindIcon, Late, LinkButton, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Columns, Empty, KindIcon, Late, LinkButton, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
@@ -111,17 +111,22 @@ export default function Today() {
             <StatTile to="/app/students?view=attention" value={slipping.length} label="Behind" tone="bad" />
           </div>
           {laptop ? (
-            <div className="mt-4 grid grid-cols-[minmax(0,600px)_minmax(0,304px)] items-start gap-16">
-              <div className="flex min-w-0 flex-col gap-12">
-                {follow}
-                {review}
-              </div>
-              <div className="flex min-w-0 flex-col gap-12">
-                {schedule}
-                {load}
-                {assistant}
-              </div>
-            </div>
+            <Columns
+              className="mt-4"
+              main={
+                <div className="flex min-w-0 flex-col gap-12">
+                  {follow}
+                  {review}
+                </div>
+              }
+              side={
+                <div className="flex min-w-0 flex-col gap-12">
+                  {schedule}
+                  {load}
+                  {assistant}
+                </div>
+              }
+            />
           ) : (
             <div className="mt-4 flex flex-col gap-12">
               {schedule}
@@ -160,8 +165,9 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
   return (
     <Section title="To review" action={<SectionLink to="/app" aria-label="All to review">All</SectionLink>}>
       <OnTheirWay />
-      {waiting === 0 && <Empty title="All clear." />}
-      <MotionList className="border-t border-line" itemClassName="border-b border-line" label="The oldest drafts, one for each student">
+      {waiting === 0 && <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">All clear.</p>}
+      {/* Straight under the heading its rule is the first row's top line. */}
+      <MotionList className="border-t border-line [[data-heading-row]+&]:-mt-4 [[data-heading-row]+&]:border-t-0" itemClassName="border-b border-line" label="The oldest drafts, one for each student">
         {shown.map((row) => (
           <WaitingRow key={row.key} row={row} open={open === row.key} onToggle={() => setOpen(open === row.key ? undefined : row.key)} />
         ))}
@@ -230,13 +236,13 @@ function Caseload({ all }: { all: StudentSummary[] }) {
         ) : undefined
       }
     >
-      <div className="flex items-center gap-6">
+      <div className="-mt-4 flex items-center gap-6">
         {/* Drawn again when the class year changes, as a new picture. */}
         <StatusRing key={year ?? 'all'} parts={parts} total={total} className="w-24 shrink-0" />
         <ul className="min-w-0 flex-1">
           {parts.map((p) => (
-            <li key={p.status}>
-              <Link to={studentsLink(p.status, year)} aria-label={`${p.count} ${STATUS_LABEL[p.status]}`} className="row text-caption flex min-h-8 items-center gap-2 text-muted pointer-coarse:min-h-11">
+            <li key={p.status} className="border-b border-line">
+              <Link to={studentsLink(p.status, year)} aria-label={`${p.count} ${STATUS_LABEL[p.status]}`} className="row text-caption flex min-h-10 items-center gap-2 text-muted pointer-coarse:min-h-11">
                 <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', STATUS_DOT[p.status])} />
                 <span className={cx('flex-1', p.status === 'behind' && 'text-bad')}>{STATUS_LABEL[p.status]}</span>
                 <span className="nums text-heading">{p.count}</span>
@@ -256,7 +262,16 @@ function Assistant() {
   const data = useData()
   const { drafts } = assistantReady(data)
   return (
-    <Section label="Assistant">
+    <Section
+      title="Assistant"
+      action={
+        drafts > 0 ? (
+          <SectionLink to="/app">
+            <span className="nums">{drafts}</span>&nbsp;{drafts === 1 ? 'draft' : 'drafts'} waiting
+          </SectionLink>
+        ) : undefined
+      }
+    >
       <button type="button" onClick={() => openAssistant()} aria-keyshortcuts="Meta+J Control+J" className="text-label control flex w-full items-center gap-2 rounded-control bg-surface-2 px-3 text-left text-muted hover:text-heading">
         <Spark size={16} />
         <span className="flex-1">Ask the assistant</span>
@@ -264,11 +279,6 @@ function Assistant() {
           {MOD_KEY}J
         </span>
       </button>
-      {drafts > 0 && (
-        <Link to="/app" className="tap-link text-caption mt-2 text-accent hover:underline">
-          <span className="nums">{drafts}</span>&nbsp;{drafts === 1 ? 'draft' : 'drafts'} waiting
-        </Link>
-      )}
     </Section>
   )
 }

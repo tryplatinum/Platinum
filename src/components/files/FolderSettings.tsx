@@ -8,14 +8,13 @@ import { foldersInOrder } from '../../lib/files'
 import { useData, useStore } from '../../store/store'
 import type { DocumentType, FolderSensitivity } from '../../types'
 import { SettingRow, Toggle } from '../settings'
-import { Button, Field, Section, inputClass } from '../ui'
-
-const ICON_BUTTON = 'control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading disabled:cursor-not-allowed disabled:opacity-45 pointer-coarse:w-11'
+import { Button, Field, IconButton, ModalFooter, Section, SectionFooter, inputClass } from '../ui'
 
 const WHO: Record<FolderSensitivity, string> = { standard: 'Everyone in the firm', restricted: 'Owner only', firm_only: 'Owner only (firm paperwork)' }
 
 /** Adds a folder, or changes one. Also the body of "New folder" in the file browser. */
-export function FolderForm({ folder, onDone }: { folder?: DocumentType; onDone: () => void }) {
+export function FolderForm({ folder, onDone, modal }: { folder?: DocumentType; onDone: () => void; /** Inside a dialog: the buttons sit on the dialog's footer row. */ modal?: boolean }) {
+  const Footer = modal ? ModalFooter : SectionFooter
   const data = useData()
   const { addFolder, updateFolder } = useStore.getState()
   const [name, setName] = useState(folder?.name ?? '')
@@ -38,7 +37,7 @@ export function FolderForm({ folder, onDone }: { folder?: DocumentType; onDone: 
         <input className={inputClass} autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
         {taken && <span className="text-caption mt-1 block text-bad">That name is taken.</span>}
       </Field>
-      <Field label="What goes in it" hint="One line. The AI reads it when sorting.">
+      <Field label="What goes in it" hint="The AI reads it when sorting.">
         <input className={inputClass} maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
       <Field label="Who can open">
@@ -48,12 +47,12 @@ export function FolderForm({ folder, onDone }: { folder?: DocumentType; onDone: 
           <option value="firm_only">Owner only (firm paperwork)</option>
         </select>
       </Field>
-      <div className="flex justify-end gap-2">
+      <Footer className={modal ? 'mt-2' : 'mt-0'} note={modal && !folder ? 'Every student gets it. Hidden until it holds a file.' : undefined}>
         <Button onClick={onDone}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={!name.trim() || taken}>
           {folder ? 'Save' : 'Add folder'}
         </Button>
-      </div>
+      </Footer>
     </form>
   )
 }
@@ -66,9 +65,18 @@ export function FolderSettings() {
   const folders = foldersInOrder(data)
 
   return (
-    <Section title="Folders">
-      {!owner && <p className="text-caption mb-3 text-muted">Only an owner can change folders.</p>}
-      <div className="border-t border-line">
+    <Section
+      title="Folders"
+      sub={owner ? undefined : 'Only an owner can change folders.'}
+      action={
+        owner && editing !== 'new' ? (
+          <Button variant="text" onClick={() => setEditing('new')}>
+            Add folder
+          </Button>
+        ) : undefined
+      }
+    >
+      <div>
         <SettingRow label="Sort files automatically" caption="The AI files uploads. You confirm yours.">
           <Toggle label="Sort files automatically" checked={data.firm.sortFilesAutomatically} disabled={!owner} onChange={(sortFilesAutomatically) => updateFirm({ sortFilesAutomatically })} />
         </SettingRow>
@@ -94,12 +102,12 @@ export function FolderSettings() {
                 >
                   {owner && (
                     <>
-                      <button type="button" className={ICON_BUTTON} disabled={i === 0} aria-label={`Move ${f.name} up`} onClick={() => moveFolder(f.id, -1)}>
+                      <IconButton className="pointer-coarse:w-11" disabled={i === 0} label={`Move ${f.name} up`} onClick={() => moveFolder(f.id, -1)}>
                         <ArrowUp size={16} strokeWidth={1.75} aria-hidden />
-                      </button>
-                      <button type="button" className={ICON_BUTTON} disabled={i === folders.length - 1} aria-label={`Move ${f.name} down`} onClick={() => moveFolder(f.id, 1)}>
+                      </IconButton>
+                      <IconButton className="pointer-coarse:w-11" disabled={i === folders.length - 1} label={`Move ${f.name} down`} onClick={() => moveFolder(f.id, 1)}>
                         <ArrowDown size={16} strokeWidth={1.75} aria-hidden />
-                      </button>
+                      </IconButton>
                       <Button variant="text" aria-label={`Edit ${f.name}`} onClick={() => setEditing(f.id)}>
                         Edit
                       </Button>
@@ -114,7 +122,11 @@ export function FolderSettings() {
           )}
         </ul>
       </div>
-      {owner && <div className="mt-4">{editing === 'new' ? <FolderForm onDone={() => setEditing(undefined)} /> : <Button onClick={() => setEditing('new')}>Add folder</Button>}</div>}
+      {owner && editing === 'new' && (
+        <div className="border-b border-line py-4">
+          <FolderForm onDone={() => setEditing(undefined)} />
+        </div>
+      )}
     </Section>
   )
 }

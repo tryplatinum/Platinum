@@ -19,7 +19,7 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { WEEKLY_TEXT_MAX, weeklyTextFactLines, weeklyTextFacts } from '../../lib/reminders'
 import { useData, useStore } from '../../store/store'
 import type { Student, WeeklyText } from '../../types'
-import { AiErrorNote, AiTag, Button, CheckRow, Disclosure, Note, Paper, cx, paperEditClass, useToast } from '../ui'
+import { AiErrorNote, AiTag, Button, CheckRow, Disclosure, Note, Paper, RuledHeading, cx, paperEditClass, useToast } from '../ui'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from '../WeeklyTextSend'
 import { draftWeekly, parentChoice, setTellParent, useWeeklyDrafting } from './weeklyDrafting'
 
@@ -161,9 +161,11 @@ export function WeeklyDone() {
   const done = weeklyTextsDone(data)
   if (done.length === 0) return null
   return (
-    <section aria-label="Done this week">
-      <h3 className="nums text-caption pb-1 font-sans text-muted">Done this week · {done.length}</h3>
-      <ul className="border-t border-line">
+    <section aria-label="Done this week" className="mt-8">
+      <RuledHeading level={3} count={done.length}>
+        Done this week
+      </RuledHeading>
+      <ul>
         {done.map((w) => {
           const student = findStudent(data, w.studentId)
           return (

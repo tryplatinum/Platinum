@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Line, type LineEntry } from '../../components/Line'
-import { Button, Empty, PageHeader, Section, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Empty, PageHeader, RuledHeading, Section, textSelectClass, usePageTitle } from '../../components/ui'
 import { loadOlderActivity } from '../../data/repo'
 import { formatDateLong, toISODate, type ISODate } from '../../lib/dates'
 import { activeStudents, findStudent, fullName } from '../../lib/derive'
@@ -116,7 +116,8 @@ export default function Activity() {
         label="Log"
         className="max-w-[680px]"
       >
-        <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+        {/* The filters and how many entries pass them, on one ruled row. */}
+        <div className="mb-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line pb-3">
           <select aria-label="Filter by student" className={textSelectClass} value={studentId} onChange={(e) => { setStudentId(e.target.value); setShown(PAGE); setExhausted(false) }}>
             <option value="">All students</option>
             {activeStudents(data).map((s) => (
@@ -132,8 +133,8 @@ export default function Activity() {
               </option>
             ))}
           </select>
-          <span className="nums text-caption text-muted" role="status">
-            {filtered.length}
+          <span className="nums text-caption ml-auto text-muted" role="status">
+            {filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}
           </span>
         </div>
         {visible.length === 0 ? (
@@ -151,10 +152,10 @@ export default function Activity() {
             )}
           </Empty>
         ) : (
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-8">
             {days.map((d) => (
               <div key={d.day}>
-                <h2 className="text-caption font-sans text-muted">{formatDateLong(d.day as ISODate)}</h2>
+                <RuledHeading count={d.events.length}>{formatDateLong(d.day as ISODate)}</RuledHeading>
                 <Line label={formatDateLong(d.day as ISODate)} entries={d.events.map((e) => entryOf(e, data, data.firm.counselorName))} />
               </div>
             ))}

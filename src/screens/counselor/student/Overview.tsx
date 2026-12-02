@@ -4,13 +4,13 @@
 
 import { useState } from 'react'
 import { MeetingFormModal, ParentFormModal } from '../../../components/forms'
-import { BriefCard } from '../../../components/meeting/BriefCard'
+import { BriefCard, NOTE_ROW, NoMeeting } from '../../../components/meeting/BriefCard'
 import { AddTaskForm, TaskItem } from '../../../components/TaskRows'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
 import { MotionList } from '../../../components/motion'
 import { Menu, opensMenu, under } from '../../../components/files/browser/Menu'
 import { Line } from '../../../components/Line'
-import { Button, Disclosure, Empty, PhoneFold, ProgressBar, Section, cx, inputBase } from '../../../components/ui'
+import { Button, Columns, Disclosure, Empty, PhoneFold, ProgressBar, Section, cx, inputBase } from '../../../components/ui'
 import { comingUp } from '../../../lib/comingUp'
 import { formatDate, formatDateLong, formatTimestamp } from '../../../lib/dates'
 import { eventWhen, isNotResponding, isOpen, isSlipping, nextMeeting, noteStatusLine, personalNotesByLife, sortByUrgency, summarize, tasksFor } from '../../../lib/derive'
@@ -25,34 +25,34 @@ export default function Overview({ student }: { student: Student }) {
   const upcoming = nextMeeting(data, student.id)
   const coming = comingUp(data, student.id, 6)
   return (
-    <div className="grid grid-cols-1 items-start gap-12 xl:grid-cols-[minmax(0,600px)_304px] xl:gap-16">
-      <div className="flex min-w-0 flex-col gap-12">
-        <Tasks student={student} />
-        <PhoneFold label="Colleges" count={data.colleges.filter((c) => c.studentId === student.id).length}>
-          <CollegeList student={student} />
-        </PhoneFold>
-      </div>
-      <div className="flex min-w-0 flex-col gap-12">
-        {upcoming ? (
-          <BriefCard meeting={upcoming} student={student} />
-        ) : (
-          <Section title="Next meeting">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-body text-muted">No meeting scheduled.</p>
-              <Button onClick={() => setScheduling(true)}>Schedule</Button>
+    <>
+      <Columns
+        main={
+          <div className="flex min-w-0 flex-col gap-12">
+            <Tasks student={student} />
+            {/* Closed on a phone, the fold is still a row on a line. */}
+            <div className="max-sm:border-b max-sm:border-line max-sm:pb-2">
+              <PhoneFold label="Colleges" count={data.colleges.filter((c) => c.studentId === student.id).length}>
+                <CollegeList student={student} />
+              </PhoneFold>
             </div>
-          </Section>
-        )}
-        {coming.length > 0 && (
-          <Section title="Coming up">
-            <Line label={`Coming up for ${student.firstName}`} entries={coming.map((c, i) => ({ key: c.key, kind: i === 0 ? 'next' : 'later', title: c.title, caption: c.when }))} />
-          </Section>
-        )}
-        <Remember student={student} />
-        <Family student={student} />
-      </div>
+          </div>
+        }
+        side={
+          <div className="flex min-w-0 flex-col gap-12">
+            {upcoming ? <BriefCard meeting={upcoming} student={student} /> : <NoMeeting onSchedule={() => setScheduling(true)} />}
+            {coming.length > 0 && (
+              <Section title="Coming up">
+                <Line label={`Coming up for ${student.firstName}`} entries={coming.map((c, i) => ({ key: c.key, kind: i === 0 ? 'next' : 'later', title: c.title, caption: c.when }))} />
+              </Section>
+            )}
+            <Remember student={student} />
+            <Family student={student} />
+          </div>
+        }
+      />
       {scheduling && <MeetingFormModal studentId={student.id} onClose={() => setScheduling(false)} />}
-    </div>
+    </>
   )
 }
 
@@ -72,6 +72,14 @@ function Tasks({ student }: { student: Student }) {
   return (
     <Section
       title="Tasks"
+      count={
+        tasks.length > 0 ? (
+          <>
+            {progress.done} of {progress.total} done
+            {progress.late > 0 && <span className="text-bad"> · {progress.late} late</span>}
+          </>
+        ) : undefined
+      }
       action={
         <button type="button" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 items-center text-accent hover:underline">
           Add
@@ -100,17 +108,10 @@ function Tasks({ student }: { student: Student }) {
         />
       )}
       {applying && <ApplyTemplate template={applying} students={[student]} onClose={() => setApplying(undefined)} />}
-      <div className="flex flex-col gap-4">
-        {tasks.length > 0 && (
-          <div>
-            <p className="nums text-caption mb-2 text-muted">
-              {progress.done} of {progress.total} done
-              {progress.late > 0 && <span className="text-bad"> · {progress.late} late</span>}
-            </p>
-            <ProgressBar label={`${progress.done} of ${progress.total} tasks done`} done={progress.done} total={progress.total} />
-          </div>
-        )}
-        {adding && <AddTaskForm student={student} onDone={() => setAdding(false)} />}
+      {/* The bar lies on the heading's line: the line itself fills as tasks are done. */}
+      {tasks.length > 0 && <ProgressBar className="-mt-[17px] mb-4 h-0.5 rounded-none" label={`${progress.done} of ${progress.total} tasks done`} done={progress.done} total={progress.total} />}
+      <div className="-mt-4 flex flex-col">
+        {adding && <div className="pt-4"><AddTaskForm student={student} onDone={() => setAdding(false)} /></div>}
         {tasks.length === 0 ? (
           !adding && (
             <Empty title="No tasks yet.">
@@ -120,7 +121,7 @@ function Tasks({ student }: { student: Student }) {
         ) : (
           <>
             {open.length === 0 ? (
-              <p className="text-body text-muted">Everything is done.</p>
+              <p className={NOTE_ROW}>Everything is done.</p>
             ) : (
               <MotionList label="To do">
                 {open.map((t) => (
@@ -129,7 +130,7 @@ function Tasks({ student }: { student: Student }) {
               </MotionList>
             )}
             {done.length > 0 && (
-              <Disclosure label="Done" count={done.length}>
+              <Disclosure className="border-b border-line" label="Done" count={done.length}>
                 <MotionList>
                   {done.map((t) => (
                     <TaskItem key={t.id} task={t} student={student} viewer="counselor" />
@@ -171,10 +172,10 @@ function Remember({ student }: { student: Student }) {
   )
   return (
     <Section title="Remember" count={live.length || undefined}>
-      <div className="flex flex-col gap-3">
-        {live.length === 0 ? <p className="text-body text-muted">Nothing current.</p> : <MotionList>{live.map(row)}</MotionList>}
+      <div className="-mt-4 flex flex-col">
+        {live.length === 0 ? <p className={NOTE_ROW}>Nothing current.</p> : <MotionList>{live.map(row)}</MotionList>}
         <form
-          className="flex flex-wrap gap-2"
+          className="flex flex-wrap gap-2 py-3"
           onSubmit={(e) => {
             e.preventDefault()
             if (!text.trim()) return
@@ -190,7 +191,7 @@ function Remember({ student }: { student: Student }) {
           </Button>
         </form>
         {finished.length > 0 && (
-          <Disclosure label="No longer used" count={finished.length}>
+          <Disclosure className="border-y border-line" label="No longer used" count={finished.length}>
             <MotionList>{finished.map(row)}</MotionList>
           </Disclosure>
         )}
@@ -215,7 +216,7 @@ function ParentCopyRow({ student }: { student: Student }) {
   const slipping = isSlipping(data, student)
   const quiet = isNotResponding(data, student)
   return (
-    <label className="flex min-h-12 flex-wrap items-center justify-between gap-2" title={setting === 'when_slipping' ? `Right now: ${slipping ? (quiet ? 'slipping (not responding)' : 'slipping (late task)') : 'not slipping'}` : undefined}>
+    <label className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line py-1" title={setting === 'when_slipping' ? `Right now: ${slipping ? (quiet ? 'slipping (not responding)' : 'slipping (late task)') : 'not slipping'}` : undefined}>
       <span className="text-label text-heading">Also tell a parent</span>
       <select className={inputBase} value={setting} onChange={(e) => updateStudent(student.id, { parentCopy: e.target.value === 'when_slipping' ? undefined : (e.target.value as ParentCopySetting) })}>
         {PARENT_COPY_OPTIONS.map((o) => (
@@ -240,7 +241,8 @@ function Family({ student }: { student: Student }) {
         </Button>
       }
     >
-      {student.parents.length === 0 && <p className="text-body mb-2 text-muted">No parent yet.</p>}
+      <div className="-mt-4">
+      {student.parents.length === 0 && <p className={NOTE_ROW}>No parent yet.</p>}
       {student.parents.map((p) => (
         <div key={p.id} className="flex min-h-14 items-start justify-between gap-2 border-b border-line py-2">
           <div className="min-w-0">
@@ -262,6 +264,7 @@ function Family({ student }: { student: Student }) {
         <p className="text-caption break-words text-muted">{line(['Student', CHANNEL_LABEL[student.preferredChannel ?? 'text'], student.phone, student.email])}</p>
       </div>
       {student.parents.length > 0 && <ParentCopyRow student={student} />}
+      </div>
       {editing && <ParentFormModal studentId={student.id} parent={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     </Section>
   )

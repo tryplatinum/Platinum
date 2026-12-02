@@ -21,7 +21,10 @@ import {
   Field,
   FilterChips,
   Pill,
+  Facts,
   PlaceholderNote,
+  RuledHeading,
+  SectionFooter,
   SectionLabel,
   Thinking,
   cx,
@@ -77,7 +80,7 @@ export default function EssaysTab({ student }: { student: Student }) {
 
   const group = (g: EssayGroup, prefix: string) => (
     <Section key={g.key} title={g.title} count={`${prefix}${g.deadline ? ` · due ${formatDate(g.deadline)}` : ''}`}>
-      <ul>
+      <ul className="-mt-4">
         {g.essays.map((e) => {
           const line = draftLine(e)
           const status = e.status ?? 'not_started'
@@ -172,7 +175,7 @@ function AddEssayForm({ student, onDone }: { student: Student; onDone: (id?: str
   return (
     <Section title="New essay">
       <form
-        className="flex flex-col gap-4 border-b border-line pb-6"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           const id = addDocument({
@@ -216,14 +219,10 @@ function AddEssayForm({ student, onDone }: { student: Student; onDone: (id?: str
         <Field label="Prompt">
           <textarea className={textareaClass} rows={2} value={f.essayPrompt} onChange={(e) => set({ essayPrompt: e.target.value })} />
         </Field>
-        <div className="flex justify-end gap-2">
-          <Button variant="text" className="text-muted" onClick={() => onDone()}>
-            Cancel
-          </Button>
-          <Button type="submit">
-            Add essay
-          </Button>
-        </div>
+        <SectionFooter className="mt-0">
+          <Button onClick={() => onDone()}>Cancel</Button>
+          <Button type="submit">Add essay</Button>
+        </SectionFooter>
       </form>
     </Section>
   )
@@ -260,41 +259,47 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
 
   return (
     <aside ref={panel} tabIndex={-1} aria-label="Selected essay" className="motion-rise flex min-w-0 flex-col gap-4 focus:outline-none xl:sticky xl:top-6">
-      <div className="flex items-start justify-between gap-2">
+      <div data-heading-row className="flex items-start justify-between gap-2 border-b border-line pb-3">
         <div className="min-w-0">
           <h2 className="text-section">{doc.name}</h2>
           <p className="text-caption text-muted">
             {doc.target} · {draft ? `Draft ${draft.n} · ${wordCount(draft.text)}${doc.wordLimit ? ` of ${doc.wordLimit}` : ''} words · saved ${formatDate(draft.savedOn)}` : 'no draft pasted yet'}
           </p>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close essay panel" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
+        <button type="button" onClick={onClose} aria-label="Close essay panel" title="Close" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
           <X size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <label>
-          <SectionLabel className="mb-1">Status</SectionLabel>
-          <select className={inputBase} value={status} onChange={(e) => updateDocument(doc.id, { status: e.target.value as EssayStatus })}>
-            {(Object.keys(ESSAY_STATUS) as EssayStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {statusLabel(s, student)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <SectionLabel className="mb-1">Word limit</SectionLabel>
-          <input className={cx(inputBase, 'w-24')} inputMode="numeric" defaultValue={doc.wordLimit ?? ''} onBlur={(e) => updateDocument(doc.id, { wordLimit: Number(e.target.value) || undefined })} />
-        </label>
-        {doc.url && (
-          <a href={doc.url} target="_blank" rel="noreferrer" className="text-label flex min-h-10 items-center text-accent underline">
-            Open linked document
-          </a>
-        )}
-      </div>
-
-      {doc.essayPrompt && <p className="text-caption text-muted">{doc.essayPrompt}</p>}
+      <Facts
+        className="-mt-4"
+        labelWidth="w-24"
+        facts={[
+          {
+            label: 'Status',
+            value: (
+              <select aria-label="Status" className={inputBase} value={status} onChange={(e) => updateDocument(doc.id, { status: e.target.value as EssayStatus })}>
+                {(Object.keys(ESSAY_STATUS) as EssayStatus[]).map((s) => (
+                  <option key={s} value={s}>
+                    {statusLabel(s, student)}
+                  </option>
+                ))}
+              </select>
+            ),
+          },
+          { label: 'Word limit', value: <input aria-label="Word limit" className={cx(inputBase, 'w-24')} inputMode="numeric" defaultValue={doc.wordLimit ?? ''} onBlur={(e) => updateDocument(doc.id, { wordLimit: Number(e.target.value) || undefined })} /> },
+          {
+            label: 'Document',
+            hide: !doc.url,
+            value: (
+              <a href={doc.url} target="_blank" rel="noreferrer" className="tap-link text-accent underline">
+                Open linked document
+              </a>
+            ),
+          },
+          { label: 'Prompt', hide: !doc.essayPrompt, value: doc.essayPrompt },
+        ]}
+      />
 
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => setShowDraft(!showDraft)} aria-expanded={showDraft}>
@@ -317,18 +322,23 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
             aria-label={`${student.firstName}’s draft`}
             placeholder="Draft"
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => saveEssayDraft(doc.id, text, false)} disabled={!dirty || !draft}>
-              Save over draft {draft?.n ?? 1}
-            </Button>
-            <Button onClick={() => saveEssayDraft(doc.id, text, true)} disabled={!dirty || !text.trim()}>
-              Save as draft {(draft?.n ?? 0) + 1}
-            </Button>
-            <span className="text-caption text-muted">
-              {wordCount(text)}
-              {doc.wordLimit ? ` of ${doc.wordLimit}` : ''} words
-            </span>
-          </div>
+          {/* The count is always there; the two ways to save appear once the text changed. */}
+          <SectionFooter
+            className="mt-0"
+            note={
+              <>
+                {wordCount(text)}
+                {doc.wordLimit ? ` of ${doc.wordLimit}` : ''} words
+              </>
+            }
+          >
+            {dirty && draft && <Button onClick={() => saveEssayDraft(doc.id, text, false)}>Save over draft {draft.n}</Button>}
+            {dirty && text.trim() && (
+              <Button variant="primary" onClick={() => saveEssayDraft(doc.id, text, true)}>
+                Save as draft {(draft?.n ?? 0) + 1}
+              </Button>
+            )}
+          </SectionFooter>
         </div>
       )}
 
@@ -346,19 +356,18 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
 
       {/* Feedback */}
       <div tabIndex={-1} data-focus-home className="flex flex-col gap-3 focus:outline-none">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-row">Feedback</h3>
-          {feedback && (pending ? <AiTag source={feedback.source} /> : <Pill tone={feedback.review === 'approved' ? 'good' : 'neutral'}>{feedback.review === 'approved' ? `Shared with ${student.firstName}` : 'Discarded'}</Pill>)}
-        </div>
+        <RuledHeading level={3} action={feedback && (pending ? <AiTag source={feedback.source} /> : <Pill tone={feedback.review === 'approved' ? 'good' : 'neutral'}>{feedback.review === 'approved' ? `Shared with ${student.firstName}` : 'Discarded'}</Pill>)}>
+          Feedback
+        </RuledHeading>
         <AiErrorNote message={error} />
         {busy && <Thinking inline label="Reading the draft…" />}
 
-        {!feedback && !busy && <p className="text-body text-muted">{draft ? 'No feedback yet.' : 'Paste a draft first.'}</p>}
+        {!feedback && !busy && <p className="text-body -mt-3 flex min-h-12 items-center border-b border-line text-muted">{draft ? 'No feedback yet.' : 'Paste a draft first.'}</p>}
 
         {feedback && !busy && (
           <>
             <PlaceholderNote source={feedback.source} />
-            {stale && <p className="text-caption text-warn">About draft {feedback.draftN}. The current draft is {draft.n}.</p>}
+            {stale && <p className="text-caption -mt-3 flex min-h-10 items-center border-b border-line text-warn">About draft {feedback.draftN}. The current draft is {draft.n}.</p>}
             {pending ? (
               <ApprovalCard item={essayApproval(data, doc)} compact>
                 <Feedback feedback={feedback} student={student} />
@@ -379,11 +388,10 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
         </div>
       </div>
 
-      <p className="text-caption text-muted">Feedback only. Essay text is never rewritten.</p>
-
+      <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-y border-line py-2">
+      <p className="text-caption min-w-0 text-muted">Feedback only. Essay text is never rewritten.</p>
       <Button
         variant="danger"
-        className="self-start"
         onClick={async () => {
           if (!(await confirm({ title: 'Delete essay', body: `Delete “${doc.name}” and its drafts?`, action: 'Delete essay' }))) return
           removeDocument(doc.id)
@@ -392,6 +400,7 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
       >
         Delete essay
       </Button>
+      </div>
     </aside>
   )
 }

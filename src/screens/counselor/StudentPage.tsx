@@ -59,6 +59,8 @@ export default function StudentPage() {
 
   return (
     <>
+      {/* The header block: the name, its buttons, then the tabs, which sit on the block's line. */}
+      <div data-page-header className="flex flex-col gap-6 border-b border-line">
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
           <p className="text-caption mb-2 text-muted">
@@ -109,9 +111,8 @@ export default function StudentPage() {
           </Help>
         </div>
       </header>
-      {menu && <Menu label="More" items={more} at={menu} onClose={() => setMenu(undefined)} />}
-
       <Tabs tabs={tabs} label={`${student.firstName}’s pages`} />
+      </div>
 
       <TabPanel tab={tab} label={tabs.find((t) => t.key === tab)?.label ?? ''}>
         {tab === 'overview' && <Overview student={student} />}
@@ -122,6 +123,7 @@ export default function StudentPage() {
         {tab === 'profile' && <ProfileTab student={student} />}
       </TabPanel>
 
+      {menu && <Menu label="More" items={more} at={menu} onClose={() => setMenu(undefined)} />}
       {modal === 'link' && <StudentLinkModal student={student} onClose={() => setModal(undefined)} />}
       {modal === 'signin' && <StudentSignInModal student={student} onClose={() => setModal(undefined)} />}
       {modal === 'log' && <LogMeetingModal studentId={student.id} onClose={() => setModal(undefined)} />}

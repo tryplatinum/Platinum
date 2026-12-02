@@ -28,7 +28,7 @@ export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; gone
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 border-b border-line pb-3">
         <h3 className="break-words text-section">{fileTitle(doc)}</h3>
         <div className="flex flex-wrap gap-1.5 empty:hidden">
           {isNewFile(doc) && <Pill tone="accent">New</Pill>}

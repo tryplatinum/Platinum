@@ -120,8 +120,8 @@ function Part({ k, title, items, review, approval, approvedLabel, children }: { 
   const waiting = items.filter((i): i is ApprovalItem => Boolean(i) && !sentByHand(i!))
   return (
     <section data-part={k} className="flex flex-col gap-3">
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4">
-        <h3 className="text-label font-sans text-heading">{title}</h3>
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 border-b border-line pb-2">
+        <h3 className="text-row font-semibold text-heading">{title}</h3>
         <div className="flex flex-wrap items-center gap-3">
           {waiting.length > 0 ? (
             <Button variant="text" aria-label={`Approve ${title.toLowerCase()}`} onClick={() => waiting.forEach((i) => void approveItem(i))}>
@@ -237,7 +237,7 @@ function NotesSection({ meeting }: { meeting: Meeting }) {
     <Part k="notes" title="Meeting notes" items={[item]} review={ai.notesReview} approval={ai.notesApproval}>
       <div {...HOME} className="focus:outline-none">
         {item ? (
-          <ApprovalCard item={item} compact hideKind note="Private. Never sent.">
+          <ApprovalCard item={item} compact hideKind>
             {summary}
           </ApprovalCard>
         ) : (
@@ -256,7 +256,7 @@ function TasksSection({ meeting, student }: { meeting: Meeting; student: Student
   const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'task')
   return (
     <Part k="tasks" title="Tasks" items={items} review={groupReview(tasks)} approvedLabel="Added to tasks">
-      <ul className="flex flex-col border-t border-line">
+      <ul className="flex flex-col">
         {tasks.map((t) => (
           <DraftTaskRow key={t.id} meeting={meeting} student={student} draft={t} />
         ))}
@@ -405,7 +405,7 @@ function RememberSection({ meeting }: { meeting: Meeting }) {
   const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'remember')
   return (
     <Part k="remember" title="Remember" items={items} review={groupReview(notes)} approvedLabel="Saved">
-      <ul className="flex flex-col border-t border-line">
+      <ul className="flex flex-col">
         {notes.map((note) => (
           <DraftNoteRow key={note.id} meeting={meeting} note={note} />
         ))}
@@ -449,7 +449,7 @@ function ProfileSection({ meeting }: { meeting: Meeting }) {
   const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'profile')
   return (
     <Part k="profile" title="Profile changes" items={items} review={groupReview(changes)} approvedLabel="Applied">
-      <ul className="flex flex-col border-t border-line">
+      <ul className="flex flex-col">
         {changes.map((c) => (
           <ProfileChangeRow key={c.id} meeting={meeting} change={c} />
         ))}

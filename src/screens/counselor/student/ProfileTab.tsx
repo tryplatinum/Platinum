@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Button,
   CheckRow,
+  Columns,
   Field,
   Section,
   inputClass,
@@ -51,9 +52,37 @@ export default function ProfileTab({ student }: { student: Student }) {
   };
   const [f, setF] = useState(initial);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
-  const dirty = JSON.stringify(f) !== JSON.stringify(initial);
+  const changed = (keys: (keyof typeof f)[]) =>
+    keys.some((k) => f[k] !== initial[k]);
+  // Each section shows its Save only once one of its own fields changed.
+  const studentDirty = changed(["firstName", "lastName", "localName", "gradYear", "school", "city", "email", "phone", "preferredChannel", "weeklyText"]);
+  const academicDirty = changed(["gpa", "gpaWeighted", "sat", "act", "toefl", "aps", "majors", "interests"]);
+  const saveRow = (
+    <>
+      <Button onClick={() => setF(initial)}>Cancel</Button>
+      <Button type="submit" variant="primary">
+        Save profile
+      </Button>
+    </>
+  );
   const [notes, setNotes] = useState(student.counselorNotes);
   const [activity, setActivity] = useState({ name: "", role: "", detail: "" });
+
+  const addActivity = () => {
+    if (!activity.name.trim()) return;
+    updateStudent(student.id, {
+      activities: [
+        ...student.activities,
+        {
+          id: `act-${Date.now()}`,
+          name: activity.name.trim(),
+          role: activity.role.trim() || "Member",
+          detail: activity.detail.trim() || undefined,
+        },
+      ],
+    });
+    setActivity({ name: "", role: "", detail: "" });
+  };
 
   const save = () => {
     updateStudent(student.id, {
@@ -85,8 +114,8 @@ export default function ProfileTab({ student }: { student: Student }) {
     toast("Profile saved.");
   };
 
-  return (
-    <div className="grid grid-cols-1 items-start gap-12 xl:grid-cols-[minmax(0,600px)_304px] xl:gap-16">
+  const main = (
+    <div className="flex min-w-0 flex-col gap-12">
       <form
         className="flex min-w-0 flex-col gap-12"
         onSubmit={(e) => {
@@ -94,315 +123,171 @@ export default function ProfileTab({ student }: { student: Student }) {
           save();
         }}
       >
-        <Section title="Student">
-          <div className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="First name">
-                <input
-                  className={inputClass}
-                  required
-                  value={f.firstName}
-                  onChange={(e) => set({ firstName: e.target.value })}
-                />
-              </Field>
-              <Field label="Last name">
-                <input
-                  className={inputClass}
-                  value={f.lastName}
-                  onChange={(e) => set({ lastName: e.target.value })}
-                />
-              </Field>
-              <Field label="Name in Chinese">
-                <input
-                  className={inputClass}
-                  value={f.localName}
-                  onChange={(e) => set({ localName: e.target.value })}
-                />
-              </Field>
-              <Field label="Graduation year">
-                <input
-                  className={inputClass}
-                  inputMode="numeric"
-                  value={f.gradYear}
-                  onChange={(e) => set({ gradYear: e.target.value })}
-                />
-              </Field>
-              <Field label="School">
-                <input
-                  className={inputClass}
-                  value={f.school}
-                  onChange={(e) => set({ school: e.target.value })}
-                />
-              </Field>
-              <Field label="City">
-                <input
-                  className={inputClass}
-                  value={f.city}
-                  onChange={(e) => set({ city: e.target.value })}
-                />
-              </Field>
-              <Field label="Email">
-                <input
-                  className={inputClass}
-                  type="email"
-                  value={f.email}
-                  onChange={(e) => set({ email: e.target.value })}
-                />
-              </Field>
-              <Field label="Phone">
-                <input
-                  className={inputClass}
-                  type="tel"
-                  value={f.phone}
-                  onChange={(e) => set({ phone: e.target.value })}
-                />
-              </Field>
-              <Field label="Preferred channel">
-                <select
-                  className={inputClass}
-                  value={f.preferredChannel}
-                  onChange={(e) =>
-                    set({ preferredChannel: e.target.value as Channel })
-                  }
-                >
-                  {(Object.entries(CHANNEL_LABEL) as [Channel, string][]).map(
-                    ([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </Field>
-              <CheckRow
-                className="sm:col-span-2"
-                checked={f.weeklyText}
-                onChange={(weeklyText) => set({ weeklyText })}
-                hint="Needs a phone number."
-              >
-                Include in the weekly texts
-              </CheckRow>
-            </div>
+        <Section title="Student" footer={studentDirty ? saveRow : undefined}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="First name">
+              <input className={inputClass} required value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} />
+            </Field>
+            <Field label="Last name">
+              <input className={inputClass} value={f.lastName} onChange={(e) => set({ lastName: e.target.value })} />
+            </Field>
+            <Field label="Name in Chinese">
+              <input className={inputClass} value={f.localName} onChange={(e) => set({ localName: e.target.value })} />
+            </Field>
+            <Field label="Graduation year">
+              <input className={inputClass} inputMode="numeric" value={f.gradYear} onChange={(e) => set({ gradYear: e.target.value })} />
+            </Field>
+            <Field label="School">
+              <input className={inputClass} value={f.school} onChange={(e) => set({ school: e.target.value })} />
+            </Field>
+            <Field label="City">
+              <input className={inputClass} value={f.city} onChange={(e) => set({ city: e.target.value })} />
+            </Field>
+            <Field label="Email">
+              <input className={inputClass} type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} />
+            </Field>
+            <Field label="Phone">
+              <input className={inputClass} type="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} />
+            </Field>
+            <Field label="Preferred channel">
+              <select className={inputClass} value={f.preferredChannel} onChange={(e) => set({ preferredChannel: e.target.value as Channel })}>
+                {(Object.entries(CHANNEL_LABEL) as [Channel, string][]).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <CheckRow className="self-end" checked={f.weeklyText} onChange={(weeklyText) => set({ weeklyText })} hint="Needs a phone number.">
+              Include in the weekly texts
+            </CheckRow>
           </div>
         </Section>
 
-        <Section title="Academic profile">
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
-              <Field label="GPA">
-                <input
-                  className={inputClass}
-                  inputMode="decimal"
-                  value={f.gpa}
-                  onChange={(e) => set({ gpa: e.target.value })}
-                />
-              </Field>
-              <Field label="Weighted GPA">
-                <input
-                  className={inputClass}
-                  inputMode="decimal"
-                  value={f.gpaWeighted}
-                  onChange={(e) => set({ gpaWeighted: e.target.value })}
-                />
-              </Field>
-              <Field label="SAT">
-                <input
-                  className={inputClass}
-                  inputMode="numeric"
-                  value={f.sat}
-                  onChange={(e) => set({ sat: e.target.value })}
-                  placeholder="None"
-                />
-              </Field>
-              <Field label="ACT">
-                <input
-                  className={inputClass}
-                  inputMode="numeric"
-                  value={f.act}
-                  onChange={(e) => set({ act: e.target.value })}
-                  placeholder="None"
-                />
-              </Field>
-              <Field label="TOEFL">
-                <input
-                  className={inputClass}
-                  inputMode="numeric"
-                  value={f.toefl}
-                  onChange={(e) => set({ toefl: e.target.value })}
-                  placeholder="None"
-                />
-              </Field>
-            </div>
-            <Field
-              label="AP exams"
-              hint="Subject then score: Calculus BC 5, Physics 1 4"
-            >
-              <input
-                className={inputClass}
-                value={f.aps}
-                onChange={(e) => set({ aps: e.target.value })}
-              />
+        <Section title="Academic profile" footer={academicDirty ? saveRow : undefined}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="GPA">
+              <input className={inputClass} inputMode="decimal" value={f.gpa} onChange={(e) => set({ gpa: e.target.value })} />
+            </Field>
+            <Field label="Weighted GPA">
+              <input className={inputClass} inputMode="decimal" value={f.gpaWeighted} onChange={(e) => set({ gpaWeighted: e.target.value })} />
+            </Field>
+            <Field label="SAT">
+              <input className={inputClass} inputMode="numeric" placeholder="None" value={f.sat} onChange={(e) => set({ sat: e.target.value })} />
+            </Field>
+            <Field label="ACT">
+              <input className={inputClass} inputMode="numeric" placeholder="None" value={f.act} onChange={(e) => set({ act: e.target.value })} />
+            </Field>
+            <Field label="TOEFL">
+              <input className={inputClass} inputMode="numeric" placeholder="None" value={f.toefl} onChange={(e) => set({ toefl: e.target.value })} />
+            </Field>
+            <Field label="AP exams" hint="Subject then score: Calculus BC 5, Physics 1 4">
+              <input className={inputClass} value={f.aps} onChange={(e) => set({ aps: e.target.value })} />
             </Field>
             <Field label="Intended majors">
-              <input
-                className={inputClass}
-                value={f.majors}
-                onChange={(e) => set({ majors: e.target.value })}
-              />
+              <input className={inputClass} value={f.majors} onChange={(e) => set({ majors: e.target.value })} />
             </Field>
             <Field label="Interests">
-              <input
-                className={inputClass}
-                value={f.interests}
-                onChange={(e) => set({ interests: e.target.value })}
-              />
+              <input className={inputClass} value={f.interests} onChange={(e) => set({ interests: e.target.value })} />
             </Field>
-            <div className="flex items-center gap-3">
-              <Button type="submit" disabled={!dirty}>
-                Save profile
-              </Button>
-              {dirty && (
-                <span className="text-caption text-warn">Unsaved changes</span>
-              )}
-            </div>
-          </div>
-        </Section>
-
-        <Section
-          title="Activities"
-          count={student.activities.length || undefined}
-        >
-          <div className="flex flex-col gap-4">
-            {student.activities.length === 0 && (
-              <p className="text-body text-muted">No activities yet.</p>
-            )}
-            <ul>
-              {student.activities.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex min-h-12 items-center justify-between gap-3 border-b border-line py-1"
-                >
-                  <div className="min-w-0">
-                    <span className="text-row">{a.name}</span>
-                    <span className="text-caption text-muted"> · {a.role}</span>
-                    {a.detail && (
-                      <p className="text-caption text-muted">{a.detail}</p>
-                    )}
-                  </div>
-                  <Button
-                    variant="text"
-                    className="shrink-0 text-muted"
-                    aria-label={`Remove ${a.name}`}
-                    onClick={() =>
-                      updateStudent(student.id, {
-                        activities: student.activities.filter(
-                          (x) => x.id !== a.id,
-                        ),
-                      })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap items-end gap-2">
-              <Field label="Activity" className="min-w-[10rem] flex-1">
-                <input
-                  className={inputClass}
-                  value={activity.name}
-                  onChange={(e) =>
-                    setActivity({ ...activity, name: e.target.value })
-                  }
-                />
-              </Field>
-              <Field label="Role" className="min-w-[8rem] flex-1">
-                <input
-                  className={inputClass}
-                  value={activity.role}
-                  onChange={(e) =>
-                    setActivity({ ...activity, role: e.target.value })
-                  }
-                />
-              </Field>
-              <Field label="Detail" className="min-w-[10rem] flex-[2]">
-                <input
-                  className={inputClass}
-                  value={activity.detail}
-                  onChange={(e) =>
-                    setActivity({ ...activity, detail: e.target.value })
-                  }
-                />
-              </Field>
-              <Button
-                disabled={!activity.name.trim()}
-                onClick={() => {
-                  updateStudent(student.id, {
-                    activities: [
-                      ...student.activities,
-                      {
-                        id: `act-${Date.now()}`,
-                        name: activity.name.trim(),
-                        role: activity.role.trim() || "Member",
-                        detail: activity.detail.trim() || undefined,
-                      },
-                    ],
-                  });
-                  setActivity({ name: "", role: "", detail: "" });
-                }}
-              >
-                Add activity
-              </Button>
-            </div>
           </div>
         </Section>
       </form>
 
-      <div className="flex min-w-0 flex-col gap-12">
-        <Section title="Your notes">
-          <div className="flex flex-col gap-4">
-            <textarea
-              className={textareaClass}
-              rows={9}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              aria-label="Your private notes"
-              placeholder="Notes"
-            />
-            <div className="flex items-center gap-3">
+      <Section
+        title="Activities"
+        count={student.activities.length || undefined}
+        footer={
+          activity.name.trim() ? (
+            <>
+              <Button onClick={() => setActivity({ name: "", role: "", detail: "" })}>Cancel</Button>
+              <Button variant="primary" onClick={addActivity}>
+                Add activity
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        <ul className="-mt-4 mb-4">
+          {student.activities.length === 0 && <li className="text-body flex min-h-12 items-center border-b border-line text-muted">No activities yet.</li>}
+          {student.activities.map((a) => (
+            <li key={a.id} className="flex min-h-12 items-center justify-between gap-3 border-b border-line py-1">
+              <div className="min-w-0">
+                <span className="text-row">{a.name}</span>
+                <span className="text-caption text-muted"> · {a.role}</span>
+                {a.detail && <p className="text-caption text-muted">{a.detail}</p>}
+              </div>
+              <Button variant="danger" className="shrink-0" aria-label={`Remove ${a.name}`} onClick={() => updateStudent(student.id, { activities: student.activities.filter((x) => x.id !== a.id) })}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <form
+          className="grid gap-4 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addActivity();
+          }}
+        >
+          <Field label="Activity">
+            <input className={inputClass} value={activity.name} onChange={(e) => setActivity({ ...activity, name: e.target.value })} />
+          </Field>
+          <Field label="Role">
+            <input className={inputClass} value={activity.role} onChange={(e) => setActivity({ ...activity, role: e.target.value })} />
+          </Field>
+          <Field label="Detail" className="sm:col-span-2">
+            <input className={inputClass} value={activity.detail} onChange={(e) => setActivity({ ...activity, detail: e.target.value })} />
+          </Field>
+          {/* Enter in a field adds it, as the footer's button does. */}
+          <button type="submit" hidden />
+        </form>
+      </Section>
+    </div>
+  );
+
+  const side = (
+    <div className="flex min-w-0 flex-col gap-12">
+      <Section
+        title="Your notes"
+        footer={
+          notes !== student.counselorNotes ? (
+            <>
+              <Button onClick={() => setNotes(student.counselorNotes)}>Cancel</Button>
               <Button
-                onClick={() => (
-                  updateStudent(student.id, { counselorNotes: notes }),
-                  toast("Notes saved.")
-                )}
-                disabled={notes === student.counselorNotes}
+                variant="primary"
+                onClick={() => {
+                  updateStudent(student.id, { counselorNotes: notes });
+                  toast("Notes saved.");
+                }}
               >
                 Save notes
               </Button>
-            </div>
-            <p className="text-caption text-muted">
-              Private. Read only for your brief.
-            </p>
-          </div>
-        </Section>
+            </>
+          ) : undefined
+        }
+      >
+        <Field label="Notes" hint="Private. Read only for your brief.">
+          <textarea className={textareaClass} rows={9} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Your private notes" placeholder="Notes" />
+        </Field>
+      </Section>
 
-        <Section title={student.archived ? "Archived" : "Archive"}>
-          <div className="flex flex-col items-start gap-3">
-            <p className="text-caption text-muted">
-              Keeps all history. Restore from Students.
-            </p>
-            <Button
-              variant={student.archived ? "quiet" : "danger"}
-              onClick={() => {
-                archiveStudent(student.id, !student.archived);
-                if (!student.archived) navigate("/app/students");
-              }}
-            >
-              {student.archived ? "Restore" : `Archive ${student.firstName}`}
-            </Button>
-          </div>
-        </Section>
-      </div>
+      <Section title={student.archived ? "Archived" : "Archive"}>
+        <div className="-mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2">
+          <p className="text-caption min-w-0 text-muted">Keeps all history. Restore from Students.</p>
+          <Button
+            variant={student.archived ? "quiet" : "danger"}
+            onClick={() => {
+              archiveStudent(student.id, !student.archived);
+              if (!student.archived) navigate("/app/students");
+            }}
+          >
+            {student.archived ? "Restore" : `Archive ${student.firstName}`}
+          </Button>
+        </div>
+      </Section>
     </div>
   );
+
+  return <Columns main={main} side={side} />;
 }

@@ -11,7 +11,7 @@ import type { LinkedFolder } from '../../../shared/google'
 import { fullName } from '../../lib/derive'
 import { GoogleFailure, callGoogle } from '../../services/google'
 import type { Student } from '../../types'
-import { Button, Modal } from '../ui'
+import { ModalFooter, Button, Modal } from '../ui'
 
 export interface PickedDoc {
   id: string
@@ -142,13 +142,13 @@ export function DrivePicker({ student, onClose, onLinked }: { student: Student; 
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={busy} onClick={() => void choose()}>
-            Choose a folder
-          </Button>
-        </div>
       </div>
+      <ModalFooter>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} onClick={() => void choose()}>
+          Choose a folder
+        </Button>
+      </ModalFooter>
     </Modal>
   )
 }

@@ -36,9 +36,10 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
   return (
     <div className="flex max-w-[680px] flex-col gap-12">
       <Section title="Weekly texts">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="nums text-body">{rows.length === 0 ? 'None this week.' : `${rows.length} this week.`}</p>
+        <div className="-mt-4 flex flex-col">
+          {/* What there is to do with the whole batch, on a ruled row of its own. */}
+          <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-2">
+            <p className="nums text-row">{rows.length === 0 ? 'None this week.' : `${rows.length} this week.`}</p>
             {(rows.length > 0 || progress) && (
               <Button onClick={() => void draftAllWeekly(rows).then(toast)} busy={Boolean(progress)} disabled={undrafted === 0}>
                 {progress ? `Drafting ${progress.done} of ${progress.total}` : undrafted ? `Draft all (${undrafted})` : 'All drafted'}
@@ -51,7 +52,7 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
             )}
           </div>
           {progress && (
-            <div className="flex flex-col gap-2">
+            <div className="flex min-h-10 flex-col justify-center gap-2 border-b border-line py-2">
               <p role="status" className="nums text-caption text-muted">
                 Drafted {progress.done} of {progress.total}
                 {progress.failed > 0 && `, ${progress.failed} failed`}
@@ -60,7 +61,7 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
             </div>
           )}
           {rows.length > 0 && (
-            <ul aria-label="This week’s texts" className="border-t border-line">
+            <ul aria-label="This week’s texts">
               {rows.map((row) => (
                 <li key={row.student.id} className="border-b border-line py-4">
                   <WeeklyTextRow row={row} />
@@ -72,28 +73,34 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
         </div>
       </Section>
 
-      <Section title="Reminders">
-        <div className="flex flex-col items-start gap-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p className="nums text-body">{automatic.length} scheduled</p>
+      <Section
+        title="Reminders"
+        action={
+          <Link to="/app/settings#reminder-rules" className="text-accent hover:underline">
+            Rules
+          </Link>
+        }
+      >
+        <ul className="-mt-4">
+          <li className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-2">
+            <span className="flex min-w-0 flex-col">
+              <span className="nums text-row">{automatic.length} scheduled</span>
+              <span className="text-caption text-muted">Nothing sends on a timer.</span>
+            </span>
             {sendable.length > 0 && (
               <Button onClick={runDailySend} aria-label={byHand > 0 ? `Send now, ${sendable.length} of ${automatic.length}` : 'Send now'}>
                 Send now
               </Button>
             )}
-          </div>
-          <p className="text-caption text-muted">
-            Nothing sends on a timer.{' '}
-            <Link to="/app/settings#reminder-rules" className="text-accent hover:underline">
-              Rules
-            </Link>
-          </p>
+          </li>
           {waiting.length > 0 && (
-            <button type="button" className="nums text-label min-h-8 text-accent hover:underline pointer-coarse:min-h-11" onClick={onApprove}>
-              {waiting.length} {waiting.length === 1 ? 'needs' : 'need'} approval
-            </button>
+            <li className="flex min-h-12 items-center border-b border-line py-2">
+              <button type="button" className="nums text-label min-h-8 text-accent hover:underline pointer-coarse:min-h-11" onClick={onApprove}>
+                {waiting.length} {waiting.length === 1 ? 'needs' : 'need'} approval
+              </button>
+            </li>
           )}
-        </div>
+        </ul>
       </Section>
     </div>
   )

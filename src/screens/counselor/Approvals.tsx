@@ -16,7 +16,7 @@
 // on a touch screen "Select" turns them on. Ticking never opens or approves.
 // Below 1024px there is one column: the list, and a row opens in its place.
 
-import { ChevronDown, ChevronLeft, ChevronUp, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronUp, Paperclip, Search, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ApprovalCard, ApproveAll, isPaperItem } from '../../components/ApprovalCard'
@@ -424,7 +424,7 @@ export default function Inbox() {
   const [arrival] = useState(() => ({ delay: 0, at: 0 }))
   const detail = selected && (
     <OpenRow key={selected.key} returned={back.current === selected.key} delay={Date.now() - arrival.at < 200 ? arrival.delay : 0}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-4">
+      <div data-heading-row className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line pb-3">
         {/* In two panes the page keeps its own h1; alone, this is the page's heading. */}
         <Heading ref={heading} tabIndex={-1} className="text-section min-w-0 outline-none">
           {title}
@@ -510,9 +510,9 @@ export default function Inbox() {
   }
 
   return (
-    <div ref={frame} className={cx('flex min-w-0 flex-col', two ? 'h-[calc(100dvh-136px)] min-h-[480px] gap-8' : 'gap-4')}>
-      <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} beside={two ? tabRow : undefined} help={two ? help : undefined} />
-      {!two && tabRow}
+    <div ref={frame} className={cx('flex min-w-0 flex-col', two ? 'h-[calc(100dvh-136px)] min-h-[480px] gap-6' : 'gap-4')}>
+      {/* The tabs sit on the header's line. */}
+      <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} below={tabRow} rule help={two ? help : undefined} />
 
       {two ? (
         <div className="grid min-h-0 flex-1 grid-cols-[380px_minmax(0,1fr)]">
@@ -650,7 +650,7 @@ function Group({ group, open, onToggle, selected, onOpen, select }: { group: Inb
   const every = canTick.length > 0 && ticked === canTick.length
   return (
     <div>
-      <div className="group/head sticky top-0 z-[1] flex items-center bg-surface">
+      <div data-heading-row className="group/head sticky top-0 z-[1] flex items-center border-b border-line bg-surface">
         {select.show !== 'never' &&
           (canTick.length > 0 ? (
             <TickBox
@@ -738,12 +738,13 @@ function ReplyDetail({ row, reply, onDecide }: { row: InboxRow; reply: Reply; on
           {reply.body || <span className="text-muted">No text in this reply.</span>}
         </Paper>
         {reply.attachments > 0 && (
-          <p className="text-caption text-muted">
+          <p data-attachments className="text-row flex min-h-10 max-w-[680px] items-center gap-3 border-b border-line text-ink">
+            <Paperclip size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
             {reply.attachments} {reply.attachments === 1 ? 'attachment' : 'attachments'} in Gmail
           </p>
         )}
       </div>
-      <PaneBar note="Reply from your email.">
+      <PaneBar>
         {row.to && (
           <LinkButton variant="primary" data-action="approve" to={row.to}>
             Open the conversation

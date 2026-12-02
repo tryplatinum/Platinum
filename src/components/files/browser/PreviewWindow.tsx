@@ -123,16 +123,16 @@ export function PreviewWindow({ list, openId, onOpen, onClose, lockStudent, gone
           <span className="nums text-caption text-muted" aria-live="polite">
             {at + 1} of {list.length}
           </span>
-          <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Previous file" disabled={at === 0} onClick={() => go(-1)}>
+          <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Previous file" title="Previous file" disabled={at === 0} onClick={() => go(-1)}>
             <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
             <span className="hidden sm:inline">Previous</span>
           </Button>
-          <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Next file" disabled={at === list.length - 1} onClick={() => go(1)}>
+          <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Next file" title="Next file" disabled={at === list.length - 1} onClick={() => go(1)}>
             <span className="hidden sm:inline">Next</span>
             <ChevronRight size={20} strokeWidth={1.75} aria-hidden />
           </Button>
           {stored && <Button onClick={() => void downloadFile(doc).catch((e) => setProblem(reasonOf(e)))}>Download</Button>}
-          <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Close the preview" data-autofocus onClick={onClose}>
+          <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Close the preview" title="Close the preview" data-autofocus onClick={onClose}>
             <X size={20} strokeWidth={1.75} aria-hidden />
           </Button>
         </header>

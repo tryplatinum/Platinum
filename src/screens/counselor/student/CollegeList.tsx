@@ -166,12 +166,12 @@ export function CollegeList({ student }: { student: Student }) {
         )
       ) : (
         <>
-          <MotionList>
+          <MotionList className={adding ? undefined : '-mt-4'}>
             {colleges.map((c) => (
               <CollegeRows key={c.id} college={c} directory={directory} suggestion={c.directoryUnitid === undefined ? suggested(c.name) : undefined} />
             ))}
           </MotionList>
-          {anyLinked && <DirectorySourceNote className="pt-3" />}
+          {anyLinked && <DirectorySourceNote className="flex min-h-10 items-center border-b border-line py-2" />}
         </>
       )}
     </Section>

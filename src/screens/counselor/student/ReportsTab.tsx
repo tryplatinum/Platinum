@@ -7,7 +7,7 @@ import { ApprovalCard } from '../../../components/ApprovalCard'
 import { Bilingual } from '../../../components/Bilingual'
 import { MotionList } from '../../../components/motion'
 import { Line, type LineEntry } from '../../../components/Line'
-import { AiErrorNote, ApprovalStamp, Button, CheckRow, Disclosure, Empty, PlaceholderNote, Section, SectionLabel, Thinking, inputClass, useAi } from '../../../components/ui'
+import { AiErrorNote, ApprovalStamp, Button, CheckRow, Columns, Disclosure, Empty, Facts, PlaceholderNote, Section, Thinking, inputClass, useAi } from '../../../components/ui'
 import { formatDate } from '../../../lib/dates'
 import { findParent, nextMeeting, reportApproval } from '../../../lib/derive'
 import { canDeliver } from '../../../lib/delivery'
@@ -46,8 +46,8 @@ export default function ReportsTab({ student }: { student: Student }) {
       if (result) addReportDraft({ ...result, studentId: student.id, parentId: parent.id, language: parent.language, channel: parent.channel })
     })
 
-  return (
-    <div className="grid grid-cols-1 items-start gap-12 xl:grid-cols-[minmax(0,600px)_304px] xl:gap-16">
+  const scheduleLabel = SCHEDULES.find((s) => s.value === settings.schedule)?.label ?? ''
+  const main = (
       <div className="flex min-w-0 flex-col gap-12">
         <MotionList as="div" itemClassName="pb-12 last:pb-0" className="empty:hidden">
           {drafts.map((r) => (
@@ -55,7 +55,17 @@ export default function ReportsTab({ student }: { student: Student }) {
           ))}
         </MotionList>
 
-        <Section title="Sent" count={sent.length || undefined}>
+        <Section
+          title="Sent"
+          count={sent.length || undefined}
+          action={
+            sent.length > 5 && (
+              <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                {showAll ? 'Fewer' : `All (${sent.length})`}
+              </button>
+            )
+          }
+        >
           {sent.length === 0 ? (
             <Empty title={student.parents.length ? 'No reports sent yet.' : 'Add a parent first.'}>
               {parent && (
@@ -67,35 +77,41 @@ export default function ReportsTab({ student }: { student: Student }) {
           ) : (
             <Line times label="Sent reports" entries={(showAll ? sent : sent.slice(0, 5)).map((r) => sentEntry(r, student, viewing === r.id, () => setViewing(viewing === r.id ? undefined : r.id)))} />
           )}
-          {sent.length > 5 && (
-            <Button variant="text" onClick={() => setShowAll(!showAll)}>
-              {showAll ? 'Show fewer' : `Show ${sent.length - 5} older`}
-            </Button>
-          )}
         </Section>
       </div>
-
+  )
+  const side = (
       <div className="flex min-w-0 flex-col gap-12">
         <Section title="Next report">
-          <div className="flex flex-col gap-3">
-            {settings.schedule === 'after_meetings' && upcoming && <p className="text-caption text-muted">Drafted when you log the {formatDate(upcoming.date)} meeting.</p>}
-            {student.parents.length > 1 && (
-              <label>
-                <SectionLabel className="mb-1">For</SectionLabel>
-                <select className={inputClass} value={parent?.id} onChange={(e) => setTo(e.target.value)}>
-                  {student.parents.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.relationship})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <AiErrorNote message={error} />
+          <Facts
+            className="-mt-4"
+            labelWidth="w-20"
+            facts={[
+              { label: 'When', value: settings.schedule === 'after_meetings' && upcoming ? `When you log the ${formatDate(upcoming.date)} meeting` : scheduleLabel },
+              {
+                label: 'For',
+                hide: !parent,
+                value:
+                  student.parents.length > 1 ? (
+                    <select aria-label="For" className={inputClass} value={parent?.id} onChange={(e) => setTo(e.target.value)}>
+                      {student.parents.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.relationship})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    parent && `${parent.name} (${parent.relationship})`
+                  ),
+              },
+            ]}
+          />
+          <AiErrorNote message={error} />
+          <div className="mt-3">
             {busy ? (
               <Thinking inline label="Drafting…" />
             ) : (
-              <Button className="self-start" onClick={draft} disabled={!parent}>
+              <Button onClick={draft} disabled={!parent}>
                 Draft a report
               </Button>
             )}
@@ -103,36 +119,46 @@ export default function ReportsTab({ student }: { student: Student }) {
         </Section>
 
         <Section title="Settings">
-          <div className="flex flex-col gap-4">
-            <label>
-              <SectionLabel className="mb-1">Schedule</SectionLabel>
-              <select className={inputClass} value={settings.schedule} onChange={(e) => updateStudent(student.id, { reportSettings: { ...settings, schedule: e.target.value as ReportSettings['schedule'] } })}>
-                {SCHEDULES.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div>
-              <SectionLabel>Goes to</SectionLabel>
-              {student.parents.length === 0 && <p className="text-body mt-1 text-muted">No parents yet.</p>}
-              {student.parents.map((p) => (
-                <CheckRow
-                  key={p.id}
-                  checked={settings.recipientIds.includes(p.id)}
-                  onChange={(on) => updateStudent(student.id, { reportSettings: { ...settings, recipientIds: on ? [...settings.recipientIds, p.id] : settings.recipientIds.filter((x) => x !== p.id) } })}
-                  hint={`${CHANNEL_LABEL[p.channel]} · ${LANGUAGE_LABEL[p.language]}`}
-                >
-                  {p.name}
-                </CheckRow>
-              ))}
-            </div>
-          </div>
+          <Facts
+            className="-mt-4"
+            labelWidth="w-20"
+            facts={[
+              {
+                label: 'Schedule',
+                value: (
+                  <select aria-label="Schedule" className={inputClass} value={settings.schedule} onChange={(e) => updateStudent(student.id, { reportSettings: { ...settings, schedule: e.target.value as ReportSettings['schedule'] } })}>
+                    {SCHEDULES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                ),
+              },
+              {
+                label: 'Goes to',
+                value:
+                  student.parents.length === 0 ? (
+                    <span className="text-muted">No parents yet</span>
+                  ) : (
+                    student.parents.map((p) => (
+                      <CheckRow
+                        key={p.id}
+                        checked={settings.recipientIds.includes(p.id)}
+                        onChange={(on) => updateStudent(student.id, { reportSettings: { ...settings, recipientIds: on ? [...settings.recipientIds, p.id] : settings.recipientIds.filter((x) => x !== p.id) } })}
+                        hint={`${CHANNEL_LABEL[p.channel]} · ${LANGUAGE_LABEL[p.language]}`}
+                      >
+                        {p.name}
+                      </CheckRow>
+                    ))
+                  ),
+              },
+            ]}
+          />
         </Section>
       </div>
-    </div>
   )
+  return <Columns main={main} side={side} />
 }
 
 function DraftCard({ report, student, count }: { report: ParentReport; student: Student; count: number }) {
@@ -140,9 +166,8 @@ function DraftCard({ report, student, count }: { report: ParentReport; student: 
   const parent = findParent(student, report.parentId)
   if (!parent) return null
   return (
-    <Section title={report.subject} count={count > 1 ? `${count} to review` : 'To review'}>
+    <Section title={report.subject} count={count > 1 ? `${count} to review` : 'To review'} action={<PlaceholderNote source={report.source} />}>
       <div className="flex flex-col gap-3">
-        <PlaceholderNote source={report.source} />
         <ApprovalCard item={reportApproval(data, report)} compact>
           <Bilingual language={report.language} en={report.bodyEn} local={report.bodyLocal} recipient={parent.name} />
           {report.facts && report.facts.length > 0 && (

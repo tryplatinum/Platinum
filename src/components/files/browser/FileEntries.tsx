@@ -77,6 +77,8 @@ export interface EntriesProps {
   toolbar?: ReactNode
   /** Folders are shown as students here. */
   label: string
+  /** A short list under its own heading ("To file", "Just added"): the column names are said once, by the main list, so here they are kept for a screen reader only. */
+  plain?: boolean
 }
 
 // Which columns show is decided by the width of the list itself, not of the window: the rail and the details
@@ -205,7 +207,8 @@ export function FileEntries(props: EntriesProps) {
     <label className="-m-3 flex size-10 shrink-0 cursor-pointer items-center justify-center pointer-coarse:size-11">
       <input
         type="checkbox"
-        className={cx('size-5 shrink-0 accent-[var(--color-accent)] opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100', selected.has(doc.id) && 'opacity-100')}
+        className={cx(// Always there, muted until ticked: nothing on a row is reachable only by hover.
+          'size-5 shrink-0 accent-[var(--color-accent)] focus-visible:opacity-100 group-hover:opacity-100', selected.has(doc.id) ? 'opacity-100' : 'opacity-60')}
         aria-label={`Select ${title}`}
         checked={selected.has(doc.id)}
         // A click with Shift held extends the range. The change that follows that same click is then not a toggle.
@@ -221,7 +224,7 @@ export function FileEntries(props: EntriesProps) {
     </label>
   )
   const more = (doc: StudentDocument, title: string) => (
-    <button type="button" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:w-11" aria-label={`More actions for ${title}`} aria-haspopup="menu" onClick={(e) => onMenu(doc, under(e.currentTarget))}>
+    <button type="button" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:w-11" aria-label={`More actions for ${title}`} title="More actions" aria-haspopup="menu" onClick={(e) => onMenu(doc, under(e.currentTarget))}>
       <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
     </button>
   )
@@ -324,7 +327,7 @@ export function FileEntries(props: EntriesProps) {
           <col className="w-12" />
         </colgroup>
         {!toolbar && (
-          <thead>
+          <thead className={props.plain ? 'sr-only' : undefined}>
             <tr className="text-caption border-b border-line text-muted">
               {columns.map((c) => (
                 <th key={c.key} scope="col" className={cx('p-0 font-normal', c.className)} aria-sort={sort.key === c.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>

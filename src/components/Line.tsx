@@ -96,7 +96,7 @@ export interface LinePoint {
 }
 
 /** The horizontal line: the application year, with labels under its ends and under today. */
-export function HorizontalLine({ points, labels, label, className }: { points: LinePoint[]; labels?: { at: number; text: string }[]; label: string; className?: string }) {
+export function HorizontalLine({ points, labels, label, className }: { points: LinePoint[]; labels?: { at: number; text: string; /** Which edge of the label sits at `at`: the default is its centre. */ anchor?: 'start' | 'end' }[]; label: string; className?: string }) {
   return (
     <div role="img" aria-label={label} data-line="horizontal" className={join('relative h-12', className)}>
       <span aria-hidden data-orientation="horizontal" className="line-thread absolute inset-x-0 top-3 h-[1.5px]" />
@@ -106,7 +106,7 @@ export function HorizontalLine({ points, labels, label, className }: { points: L
         </span>
       ))}
       {labels?.map((l) => (
-        <span key={l.text} aria-hidden className={join('text-caption absolute top-7 whitespace-nowrap text-muted', l.at <= 0.02 ? '' : l.at >= 0.98 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: `${l.at * 100}%` }}>
+        <span key={l.text} aria-hidden className={join('text-caption absolute top-7 whitespace-nowrap text-muted', l.anchor === 'start' || l.at <= 0.02 ? '' : l.anchor === 'end' || l.at >= 0.98 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: `${l.at * 100}%` }}>
           {l.text}
         </span>
       ))}
