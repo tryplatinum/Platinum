@@ -953,6 +953,7 @@ export type Database = {
           google_address: string
           last_error: string | null
           refresh_token_encrypted: string
+          replies_checked_at: string | null
           scopes: string[]
           updated_at: string
           user_id: string
@@ -963,6 +964,7 @@ export type Database = {
           google_address: string
           last_error?: string | null
           refresh_token_encrypted: string
+          replies_checked_at?: string | null
           scopes?: string[]
           updated_at?: string
           user_id: string
@@ -973,6 +975,7 @@ export type Database = {
           google_address?: string
           last_error?: string | null
           refresh_token_encrypted?: string
+          replies_checked_at?: string | null
           scopes?: string[]
           updated_at?: string
           user_id?: string
@@ -1128,6 +1131,79 @@ export type Database = {
           },
         ]
       }
+      inbound_messages: {
+        Row: {
+          attachments: number
+          body: string
+          channel: string
+          created_at: string
+          firm_id: string
+          from_address: string
+          from_name: string | null
+          gmail_message_id: string
+          id: string
+          outbox_id: string
+          owner_user: string | null
+          received_at: string
+          seen_at: string | null
+          student_id: string
+        }
+        Insert: {
+          attachments?: number
+          body: string
+          channel?: string
+          created_at?: string
+          firm_id: string
+          from_address: string
+          from_name?: string | null
+          gmail_message_id: string
+          id?: string
+          outbox_id: string
+          owner_user?: string | null
+          received_at: string
+          seen_at?: string | null
+          student_id: string
+        }
+        Update: {
+          attachments?: number
+          body?: string
+          channel?: string
+          created_at?: string
+          firm_id?: string
+          from_address?: string
+          from_name?: string | null
+          gmail_message_id?: string
+          id?: string
+          outbox_id?: string
+          owner_user?: string | null
+          received_at?: string
+          seen_at?: string | null
+          student_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inbound_messages_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inbound_messages_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "inbound_messages_outbox_id_fkey"
+            columns: ["outbox_id"]
+            isOneToOne: false
+            referencedRelation: "outbox"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       message_drafts: {
         Row: {
           approval: Json | null
@@ -1229,6 +1305,7 @@ export type Database = {
           delivery_detail: string | null
           error: string | null
           firm_id: string
+          gmail_thread_id: string | null
           id: string
           kind: string
           language: string
@@ -1258,6 +1335,7 @@ export type Database = {
           delivery_detail?: string | null
           error?: string | null
           firm_id: string
+          gmail_thread_id?: string | null
           id?: string
           kind: string
           language: string
@@ -1287,6 +1365,7 @@ export type Database = {
           delivery_detail?: string | null
           error?: string | null
           firm_id?: string
+          gmail_thread_id?: string | null
           id?: string
           kind?: string
           language?: string
@@ -2463,6 +2542,7 @@ export type Database = {
       is_firm_member: { Args: { firm: string }; Returns: boolean }
       is_firm_owner: { Args: { firm: string }; Returns: boolean }
       log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }
+      mark_reply_seen: { Args: { reply: string }; Returns: undefined }
       owner_only_file_count: {
         Args: { firm: string; students?: string[] }
         Returns: number

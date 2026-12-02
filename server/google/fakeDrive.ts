@@ -17,6 +17,7 @@
 // "expired" makes Google answer that the grant is revoked, as it does every
 // seven days in testing mode.
 
+import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { tinyPdf } from '../../shared/files.js'
 
@@ -31,6 +32,7 @@ export const FAKE_ADDRESS = 'sample.counselor@example.com'
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send'
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned'
+const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 
 interface FakeFile {
   id: string
@@ -166,6 +168,46 @@ function list(q: string): FakeFile[] {
 }
 
 /** Answers one request the way Google would. Anything it does not know is a 404. */
+/** Emails "sent" through the invented Gmail in this run, and when. */
+const fakeSent = new Map<string, number>()
+
+const b64url = (text: string) => Buffer.from(text, 'utf8').toString('base64url')
+
+/**
+ * A conversation in the invented mailbox: the email Platinum sent, and one
+ * invented reply to it with the earlier message quoted underneath, as a mail
+ * program would send it. The reply's id comes from the conversation's, so
+ * reading the conversation twice gives the same reply.
+ */
+function fakeThread(id: string) {
+  const sentAt = fakeSent.get(id) ?? Date.now() - 60_000
+  const replyId = `${id.slice(0, -1)}${id.endsWith('0') ? '1' : '0'}`
+  return {
+    id,
+    messages: [
+      { id, threadId: id, labelIds: ['SENT'], snippet: 'An email sent from Platinum.', internalDate: String(sentAt), payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: `Sample Counselor <${FAKE_ADDRESS}>` }], body: { data: b64url('An email sent from Platinum.') } } },
+      {
+        id: replyId,
+        threadId: id,
+        labelIds: ['INBOX', 'UNREAD'],
+        snippet: 'Thank you. An invented reply, for trying the screen.',
+        internalDate: String(sentAt + 30_000),
+        payload: {
+          mimeType: 'multipart/alternative',
+          headers: [{ name: 'From', value: '"Sample Parent" <sample.parent@example.com>' }],
+          parts: [
+            {
+              mimeType: 'text/plain',
+              headers: [{ name: 'Content-Type', value: 'text/plain; charset="UTF-8"' }],
+              body: { data: b64url(`Thank you. An invented reply, for trying the screen.\n\nSample Parent\n\nOn Tue, Dec 1, 2026 at 9:00 AM Sample Counselor <${FAKE_ADDRESS}> wrote:\n> An email sent from Platinum.\n`) },
+            },
+          ],
+        },
+      },
+    ],
+  }
+}
+
 export async function fakeGoogle(url: string, init?: RequestInit): Promise<Response> {
   const at = new URL(url)
   const method = (init?.method ?? 'GET').toUpperCase()
@@ -174,10 +216,11 @@ export async function fakeGoogle(url: string, init?: RequestInit): Promise<Respo
   if (at.hostname === 'oauth2.googleapis.com' && at.pathname === '/token' && method === 'POST') {
     if (form.get('grant_type') === 'authorization_code') {
       const code = form.get('code')
-      if (!code || !/^fake-code(-gmail)?(-calendar)?$/.test(code)) return json({ error: 'invalid_grant', error_description: 'Bad code.' }, 400)
+      if (!code || !/^fake-code(-gmail)?(-calendar)?(-replies)?$/.test(code)) return json({ error: 'invalid_grant', error_description: 'Bad code.' }, 400)
       const gmail = code.includes('-gmail')
       const calendar = code.includes('-calendar')
-      return json({ access_token: 'fake-access-token', expires_in: 3600, refresh_token: gmail ? 'fake-refresh-token-gmail' : 'fake-refresh-token', scope: [DRIVE_SCOPE, gmail && GMAIL_SCOPE, calendar && CALENDAR_SCOPE].filter(Boolean).join(' '), token_type: 'Bearer' })
+      const replies = code.includes('-replies')
+      return json({ access_token: 'fake-access-token', expires_in: 3600, refresh_token: gmail ? 'fake-refresh-token-gmail' : 'fake-refresh-token', scope: [DRIVE_SCOPE, gmail && GMAIL_SCOPE, calendar && CALENDAR_SCOPE, replies && GMAIL_READ_SCOPE].filter(Boolean).join(' '), token_type: 'Bearer' })
     }
     if (state().expired || !form.get('refresh_token')?.startsWith('fake-refresh-token')) return json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400)
     return json({ access_token: 'fake-access-token', expires_in: 3600, token_type: 'Bearer' })
@@ -187,7 +230,19 @@ export async function fakeGoogle(url: string, init?: RequestInit): Promise<Respo
   // The invented Gmail: accepts a message, sends nothing, and answers with an id.
   if (at.hostname === 'gmail.googleapis.com' && at.pathname === '/gmail/v1/users/me/messages/send' && method === 'POST') {
     if (new Headers(init?.headers).get('authorization') !== 'Bearer fake-access-token' || state().expired) return json({ error: { code: 401, message: 'Invalid Credentials' } }, 401)
-    return json({ id: `fake-gmail-${Date.now().toString(36)}`, threadId: 'fake-thread', labelIds: ['SENT'] })
+    // Ids shaped like Gmail's own (hex). A new email starts a conversation with the same id as its first message.
+    const id = randomBytes(8).toString('hex')
+    fakeSent.set(id, Date.now())
+    return json({ id, threadId: id, labelIds: ['SENT'] })
+  }
+
+  // The invented mailbox, for "Show replies": only the two reads the real code makes, each by an id.
+  const mail = at.hostname === 'gmail.googleapis.com' && method === 'GET' ? at.pathname.match(/^\/gmail\/v1\/users\/me\/(threads|messages)\/([0-9a-f]{1,32})$/) : null
+  if (mail) {
+    if (new Headers(init?.headers).get('authorization') !== 'Bearer fake-access-token' || state().expired) return json({ error: { code: 401, message: 'Invalid Credentials' } }, 401)
+    const [, what, id] = mail
+    if (what === 'messages') return json({ id, threadId: id, labelIds: ['SENT'] })
+    return json(fakeThread(id))
   }
 
   if (at.hostname === 'www.googleapis.com' && at.pathname.startsWith('/calendar/v3/')) {

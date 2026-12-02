@@ -9,9 +9,9 @@
 // logged or put in an error message.
 
 import { CALENDAR_SCOPE } from '../../shared/calendar.js'
-import { DRIVE_SCOPE, GMAIL_SEND_SCOPE, aboutReply, tokenFailure, tokenReply, type GoogleStatus } from '../../shared/google.js'
+import { DRIVE_SCOPE, GMAIL_READ_SCOPE, GMAIL_SEND_SCOPE, aboutReply, tokenFailure, tokenReply, type GoogleStatus } from '../../shared/google.js'
 import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
-import { AUTH_URL, DRIVE_API, REVOKE_URL, TOKEN_URL, clientId, clientSecret, fakeMode, google, googleConfigured, redirectUri, tokenKey } from './config.js'
+import { AUTH_URL, DRIVE_API, REVOKE_URL, TOKEN_URL, clientId, clientSecret, fakeMode, google, googleConfigured, redirectUri, repliesEnabled, tokenKey } from './config.js'
 import { FAKE_ADDRESS } from './fakeDrive.js'
 import { STATE_SECONDS, decryptToken, encryptToken, newNonce, signState, verifyState } from './secrets.js'
 
@@ -54,12 +54,19 @@ async function rowOf(userId: string) {
 
 // ── Status ──────────────────────────────────────────────────────────────────
 
+/** No connection, as the browser hears it. */
+const none = (available: boolean): GoogleStatus => ({ available, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, repliesAvailable: available && repliesEnabled(), replies: false, reconnect: false })
+
+/** Replies are on for a row only when the server allows them, the row may read mail, and it may still send. */
+const repliesOn = (scopes: readonly string[]) => repliesEnabled() && scopes.includes(GMAIL_READ_SCOPE) && scopes.includes(GMAIL_SEND_SCOPE)
+
 export async function connectionStatus(caller: SignedIn): Promise<GoogleStatus> {
-  if (!googleAvailable()) return { available: false, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, reconnect: false }
+  if (!googleAvailable()) return none(false)
   const row = await rowOf(caller.userId)
   // A connection made while in another firm is not this firm's.
-  if (!row || row.firm_id !== caller.firmId) return { available: true, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, reconnect: false }
+  if (!row || row.firm_id !== caller.firmId) return none(true)
   const drive = row.scopes.includes(DRIVE_SCOPE)
+  const replies = repliesOn(row.scopes)
   return {
     available: true,
     connected: true,
@@ -69,6 +76,10 @@ export async function connectionStatus(caller: SignedIn): Promise<GoogleStatus> 
     driveReconnect: !drive,
     gmail: row.scopes.includes(GMAIL_SEND_SCOPE),
     calendar: row.scopes.includes(CALENDAR_SCOPE),
+    repliesAvailable: repliesEnabled(),
+    replies,
+    // Absent until the migration that adds the column has been pushed.
+    ...(replies && row.replies_checked_at ? { repliesCheckedAt: new Date(row.replies_checked_at).toISOString() } : {}),
     reconnect: row.last_error === 'reconnect',
   }
 }
@@ -99,24 +110,28 @@ export function readCookie(request: Request, name: string): string | undefined {
  * what was on is asked for again and stays on. Each add-on is recorded only when
  * it was asked for this time or was already on (see finishConnect).
  */
-export function startConnect(caller: SignedIn, request: Request, options: { gmail?: boolean; calendar?: boolean; keep?: readonly string[] }): { url: string; setCookie: string } {
+export function startConnect(caller: SignedIn, request: Request, options: { gmail?: boolean; calendar?: boolean; replies?: boolean; keep?: readonly string[] }): { url: string; setCookie: string } {
   requireAvailable()
   const nonce = newNonce()
   const gmail = Boolean(options.gmail) || Boolean(options.keep?.includes(GMAIL_SEND_SCOPE))
   const calendar = Boolean(options.calendar) || Boolean(options.keep?.includes(CALENDAR_SCOPE))
-  const state = signState({ userId: caller.userId, firmId: caller.firmId, gmail: Boolean(options.gmail), calendar: Boolean(options.calendar) }, nonce, tokenKey())
+  // Reading mail is asked for only where the server allows replies, and only on a connection that already sends from Gmail.
+  if (options.replies && !repliesEnabled()) throw new GoogleError('not_available', 'Showing replies is not available on this server.', 503)
+  if (options.replies && !options.keep?.includes(GMAIL_SEND_SCOPE)) throw new GoogleError('refused', 'Turn on sending from Gmail first.', 409)
+  const replies = repliesEnabled() && gmail && (Boolean(options.replies) || Boolean(options.keep?.includes(GMAIL_READ_SCOPE)))
+  const state = signState({ userId: caller.userId, firmId: caller.firmId, gmail: Boolean(options.gmail), calendar: Boolean(options.calendar), replies: Boolean(options.replies) }, nonce, tokenKey())
   const back = redirectUri(request)
   let url: string
   if (fakeMode()) {
     // No Google: straight back to our own callback, as if consent had been given.
-    url = `${back}?${new URLSearchParams({ code: `fake-code${gmail ? '-gmail' : ''}${calendar ? '-calendar' : ''}`, state })}`
+    url = `${back}?${new URLSearchParams({ code: `fake-code${gmail ? '-gmail' : ''}${calendar ? '-calendar' : ''}${replies ? '-replies' : ''}`, state })}`
   } else {
     url = `${AUTH_URL}?${new URLSearchParams({
       client_id: clientId(),
       redirect_uri: back,
       response_type: 'code',
-      // Drive first; Gmail and the calendar only when asked for, or already on. Never bundled into the first consent.
-      scope: [DRIVE_SCOPE, gmail && GMAIL_SEND_SCOPE, calendar && CALENDAR_SCOPE].filter(Boolean).join(' '),
+      // Drive first; Gmail, the calendar and replies only when asked for, or already on. Never bundled into the first consent.
+      scope: [DRIVE_SCOPE, gmail && GMAIL_SEND_SCOPE, calendar && CALENDAR_SCOPE, replies && GMAIL_READ_SCOPE].filter(Boolean).join(' '),
       access_type: 'offline',
       prompt: 'consent',
       // Do not keep an older Drive permission. Gmail is asked for on its own when it is wanted.
@@ -127,7 +142,7 @@ export function startConnect(caller: SignedIn, request: Request, options: { gmai
   return { url, setCookie: cookie(request, nonce, STATE_SECONDS) }
 }
 
-export type ConnectOutcome = 'connected' | 'gmail_on' | 'calendar_on' | 'declined' | 'unchanged' | 'failed'
+export type ConnectOutcome = 'connected' | 'gmail_on' | 'calendar_on' | 'replies_on' | 'declined' | 'unchanged' | 'failed'
 
 /**
  * Google sends the person back here. There is no signed-in request at this
@@ -169,7 +184,11 @@ export async function finishConnect(request: Request): Promise<{ outcome: Connec
   const mayHaveGmail = claims.gmail || Boolean(existing && existing.firm_id === claims.firmId && existing.scopes.includes(GMAIL_SEND_SCOPE))
   // The same rule for the calendar: asked for this time, or already on.
   const mayHaveCalendar = claims.calendar === true || Boolean(existing && existing.firm_id === claims.firmId && existing.scopes.includes(CALENDAR_SCOPE))
-  const scopes = [DRIVE_SCOPE, GMAIL_SEND_SCOPE, CALENDAR_SCOPE].filter((scope) => granted.includes(scope) && (scope !== GMAIL_SEND_SCOPE || mayHaveGmail) && (scope !== CALENDAR_SCOPE || mayHaveCalendar))
+  // And for reading mail, with two more conditions: the server allows replies, and sending from Gmail is on.
+  const mayHaveReplies = repliesEnabled() && granted.includes(GMAIL_SEND_SCOPE) && mayHaveGmail && (claims.replies === true || Boolean(existing && existing.firm_id === claims.firmId && existing.scopes.includes(GMAIL_READ_SCOPE)))
+  const scopes = [DRIVE_SCOPE, GMAIL_SEND_SCOPE, CALENDAR_SCOPE, GMAIL_READ_SCOPE].filter(
+    (scope) => granted.includes(scope) && (scope !== GMAIL_SEND_SCOPE || mayHaveGmail) && (scope !== CALENDAR_SCOPE || mayHaveCalendar) && (scope !== GMAIL_READ_SCOPE || mayHaveReplies),
+  )
   // The invented Google never replaces a real connection (a dev server pointed at a shared database).
   if (fakeMode() && existing && existing.google_address !== FAKE_ADDRESS) return done('failed')
   // Drive was unticked on Google's screen. An existing connection is left exactly as it was.
@@ -195,6 +214,7 @@ export async function finishConnect(request: Request): Promise<{ outcome: Connec
   cached.delete(claims.userId)
   // Folders this person linked can sync again.
   await serviceClient().from('student_drive_folders').update({ status: 'idle', last_error: null }).eq('firm_id', claims.firmId).eq('linked_by', claims.userId).eq('status', 'reconnect')
+  if (claims.replies) return done(scopes.includes(GMAIL_READ_SCOPE) ? 'replies_on' : 'unchanged')
   if (claims.calendar) return done(scopes.includes(CALENDAR_SCOPE) ? 'calendar_on' : 'unchanged')
   if (claims.gmail) return done(scopes.includes(GMAIL_SEND_SCOPE) ? 'gmail_on' : 'unchanged')
   return done('connected')
@@ -217,7 +237,7 @@ export async function disconnect(caller: SignedIn): Promise<GoogleStatus> {
     if (error) throw new Error(`deleting the Google connection failed: ${error.message}`)
     cached.delete(caller.userId)
   }
-  return { available: true, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, reconnect: false }
+  return none(true)
 }
 
 /**
@@ -251,6 +271,23 @@ export async function calendarOff(caller: SignedIn): Promise<GoogleStatus> {
   if (row && row.firm_id === caller.firmId && row.scopes.includes(CALENDAR_SCOPE)) {
     const { error } = await connections().update({ scopes: row.scopes.filter((s) => s !== CALENDAR_SCOPE) }).eq('user_id', caller.userId)
     if (error) throw new Error(`turning the calendar off failed: ${error.message}`)
+    cached.delete(caller.userId)
+  }
+  return connectionStatus(caller)
+}
+
+/**
+ * Stops showing replies for this connection: Platinum stops reading its
+ * conversations at once. As with the calendar, the permission itself stays at
+ * Google until the whole connection is disconnected. Replies already stored
+ * stay in their threads.
+ */
+export async function repliesOff(caller: SignedIn): Promise<GoogleStatus> {
+  requireAvailable()
+  const row = await rowOf(caller.userId)
+  if (row && row.firm_id === caller.firmId && row.scopes.includes(GMAIL_READ_SCOPE)) {
+    const { error } = await connections().update({ scopes: row.scopes.filter((s) => s !== GMAIL_READ_SCOPE) }).eq('user_id', caller.userId)
+    if (error) throw new Error(`turning replies off failed: ${error.message}`)
     cached.delete(caller.userId)
   }
   return connectionStatus(caller)
@@ -292,7 +329,7 @@ export async function accessTokenFor(who: Who, scope: string = DRIVE_SCOPE): Pro
   }
   if (row.last_error === 'reconnect') throw new GoogleError('reconnect', RECONNECT_MESSAGE, 409)
   if (!row.scopes.includes(scope)) {
-    const message = scope === CALENDAR_SCOPE ? 'The calendar is not turned on for this Google account.' : scope === GMAIL_SEND_SCOPE ? 'Sending from Gmail is not turned on for this Google account.' : scope === DRIVE_SCOPE ? DRIVE_RECONNECT_MESSAGE : RECONNECT_MESSAGE
+    const message = scope === CALENDAR_SCOPE ? 'The calendar is not turned on for this Google account.' : scope === GMAIL_SEND_SCOPE ? 'Sending from Gmail is not turned on for this Google account.' : scope === GMAIL_READ_SCOPE ? 'Showing replies is not turned on for this Google account.' : scope === DRIVE_SCOPE ? DRIVE_RECONNECT_MESSAGE : RECONNECT_MESSAGE
     throw new GoogleError('reconnect', message, 409)
   }
 

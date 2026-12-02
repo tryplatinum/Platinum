@@ -11,24 +11,26 @@ async function post(token: string): Promise<Response> {
   })
 }
 
-/** Ask the server to send this firm's due queued messages. Quiet on failure. */
-export async function runDispatch(): Promise<void> {
+/** Ask the server to send this firm's due queued messages. Quiet on failure. Resolves to how many it sent. */
+export async function runDispatch(): Promise<number> {
   try {
     const token = await accessToken()
-    if (!token) return
+    if (!token) return 0
     let res = await post(token)
     if (res.status === 401) {
       const fresh = await accessToken(true)
       if (fresh) res = await post(fresh)
     }
-    if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return
+    if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return 0
     // Refresh local outbox after a send so status/error show up.
-    const body = (await res.json()) as { ok?: boolean; processed?: number; swept?: number }
+    const body = (await res.json()) as { ok?: boolean; processed?: number; swept?: number; sent?: number }
     if (body.ok && (body.processed ?? 0) + (body.swept ?? 0) > 0) {
       const { useStore } = await import('../store/store')
       void useStore.getState().reload(true)
     }
+    return body.ok ? (body.sent ?? 0) : 0
   } catch {
     // Offline or misconfigured: the next app load retries.
+    return 0
   }
 }

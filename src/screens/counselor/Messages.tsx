@@ -6,13 +6,14 @@
 // Nothing about sending changed. Every send still goes through sendMessage, the
 // queue, the 10-second hold, the dispatcher and the allowlist; a weekly text is
 // still sent only by Copy or "Open in Messages". There is no box for typing a
-// message and nothing received is shown: replies arrive in the counselor's own
-// email and phone.
+// message. Replies arrive in the counselor's own email and phone; the one thing
+// received that is shown is a reply to an email Platinum sent, and only when the
+// counselor has turned "Show replies" on in Settings.
 //
 // The address still says what to show:
 //   ?student=<id>   only that student and their parents
 //   ?kind=<kind>    only messages of one kind
-//   ?message=<id>   opens the conversation at that message
+//   ?message=<id>   opens the conversation at that message (`reply-<id>` for a reply)
 //   ?tab=weekly | queue | approve | attention   one of the filter chips (the old tab names still work)
 //   ?c=<id>         the open conversation
 
@@ -25,7 +26,7 @@ import { Thread } from '../../components/messages/Thread'
 import { WriteMessage } from '../../components/messages/WriteMessage'
 import { Reveal, useReveal, useRoomFor } from '../../components/motion'
 import { Button, Card, Empty, PageHeader, usePageTitle } from '../../components/ui'
-import { conversationOfMessage, conversations, filterCounts, matchesSearch, onlyKind, passesFilter, type ConversationFilter } from '../../lib/conversations'
+import { conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, onlyKind, passesFilter, type ConversationFilter } from '../../lib/conversations'
 import { findStudent, fullName } from '../../lib/derive'
 import { REMINDER_MODE_LABEL, reminderQueue } from '../../lib/reminders'
 import { callPhone } from '../../services/phone'
@@ -69,7 +70,8 @@ export default function Messages() {
 
   // The open conversation: the one a message link names, or the one in the address.
   const named = messageId ? data.outbox.find((m) => m.id === messageId) : undefined
-  const openId = params.get('c') ?? (named ? conversationOfMessage(data, named) : undefined)
+  const namedReply = messageId.startsWith('reply-') ? data.replies.find((r) => `reply-${r.id}` === messageId) : undefined
+  const openId = params.get('c') ?? (named ? conversationOfMessage(data, named) : namedReply ? conversationOfReply(data, namedReply) : undefined)
   const open = openId ? (scoped.find((c) => c.id === openId) ?? all.find((c) => c.id === openId)) : undefined
 
   const change = (patch: Record<string, string | undefined>, push = false) => {

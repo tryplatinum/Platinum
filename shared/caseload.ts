@@ -29,6 +29,7 @@ import type {
   ParentReport,
   PersonalNote,
   ReminderRule,
+  Reply,
   ReminderSkip,
   Student,
   StudentDocument,
@@ -280,6 +281,36 @@ export const outboxFrom = (r: Row<'outbox'>): OutboxMessage => ({
   detail: u(r.delivery_detail) as OutboxMessage['detail'],
 })
 
+export const replyFrom = (r: Row<'inbound_messages'>): Reply => ({
+  id: r.id,
+  studentId: r.student_id,
+  outboxId: r.outbox_id,
+  fromAddress: r.from_address,
+  fromName: u(r.from_name),
+  body: r.body,
+  attachments: r.attachments,
+  receivedAt: stamp(r.received_at),
+  seenAt: r.seen_at ? stamp(r.seen_at) : undefined,
+})
+
+/** How many replies are kept in memory: the newest. */
+export const REPLY_LIMIT = 2000
+
+/**
+ * The firm's replies, oldest first. A read that fails is no replies: the table
+ * is not there until its migration is pushed, and nothing else about loading
+ * the firm may depend on it.
+ */
+async function loadReplies(client: Client, firmId: ID): Promise<Reply[]> {
+  try {
+    const { data, error } = await client.from('inbound_messages').select('*').eq('firm_id', firmId).order('received_at', { ascending: false }).limit(REPLY_LIMIT)
+    if (error || !data) return []
+    return data.map(replyFrom).reverse()
+  } catch {
+    return []
+  }
+}
+
 export const activityFrom = (r: Row<'activity'>): ActivityEvent => ({
   id: r.id,
   at: stamp(r.at),
@@ -370,8 +401,14 @@ async function all<T extends DataTable>(client: Client, fail: Fail, table: T, fi
  * the store holds. The browser passes its own client; the assistant's tools
  * pass the counselor's, so row level security decides what is in it.
  */
-export async function loadCaseload(client: Client, firmId: ID, userId: ID, fail: Fail = thrown): Promise<AppData> {
-  const [firm, member, students, parents, tasks, meetings, colleges, documents, reports, outbox, activity, rules, weeklyTexts, personalNotes, documentTypes, listDrafts, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
+/**
+ * `replies` is passed only by the browser. The assistant's copy of the caseload
+ * is loaded without it, so the text of a reply (written by someone outside the
+ * firm) is never in anything a model reads.
+ */
+export async function loadCaseload(client: Client, firmId: ID, userId: ID, fail: Fail = thrown, options: { replies?: boolean } = {}): Promise<AppData> {
+  const [replies, firm, member, students, parents, tasks, meetings, colleges, documents, reports, outbox, activity, rules, weeklyTexts, personalNotes, documentTypes, listDrafts, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
+    options.replies ? loadReplies(client, firmId) : Promise.resolve<Reply[]>([]),
     client.from('firms').select('name, weekly_text_day, sort_files_automatically').eq('id', firmId).single(),
     client.from('firm_members').select('display_name').eq('firm_id', firmId).eq('user_id', userId).single(),
     all(client, fail, 'students', firmId, false),
@@ -419,6 +456,7 @@ export async function loadCaseload(client: Client, firmId: ID, userId: ID, fail:
     documents: documents.map(documentFrom),
     reports: reports.map(reportFrom),
     outbox: outbox.map(outboxFrom),
+    replies,
     // Labels and descriptions live in the app; the database holds what the firm changed.
     reminderRules: DEFAULT_REMINDER_RULES.map((rule) => {
       const row = saved.get(rule.id)

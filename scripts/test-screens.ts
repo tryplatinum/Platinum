@@ -8,19 +8,19 @@
 
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
-import { answeredByHand, badgeOf, conversationOfMessage, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, whenShort, whoLine } from '../src/lib/conversations.js'
+import { answeredByHand, badgeOf, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
 import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
 import { quickFind } from '../src/lib/quickFind.js'
 import { firstDir, inView, isStudentSort, lastMeetingText, sortStudents, studentViews } from '../src/lib/studentViews.js'
 import type { StudentSummary } from '../src/lib/derive.js'
-import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
+import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, replyRows, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
 import { summarizeAll } from '../src/lib/derive.js'
-import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, StudentDocument, Task } from '../src/types.js'
+import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -170,7 +170,57 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
 
   const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
   check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
-  check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0 } })?.label === 'Scheduled')
+  check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+}
+
+// ── Replies: in the thread, in the list, and in the Inbox ────────────────────
+{
+  const seed = buildSeed()
+  const [kevin, emily] = seed.students
+  const parent = emily.parents[0]
+  const sent = (id: string, at: string, patch: Partial<OutboxMessage> = {}): OutboxMessage => ({ id, sentAt: at, studentId: kevin.id, toKind: 'student', toName: `${kevin.firstName} ${kevin.lastName}`, channel: 'email', language: 'en', kind: 'meeting_recap', body: `Sent ${id}`, trigger: 'approved', status: 'sent', sendAfter: at, ...patch })
+  const reply = (id: string, outboxId: string, at: string, patch: Partial<Reply> = {}): Reply => ({ id, studentId: kevin.id, outboxId, fromAddress: 'kevin.zhang@example.com', fromName: 'Kevin Zhang', body: `Reply ${id}`, attachments: 0, receivedAt: at, ...patch })
+  const data: AppData = {
+    ...seed,
+    outbox: [sent('s1', '2026-11-28T10:00:00.000Z'), sent('s2', '2026-11-29T10:00:00.000Z'), sent('s3', '2026-11-30T10:00:00.000Z'), sent('p1', '2026-11-27T10:00:00.000Z', { studentId: emily.id, toKind: 'parent', toName: parent.name, parentId: parent.id })],
+    replies: [
+      reply('r2', 's2', '2026-11-29T15:00:00.000Z', { seenAt: '2026-11-29T16:00:00.000Z' }),
+      reply('r1', 's1', '2026-11-28T12:00:00.000Z', { seenAt: '2026-11-28T13:00:00.000Z' }),
+      reply('r3', 'p1', '2026-12-01T08:00:00.000Z', { studentId: emily.id, fromName: '陳志豪', fromAddress: 'someone.else@example.com', body: '老師您好，\n報告收到了。', attachments: 1 }),
+      reply('lost', 'not-loaded', '2026-12-01T09:00:00.000Z'),
+    ],
+    messageDrafts: [],
+    weeklyTexts: [],
+    agentProposals: [],
+  }
+  const list = conversations(data)
+  const withKevin = list.find((c) => c.id === `student:${kevin.id}`)!
+  const withParent = list.find((c) => c.id === `parent:${emily.id}:${parent.id}`)!
+  check('a reply sits in the thread of the email it answers', withKevin.replies.map((r) => r.id).join() === 'r1,r2' && withParent.replies.map((r) => r.id).join() === 'r3')
+  check('sent bubbles and reply bubbles are in the order they happened', timeline(withKevin).map((e) => (e.type === 'sent' ? e.message.id : e.reply.id)).join() === 's1,r1,s2,r2,s3')
+  check('a reply whose email is not loaded is in no thread', list.every((c) => c.replies.every((r) => r.id !== 'lost')))
+  check('a conversation counts the replies nobody has opened', withKevin.counts.unseen === 0 && withParent.counts.unseen === 1)
+  check('…shows the unread reply’s first line, on one line', newestLine(withParent) === '老師您好， 報告收到了。' && newestLine({ ...withKevin, waiting: [] }) === 'Sent s3')
+  check('…and comes before conversations with nothing new', list.indexOf(withParent) < list.findIndex((c) => c.counts.unseen === 0 && c.counts.drafts === 0 && c.counts.attention === 0))
+  check('a conversation is as new as its newest reply', withParent.newestAt === '2026-12-01T08:00:00.000Z')
+  check('search finds a conversation by a reply’s words', matchesSearch(withParent, '報告收到') && !matchesSearch(withKevin, '報告收到'))
+  check('a reply with no text says so in the list', replyLine({ body: '  ', attachments: 2 }) === 'Sent a file. Open it in Gmail.' && replyLine({ body: '', attachments: 0 }) === 'An empty reply.')
+  check('a link to a reply opens its conversation', conversationOfReply(data, data.replies[2]) === withParent.id && conversationOfReply(data, data.replies[3]) === undefined && replyMark('r3') === 'reply-r3')
+
+  const inbox = inboxContents(data)
+  check('the Inbox holds the replies nobody has opened, and only ones whose thread can be opened', inbox.replies.map((r) => r.id).join() === 'r3')
+  check('…counted in the Inbox’s number and on a Replies tab', inboxSize(inbox) === inbox.approvals.length + inbox.toFile.length + inbox.toCheck.length + inbox.listDrafts.length + 1 && tabCounts(inbox).replies === 1 && inboxSize(inTab(inbox, 'replies')) === 1 && inTab(inbox, 'replies').approvals.length === 0 && inTab(inbox, 'send').replies.length === 0)
+  check('…the tab second, after All, and hidden while there are none', INBOX_TABS[1].key === 'replies' && !visibleTabs(INBOX_TABS.map((t) => ({ ...t, count: t.key === 'replies' ? 0 : 3 })), 'all').some((t) => t.key === 'replies'))
+  const [row] = replyRows(data, inbox, new Date('2026-12-01T12:00:00'))
+  check('a reply’s row says who, which student, the first line and when', row.pill === 'Reply' && row.who.startsWith(`From 陳志豪 · ${emily.firstName} ${emily.lastName} · `) && row.line === '老師您好， 報告收到了。' && row.key === 'reply:r3' && row.item === undefined)
+  check('…and leads to the thread, at that reply', row.to === `/app/messages?c=${encodeURIComponent(withParent.id)}&message=reply-r3`)
+  check('…in a group of its own, first, when the Inbox is by student', inboxGroups(data, inbox)[0].id === 'replies' && inboxGroups(data, inbox)[0].rows.length === 1)
+  check('…and in the flat list by when it arrived', inboxFlat(data, inbox, 'newest')[0].key === 'reply:r3')
+  check('search finds a reply by its sender and its words', searchInbox(data, inbox, '陳志豪').replies.length === 1 && searchInbox(data, inbox, '報告').replies.length === 1 && searchInbox(data, inbox, 'zzz').replies.length === 0)
+  check('the Inbox for one student holds only that student’s replies', inboxContents(data, kevin.id).replies.length === 0 && inboxContents(data, emily.id).replies.length === 1)
+  const seen = { ...data, replies: data.replies.map((r) => ({ ...r, seenAt: r.seenAt ?? '2026-12-01T10:00:00.000Z' })) }
+  check('once seen, a reply leaves the Inbox and stays in its thread', inboxContents(seen).replies.length === 0 && conversations(seen).find((c) => c.id === withParent.id)!.replies.length === 1 && conversations(seen).find((c) => c.id === withParent.id)!.counts.unseen === 0)
+  check('a firm with no replies has the Inbox and the threads it had before', inboxContents(seed).replies.length === 0 && conversations(seed).every((c) => c.replies.length === 0 && c.counts.unseen === 0))
 }
 
 // ── A message the counselor typed ("Write a message"), which has no template ──
@@ -292,6 +342,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     toFile: [doc('f1', kevin.id, 'Scan of transcript', '2026-11-29')],
     toCheck: [doc('f2', emily.id, 'AP scores', '2026-11-05')],
     listDrafts: [{ id: 'l1', studentId: kevin.id, status: 'draft', createdAt: '2026-11-15T00:00:00Z' }] as AppData['collegeListDrafts'],
+    replies: [] as AppData['replies'],
   }
   const counts = tabCounts(c)
   check('the tabs count what they hold, and All is the Inbox count', counts.all === inboxSize(c) && counts.send === 3 && counts.meetings === 2 && counts.files === 2 && counts.lists === 1 && counts.send + counts.meetings + counts.files + counts.lists === counts.all, JSON.stringify(counts))

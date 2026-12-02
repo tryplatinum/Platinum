@@ -447,7 +447,12 @@ export async function applyChanges(firmId: ID, changes: Changes): Promise<void> 
 export { ACTIVITY_LIMIT, documentFrom, documentTypeFrom, firstNameOf, listDraftFrom, listDraftItemFrom } from '../../shared/caseload'
 
 /** Everything the firm has, in the shape the store holds. */
-export const loadAll = (firmId: ID, userId: ID): Promise<AppData> => loadCaseload(supabase, firmId, userId, fail)
+export const loadAll = (firmId: ID, userId: ID): Promise<AppData> => loadCaseload(supabase, firmId, userId, fail, { replies: true })
+
+/** Marks one reply as seen. Quiet when it cannot be: the reply simply shows as new again after a reload. */
+export async function markReplySeen(id: ID): Promise<void> {
+  await supabase.rpc('mark_reply_seen', { reply: id })
+}
 
 
 /** Older activity rows than the ones already loaded (for the Activity screen’s Load more). */

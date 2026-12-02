@@ -516,7 +516,7 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   await before.db.close()
 
   const { db: pg, applied } = await chain()
-  check(`the whole migration chain runs clean (${applied.length} files, through ${applied.at(-1)})`, applied.at(-1) === '20261211000001_agent_proposal_kinds.sql')
+  check(`the whole migration chain runs clean (${applied.length} files, through ${applied.at(-1)})`, (applied.at(-1) ?? '') >= '20261211000001_agent_proposal_kinds.sql')
   await seed(pg)
   const ids: string[] = []
   for (const kind of AGENT_PROPOSAL_KINDS) ids.push(((await insert(pg, kind)).rows[0] as { id: string }).id)

@@ -6,6 +6,7 @@ import type { Session } from '@supabase/supabase-js'
 import { createFirm, myMembership, myStudentAccount } from '../data/repo'
 import { supabase } from '../lib/supabase'
 import { runDispatch } from '../services/dispatch'
+import { checkReplies } from '../services/replies'
 import { StudentPageError, studentLinkLoad } from '../services/studentLink'
 import { emptyAppData, useStore, type Account } from './store'
 
@@ -73,7 +74,11 @@ async function enter(userId: string, email: string): Promise<void> {
     useStore.setState({ account: { status: 'ready', userId, email, ...membership }, mode: 'firm', linkToken: undefined })
     await useStore.getState().reload()
     // Catch anything whose undo window already passed while the app was closed.
-    if (current()) void runDispatch()
+    if (current()) {
+      void runDispatch()
+      // And anything written back to an email sent from here, when the counselor has turned that on.
+      void checkReplies()
+    }
   } catch (error) {
     if (current()) useStore.setState({ account: { status: 'error', message: reasonOf(error) } })
   }

@@ -16,6 +16,8 @@ export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 export const DRIVE_API = 'https://www.googleapis.com/drive/v3'
 export const GMAIL_SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send'
+/** Only server/google/replies.ts builds an address under this, and only for a thread or message id Platinum stored. */
+export const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
 const env = (name: string) => (process.env[name] ?? '').trim()
 
@@ -39,6 +41,13 @@ export function fakeMode(): boolean {
   }
   return true
 }
+
+/**
+ * Showing replies is off unless GMAIL_REPLIES is exactly `on`. With anything
+ * else the server asks for no permission to read mail, reads nothing, and
+ * stores no conversation id: every screen is as it was before the feature.
+ */
+export const repliesEnabled = () => process.env.GMAIL_REPLIES === 'on'
 
 /** Whether Google features exist at all on this server. */
 export const googleConfigured = () => fakeMode() || Boolean(env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET') && env('GOOGLE_TOKEN_KEY'))
