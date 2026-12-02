@@ -1,4 +1,4 @@
-// The one "New" button of the file browser, and what it opens: upload files,
+// The one "Upload" button of the file browser (it was "New"), and what it opens: upload files,
 // add from Google Drive, add a link, a new folder, and, inside a student, link
 // a Drive folder. A folder is the firm's: it is made here with the same form as
 // in Settings, and only by an owner (the database refuses anyone else).
@@ -13,7 +13,7 @@
 //   * Google needs reconnecting: the entry is shown with the reconnect line, and goes to Settings;
 //   * ready: "Add from Google Drive". Until it has been used once, the one line about what Platinum can open is under it.
 
-import { Plus } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FILE_TYPES_LABEL } from '../../../../shared/files'
@@ -24,11 +24,11 @@ import { driveReady, useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student } from '../../../types'
 import { DRIVE_FILES_LINE, DrivePicker } from '../../google/DrivePicker'
-import { Button, Modal, SectionLabel, cx, inputBase, useToast } from '../../ui'
+import { Button, Field, Modal, inputClass, useToast } from '../../ui'
 import { StudentPicker } from '../FilingRow'
 import { FolderForm } from '../FolderSettings'
 import { addFromDrive, chooseFiles, type TrayContext } from '../Tray'
-import { Menu, under, type MenuItem } from './Menu'
+import { Menu, opensMenu, under, type MenuItem } from './Menu'
 
 /** Where a new file is for: the student and the folder the browser is in, when it is in one. */
 export type NewContext = TrayContext
@@ -53,7 +53,7 @@ export function NewButton({ context, student, onLinked }: { context: NewContext;
   const toast = useToast()
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   const ready = driveReady(google)
-  const toSettings = () => navigate('/app/settings#google')
+  const toSettings = () => navigate('/app/settings?section=google')
 
   const drive: MenuItem[] = !google?.available
     ? []
@@ -87,18 +87,18 @@ export function NewButton({ context, student, onLinked }: { context: NewContext;
 
   return (
     <>
-      <Button variant="primary" className="self-start lg:w-full" aria-haspopup="menu" aria-expanded={Boolean(at)} onClick={(e) => setAt(under(e.currentTarget))}>
-        <Plus size={18} strokeWidth={2} aria-hidden />
-        New
+      <Button className="self-start" data-upload {...opensMenu((el) => setAt(under(el)))} aria-expanded={Boolean(at)}>
+        <Upload size={16} strokeWidth={1.75} aria-hidden />
+        Upload
       </Button>
       {/* "Link another Drive folder" on the linked folders card opens the same picker. */}
       {ready && student && <button type="button" hidden data-new-link-folder onClick={() => setLinkingFolder(true)} />}
-      {at && <Menu items={items} at={{ x: at.x, y: at.y }} label="New" onClose={() => setAt(undefined)} />}
+      {at && <Menu items={items} at={{ x: at.x, y: at.y }} label="Upload" onClose={() => setAt(undefined)} />}
       {linkingFolder && student && <DrivePicker student={student} onClose={() => setLinkingFolder(false)} onLinked={onLinked} />}
       {makingFolder && (
         <Modal title="New folder" onClose={() => setMakingFolder(false)}>
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-ink-soft">Folders belong to the firm, so this one appears for every student. It stays hidden on a student until it holds a file. Rename, reorder or archive folders in Settings.</p>
+            <p className="text-caption text-muted">Every student gets it. Hidden until it holds a file.</p>
             <FolderForm
               onDone={() => {
                 // The form closes the same way on Cancel: say so only when a folder was added.
@@ -134,25 +134,21 @@ function AddLink({ context, student, onClose }: { context: NewContext; student?:
         }}
       >
         {!student && <StudentPicker value={studentId} onChange={setStudentId} />}
-        <label>
-          <SectionLabel className="mb-1">Name</SectionLabel>
-          <input className={cx(inputBase, 'w-full')} data-autofocus required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Common App essay (Google Doc)" />
-        </label>
-        <label>
-          <SectionLabel className="mb-1">Link</SectionLabel>
-          <input className={cx(inputBase, 'w-full')} type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://…" />
-        </label>
-        <label>
-          <SectionLabel className="mb-1">Folder</SectionLabel>
-          <select className={cx(inputBase, 'w-full')} value={f.typeId || other?.id || ''} onChange={(e) => setF({ ...f, typeId: e.target.value })}>
+        <Field label="Name">
+          <input className={inputClass} data-autofocus required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Name" />
+        </Field>
+        <Field label="Link">
+          <input className={inputClass} type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://…" />
+        </Field>
+        <Field label="Folder" hint="Nothing is copied from a link.">
+          <select className={inputClass} value={f.typeId || other?.id || ''} onChange={(e) => setF({ ...f, typeId: e.target.value })}>
             {openFolders(data).map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
             ))}
           </select>
-        </label>
-        <p className="text-xs text-muted">A link is recorded as it is; nothing is copied from it. To store a file, use “Upload files”.</p>
+        </Field>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!f.name.trim() || !studentId}>

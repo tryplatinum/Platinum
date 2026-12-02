@@ -17,7 +17,7 @@
 // Every action is the file row's own (ops.ts): the store's fileDocument,
 // renameFile, deleteFile and openFile. Nothing here talks to storage.
 
-import { ArrowLeft, ChevronRight, Clock, CloudDownload, FolderOpen, Inbox, PanelRight, Search, Users, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, LayoutGrid, List, PanelRight, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { activeStudents, fullName } from '../../../lib/derive'
@@ -27,7 +27,7 @@ import { useData, useStore } from '../../../store/store'
 import type { ID, Student, StudentDocument } from '../../../types'
 import { DriveFolders, goneFromDrive, useLinkedFolders } from '../../google/DriveFolders'
 import { MotionList, useRoomFor } from '../../motion'
-import { Button, Card, Empty, Modal, Pill, SegmentedControl, cx, inputBase, useConfirm, useToast } from '../../ui'
+import { Button, Empty, Field, Modal, cx, inputClass, searchClass, useConfirm, useToast } from '../../ui'
 import { FilingRow } from '../FilingRow'
 import { addFiles } from '../Tray'
 import { FileDetails } from './DetailsPanel'
@@ -39,6 +39,8 @@ import { PreviewWindow } from './PreviewWindow'
 import { confirmPlace, downloadFile, moveToFolder, reasonOf, remove, rename } from './ops'
 
 type Place = 'all' | 'student' | 'folder' | 'folderAll' | 'tofile' | 'recent' | 'drive' | 'search'
+
+const ICON_BUTTON = 'control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:w-11'
 
 const VIEW_KEY = 'platinum.documents.view'
 const savedView = (): 'list' | 'grid' => {
@@ -288,13 +290,11 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
   // ── The rail ──
   const fresh = recentFiles(data, fixed?.id).filter((d) => !d.openedAt && d.fileStatus === 'filed').length
   const toFileCount = filesToFile(data, fixed?.id)
-  const places: { key: Place; label: string; to: string; icon: ReactNode; count?: number; hint?: string }[] = [
-    { key: 'tofile', label: 'To file', to: address({ place: 'tofile' }), icon: <Inbox size={18} strokeWidth={1.75} aria-hidden />, count: toFileCount.waiting.length + toFileCount.check.length, hint: 'to file' },
-    { key: 'recent', label: 'Recent', to: address({ place: 'recent' }), icon: <Clock size={18} strokeWidth={1.75} aria-hidden />, count: fresh, hint: 'new' },
-    fixed
-      ? { key: 'student', label: 'Folders', to: top, icon: <FolderOpen size={18} strokeWidth={1.75} aria-hidden /> }
-      : { key: 'all', label: 'All students', to: top, icon: <Users size={18} strokeWidth={1.75} aria-hidden /> },
-    { key: 'drive', label: 'From Google Drive', to: address({ place: 'drive' }), icon: <CloudDownload size={18} strokeWidth={1.75} aria-hidden />, count: driveFiles(data, fixed?.id).length },
+  const places: { key: Place; label: string; to: string; count?: number; hint?: string }[] = [
+    { key: 'tofile', label: 'To file', to: address({ place: 'tofile' }), count: toFileCount.waiting.length + toFileCount.check.length, hint: 'to file' },
+    { key: 'recent', label: 'Recent', to: address({ place: 'recent' }), count: fresh, hint: 'new' },
+    fixed ? { key: 'student', label: 'Folders', to: top } : { key: 'all', label: 'All students', to: top },
+    { key: 'drive', label: 'From Google Drive', to: address({ place: 'drive' }), count: driveFiles(data, fixed?.id).length },
   ]
   const current: Place = place === 'folder' || place === 'student' ? (fixed ? 'student' : 'all') : place === 'folderAll' ? 'all' : place
   const reconnect = google?.available && google.connected && google.reconnect
@@ -340,7 +340,7 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
     void each(acceptable, (doc) => fileDocument(doc.id, { typeId: doc.aiSuggestion!.typeId, title: doc.aiSuggestion!.title, studentId: doc.studentId }), (n) => `Filed ${n} ${n === 1 ? 'file' : 'files'} where the AI suggested.`)
   const toFileList = [...toFile.waiting, ...toFile.check]
   const waitingRows = (docs: StudentDocument[], lock: boolean) => (
-    <MotionList itemClassName="border-t border-line px-4 py-4 sm:px-5">
+    <MotionList className="border-t border-line" itemClassName="border-b border-line py-4">
       {docs.map((d) => (
         <FilingRow key={d.id} doc={d} lockStudent={lock && Boolean(d.studentId)} onOpen={() => open(d, toFileList)} />
       ))}
@@ -369,14 +369,14 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
       label={label}
       toolbar={
         withToolbar && selected.size > 0 && list.some((d) => selected.has(d.id)) ? (
-          <div role="toolbar" aria-label="Selected files" className="flex min-h-11 flex-wrap items-center gap-2 border-b border-line bg-accent-soft px-3 py-1 sm:px-4">
-            <Button variant="quiet" className="min-w-11 justify-center px-2" aria-label="Clear the selection" onClick={() => setSelected(new Set())}>
-              <X size={20} strokeWidth={1.75} aria-hidden />
-            </Button>
-            <span className="nums text-sm font-semibold text-heading" role="status">
+          <div role="toolbar" aria-label="Selected files" className="flex min-h-10 flex-wrap items-center gap-2 border-b border-line">
+            <button type="button" className={ICON_BUTTON} aria-label="Clear the selection" onClick={() => setSelected(new Set())}>
+              <X size={16} strokeWidth={1.75} aria-hidden />
+            </button>
+            <span className="nums text-label text-heading" role="status">
               {selected.size} selected
             </span>
-            <span className="flex flex-1 flex-wrap justify-end gap-2">
+            <span className="flex flex-1 flex-wrap items-center justify-end gap-2">
               {chosen.length === 1 && <Button onClick={() => open(chosen[0], list)}>Open</Button>}
               <Button disabled={busy || chosen.every(isWaiting)} onClick={() => setMoving(chosen.filter((d) => !isWaiting(d)))}>
                 Move to
@@ -401,55 +401,38 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
   const previewList = preview ? preview.ids.flatMap((id) => byId(id) ?? []) : []
 
   return (
-    <div ref={frame} {...paneDrop} className={cx('flex flex-col gap-4 rounded-xl', dropping && 'outline-2 outline-dashed outline-offset-4 outline-accent')}>
+    <div ref={frame} {...paneDrop} className={cx('flex flex-col gap-6 rounded-control', dropping && 'outline-2 outline-dashed outline-offset-8 outline-accent')}>
       {/* ── Top bar ── */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 basis-64">
           <span className="sr-only">Search files</span>
-          <Search size={18} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            type="search"
-            className={cx(inputBase, 'w-full pl-10')}
-            placeholder={fixed ? `Search ${fixed.firstName}’s files` : 'Search files, students and folders'}
-            value={typed}
-            onChange={(e) => search(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && typed && (e.preventDefault(), search(''))}
-          />
+          <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+          <input type="search" className={searchClass} placeholder="Search" aria-label={fixed ? `Search ${fixed.firstName}’s files` : 'Search files, students and folders'} value={typed} onChange={(e) => search(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && typed && (e.preventDefault(), search(''))} />
         </label>
-        <SegmentedControl
-          label="View"
-          value={view}
-          onChange={chooseView}
-          options={[
-            { value: 'list', label: 'List' },
-            { value: 'grid', label: 'Grid' },
-          ]}
-        />
-        <Button aria-pressed={details} onClick={() => setDetails(!details)} className={cx(details && 'bg-accent-soft-2')}>
-          <PanelRight size={18} strokeWidth={1.75} aria-hidden />
-          Details
-        </Button>
+        <div role="radiogroup" aria-label="View" className="flex">
+          <button type="button" role="radio" aria-checked={view === 'list'} aria-label="List" title="List" className={cx(ICON_BUTTON, view === 'list' && 'bg-surface-2 text-heading')} onClick={() => chooseView('list')}>
+            <List size={16} strokeWidth={1.75} aria-hidden />
+          </button>
+          <button type="button" role="radio" aria-checked={view === 'grid'} aria-label="Grid" title="Grid" className={cx(ICON_BUTTON, view === 'grid' && 'bg-surface-2 text-heading')} onClick={() => chooseView('grid')}>
+            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden />
+          </button>
+        </div>
+        <button type="button" aria-pressed={details} aria-label="Details" title="Details" onClick={() => setDetails(!details)} className={cx(ICON_BUTTON, details && 'bg-surface-2 text-heading')}>
+          <PanelRight size={16} strokeWidth={1.75} aria-hidden />
+        </button>
       </div>
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        {/* ── Rail: a column at laptop width, a row of chips on a phone ── */}
-        <nav aria-label="Places" className="flex shrink-0 flex-col gap-3 lg:w-56">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
+        {/* ── Places: a column at laptop width, a row on a phone ── */}
+        <nav aria-label="Places" className="flex shrink-0 flex-col gap-4 lg:w-[220px]">
           <NewButton context={here} student={student} onLinked={linked.linked} />
-          <ul className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
+          <ul className="flex gap-x-4 overflow-x-auto lg:flex-col lg:overflow-visible">
             {places.map((p) => (
               <li key={p.key} className="shrink-0">
-                <Link
-                  to={p.to}
-                  aria-current={current === p.key ? 'page' : undefined}
-                  className={cx(
-                    'flex min-h-11 items-center gap-2.5 whitespace-nowrap rounded-control border px-3 text-sm font-semibold lg:border-0',
-                    current === p.key ? 'border-accent bg-accent-soft-2 text-accent-hover lg:bg-accent-soft lg:text-heading' : 'border-line-strong bg-surface text-ink-soft hover:bg-surface-2 lg:bg-transparent',
-                  )}
-                >
-                  {p.icon}
+                <Link to={p.to} aria-current={current === p.key ? 'page' : undefined} data-selected={current === p.key} className={cx('row text-label flex h-10 items-center gap-2 whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', current === p.key ? 'text-heading' : 'text-muted hover:text-heading')}>
                   <span className="flex-1">{p.label}</span>
                   {p.count ? (
-                    <span className="nums rounded-full bg-chip px-2 text-xs font-semibold text-ink-soft" aria-label={`${p.count} ${p.hint ?? 'files'}`}>
+                    <span className="nums text-caption text-muted" aria-label={`${p.count} ${p.hint ?? 'files'}`}>
                       {p.count}
                     </span>
                   ) : null}
@@ -458,37 +441,37 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
             ))}
           </ul>
           {reconnect && (
-            <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+            <p role="status" className="text-caption text-warn">
               Reconnect Google in{' '}
-              <Link to="/app/settings#google" className="tap-link font-semibold underline">
+              <Link to="/app/settings?section=google" className="underline">
                 Settings
               </Link>{' '}
-              to add from Drive{fixed ? ' and to sync linked folders' : ''}. Files already imported are not affected.
+              to add from Drive.
             </p>
           )}
-          <p className="hidden text-[13px] text-muted lg:block">Drop files anywhere here to upload them. Folders are the firm’s: add one from “New”, change them in Settings.</p>
+          <p className="text-caption hidden text-muted lg:block">Drop files to upload.</p>
         </nav>
 
         {/* ── Main pane ── */}
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <nav aria-label="Where you are" className="flex min-h-11 flex-wrap items-center gap-1 text-sm">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          <nav aria-label="Where you are" className="text-label flex min-h-10 flex-wrap items-center gap-1">
             {place === 'search' && (
-              <Button variant="quiet" className="-ml-3" onClick={() => search('')}>
-                <ArrowLeft size={18} strokeWidth={1.75} aria-hidden />
+              <Button variant="text" onClick={() => search('')}>
+                <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
                 Clear the search
               </Button>
             )}
             {crumbs.map((c, i) => (
               <span key={i} className="flex items-center gap-1">
-                {i > 0 && <ChevronRight size={16} strokeWidth={1.75} className="text-muted" aria-hidden />}
+                {i > 0 && <ChevronRight size={16} strokeWidth={1.75} className="text-faint" aria-hidden />}
                 {c.to ? (
-                  <Link to={c.to} {...(c.drop ? crumbDrop(i, c.drop) : {})} className={cx('flex min-h-11 items-center rounded-control px-2 font-semibold text-accent hover:bg-accent-soft', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
+                  <Link to={c.to} {...(c.drop ? crumbDrop(i, c.drop) : {})} className={cx('flex min-h-8 items-center rounded-control px-1 text-accent hover:underline', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
                     {c.label}
                   </Link>
                 ) : (
-                  <span {...(c.drop ? crumbDrop(i, c.drop) : {})} aria-current="page" className={cx('flex min-h-11 items-center rounded-control px-2 font-semibold text-heading', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
+                  <span {...(c.drop ? crumbDrop(i, c.drop) : {})} aria-current="page" className={cx('flex min-h-8 items-center rounded-control px-1 text-heading', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
                     {c.label}
-                    {place === 'search' && <span className="nums font-normal text-muted">&nbsp;· {shown.length}</span>}
+                    {place === 'search' && <span className="nums text-caption ml-2 text-muted">{shown.length}</span>}
                   </span>
                 )}
               </span>
@@ -496,37 +479,36 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
           </nav>
 
           {problem && (
-            <p role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-[13px] text-bad">
+            <p role="alert" className="text-body flex items-start justify-between gap-3 text-bad">
               <span className="min-w-0 flex-1">{problem}</span>
-              <button type="button" className="tap-link shrink-0 font-semibold underline" onClick={() => setProblem(undefined)}>
+              <Button variant="text" onClick={() => setProblem(undefined)}>
                 Dismiss
-              </button>
+              </Button>
             </p>
           )}
 
           {/* Inside a student: their linked Drive folders, what is waiting for them, and what they just added. */}
           {student && (place === 'student' || (fixed && place === 'folder')) && <DriveFolders student={student} linked={linked} onLink={() => document.querySelector<HTMLElement>('[data-new-link-folder]')?.click()} />}
           {mine && place === 'student' && mine.waiting.length + mine.check.length > 0 && (
-            <Card>
-              <SectionHead title="To file" count={mine.waiting.length + mine.check.length} sub={`Uploads waiting to be filed for ${student!.firstName}, and files filed without a person choosing the folder.`} />
+            <section>
+              <SectionHead title="To file" count={mine.waiting.length + mine.check.length} />
               {waitingRows(mine.waiting, true)}
-              {mine.check.length > 0 && <div className="border-t border-line">{entries(mine.check, [], false, 'Files to check', false)}</div>}
-            </Card>
+              {mine.check.length > 0 && entries(mine.check, [], false, 'Files to check', false)}
+            </section>
           )}
           {justAdded.length > 0 && (
-            <Card>
+            <section>
               <SectionHead title={`Just added by ${student!.firstName}`} count={justAdded.length} />
-              <div className="border-t border-line">{entries(justAdded, [], false, 'Files being sorted', false)}</div>
-            </Card>
+              {entries(justAdded, [], false, 'Files being sorted', false)}
+            </section>
           )}
 
           {place === 'tofile' ? (
             <>
-              <Card>
+              <section>
                 <SectionHead
                   title="Waiting for you"
                   count={toFile.waiting.length}
-                  sub="Files you or a colleague uploaded that nobody has filed yet. They are on no student’s page until someone does."
                   action={
                     acceptable.length > 1 && (
                       <Button busy={busy} onClick={yesToAll}>
@@ -535,20 +517,20 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
                     )
                   }
                 />
-                {toFile.waiting.length === 0 && <p className="border-t border-line px-5 py-4 text-sm text-muted">Nothing is waiting. Uploads you have not filed yet appear here.</p>}
+                {toFile.waiting.length === 0 && <p className="text-caption text-muted">Nothing is waiting.</p>}
                 {waitingRows(toFile.waiting, Boolean(fixed))}
-              </Card>
-              <Card>
-                <SectionHead title="Check these" count={toFile.check.length} sub="Filed without a person choosing the folder: the AI was not sure, could not be reached, or sorting is switched off. Move each one, or say it is in the right place." />
-                {toFile.check.length === 0 ? <p className="border-t border-line px-5 py-4 text-sm text-muted">Nothing to check.</p> : <div className="border-t border-line">{entries(toFile.check, [], !fixed, 'Files to check')}</div>}
-              </Card>
+              </section>
+              <section>
+                <SectionHead title="Check these" count={toFile.check.length} hint="Filed without a person choosing the folder. Move each one, or say it is in the right place." />
+                {toFile.check.length === 0 ? <p className="text-caption text-muted">Nothing to check.</p> : entries(toFile.check, [], !fixed, 'Files to check')}
+              </section>
             </>
           ) : (
-            <Card className="overflow-hidden">
-              {place === 'recent' && <SectionHead title="Recent" count={shown.length} sub="Filed files, newest first. “New” marks one nobody has opened; opening it takes the mark off." />}
-              {place === 'drive' && <SectionHead title="From Google Drive" count={shown.length} sub="Copies of files chosen in Drive, or brought in from a linked folder. Nothing in Drive is changed." />}
+            <section>
+              {place === 'recent' && <SectionHead title="Recent" count={shown.length} hint="Filed files, newest first. “New” marks one nobody has opened." />}
+              {place === 'drive' && <SectionHead title="From Google Drive" count={shown.length} hint="Copies of files chosen in Drive. Nothing in Drive is changed." />}
               {place === 'folder' && folder && (folder.archivedAt || folder.sensitivity !== 'standard') && (
-                <p className="border-b border-line px-4 py-3 text-[13px] text-muted sm:px-5">{[folder.archivedAt && 'Archived folder: it takes no new files.', folder.sensitivity !== 'standard' && 'Only the firm’s owner can open files in this folder.'].filter(Boolean).join(' ')}</p>
+                <p className="text-caption mb-3 text-muted">{[folder.archivedAt && 'Archived: it takes no new files.', folder.sensitivity !== 'standard' && 'Only an owner can open these files.'].filter(Boolean).join(' ')}</p>
               )}
               {nothing ? (
                 <PlaceEmpty place={place} student={student} folderName={folder?.name} lockedOut={Boolean(folder && folder.sensitivity !== 'standard' && !owner)} query={query} hasFolders={data.documentTypes.length > 0} />
@@ -556,21 +538,21 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
                 entries(shown, folders, flat, place === 'all' ? 'Students' : place === 'student' ? `${student?.firstName ?? 'The student'}’s folders and files` : 'Files')
               )}
               {place === 'student' && inStudent && inStudent.folders.some((g) => g.docs.length === 0) && (
-                <div className="border-t border-line px-3 py-1 sm:px-4">
-                  <Button variant="quiet" aria-pressed={showEmpty} onClick={() => setShowEmpty(!showEmpty)}>
+                <div className="mt-2">
+                  <Button variant="text" aria-pressed={showEmpty} onClick={() => setShowEmpty(!showEmpty)}>
                     {showEmpty ? 'Hide empty folders' : `Show empty folders · ${inStudent.folders.filter((g) => g.docs.length === 0).length}`}
                   </Button>
                 </div>
               )}
-            </Card>
+            </section>
           )}
         </div>
 
-        {/* ── Details: a panel beside the list when there is room, a sheet when there is not ── */}
+        {/* ── Details: beside the list when there is room, a sheet when there is not ── */}
         {details && roomy && (
-          <Card className="w-72 shrink-0 p-4" >
-            <aside aria-label="Details">{one ? <FileDetails doc={one} goneFromDrive={isGone(one)} /> : <p className="text-sm text-muted">{chosen.length > 1 ? `${chosen.length} files selected.` : 'Select a file to see its details.'}</p>}</aside>
-          </Card>
+          <aside aria-label="Details" className="w-64 shrink-0 border-l border-line pl-6">
+            {one ? <FileDetails doc={one} goneFromDrive={isGone(one)} /> : <p className="text-caption text-muted">{chosen.length > 1 ? `${chosen.length} files selected.` : 'Select a file.'}</p>}
+          </aside>
         )}
       </div>
       {details && !roomy && one && (
@@ -602,10 +584,9 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
               void each([doc], (d) => rename(d, title), () => 'Renamed.')
             }}
           >
-            <label>
-              <span className="mb-1 block text-xs font-semibold text-muted">Title</span>
-              <input className={cx(inputBase, 'w-full')} data-autofocus maxLength={200} value={renaming.title} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} />
-            </label>
+            <Field label="Title">
+              <input className={inputClass} data-autofocus maxLength={200} value={renaming.title} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} />
+            </Field>
             <div className="flex justify-end gap-2">
               <Button onClick={() => setRenaming(undefined)}>Cancel</Button>
               <Button type="submit" variant="primary" disabled={!renaming.title.trim()}>
@@ -622,16 +603,14 @@ export function FileBrowser({ student: fixed }: { /** A student's Documents tab:
   )
 }
 
-function SectionHead({ title, count, sub, action }: { title: string; count?: number; sub?: string; action?: ReactNode }) {
+/** A heading inside the pane. What explains the list is its tooltip, not a paragraph. */
+function SectionHead({ title, count, hint, action }: { title: string; count?: number; hint?: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-      <div className="min-w-0 flex-1 basis-64">
-        <h2 className="text-base font-semibold text-heading">
-          {title}
-          {count !== undefined && <span className="nums font-normal text-muted"> · {count}</span>}
-        </h2>
-        {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
-      </div>
+    <div className="mb-3 flex min-h-10 flex-wrap items-center justify-between gap-3">
+      <h2 className="text-section" title={hint}>
+        {title}
+        {count !== undefined && <span className="nums text-caption ml-2 text-muted">{count}</span>}
+      </h2>
       {action}
     </div>
   )
@@ -640,23 +619,17 @@ function SectionHead({ title, count, sub, action }: { title: string; count?: num
 function PlaceEmpty({ place, student, folderName, lockedOut, query, hasFolders }: { place: Place; student?: Student; folderName?: string; lockedOut: boolean; query: string; hasFolders: boolean }) {
   const title =
     place === 'search'
-      ? `Nothing matches “${query.trim()}”. The search looks at titles, original filenames, student names and folder names.`
-      : place === 'recent'
-        ? 'Nothing here yet. Files your students add from their links, and files you upload and file, show here.'
+      ? `Nothing matches “${query.trim()}”.`
+      : place === 'recent' || place === 'all'
+        ? 'No files yet.'
         : place === 'drive'
-          ? 'Nothing has been added from Google Drive.'
-          : place === 'all'
-            ? 'No students yet. A student’s folders appear here once the student is added.'
-            : place === 'folder' || place === 'folderAll'
-              ? lockedOut
-                ? `Only the firm’s owner can open files in “${folderName}”. Anything filed here is not listed for you.`
-                : `Nothing is filed under “${folderName}” yet.`
-              : student
-                ? `No documents for ${student.firstName} yet. Upload a transcript or a score report, or add a link. Files ${student.firstName} adds from their own link are sorted into folders here.`
-                : 'Nothing here.'
-  return (
-    <Empty title={title}>
-      {place === 'student' && !hasFolders && <Pill tone="warn">The firm has no folders yet. An owner adds them in Settings.</Pill>}
-    </Empty>
-  )
+          ? 'Nothing from Google Drive yet.'
+          : place === 'folder' || place === 'folderAll'
+            ? lockedOut
+              ? `Only an owner can open files in “${folderName}”.`
+              : `Nothing in “${folderName}” yet.`
+            : student
+              ? `No files for ${student.firstName} yet.`
+              : 'No files yet.'
+  return <Empty title={title}>{place === 'student' && !hasFolders && <p className="text-caption text-warn">The firm has no folders yet. An owner adds them in Settings.</p>}</Empty>
 }

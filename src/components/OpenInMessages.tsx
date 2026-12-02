@@ -42,7 +42,7 @@ export function OpenInMessages({
       type="button"
       disabled={off}
       aria-busy={busy}
-      className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-4 text-sm font-semibold hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
+      className="text-label control inline-flex shrink-0 items-center whitespace-nowrap rounded-control bg-surface-2 px-4 text-heading hover:bg-line disabled:cursor-not-allowed disabled:opacity-45"
       onClick={() => {
         const open = (value: string) => {
           follow(smsHref(phone, value))

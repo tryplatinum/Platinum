@@ -14,18 +14,19 @@
 //   ?student=<id>   only that student and their parents
 //   ?kind=<kind>    only messages of one kind
 //   ?message=<id>   opens the conversation at that message (`reply-<id>` for a reply)
-//   ?tab=weekly | queue | approve | attention   one of the filter chips (the old tab names still work)
+//   ?tab=queue      the Queue tab: this week's texts and the scheduled reminders
+//   ?tab=weekly | scheduled | approve | attention   one of the text filters over the conversations
 //   ?c=<id>         the open conversation
 
-import { ChevronRight, MessagesSquare } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { UNDO_SECONDS } from '../../../shared/outbox'
 import { ConversationList } from '../../components/messages/ConversationList'
 import { Thread } from '../../components/messages/Thread'
 import { WriteMessage } from '../../components/messages/WriteMessage'
-import { Reveal, useReveal, useRoomFor } from '../../components/motion'
-import { Button, Card, Empty, PageHeader, usePageTitle } from '../../components/ui'
+import { Queue } from '../../components/messages/Queue'
+import { useRoomFor } from '../../components/motion'
+import { Button, Empty, PageHeader, Tabs, usePageTitle, type TabItem } from '../../components/ui'
 import { conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, onlyKind, passesFilter, type ConversationFilter } from '../../lib/conversations'
 import { findStudent, fullName } from '../../lib/derive'
 import { REMINDER_MODE_LABEL, reminderQueue } from '../../lib/reminders'
@@ -35,16 +36,20 @@ import { useData, useStore } from '../../store/store'
 /** The list beside the thread needs this much room. Narrower, one takes the other's place. */
 const TWO_PANES = 820
 
-/** `weekly` and `queue` are the old tabs' names, in links made before the tabs became chips. */
-const FILTER_OF_TAB: Record<string, ConversationFilter> = { weekly: 'weekly', queue: 'scheduled', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
-const TAB_OF_FILTER: Record<ConversationFilter, string | undefined> = { all: undefined, weekly: 'weekly', scheduled: 'queue', approve: 'approve', attention: 'attention' }
+/** The filters over the conversations share `?tab=` with the Queue tab: any value that is not `queue` is Conversations. */
+const FILTER_OF_TAB: Record<string, ConversationFilter> = { weekly: 'weekly', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
+const TAB_OF_FILTER: Record<ConversationFilter, string | undefined> = { all: undefined, weekly: 'weekly', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
+
+const TABS: TabItem<'conversations' | 'queue'>[] = [
+  { key: 'conversations', label: 'Conversations' },
+  { key: 'queue', label: 'Queue' },
+]
 
 export default function Messages() {
   const data = useData()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
-  const how = useReveal()
   usePageTitle('Messages')
   const frame = useRef<HTMLDivElement>(null)
   const two = useRoomFor(frame, TWO_PANES)
@@ -56,6 +61,7 @@ export default function Messages() {
   const studentId = params.get('student') ?? ''
   const kind = params.get('kind') ?? ''
   const messageId = params.get('message') ?? ''
+  const onQueue = params.get('tab') === 'queue'
   const filter = FILTER_OF_TAB[params.get('tab') ?? ''] ?? 'all'
   const student = studentId ? findStudent(data, studentId) : undefined
 
@@ -129,60 +135,61 @@ export default function Messages() {
       }}
       openId={open?.id}
       onOpen={openConversation}
-      queue={queue}
-      onReviewWeekly={() => {
-        const first = scoped.find((c) => c.waiting.some((w) => w.type === 'weekly'))
-        change({ tab: 'weekly', c: first?.id, message: undefined }, !two && Boolean(first))
-      }}
     />
   )
+  const write = () => setWriting(true)
 
   return (
     <>
       <PageHeader
         title="Messages"
-        pill={
-          <button type="button" {...how.button} className="flex min-h-11 items-center gap-1 rounded-control text-[13px] font-semibold text-accent">
-            <ChevronRight size={16} strokeWidth={1.75} className="motion-chevron shrink-0" aria-hidden />
-            How sending works
-          </button>
-        }
+        beside={<Tabs tabs={TABS} label="Messages view" />}
         actions={
-          <Button variant="primary" disabled={!canWrite} title={canWrite ? undefined : 'Add a student first.'} onClick={() => setWriting(true)}>
+          <Button variant="primary" disabled={!canWrite} title={canWrite ? undefined : 'Add a student first.'} onClick={write}>
             Write a message
           </Button>
         }
+        help={
+          <>
+            <p>
+              Approved messages wait {UNDO_SECONDS} seconds. Undo is on the toast and on the message in its conversation. After that they are sent through the allowlist. You can still copy a message into email, text, WeChat or LINE yourself.
+            </p>
+            <p>
+              A reminder rule set to “{REMINDER_MODE_LABEL.automatic}” does not send by itself: its reminders wait, marked “Scheduled”, until you press “Send now”. Nothing goes out on a timer.
+            </p>
+            <p>A weekly text is one short text per student: next meeting, late tasks, what is due, and their task link. You send each one from your own phone. Where “Also tell parent” is ticked, a separate short message to the parent is drafted for you to approve on its own.</p>
+            <p>Replies arrive in your own email and phone. A reply to an email Platinum sent shows in the conversation when “Show replies” is on in Settings.</p>
+          </>
+        }
       />
-      <Reveal open={how.open} id={how.id} className="-mt-3">
-        <p className="rounded-card border border-accent-line bg-accent-soft px-4 py-3 text-sm text-ink-soft">
-          <strong className="text-ink">Approved messages wait {UNDO_SECONDS} seconds.</strong> Undo is on the toast and on the message in its conversation. After that they are sent through the allowlist. You can still copy a message into email, text, WeChat or LINE
-          yourself. A reminder rule set to “{REMINDER_MODE_LABEL.automatic}” does not send by itself: its reminders wait, marked “Scheduled”, until you press “Run the daily send now”.
-        </p>
-      </Reveal>
 
-      <div ref={frame}>
-        {two ? (
-          <div className="grid grid-cols-[minmax(300px,340px)_minmax(0,1fr)] items-start gap-4">
-            <Card className="sticky top-4 flex max-h-[calc(100dvh-2rem)] min-h-[24rem] flex-col overflow-hidden">{list}</Card>
-            <Card className="sticky top-4 flex h-[calc(100dvh-2rem)] min-h-[24rem] flex-col overflow-hidden">
-              {open ? (
-                <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls />
-              ) : (
-                <div className="flex flex-1 items-center justify-center">
-                  <Empty icon={MessagesSquare} title="Choose a conversation to see what was sent and what is waiting to go out." />
-                </div>
-              )}
-            </Card>
-          </div>
-        ) : open ? (
-          <Card className="flex flex-col">
-            <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} onBack={back} scrolls={false} />
-          </Card>
-        ) : (
-          <Card className="flex flex-col">{list}</Card>
-        )}
-      </div>
-      {writing && <WriteMessage studentId={student?.id} onClose={() => setWriting(false)} onMade={(c) => change({ c, message: undefined, tab: undefined, kind: undefined })} />}
+      {onQueue ? (
+        <Queue
+          queue={queue}
+          onApprove={() => change({ tab: 'approve' })}
+          onReviewWeekly={() => {
+            const first = scoped.find((c) => c.waiting.some((w) => w.type === 'weekly'))
+            change({ tab: 'weekly', c: first?.id, message: undefined }, !two && Boolean(first))
+          }}
+        />
+      ) : (
+        <div ref={frame}>
+          {two ? (
+            <div className="grid grid-cols-[360px_1px_minmax(0,1fr)] items-start gap-x-8">
+              <div className="sticky top-6 flex max-h-[calc(100dvh-48px)] min-h-[24rem] flex-col">{list}</div>
+              <div aria-hidden className="sticky top-6 h-[calc(100dvh-48px)] bg-line" />
+              <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col">
+                {open ? <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls onWrite={canWrite ? write : undefined} /> : <Empty title={all.length === 0 ? 'No messages yet.' : 'Pick a conversation.'} />}
+              </div>
+            </div>
+          ) : open ? (
+            <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} onBack={back} scrolls={false} onWrite={canWrite ? write : undefined} />
+          ) : (
+            list
+          )}
+        </div>
+      )}
+      {writing && <WriteMessage studentId={student?.id ?? open?.student?.id} onClose={() => setWriting(false)} onMade={(c) => change({ c, message: undefined, tab: undefined, kind: undefined })} />}
     </>
   )
 }

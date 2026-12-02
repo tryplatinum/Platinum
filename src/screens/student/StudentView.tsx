@@ -1,22 +1,24 @@
-// The student's own view, built for a phone. A student sees their next meeting
-// and deadline, their tasks, the latest recap their counselor approved, and any
-// approved essay feedback. Students never see drafts.
+// The student's own view, built for a phone: one column on a Page. A student
+// sees their next meeting and deadline as two dots on a line, what they have to
+// do, the latest recap their counselor approved, and any approved essay
+// feedback. Students never see drafts.
 
 import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
-import { Logo } from '../../components/Logo'
+import { Line, type LineEntry } from '../../components/Line'
 import { MotionList } from '../../components/motion'
-import { TaskItem } from '../../components/TaskRows'
-import { Button, Card, Empty, Field, SectionLabel, inputClass, usePageTitle, useToast } from '../../components/ui'
+import { Button, CheckCircle, Disclosure, Empty, Field, Late, Paper, Section, cx, inputBase, inputClass, usePageTitle, useToast } from '../../components/ui'
 import { formatDate, formatDateLong, formatTime } from '../../lib/dates'
-import { dueText, essaysFor, isOpen, meetingsFor, nextApplicationDeadline, nextMeeting, ownerLabel, sortByUrgency, tasksFor } from '../../lib/derive'
+import { daysLate, dueText, essaysFor, isOpen, meetingsFor, nextApplicationDeadline, nextMeeting, ownerLabel, sortByUrgency, tasksFor } from '../../lib/derive'
 import { useData, useStore } from '../../store/store'
-import type { Student } from '../../types'
+import type { Student, Task } from '../../types'
 import { AddFile } from './AddFile'
 
 /** The student this view belongs to, provided by StudentLayout. */
 const useStudent = () => useOutletContext<Student>()
+
+const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
 
 export function StudentHome() {
   const data = useData()
@@ -25,7 +27,6 @@ export function StudentHome() {
   const onLink = useStore((s) => s.mode === 'student_link')
   // Signed in with a student account: the bar above already names the firm.
   const signedIn = useStore((s) => s.account.status === 'student')
-  const [showDone, setShowDone] = useState(false)
   usePageTitle(onLink ? 'Your page' : `${student.firstName}’s page`)
   const all = tasksFor(data, student.id)
   const mine = sortByUrgency(all.filter((t) => t.owner === 'student'))
@@ -38,150 +39,247 @@ export function StudentHome() {
   const recap = meetingsFor(data, student.id).find((m) => m.status === 'completed' && m.recap?.review === 'approved')
   const feedback = essaysFor(data, student.id).filter((d) => d.feedback?.review === 'approved')
 
+  const coming: LineEntry[] = [
+    {
+      key: 'meeting',
+      kind: meeting ? 'next' : 'later',
+      title: meeting ? formatDateLong(meeting.date) : 'No meeting scheduled',
+      caption: meeting ? `Next meeting · ${formatTime(meeting.time)}${meeting.location ? `, ${meeting.location}` : ''}` : 'Next meeting',
+    },
+    {
+      key: 'deadline',
+      kind: 'later',
+      title: deadline ? deadline.label : 'No deadline yet',
+      caption: deadline ? `Next deadline · ${formatDate(deadline.date)}, ${dueText(deadline.date)}` : 'Next deadline',
+    },
+  ]
+
   return (
     <>
       <header>
-        {!signedIn && (
-          <p className="flex items-center gap-2 text-[13px] font-medium text-muted">
-            <Logo variant="symbol" width={40} />
-            {data.firm.name}
-          </p>
-        )}
-        <h1 tabIndex={-1} className={`${signedIn ? '' : 'mt-2 '}text-2xl font-semibold focus:outline-none`}>Hi {student.firstName}</h1>
+        {!signedIn && <p className="text-caption mb-1 text-muted">{data.firm.name}</p>}
+        <h1 tabIndex={-1} className="text-title focus:outline-none">
+          Hi {student.firstName}
+        </h1>
       </header>
 
-      <Card className="grid grid-cols-2 divide-x divide-line">
-        <div className="p-4">
-          <SectionLabel>Next meeting</SectionLabel>
-          {meeting ? (
-            <>
-              <div className="mt-0.5 text-[15px] font-semibold">{formatDateLong(meeting.date)}</div>
-              <div className="text-[13px] text-muted">
-                {formatTime(meeting.time)}
-                {meeting.location && `, ${meeting.location}`}
-              </div>
-            </>
-          ) : (
-            <div className="mt-0.5 text-sm text-muted">Not scheduled yet</div>
-          )}
-        </div>
-        <div className="p-4">
-          <SectionLabel>Next deadline</SectionLabel>
-          {deadline ? (
-            <>
-              <div className="mt-0.5 text-[15px] font-semibold">{deadline.label}</div>
-              <div className="text-[13px] text-muted">
-                {formatDate(deadline.date)}, {dueText(deadline.date)}
-              </div>
-            </>
-          ) : (
-            <div className="mt-0.5 text-sm text-muted">None yet</div>
-          )}
-        </div>
-      </Card>
+      <Line entries={coming} label="Coming up" />
 
-      <Card className="flex flex-col gap-3 p-4">
-        <h2 className="text-[15px] font-semibold">What you owe{open.length > 0 && ` · ${open.length}`}</h2>
+      <Section title="To do" count={open.length > 0 ? open.length : undefined}>
         {mine.length === 0 ? (
-          <Empty title="Nothing yet. Tasks appear here after you meet with your counselor." />
+          <Empty title="Nothing to do yet." />
         ) : open.length === 0 ? (
-          <p className="text-sm text-muted">You are all caught up.</p>
+          <Empty title="All caught up." />
         ) : (
-          <MotionList itemClassName="pb-2 last:pb-0">
+          <MotionList itemClassName="border-b border-line">
             {open.map((t) => (
-              <TaskItem key={t.id} task={t} student={student} viewer="student" />
+              <StudentTask key={t.id} task={t} />
             ))}
           </MotionList>
         )}
         {done.length > 0 && (
-          <>
-            <MotionList itemClassName="pb-2 last:pb-0">
-              {(showDone ? done : done.slice(0, 2)).map((t) => (
-                <TaskItem key={t.id} task={t} student={student} viewer="student" />
+          <Disclosure label="Done" count={done.length} className="mt-2">
+            <MotionList itemClassName="border-b border-line last:border-b-0">
+              {done.map((t) => (
+                <StudentTask key={t.id} task={t} />
               ))}
             </MotionList>
-            {done.length > 2 && (
-              <Button variant="quiet" className="self-start" onClick={() => setShowDone(!showDone)}>
-                {showDone ? 'Show fewer' : `Show ${done.length - 2} more done`}
-              </Button>
-            )}
-          </>
+          </Disclosure>
         )}
-      </Card>
+      </Section>
 
       <AddFile counselorName={data.firm.counselorFirstName} />
 
       {recap?.recap && (
-        <Card tone="accent" className="flex flex-col gap-2 p-4">
-          <h2 className="text-[15px] font-semibold">Recap from {formatDateLong(recap.date)}</h2>
-          <p className="text-sm leading-relaxed">{recap.recap.summary}</p>
-          {recap.recap.nextSteps.length > 0 && (
-            <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed">
-              {recap.recap.nextSteps.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
-          )}
-          <p className="text-[13px] text-ink-soft">From {data.firm.counselorName}</p>
-        </Card>
+        <Section title="Recap">
+          <Paper to={`${formatDateLong(recap.date)} · From ${data.firm.counselorName}`}>
+            <p>{recap.recap.summary}</p>
+            {recap.recap.nextSteps.length > 0 && (
+              <ol className="mt-3 list-decimal space-y-1 pl-6">
+                {recap.recap.nextSteps.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+            )}
+          </Paper>
+        </Section>
       )}
 
       {feedback.map((d) => (
-        <Card key={d.id} className="flex flex-col gap-3 p-4">
-          <div>
-            <SectionLabel>Feedback on your essay</SectionLabel>
-            <h2 className="text-[15px] font-semibold">{d.name}</h2>
-          </div>
-          <p className="text-sm leading-relaxed">{d.feedback!.overall}</p>
-          {d.feedback!.strengths.length > 0 && (
-            <div>
-              <SectionLabel>What works</SectionLabel>
-              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
-                {d.feedback!.strengths.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <div>
-            <SectionLabel>Questions to think about</SectionLabel>
-            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+        <Section key={d.id} title={`Feedback on ${d.name}`}>
+          <Paper>
+            <p>{d.feedback!.overall}</p>
+            {d.feedback!.strengths.length > 0 && (
+              <>
+                <p className="text-label mt-4 text-heading">What works</p>
+                <ul className="mt-1 list-disc space-y-1 pl-6">
+                  {d.feedback!.strengths.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="text-label mt-4 text-heading">Questions to think about</p>
+            <ul className="mt-1 list-disc space-y-2 pl-6">
               {d.feedback!.points.map((p, i) => (
                 <li key={i}>
                   {p.question}
-                  <span className="block text-[13px] text-muted">
+                  <span className="text-caption block text-muted">
                     {p.location ? `${p.location}: ` : ''}
                     {p.observation}
                   </span>
                 </li>
               ))}
             </ul>
-          </div>
-          <p className="text-xs text-muted">Feedback is questions and observations only. The writing is always yours.</p>
-        </Card>
+          </Paper>
+          <p className="text-caption mt-2 text-muted">The writing is always yours.</p>
+        </Section>
       ))}
 
       {others.length > 0 && (
-        <Card className="p-4">
-          <h2 className="text-[15px] font-semibold">Waiting on others</h2>
-          <ul className="mt-1">
+        <Section title="Waiting on others">
+          <ul>
             {others.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-3 border-t border-line py-2 text-sm first:border-t-0">
+              <li key={t.id} className="flex min-h-14 items-center justify-between gap-3 border-b border-line py-2">
                 <span className="min-w-0">
-                  {t.title}
-                  <span className="block text-[13px] text-muted">{ownerLabel(t, student) === 'You' ? data.firm.counselorFirstName : ownerLabel(t, student)}</span>
+                  <span className="text-row block">{t.title}</span>
+                  <span className="text-caption block text-muted">{ownerLabel(t, student) === 'You' ? data.firm.counselorFirstName : ownerLabel(t, student)}</span>
                 </span>
-                <span className="shrink-0 text-[13px] text-muted">{formatDate(t.dueDate)}</span>
+                <span className="nums text-caption shrink-0 text-muted">{formatDate(t.dueDate)}</span>
               </li>
             ))}
           </ul>
-        </Card>
+        </Section>
       )}
 
-      {!onLink && <Link to="profile" className="flex min-h-11 items-center justify-center rounded-lg border border-line-strong bg-surface text-sm font-semibold text-accent hover:bg-surface-2">
-        Update my scores and activities
-      </Link>}
+      {!onLink && (
+        <Link to="profile" className={cx(TEXT_LINK, 'self-start')}>
+          Update my scores and activities
+        </Link>
+      )}
     </>
+  )
+}
+
+// ── One thing to do ─────────────────────────────────────────────────────────
+
+/**
+ * A task as the student sees it: the check circle, the title, the due date at
+ * the right, and "Add file" under the title, which opens the place to attach a
+ * link or a file name and leave a note. The same three writes the counselor's
+ * row makes, as the student.
+ */
+function StudentTask({ task }: { task: Task }) {
+  const student = useStudent()
+  const { updateTaskProgress, attachToTask } = useStore.getState()
+  // A student on their secret link can attach a link, not a file.
+  const onLink = useStore((s) => s.mode === 'student_link')
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState(task.progressNote ?? '')
+  const [url, setUrl] = useState('')
+  const late = daysLate(task)
+  const done = !isOpen(task)
+  const toggle = () => updateTaskProgress(task.id, { status: done ? 'todo' : 'done' }, 'student')
+
+  if (done) {
+    return (
+      <div className="flex min-h-14 items-center gap-3 py-2">
+        <CheckCircle done label={task.title} onToggle={toggle} />
+        <span className="text-body min-w-0 flex-1 text-muted line-through">{task.title}</span>
+        {task.completedOn && <span className="nums text-caption shrink-0 text-muted">{formatDate(task.completedOn)}</span>}
+      </div>
+    )
+  }
+
+  const addLink = () => {
+    const link = url.trim()
+    if (!link) return
+    const href = /^https?:\/\//i.test(link) ? link : `https://${link}`
+    attachToTask(task.id, { kind: 'link', name: link.includes('docs.google.com') ? `${task.title} (Google Doc)` : link.replace(/^https?:\/\//, '').slice(0, 60), url: href }, 'student')
+    setUrl('')
+  }
+  const facts = [task.owner === 'student' ? undefined : ownerLabel(task, student), task.status === 'in_progress' ? 'In progress' : undefined, task.attachments.length ? `${task.attachments.length} attached` : undefined].filter(Boolean)
+
+  return (
+    <div data-task className="py-1">
+      <div className="flex min-h-12 items-start gap-3">
+        <span className="pt-1">
+          <CheckCircle done={false} late={late > 0} label={task.title} onToggle={toggle} />
+        </span>
+        <div className="min-w-0 flex-1 pt-1">
+          <p className="text-row">{task.title}</p>
+          <p className="text-caption flex flex-wrap items-center gap-x-2 text-muted">
+            {facts.length > 0 && <span>{facts.join(' · ')}</span>}
+            <button type="button" className="tap-link text-label text-accent hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+              Add file
+            </button>
+          </p>
+        </div>
+        <span className="shrink-0 pt-[6px]">{late > 0 ? <Late>{late} {late === 1 ? 'day' : 'days'} late</Late> : <span className="nums text-caption whitespace-nowrap text-muted">{formatDate(task.dueDate)}</span>}</span>
+      </div>
+      {open && (
+        <div className="motion-rise flex flex-col gap-3 pb-2 pl-9 pt-2">
+          {/* A handout written in Platinum is the task's own text: kept line for line. */}
+          {task.detail && <p className="text-body whitespace-pre-wrap">{task.detail}</p>}
+          {task.attachments.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {task.attachments.map((a) => (
+                <li key={a.id} className="text-body">
+                  {a.url ? (
+                    <a href={a.url} target="_blank" rel="noreferrer" className="tap-link text-accent underline">
+                      {a.name}
+                    </a>
+                  ) : (
+                    <span>{a.name}</span>
+                  )}
+                  <span className="text-caption text-muted"> · {formatDate(a.addedOn)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              addLink()
+            }}
+          >
+            <input className={cx(inputBase, 'min-w-[12rem] flex-1')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Link" aria-label="Link" />
+            <Button type="submit" disabled={!url.trim()}>
+              Add link
+            </Button>
+            {!onLink && (
+              <label className="text-label control inline-flex cursor-pointer items-center rounded-control bg-surface-2 px-4 text-heading hover:bg-line has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+                <input
+                  type="file"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    // Only the file name is recorded. v0 has no file storage.
+                    if (file) attachToTask(task.id, { kind: 'file', name: file.name }, 'student')
+                    e.target.value = ''
+                  }}
+                />
+                Add a file
+              </label>
+            )}
+          </form>
+          {!onLink && <p className="text-caption text-muted">Only the file’s name is kept.</p>}
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              updateTaskProgress(task.id, { progressNote: note.trim(), status: task.status === 'todo' && note.trim() ? 'in_progress' : task.status }, 'student')
+            }}
+          >
+            <input className={cx(inputBase, 'min-w-[12rem] flex-1')} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note" aria-label="Progress note" />
+            <Button type="submit" disabled={note.trim() === (task.progressNote ?? '')}>
+              Save note
+            </Button>
+          </form>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -231,57 +329,56 @@ export function StudentProfile() {
   return (
     <>
       <header>
-        <Link to=".." className="flex min-h-11 items-center gap-2 text-sm font-semibold text-accent">
-          <ArrowLeft size={20} strokeWidth={1.75} aria-hidden /> Back to my tasks
+        <Link to=".." className={cx(TEXT_LINK, 'gap-2')}>
+          <ArrowLeft size={16} strokeWidth={1.75} aria-hidden /> Back
         </Link>
-        <h1 className="text-2xl font-semibold">My profile</h1>
-        <p className="text-[13px] text-muted">
+        <h1 className="text-title">My profile</h1>
+        <p className="text-caption mt-1 text-muted">
           {student.school} · Class of {student.gradYear}
         </p>
       </header>
 
-      <Card className="p-4">
+      <Section label="Scores and interests">
         <form
-          className="flex flex-col gap-3"
+          className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
             save()
           }}
         >
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-4">
             <Field label="GPA">
               <input className={inputClass} inputMode="decimal" value={f.gpa} onChange={(e) => set({ gpa: e.target.value })} />
             </Field>
             <Field label="SAT">
-              <input className={inputClass} inputMode="numeric" value={f.sat} onChange={(e) => set({ sat: e.target.value })} placeholder="Not taken" />
+              <input className={inputClass} inputMode="numeric" value={f.sat} onChange={(e) => set({ sat: e.target.value })} placeholder="None" />
             </Field>
             <Field label="ACT">
-              <input className={inputClass} inputMode="numeric" value={f.act} onChange={(e) => set({ act: e.target.value })} placeholder="Not taken" />
+              <input className={inputClass} inputMode="numeric" value={f.act} onChange={(e) => set({ act: e.target.value })} placeholder="None" />
             </Field>
             <Field label="TOEFL">
-              <input className={inputClass} inputMode="numeric" value={f.toefl} onChange={(e) => set({ toefl: e.target.value })} placeholder="Not taken" />
+              <input className={inputClass} inputMode="numeric" value={f.toefl} onChange={(e) => set({ toefl: e.target.value })} placeholder="None" />
             </Field>
           </div>
-          <Field label="Intended majors" hint="Separate with commas">
+          <Field label="Intended majors" hint="Separate with commas.">
             <input className={inputClass} value={f.majors} onChange={(e) => set({ majors: e.target.value })} />
           </Field>
-          <Field label="Interests" hint="Separate with commas">
+          <Field label="Interests" hint="Separate with commas.">
             <input className={inputClass} value={f.interests} onChange={(e) => set({ interests: e.target.value })} />
           </Field>
-          <Button type="submit" variant="primary">
-            Save changes
+          <Button type="submit" variant="primary" className="self-start">
+            Save
           </Button>
         </form>
-      </Card>
+      </Section>
 
-      <Card className="flex flex-col gap-3 p-4">
-        <h2 className="text-[15px] font-semibold">Activities</h2>
-        {student.activities.length === 0 && <p className="text-sm text-muted">Add what you do outside class.</p>}
+      <Section title="Activities">
+        {student.activities.length === 0 && <Empty title="No activities yet." />}
         <ul>
           {student.activities.map((a) => (
-            <li key={a.id} className="border-t border-line py-2 text-sm first:border-t-0">
-              <span className="font-semibold">{a.name}</span>
-              <span className="block text-[13px] text-muted">
+            <li key={a.id} className="flex min-h-14 flex-col justify-center border-b border-line py-2">
+              <span className="text-row">{a.name}</span>
+              <span className="text-caption text-muted">
                 {a.role}
                 {a.detail && ` · ${a.detail}`}
               </span>
@@ -289,7 +386,7 @@ export function StudentProfile() {
           ))}
         </ul>
         <form
-          className="flex flex-col gap-2"
+          className="mt-4 flex flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault()
             if (!activity.name.trim()) return
@@ -303,13 +400,13 @@ export function StudentProfile() {
             toast('Activity added.')
           }}
         >
-          <input className={inputClass} placeholder="New activity" aria-label="Activity" value={activity.name} onChange={(e) => setActivity({ ...activity, name: e.target.value })} />
-          <input className={inputClass} placeholder="Your role" aria-label="Role" value={activity.role} onChange={(e) => setActivity({ ...activity, role: e.target.value })} />
-          <Button type="submit" disabled={!activity.name.trim()}>
+          <input className={inputClass} placeholder="Activity" aria-label="Activity" value={activity.name} onChange={(e) => setActivity({ ...activity, name: e.target.value })} />
+          <input className={inputClass} placeholder="Role" aria-label="Role" value={activity.role} onChange={(e) => setActivity({ ...activity, role: e.target.value })} />
+          <Button type="submit" className="self-start" disabled={!activity.name.trim()}>
             Add activity
           </Button>
         </form>
-      </Card>
+      </Section>
     </>
   )
 }

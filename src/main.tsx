@@ -9,6 +9,8 @@
 
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/manrope/wght.css'
+import '@fontsource-variable/newsreader/wght.css'
+import '@fontsource-variable/newsreader/wght-italic.css'
 import './index.css'
 import { startTheme } from './theme'
 

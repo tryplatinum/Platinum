@@ -7,7 +7,7 @@
 // opens. Files can be dragged onto a folder. Everything a drag, a double-click
 // or a right-click does is also in the menu or the toolbar.
 
-import { ArrowDown, ArrowUp, File, FileImage, FileSpreadsheet, FileText, Folder, Link2, Lock, MoreVertical, StickyNote, Users } from 'lucide-react'
+import { ArrowDown, ArrowUp, File, FileImage, FileSpreadsheet, FileText, Folder, Link2, Lock, MoreVertical, StickyNote } from 'lucide-react'
 import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatBytes, MIME } from '../../../../shared/files'
@@ -16,6 +16,7 @@ import { fullName } from '../../../lib/derive'
 import { fileKind, fileTitle, folderOf, isNewFile, isSorting, isStoredFile, isWaiting, needsCheck, uploadedBy, type FileSortKey } from '../../../lib/files'
 import { useData, useStore } from '../../../store/store'
 import type { ID, StudentDocument } from '../../../types'
+import { Portrait } from '../../Portrait'
 import { Button, Pill, Thinking, cx } from '../../ui'
 
 /** What a drag of files from the list carries: the ids, as JSON. */
@@ -47,9 +48,9 @@ export interface FolderEntry {
   takesFiles?: boolean
 }
 
-export function KindIcon({ doc, size = 20 }: { doc: StudentDocument; size?: number }) {
+export function KindIcon({ doc, size = 16 }: { doc: StudentDocument; size?: number }) {
   const Icon = !isStoredFile(doc) ? (doc.url ? Link2 : StickyNote) : doc.mimeType === MIME.pdf ? FileText : doc.mimeType === MIME.xlsx ? FileSpreadsheet : doc.mimeType === MIME.jpeg || doc.mimeType === MIME.png || doc.mimeType === MIME.heic ? FileImage : File
-  return <Icon size={size} strokeWidth={1.5} className="shrink-0 text-muted" aria-hidden />
+  return <Icon size={size} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
 }
 
 export interface EntriesProps {
@@ -201,7 +202,7 @@ export function FileEntries(props: EntriesProps) {
   const folderName = (doc: StudentDocument) => (isWaiting(doc) ? 'Not filed yet' : (folderOf(data, doc)?.name ?? ''))
   const checkbox = (doc: StudentDocument, title: string) => (
     // The box is small; the label around it is the 44px target, and takes no more room than the box.
-    <label className="-m-3 flex size-11 shrink-0 cursor-pointer items-center justify-center">
+    <label className="-m-3 flex size-10 shrink-0 cursor-pointer items-center justify-center pointer-coarse:size-11">
       <input
         type="checkbox"
         className={cx('size-5 shrink-0 accent-[var(--color-accent)] opacity-0 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100', selected.has(doc.id) && 'opacity-100')}
@@ -220,16 +221,18 @@ export function FileEntries(props: EntriesProps) {
     </label>
   )
   const more = (doc: StudentDocument, title: string) => (
-    <Button variant="quiet" className="min-w-11 shrink-0 justify-center px-2" aria-label={`More actions for ${title}`} aria-haspopup="menu" onClick={(e) => onMenu(doc, under(e.currentTarget))}>
-      <MoreVertical size={20} strokeWidth={1.75} aria-hidden />
-    </Button>
+    <button type="button" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:w-11" aria-label={`More actions for ${title}`} aria-haspopup="menu" onClick={(e) => onMenu(doc, under(e.currentTarget))}>
+      <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
+    </button>
   )
   /** A file filed without a person choosing: the two answers, on the file itself. */
   const checkActions = (doc: StudentDocument) =>
     needsCheck(doc) && (
       <span className="mt-1 flex flex-wrap gap-2">
         <Button onClick={() => props.onConfirmPlace(doc)}>It is in the right place</Button>
-        <Button onClick={() => props.onMove(doc)}>Move to</Button>
+        <Button variant="text" onClick={() => props.onMove(doc)}>
+          Move to
+        </Button>
       </span>
     )
 
@@ -241,18 +244,18 @@ export function FileEntries(props: EntriesProps) {
       <div data-entries className="flex flex-col">
         {toolbar}
         {folders.length > 0 && (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 p-4" aria-label={label}>
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-6 gap-y-1 pb-4" aria-label={label}>
             {folders.map((f) => (
               <li key={f.id}>
                 <Link
                   to={f.to}
                   {...dropOn(f)}
-                  className={cx('flex min-h-11 items-center gap-3 rounded-control border bg-surface px-3 py-2.5 text-sm font-semibold text-heading hover:bg-surface-2', over === f.id ? 'border-accent bg-accent-soft outline-2 outline-accent' : 'border-line-strong')}
+                  className={cx('row flex min-h-14 items-center gap-3 rounded-control', over === f.id && 'bg-accent-soft outline-2 outline-accent')}
                 >
-                  {f.kind === 'student' ? <Users size={20} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden /> : <Folder size={20} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden />}
+                  {f.kind === 'student' ? <Portrait name={f.name} id={f.id} size={28} /> : <Folder size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate">{f.name}</span>
-                    <span className="nums block text-xs font-normal text-muted">
+                    <span className="text-row block truncate">{f.name}</span>
+                    <span className="nums text-caption block text-muted">
                       {f.count} {f.count === 1 ? 'file' : 'files'}
                       {f.note && ` · ${f.note}`}
                     </span>
@@ -264,7 +267,7 @@ export function FileEntries(props: EntriesProps) {
           </ul>
         )}
         {files.length > 0 && (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 p-4" aria-label="Files">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 border-t border-line pt-4" aria-label="Files">
             {files.map((doc) => {
               const title = fileTitle(doc)
               const on = selected.has(doc.id)
@@ -281,17 +284,17 @@ export function FileEntries(props: EntriesProps) {
                     onDoubleClick={(e) => onDouble(e, doc)}
                     onKeyDown={(e) => onKeys(e, doc)}
                     onContextMenu={(e) => onContext(e, doc)}
-                    className={cx('group relative flex h-full cursor-default flex-col gap-2 rounded-control border p-3 text-left', on ? 'border-accent bg-accent-soft' : 'border-line-strong bg-surface hover:bg-surface-2')}
+                    className={cx('group relative flex h-full cursor-default flex-col gap-2 rounded-control p-3 text-left', on ? 'bg-accent-soft shadow-[inset_2px_0_0_var(--color-primary)]' : 'hover:bg-surface-2')}
                   >
                     <div className="flex items-start justify-between">
                       {isSorting(doc) ? <span className="size-5" /> : checkbox(doc, title)}
                       {!isSorting(doc) && <span className="-mr-2 -mt-2">{more(doc, title)}</span>}
                     </div>
                     <div className="flex justify-center py-2">
-                      <KindIcon doc={doc} size={56} />
+                      <KindIcon doc={doc} size={48} />
                     </div>
-                    <p className="line-clamp-2 break-words text-sm font-semibold text-heading">{title}</p>
-                    <p className="nums text-xs text-muted">
+                    <p className="text-row line-clamp-2 break-words">{title}</p>
+                    <p className="nums text-caption text-muted">
                       {fileKind(doc)} · {formatDate(doc.addedOn)}
                       {flat && studentOf(doc) && ` · ${fullName(studentOf(doc)!)}`}
                     </p>
@@ -312,22 +315,22 @@ export function FileEntries(props: EntriesProps) {
   return (
     <div data-entries className="@container">
       {toolbar}
-      <table role="grid" aria-multiselectable="true" className="w-full table-fixed border-collapse text-left text-sm" aria-label={label}>
+      <table role="grid" aria-multiselectable="true" className="text-body w-full table-fixed border-collapse text-left" aria-label={label}>
         <colgroup>
           <col />
           {columns.slice(1).map((c) => (
-            <col key={c.key} className={cx(c.column, { student: 'w-32', folder: 'w-40', addedBy: 'w-28', date: 'w-[6.5rem]', size: 'w-20', name: '' }[c.key])} />
+            <col key={c.key} className={cx(c.column, { student: 'w-32', folder: 'w-40', addedBy: 'w-28', date: 'w-28', size: 'w-20', name: '' }[c.key])} />
           ))}
           <col className="w-12" />
         </colgroup>
         {!toolbar && (
           <thead>
-            <tr className="border-b border-line bg-surface-2 text-xs text-muted">
+            <tr className="text-caption border-b border-line text-muted">
               {columns.map((c) => (
-                <th key={c.key} scope="col" className={cx('p-0 font-semibold', c.className)} aria-sort={sort.key === c.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
-                  <button type="button" className={cx('flex min-h-11 w-full items-center gap-1 px-3 text-left hover:text-ink', c.key === 'name' && 'pl-[4.25rem] sm:pl-[4.5rem]')} onClick={() => onSort(c.key)}>
+                <th key={c.key} scope="col" className={cx('p-0 font-normal', c.className)} aria-sort={sort.key === c.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
+                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left hover:text-heading', c.key === 'name' ? 'pl-16' : 'px-3')} onClick={() => onSort(c.key)}>
                     {c.label}
-                    {sort.key === c.key && (sort.descending ? <ArrowDown size={14} strokeWidth={2} aria-hidden /> : <ArrowUp size={14} strokeWidth={2} aria-hidden />)}
+                    {sort.key === c.key && (sort.descending ? <ArrowDown size={12} strokeWidth={2} aria-hidden /> : <ArrowUp size={12} strokeWidth={2} aria-hidden />)}
                   </button>
                 </th>
               ))}
@@ -339,20 +342,22 @@ export function FileEntries(props: EntriesProps) {
         )}
         <tbody>
           {folders.map((f) => (
-            <tr key={f.id} {...dropOn(f)} className={cx('border-b border-line', over === f.id ? 'bg-accent-soft outline-2 -outline-offset-2 outline-accent' : 'hover:bg-surface-2')}>
+            <tr key={f.id} {...dropOn(f)} className={cx('border-b border-line', over === f.id && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent')}>
               <td colSpan={columns.length + 1} className="p-0">
-                <Link to={f.to} className="flex min-h-12 items-center gap-3 px-3 py-2 sm:px-4">
-                  {f.kind === 'student' ? <Users size={20} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden /> : <Folder size={20} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden />}
+                <Link to={f.to} data-folder={f.kind} className="row flex min-h-12 items-center gap-3">
+                  {f.kind === 'student' ? <Portrait name={f.name} id={f.id} size={28} /> : <Folder size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />}
                   <span className="min-w-0 flex-1">
-                    <span className="font-semibold text-heading">{f.name}</span>
-                    {f.archived && <span className="text-muted"> (archived)</span>}
-                    {(f.locked || f.archived) && (
-                      <span className="block text-[13px] text-muted">{[f.archived && 'Archived folder: it takes no new files.', f.locked && 'Only the firm’s owner can open files in this folder.'].filter(Boolean).join(' ')}</span>
-                    )}
+                    <span className="text-row">{f.name}</span>
+                    {f.archived && <span className="text-caption ml-2 text-muted">Archived</span>}
                   </span>
                   {f.note && <Pill tone="warn">{f.note}</Pill>}
-                  {f.locked && <Lock size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />}
-                  <span className="nums shrink-0 text-[13px] text-muted">
+                  {f.locked && (
+                    <span title="Only an owner can open these files" className="inline-flex text-muted">
+                      <Lock size={16} strokeWidth={1.75} aria-hidden />
+                      <span className="sr-only">Only an owner can open these files</span>
+                    </span>
+                  )}
+                  <span className="nums text-caption w-16 shrink-0 text-right text-muted">
                     {f.count} {f.count === 1 ? 'file' : 'files'}
                   </span>
                 </Link>
@@ -375,35 +380,35 @@ export function FileEntries(props: EntriesProps) {
                 onDoubleClick={(e) => onDouble(e, doc)}
                 onKeyDown={(e) => onKeys(e, doc)}
                 onContextMenu={(e) => onContext(e, doc)}
-                className={cx('group cursor-default border-b border-line last:border-b-0', on ? 'bg-accent-soft' : 'hover:bg-surface-2')}
+                className={cx('group cursor-default border-b border-line', on ? 'bg-accent-soft shadow-[inset_2px_0_0_var(--color-primary)]' : 'hover:bg-surface-2')}
               >
-                <td className="px-3 py-2 sm:px-4">
+                <td className="h-12 py-2 pl-2 pr-3">
                   <div className="flex items-start gap-3">
                     <span className="flex min-h-7 w-5 shrink-0 items-center">{isSorting(doc) ? null : checkbox(doc, title)}</span>
-                    <span className="flex min-h-7 items-center">
+                    <span className="flex min-h-7 w-4 items-center">
                       <KindIcon doc={doc} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="min-w-0 break-words font-semibold text-heading">{title}</span>
+                        <span className="text-row min-w-0 break-words">{title}</span>
                         {isSorting(doc) ? <Thinking inline label="Sorting…" /> : tags(doc)}
                       </div>
                       {/* On a narrow screen the other columns are folded into one line under the name. */}
-                      <p className="nums text-[13px] text-muted @2xl:hidden">
+                      <p className="nums text-caption text-muted @2xl:hidden">
                         {[flat && student ? fullName(student) : '', flat ? folderName(doc) : '', who(doc), formatDate(doc.addedOn), doc.sizeBytes !== undefined ? formatBytes(doc.sizeBytes) : ''].filter(Boolean).join(' · ')}
                       </p>
                       {flat && (
-                        <p className="hidden text-[13px] text-muted @2xl:block @min-[52rem]:hidden">{[student ? fullName(student) : 'No student yet', folderName(doc)].filter(Boolean).join(' · ')}</p>
+                        <p className="hidden text-caption text-muted @2xl:block @min-[52rem]:hidden">{[student ? fullName(student) : 'No student yet', folderName(doc)].filter(Boolean).join(' · ')}</p>
                       )}
-                      {!isStoredFile(doc) && <p className="text-[13px] text-muted">{doc.url ? 'A link: nothing is stored' : 'Name only, no file stored'}</p>}
+                      {!isStoredFile(doc) && <p className="text-caption text-muted">{doc.url ? 'A link: nothing is stored' : 'Name only, no file stored'}</p>}
                       {checkActions(doc)}
                     </div>
                   </div>
                 </td>
                 {flat && (
-                  <td className="hidden truncate px-3 py-2 align-top text-[13px] @min-[52rem]:table-cell">
+                  <td className="hidden truncate px-3 py-2 align-top text-caption @min-[52rem]:table-cell">
                     {student ? (
-                      <Link to={`/app/students/${student.id}?tab=documents`} className="tap-link font-medium text-ink-soft underline">
+                      <Link to={`/app/students/${student.id}?tab=documents`} className="tap-link text-accent hover:underline">
                         {fullName(student)}
                       </Link>
                     ) : (
@@ -411,10 +416,10 @@ export function FileEntries(props: EntriesProps) {
                     )}
                   </td>
                 )}
-                {flat && <td className="hidden truncate px-3 py-2 align-top text-[13px] text-ink-soft @min-[52rem]:table-cell">{folderName(doc)}</td>}
-                <td className="hidden truncate px-3 py-2 align-top text-[13px] text-ink-soft @2xl:table-cell">{who(doc)}</td>
-                <td className="nums hidden px-3 py-2 align-top text-[13px] text-ink-soft @md:table-cell">{formatDate(doc.addedOn)}</td>
-                <td className="nums hidden px-3 py-2 align-top text-[13px] text-ink-soft @2xl:table-cell">{doc.sizeBytes !== undefined ? formatBytes(doc.sizeBytes) : ''}</td>
+                {flat && <td className="hidden truncate px-3 py-2 align-top text-caption text-muted @min-[52rem]:table-cell">{folderName(doc)}</td>}
+                <td className="hidden truncate px-3 py-2 align-top text-caption text-muted @2xl:table-cell">{who(doc)}</td>
+                <td className="nums hidden px-3 py-2 align-top text-caption text-muted @md:table-cell">{formatDate(doc.addedOn)}</td>
+                <td className="nums hidden px-3 py-2 align-top text-caption text-muted @2xl:table-cell">{doc.sizeBytes !== undefined ? formatBytes(doc.sizeBytes) : ''}</td>
                 <td className="p-0 align-top">{!isSorting(doc) && more(doc, title)}</td>
               </tr>
             )

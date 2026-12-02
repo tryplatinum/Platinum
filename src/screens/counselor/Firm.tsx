@@ -1,5 +1,5 @@
 // The owner's page: /app/firm. Who is in the firm, who has been invited, and
-// which students have a sign-in.
+// which students have a sign-in, one under the other, with one Invite button.
 //
 // Only owners are shown the link to it, and a counselor who opens the address
 // is sent to Today. Neither is the protection: every action here is refused by
@@ -9,23 +9,29 @@
 // counted per counselor.
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { removalWords, type FirmMember, type FirmOverview, type NewInvitation, type PendingInvitation, type StudentSignIn } from '../../../shared/account'
 import { InvitationLink, SignInActions, SignInPill, signInDetail } from '../../components/account/StudentSignIn'
-import { Button, Card, Empty, Field, FilterChips, Modal, Note, PageHeader, Pill, Skeleton, TabPanel, Tabs, inputClass, useConfirm, usePageTitle, useTab, useToast, type TabItem } from '../../components/ui'
+import { Portrait } from '../../components/Portrait'
+import { Button, ErrorLine, Field, FilterChips, Modal, Note, PageHeader, Section, SkeletonRows, cx, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { AccountFailure, inviteCounselor, leaveFirm, loadFirm, newInvitationLink, removalSummary, removeMember, revokeInvitation, setMemberRole } from '../../services/account'
 import { reenter } from '../../store/session'
 import { useData } from '../../store/store'
 
-type TabKey = 'team' | 'invitations' | 'students'
-const ROW = 'flex flex-col gap-3 border-t border-line px-5 py-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between'
+const ROW = 'flex min-h-16 flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : 'That did not work. Try again.')
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** The page was three tabs once. A link to one of them (?tab=invitations) lands on that part. */
+const PARTS = ['team', 'invitations', 'students']
 
 export default function Firm() {
   const firmName = useData().firm.name
   const [firm, setFirm] = useState<FirmOverview>()
   const [error, setError] = useState('')
+  const [inviting, setInviting] = useState(false)
+  const [params] = useSearchParams()
   usePageTitle('Firm')
 
   const load = useCallback(
@@ -40,44 +46,35 @@ export default function Firm() {
   )
   useEffect(() => void load(), [load])
 
-  const counselorInvitations = firm?.invitations.filter((i) => i.kind === 'counselor') ?? []
-  const tabs: TabItem<TabKey>[] = [
-    { key: 'team', label: 'Team' },
-    { key: 'invitations', label: 'Invitations', count: counselorInvitations.length },
-    { key: 'students', label: 'Student sign-ins' },
-  ]
-  const tab = useTab(tabs)
+  const part = params.get('tab')
+  const loaded = Boolean(firm)
+  useEffect(() => {
+    if (loaded && part && PARTS.includes(part)) document.getElementById(`firm-${part}`)?.scrollIntoView()
+  }, [loaded, part])
 
-  const counts = firm && [plural(firm.members.length, 'counselor'), plural(firm.students.length, 'active student'), `${firm.students.filter((s) => s.state === 'on' || s.state === 'off').length} with a sign-in`].join(' · ')
+  const counselorInvitations = firm?.invitations.filter((i) => i.kind === 'counselor') ?? []
 
   return (
     <>
-      <PageHeader title="Firm" above={firmName} sub={firm ? counts : error ? undefined : 'Loading…'} />
+      <PageHeader
+        title="Firm"
+        above={firmName}
+        actions={
+          <Button variant="primary" disabled={!firm} onClick={() => setInviting(true)}>
+            Invite
+          </Button>
+        }
+      />
       {error && !firm ? (
-        <Card className="flex flex-col gap-3 p-5">
-          <p role="alert" className="text-sm text-ink-soft">
-            {error}
-          </p>
-          <div>
-            <Button variant="primary" onClick={() => void load()}>
-              Try again
-            </Button>
-          </div>
-        </Card>
+        <ErrorLine onRetry={() => void load()}>{error}</ErrorLine>
       ) : !firm ? (
-        <div role="status" aria-label="Loading the firm…" className="flex flex-col gap-4">
-          <Skeleton className="h-11 w-72" />
-          <Skeleton className="h-48 w-full" />
-        </div>
+        <SkeletonRows rows={4} />
       ) : (
-        <>
-          <Tabs tabs={tabs} label="Firm pages" />
-          <TabPanel tab={tab} label={tabs.find((t) => t.key === tab)?.label ?? ''}>
-            {tab === 'team' && <Team members={firm.members} firmName={firmName} reload={load} />}
-            {tab === 'invitations' && <Invitations invitations={counselorInvitations} reload={load} />}
-            {tab === 'students' && <StudentSignIns students={firm.students} onChange={(next) => setFirm((now) => now && { ...now, students: now.students.map((s) => (s.studentId === next.studentId ? next : s)) })} />}
-          </TabPanel>
-        </>
+        <div className="flex max-w-[680px] flex-col gap-12">
+          <Team members={firm.members} firmName={firmName} reload={load} />
+          <Invitations invitations={counselorInvitations} reload={load} inviting={inviting} onInvited={() => setInviting(false)} />
+          <StudentSignIns students={firm.students} onChange={(next) => setFirm((now) => now && { ...now, students: now.students.map((s) => (s.studentId === next.studentId ? next : s)) })} />
+        </div>
       )}
     </>
   )
@@ -140,28 +137,28 @@ function Team({ members, firmName, reload }: { members: FirmMember[]; firmName: 
     })
 
   return (
-    <Card>
+    <Section id="firm-team" title="Team" count={members.length} className="scroll-mt-20">
       {stuck && (
-        <div className="px-5 pt-4">
-          <Note tone="warn" role="alert">
-            {stuck} Use “Make owner” on a counselor below, then try again.
-          </Note>
-        </div>
+        <Note tone="warn" role="alert" className="mb-3">
+          {stuck} Make a counselor an owner first.
+        </Note>
       )}
-      <ul>
+      <ul className="border-t border-line">
         {members.map((m) => (
           <li key={m.userId} className={ROW}>
-            <div className="min-w-0">
-              <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
-                {m.name}
-                {m.you && <Pill tone="accent">You</Pill>}
-                <Pill tone={m.role === 'owner' ? 'good' : 'neutral'}>{m.role === 'owner' ? 'Owner' : 'Counselor'}</Pill>
-              </p>
-              <p className="break-all text-[13px] text-muted">
-                {m.email} · joined {formatTimestamp(m.joinedAt)}
-              </p>
+            <div className="flex min-w-0 items-center gap-3">
+              <Portrait name={m.name} id={m.userId} size={40} />
+              <div className="min-w-0">
+                <p className="text-row">
+                  {m.name}
+                  {m.you && <span className="text-caption ml-2 text-muted">You</span>}
+                </p>
+                <p className="text-caption break-all text-muted">
+                  {m.role === 'owner' ? 'Owner' : 'Counselor'} · {m.email}
+                </p>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {m.you ? (
                 <>
                   <Button busy={busy === m.userId} onClick={() => void stepDown(m)}>
@@ -180,21 +177,19 @@ function Team({ members, firmName, reload }: { members: FirmMember[]; firmName: 
                     Remove
                   </Button>
                 </>
-              ) : (
-                <span className="text-[13px] text-muted">An owner steps down themselves.</span>
-              )}
+              ) : null}
             </div>
           </li>
         ))}
       </ul>
-      {owners === 1 && <p className="border-t border-line px-5 py-3 text-[13px] text-muted">A firm always has at least one owner. You are the only one, so you cannot step down or leave until someone else is an owner.</p>}
-    </Card>
+      {owners === 1 && <p className="text-caption mt-3 text-muted">You are the only owner, so you cannot step down or leave.</p>}
+    </Section>
   )
 }
 
 // ── Invitations ─────────────────────────────────────────────────────────────
 
-function Invitations({ invitations, reload }: { invitations: PendingInvitation[]; reload: () => Promise<void> }) {
+function Invitations({ invitations, reload, inviting, onInvited }: { invitations: PendingInvitation[]; reload: () => Promise<void>; /** The page's Invite button was pressed: the form is open. */ inviting: boolean; onInvited: () => void }) {
   const confirm = useConfirm()
   const toast = useToast()
   const [email, setEmail] = useState('')
@@ -215,6 +210,7 @@ function Invitations({ invitations, reload }: { invitations: PendingInvitation[]
       .then(async (made) => {
         setFresh(made)
         setEmail('')
+        onInvited()
         await reload()
       })
       .catch((problem: unknown) => {
@@ -251,73 +247,72 @@ function Invitations({ invitations, reload }: { invitations: PendingInvitation[]
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card className="flex flex-col gap-4 p-5">
-        <div>
-          <h2 className="text-[15px] font-semibold">Invite a counselor</h2>
-          <p className="mt-0.5 text-sm text-ink-soft">You get a link to send them yourself. Platinum does not email it. They join as a counselor, and you can make them an owner afterwards.</p>
-        </div>
-        <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={invite}>
-          <Field label="Their work email" className="min-w-0 flex-1">
-            <input className={inputClass} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="name@yourfirm.com" />
-          </Field>
-          <Button type="submit" variant="primary" busy={busy === 'new'}>
-            Make invitation link
-          </Button>
-        </form>
-        {error && (
-          <Note tone="bad" role="alert">
-            {error}
-          </Note>
-        )}
-        {waiting && (
-          <Note tone="warn" role="alert" className="flex flex-wrap items-center justify-between gap-3">
-            <span>{waiting.email} already has an invitation waiting. A new link replaces it, and the old one stops working.</span>
-            {waiting.id && (
-              <Button busy={busy === waiting.id} onClick={() => renew(waiting)}>
-                New link
-              </Button>
-            )}
-          </Note>
-        )}
-      </Card>
+    <Section id="firm-invitations" title="Invitations" count={invitations.length || undefined} className="scroll-mt-20">
+      {invitations.length === 0 ? (
+        <p className="text-caption text-muted">None waiting.</p>
+      ) : (
+        <ul className="border-t border-line">
+          {invitations.map((i) => (
+            <li key={i.id} className={ROW}>
+              <div className="min-w-0">
+                <p className="text-row break-all">{i.email}</p>
+                <p className={cx('text-caption', i.expired ? 'text-warn' : 'text-muted')}>
+                  {i.expired ? 'Expired' : 'Expires'} {formatTimestamp(i.expiresAt)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3">
+                <Button busy={busy === i.id} aria-label={`New link for ${i.email}`} onClick={() => renew(i)}>
+                  New link
+                </Button>
+                <Button variant="danger" disabled={busy === i.id} aria-label={`Revoke the invitation for ${i.email}`} onClick={() => void revoke(i)}>
+                  Revoke
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      <Card>
-        <h2 className="px-5 pt-4 text-[15px] font-semibold">Waiting</h2>
-        {invitations.length === 0 ? (
-          <div className="p-5">
-            <Empty title="No invitations are waiting.">An invitation leaves this list when it is accepted or revoked.</Empty>
-          </div>
-        ) : (
-          <ul className="mt-2">
-            {invitations.map((i) => (
-              <li key={i.id} className={ROW}>
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 break-all text-[15px] font-semibold">
-                    {i.email}
-                    {i.expired ? <Pill tone="warn">Expired</Pill> : <Pill tone="accent">Waiting</Pill>}
-                  </p>
-                  <p className="text-[13px] text-muted">
-                    Invited {formatTimestamp(i.createdAt)} · {i.expired ? 'expired' : 'expires'} {formatTimestamp(i.expiresAt)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button busy={busy === i.id} aria-label={`New link for ${i.email}`} onClick={() => renew(i)}>
+      {inviting && (
+        <Modal title="Invite a counselor" typed={Boolean(email)} onClose={onInvited}>
+          <form className="flex flex-col gap-4" onSubmit={invite}>
+            <Field label="Work email" hint="You get a link to send yourself.">
+              <input data-autofocus className={inputClass} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="name@yourfirm.com" />
+            </Field>
+            {error && (
+              <Note tone="bad" role="alert">
+                {error}
+              </Note>
+            )}
+            {waiting && (
+              <Note tone="warn" role="alert" className="flex flex-wrap items-center justify-between gap-3">
+                <span>{waiting.email} already has an invitation. A new link replaces it.</span>
+                {waiting.id && (
+                  <Button
+                    busy={busy === waiting.id}
+                    onClick={() => {
+                      onInvited()
+                      renew(waiting)
+                    }}
+                  >
                     New link
                   </Button>
-                  <Button variant="danger" disabled={busy === i.id} aria-label={`Revoke the invitation for ${i.email}`} onClick={() => void revoke(i)}>
-                    Revoke
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+                )}
+              </Note>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button onClick={onInvited}>Cancel</Button>
+              <Button type="submit" variant="primary" busy={busy === 'new'}>
+                Make invitation link
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {fresh && (
         <Modal title="Invitation link" typed onClose={() => setFresh(undefined)}>
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             <InvitationLink made={fresh} />
             <div className="flex justify-end">
               <Button onClick={() => setFresh(undefined)}>Done</Button>
@@ -325,7 +320,7 @@ function Invitations({ invitations, reload }: { invitations: PendingInvitation[]
           </div>
         </Modal>
       )}
-    </div>
+    </Section>
   )
 }
 
@@ -338,42 +333,42 @@ function StudentSignIns({ students, onChange }: { students: StudentSignIn[]; onC
   const count = (state: StudentSignIn['state']) => students.filter((s) => s.state === state).length
   const shown = useMemo(() => (filter === 'all' ? students : students.filter((s) => s.state === filter)), [students, filter])
   return (
-    <div className="flex flex-col gap-4">
-      <p className="max-w-3xl text-sm text-ink-soft">A sign-in lets a student open their own page with an email address and a password. It shows exactly what their student link shows. Any counselor can invite a student, or turn a sign-in off, from the student’s page.</p>
-      <FilterChips<Filter>
-        label="Filter by sign-in"
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { value: 'all', label: 'All', count: students.length },
-          { value: 'none', label: 'No sign-in', count: count('none') },
-          { value: 'invited', label: 'Invited', count: count('invited') },
-          { value: 'on', label: 'On', count: count('on') },
-          { value: 'off', label: 'Turned off', count: count('off') },
-        ]}
-      />
-      <Card>
-        {shown.length === 0 ? (
-          <div className="p-5">
-            <Empty title={students.length === 0 ? 'There are no active students yet.' : 'No student matches this filter.'} />
-          </div>
-        ) : (
-          <ul>
-            {shown.map((s) => (
-              <li key={s.studentId} className={ROW}>
+    <Section id="firm-students" title="Student sign-ins" className="scroll-mt-20">
+      <div className="mb-3">
+        <FilterChips<Filter>
+          label="Filter by sign-in"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: 'All', count: students.length },
+            { value: 'none', label: 'No sign-in', count: count('none') },
+            { value: 'invited', label: 'Invited', count: count('invited') },
+            { value: 'on', label: 'On', count: count('on') },
+            { value: 'off', label: 'Turned off', count: count('off') },
+          ]}
+        />
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-caption text-muted">{students.length === 0 ? 'No students yet.' : 'No student matches.'}</p>
+      ) : (
+        <ul className="border-t border-line">
+          {shown.map((s) => (
+            <li key={s.studentId} className={ROW}>
+              <div className="flex min-w-0 items-center gap-3">
+                <Portrait name={s.name} id={s.studentId} size={28} />
                 <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
+                  <p className="text-row flex flex-wrap items-center gap-x-3">
                     {s.name}
                     <SignInPill signIn={s} />
                   </p>
-                  {signInDetail(s) && <p className="break-all text-[13px] text-muted">{signInDetail(s)}</p>}
+                  {signInDetail(s) && <p className="text-caption break-all text-muted">{signInDetail(s)}</p>}
                 </div>
-                <SignInActions signIn={s} firstName={s.name.split(' ')[0]} onChange={onChange} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </div>
+              </div>
+              <SignInActions signIn={s} firstName={s.name.split(' ')[0]} onChange={onChange} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   )
 }

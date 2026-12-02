@@ -138,7 +138,7 @@ export function DrivePicker({ student, onClose, onLinked }: { student: Student; 
       <div className="flex flex-col gap-4">
         <p className="text-sm text-ink-soft">Choose one folder in Google Drive. {DRIVE_FOLDER_LINE}</p>
         {error && (
-          <p role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-sm text-bad">
+          <p role="alert" className="text-body text-bad">
             {error}
           </p>
         )}

@@ -1,12 +1,12 @@
-// Review of everything the AI drafted from one meeting, in numbered sections.
-// Each item is approved, edited or discarded on the same card the Inbox uses,
-// with more around it: the evidence, the other language, the full notes.
-// Approved items flow into the real task list, the profile, the parent reports
-// and the student's recap; until then nothing leaves this panel.
+// Review of everything the AI drafted from one meeting, as one document: a
+// heading for each part, then the words on Paper (notes, parent update, recap)
+// or plain rows (tasks, things to remember, profile changes). Each item is
+// approved, edited or discarded on the same card the Inbox uses; a part's
+// "Approve" approves what is left in it and becomes a green check. Approved
+// items flow into the real task list, the profile, the parent reports and the
+// student's recap; until then nothing leaves this panel.
 
-import { ChevronRight } from 'lucide-react'
-import { createContext, useContext, useId, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { type ReactNode, useState } from 'react'
 import { formatDate, formatDateLong } from '../../lib/dates'
 import { findParent, meetingApprovals, ownerLabel, pendingInMeeting, reviewSections, type ApprovalItem, type ReviewSection } from '../../lib/derive'
 import { CHANNEL_LABEL } from '../../lib/language'
@@ -15,25 +15,8 @@ import { useData, useStore } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Meeting, ProfileChange, Review, Student } from '../../types'
 import { sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem } from '../ApprovalCard'
-import { Reveal } from '../motion'
 import { Bilingual, recipientLine } from '../Bilingual'
-import {
-  AiErrorNote,
-  AiTag,
-  ApprovalStamp,
-  Button,
-  Card,
-  Disclosure,
-  OwnerChip,
-  PlaceholderNote,
-  ReviewTag,
-  SectionLabel,
-  SendLabel,
-  Thinking,
-  cx,
-  useAi,
-  useToast,
-} from '../ui'
+import { AiErrorNote, AiTag, ApprovalStamp, Button, Disclosure, Empty, Paper, PlaceholderNote, ReviewTag, SendLabel, Thinking, cx, useAi, useToast } from '../ui'
 
 export function MeetingReview({ meeting, student }: { meeting: Meeting; student: Student }) {
   const approveAll = useStore((s) => s.approveAllInMeeting)
@@ -49,63 +32,42 @@ export function MeetingReview({ meeting, student }: { meeting: Meeting; student:
   // A message on a channel that is not connected is copied and sent by hand, so it is left out of "everything".
   const byHand = waiting.filter(sentByHand)
   const sends = waiting.filter((i) => i.isSend && !sentByHand(i)).length
-  const number = (key: ReviewSection['key']) => sections.findIndex((s) => s.key === key) + 1
   const section = (key: ReviewSection['key']) => sections.find((s) => s.key === key)
   // Redrafting replaces every draft, so it is offered only while none has been reviewed.
   const untouched = Boolean(ai) && sections.every((s) => s.pending === s.total)
-  // One section open by default: the first with something waiting. Deciding it opens the next.
-  const [chosen, setChosen] = useState<Partial<Record<SectionKey, boolean>>>({})
-  const firstWaiting = sections.find((s) => s.pending > 0)?.key
-  const openSections = {
-    isOpen: (key: SectionKey) => chosen[key] ?? key === firstWaiting,
-    toggle: (key: SectionKey) => setChosen((c) => ({ ...c, [key]: !(c[key] ?? key === firstWaiting) })),
-    waiting: (key: SectionKey) => section(key)?.pending ?? 0,
-  }
 
   if (!ai && !meeting.recap) {
     return (
-      <Card className="flex flex-col items-start gap-3 p-5">
-        <h3 className="text-base font-semibold">No drafts for this meeting yet</h3>
+      <div className="flex flex-col items-start gap-4">
         {meeting.transcript ? (
           <>
-            <p className="text-sm text-muted">The notes from this meeting are saved. The AI can read them and draft the follow-through for your review.</p>
+            <p className="text-body text-muted">Notes saved. No drafts yet.</p>
             <SourceNotes meeting={meeting} />
             <AiErrorNote message={error} />
             {busy ? (
-              <Thinking label="AI is reading the notes and drafting follow-ups…" />
+              <Thinking label="Reading the notes…" />
             ) : (
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => run(() => draftMeeting(meeting.id, 'full'))}>
-                  Draft notes, tasks and parent update
-                </Button>
-                <Button onClick={() => run(() => draftMeeting(meeting.id, 'tasks'))}>Draft tasks only</Button>
+                <Button onClick={() => run(() => draftMeeting(meeting.id, 'full'))}>Draft follow-ups</Button>
+                <Button onClick={() => run(() => draftMeeting(meeting.id, 'tasks'))}>Tasks only</Button>
               </div>
             )}
           </>
         ) : (
-          <p className="text-sm text-muted">This meeting was logged without notes, so there is nothing for the AI to read. Add tasks by hand on {student.firstName}’s page.</p>
+          <Empty title="Logged without notes." />
         )}
-      </Card>
+      </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div data-review className="flex flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm">
-          <span className="font-bold">
-            {settled} of {sections.length}
-          </span>{' '}
-          <span className="text-muted">sections approved</span>
-          {pending > 0 && <span className="text-muted"> · nothing here has reached {student.firstName} or the family</span>}{' '}
+        <p className="nums text-caption flex items-center gap-2 text-muted">
+          {settled} of {sections.length} approved
           {ai && pending > 0 && <AiTag source={ai.source} />}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {untouched && meeting.transcript && (
-            <Button onClick={() => run(() => draftMeeting(meeting.id, 'full'))} busy={busy}>
-              Redraft with AI
-            </Button>
-          )}
+        </p>
+        <div className="flex flex-wrap items-center gap-4">
           {waiting.length > byHand.length && (
             <Button
               onClick={() => {
@@ -122,7 +84,12 @@ export function MeetingReview({ meeting, student }: { meeting: Meeting; student:
                 )
               }}
             >
-              {sends > 0 ? <SendLabel>{byHand.length > 0 ? 'Approve and send the rest' : 'Approve and send everything left'}</SendLabel> : byHand.length > 0 ? 'Approve the rest' : 'Approve everything left'}
+              {sends > 0 ? <SendLabel>Approve and send the rest</SendLabel> : 'Approve the rest'}
+            </Button>
+          )}
+          {untouched && meeting.transcript && (
+            <Button variant="text" onClick={() => run(() => draftMeeting(meeting.id, 'full'))} busy={busy}>
+              Redraft
             </Button>
           )}
         </div>
@@ -130,56 +97,43 @@ export function MeetingReview({ meeting, student }: { meeting: Meeting; student:
 
       <PlaceholderNote source={ai?.source} />
       <AiErrorNote message={error} />
-      {busy && <Thinking label="AI is reading the notes and drafting follow-ups…" />}
+      {busy && <Thinking label="Reading the notes…" />}
 
-      <OpenSections.Provider value={openSections}>
-        {ai && <NotesSection n={number('notes')} meeting={meeting} />}
-        {ai && section('tasks') && <TasksSection n={number('tasks')} meeting={meeting} student={student} />}
-        {ai && section('parents') && <ParentsSection n={number('parents')} meeting={meeting} student={student} />}
-        {meeting.recap && <RecapSection n={number('recap')} meeting={meeting} student={student} />}
-        {ai && section('remember') && <RememberSection n={number('remember')} meeting={meeting} student={student} />}
-        {ai && section('profile') && <ProfileSection n={number('profile')} meeting={meeting} />}
-      </OpenSections.Provider>
-      <p className="text-[13px] text-muted">
-        Reminders follow the firm’s rules.{' '}
-        <Link to="/app/settings#reminder-rules" className="tap-link font-semibold text-accent hover:underline">
-          Settings
-        </Link>
-      </p>
+      {ai && <NotesSection meeting={meeting} />}
+      {ai && section('tasks') && <TasksSection meeting={meeting} student={student} />}
+      {ai && section('parents') && <ParentsSection meeting={meeting} student={student} />}
+      {meeting.recap && <RecapSection meeting={meeting} student={student} />}
+      {ai && section('remember') && <RememberSection meeting={meeting} />}
+      {ai && section('profile') && <ProfileSection meeting={meeting} />}
     </div>
   )
 }
 
 // ── Shared bits ─────────────────────────────────────────────────────────────
 
-type SectionKey = ReviewSection['key']
-
-/** Which sections of the review are open. The first one with something waiting is; the rest open in place. */
-const OpenSections = createContext<{ isOpen: (key: SectionKey) => boolean; toggle: (key: SectionKey) => void; waiting: (key: SectionKey) => number }>({ isOpen: () => true, toggle: () => undefined, waiting: () => 0 })
-
-function Section({ k, n, title, right, children }: { k: SectionKey; n: number; title: string; right?: ReactNode; children: ReactNode }) {
-  const { isOpen, toggle, waiting } = useContext(OpenSections)
-  const open = isOpen(k)
-  const id = useId()
-  const left = waiting(k)
+/**
+ * One part of the review: a label heading, and at its right edge "Approve"
+ * for what is still waiting in it, or how it was decided.
+ */
+function Part({ k, title, items, review, approval, approvedLabel, children }: { k: ReviewSection['key']; title: string; /** What still waits in this part, as the Inbox's items. */ items: (ApprovalItem | undefined)[]; review: Review; approval?: Approval; approvedLabel?: string; children: ReactNode }) {
+  // Something copied and sent by hand is approved on its own card, where the copy is.
+  const waiting = items.filter((i): i is ApprovalItem => Boolean(i) && !sentByHand(i!))
   return (
-    <Card className="flex flex-col px-3 py-2 sm:px-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <h3 className="min-w-0 flex-1 basis-56 text-base font-semibold">
-          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => toggle(k)} className="flex min-h-11 w-full items-center gap-1.5 rounded-control px-1 text-left hover:bg-surface-2">
-            <ChevronRight size={20} strokeWidth={1.75} className="motion-chevron shrink-0 text-muted" aria-hidden />
-            <span>
-              {n}. {title}
-              {!open && left > 0 && <span className="nums font-sans text-sm font-medium text-muted"> · {left} to review</span>}
-            </span>
-          </button>
-        </h3>
-        <div className="flex flex-wrap items-center gap-2 px-1">{right}</div>
+    <section data-part={k} className="flex flex-col gap-3">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4">
+        <h3 className="text-label font-sans text-heading">{title}</h3>
+        <div className="flex flex-wrap items-center gap-3">
+          {waiting.length > 0 ? (
+            <Button variant="text" aria-label={`Approve ${title.toLowerCase()}`} onClick={() => waiting.forEach((i) => void approveItem(i))}>
+              {waiting.length > 1 ? `Approve ${waiting.length}` : 'Approve'}
+            </Button>
+          ) : (
+            <SectionState review={review} approval={approval} approvedLabel={approvedLabel} />
+          )}
+        </div>
       </div>
-      <Reveal open={open} id={id}>
-        <div className="flex flex-col gap-3 px-1 pb-2 pt-2">{children}</div>
-      </Reveal>
-    </Card>
+      {children}
+    </section>
   )
 }
 
@@ -200,12 +154,12 @@ function SourceNotes({ meeting }: { meeting: Meeting }) {
   if (!meeting.transcript) return null
   return (
     <Disclosure label="What the AI read" className="w-full">
-      <p className="whitespace-pre-wrap break-words rounded-control bg-canvas p-3 font-mono text-[13px] leading-relaxed text-ink-soft">{meeting.transcript}</p>
+      <p className="text-caption whitespace-pre-wrap break-words pb-2 text-muted">{meeting.transcript}</p>
     </Disclosure>
   )
 }
 
-/** Decided / Progress / Watch as three compact cards. Also used by the read-only report. */
+/** Decided, Progress and Watch on one Paper: a label heading for each, and its points in the letter face. Also used by the read-only report. */
 export function SummaryCards({ ai }: { ai: Pick<NonNullable<Meeting['ai']>, 'decided' | 'progress' | 'watch'> }) {
   const groups = [
     ['Decided', ai.decided],
@@ -213,29 +167,31 @@ export function SummaryCards({ ai }: { ai: Pick<NonNullable<Meeting['ai']>, 'dec
     ['Watch', ai.watch],
   ] as const
   return (
-    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))]">
-      {groups.map(([label, items]) => (
-        <div key={label} className="rounded-lg bg-canvas p-3">
-          <SectionLabel>{label}</SectionLabel>
-          {items.length ? (
-            <ul className="mt-1 list-disc space-y-1 pl-4 text-sm leading-relaxed">
-              {items.map((i) => (
-                <li key={i}>{i}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-1 text-sm text-muted">Nothing noted.</p>
-          )}
-        </div>
-      ))}
-    </div>
+    <Paper>
+      <div className="flex flex-col gap-4 whitespace-normal">
+        {groups.map(([label, items]) => (
+          <div key={label}>
+            <h4 className="text-label text-heading">{label}</h4>
+            {items.length ? (
+              <ul className="list-disc pl-5">
+                {items.map((i) => (
+                  <li key={i}>{i}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted">Nothing noted.</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </Paper>
   )
 }
 
 /** What was decided, and by whom, once a draft is no longer waiting. Fades in when it was decided on this screen. */
 function Settled({ here, review, approval, approvedLabel }: { here: boolean; review: Review; approval?: Approval; approvedLabel?: string }) {
   return (
-    <span className={cx('flex min-h-11 flex-wrap items-center gap-2', here && 'motion-fade')}>
+    <span className={cx('flex min-h-8 flex-wrap items-center gap-2', here && 'motion-fade')}>
       <SectionState review={review} approval={approval} approvedLabel={approvedLabel} />
     </span>
   )
@@ -249,7 +205,7 @@ function useStartedPending(pending: boolean): boolean {
 
 /** Focus comes here when the buttons inside are gone. */
 const HOME = { tabIndex: -1, 'data-focus-home': true } as const
-const ROW = 'border-t border-line py-3 first:border-t-0 first:pt-0 last:pb-0 focus:outline-none'
+const ROW = 'border-b border-line py-3 focus:outline-none'
 
 /** The approval for one draft of a meeting, or undefined once it is decided. */
 function useApproval(meeting: Meeting, kind: ApprovalItem['kind'], draftId?: string): ApprovalItem | undefined {
@@ -257,17 +213,17 @@ function useApproval(meeting: Meeting, kind: ApprovalItem['kind'], draftId?: str
   return meetingApprovals(data, meeting).find((i) => i.kind === kind && i.draftId === draftId)
 }
 
-// ── 1. Notes ────────────────────────────────────────────────────────────────
+// ── Notes ───────────────────────────────────────────────────────────────────
 
-function NotesSection({ n, meeting }: { n: number; meeting: Meeting }) {
+function NotesSection({ meeting }: { meeting: Meeting }) {
   const ai = meeting.ai!
   const item = useApproval(meeting, 'notes')
   const summary = (
     <>
       <SummaryCards ai={ai} />
       {ai.notes.length > 0 && (
-        <Disclosure label="Full notes · private to you" className="mt-1">
-          <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed">
+        <Disclosure label="Full notes">
+          <ul className="text-body list-disc pb-2 pl-5">
             {ai.notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
@@ -278,44 +234,34 @@ function NotesSection({ n, meeting }: { n: number; meeting: Meeting }) {
     </>
   )
   return (
-    <Section k="notes" n={n} title="Meeting notes" right={<SectionState review={ai.notesReview} approval={ai.notesApproval} />}>
+    <Part k="notes" title="Meeting notes" items={[item]} review={ai.notesReview} approval={ai.notesApproval}>
       <div {...HOME} className="focus:outline-none">
         {item ? (
-          <ApprovalCard item={item} compact hideKind note="Approved notes become this meeting’s record. They are never sent to anyone.">
+          <ApprovalCard item={item} compact hideKind note="Private. Never sent.">
             {summary}
           </ApprovalCard>
         ) : (
           summary
         )}
       </div>
-    </Section>
+    </Part>
   )
 }
 
-// ── 2. Tasks ────────────────────────────────────────────────────────────────
+// ── Tasks ───────────────────────────────────────────────────────────────────
 
-function TasksSection({ n, meeting, student }: { n: number; meeting: Meeting; student: Student }) {
-  const reviewDraftTask = useStore((s) => s.reviewDraftTask)
+function TasksSection({ meeting, student }: { meeting: Meeting; student: Student }) {
+  const data = useData()
   const tasks = meeting.ai!.draftTasks
-  const pending = tasks.filter((t) => t.review === 'pending')
+  const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'task')
   return (
-    <Section
-      k="tasks"
-      n={n}
-      title="Tasks from this meeting"
-      right={
-        <>
-          <ReviewTag review={groupReview(tasks)} approvedLabel="Added to tasks" />
-          {pending.length > 1 && <Button onClick={() => pending.forEach((t) => reviewDraftTask(meeting.id, t.id, 'approved'))}>Approve {pending.length} tasks</Button>}
-        </>
-      }
-    >
-      <ul className="flex flex-col">
+    <Part k="tasks" title="Tasks" items={items} review={groupReview(tasks)} approvedLabel="Added to tasks">
+      <ul className="flex flex-col border-t border-line">
         {tasks.map((t) => (
           <DraftTaskRow key={t.id} meeting={meeting} student={student} draft={t} />
         ))}
       </ul>
-    </Section>
+    </Part>
   )
 }
 
@@ -323,15 +269,14 @@ function DraftTaskRow({ meeting, student, draft }: { meeting: Meeting; student: 
   const item = useApproval(meeting, 'task', draft.id)
   const started = useStartedPending(Boolean(item))
   const body = (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <div className="min-w-[14rem] flex-1">
-        <p className="text-sm font-medium">{draft.title}</p>
-        {draft.detail && <p className="text-[13px] text-muted">{draft.detail}</p>}
+        <p className="text-row">{draft.title}</p>
+        <p className="text-caption text-muted">{[ownerLabel(draft, student), draft.detail].filter(Boolean).join(' · ')}</p>
       </div>
-      <OwnerChip owner={draft.owner} label={ownerLabel(draft, student)} />
-      <span className="text-[13px] text-muted">
+      <span className="nums text-caption text-muted">
         {formatDate(draft.dueDate)}
-        {draft.dueDateBasis === 'inferred' && item && <span className="text-warn"> · date suggested by AI</span>}
+        {draft.dueDateBasis === 'inferred' && item && <span className="text-warn"> · suggested</span>}
       </span>
     </div>
   )
@@ -351,18 +296,20 @@ function DraftTaskRow({ meeting, student, draft }: { meeting: Meeting; student: 
   )
 }
 
-// ── 3. Parent updates ───────────────────────────────────────────────────────
+// ── Parent updates ──────────────────────────────────────────────────────────
 
-function ParentsSection({ n, meeting, student }: { n: number; meeting: Meeting; student: Student }) {
+function ParentsSection({ meeting, student }: { meeting: Meeting; student: Student }) {
+  const data = useData()
   const updates = meeting.ai!.parentUpdates
+  const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'parent_update')
   return (
-    <Section k="parents" n={n} title={updates.length > 1 ? 'Parent updates' : 'Parent update'} right={<ReviewTag review={groupReview(updates)} approvedLabel="Sent" />}>
-      <ul>
+    <Part k="parents" title={updates.length > 1 ? 'Parent updates' : 'Parent update'} items={items} review={groupReview(updates)} approvedLabel="Sent">
+      <ul className="flex flex-col gap-4">
         {updates.map((u) => (
           <ParentUpdateRow key={u.id} meeting={meeting} student={student} updateId={u.id} />
         ))}
       </ul>
-    </Section>
+    </Part>
   )
 }
 
@@ -373,7 +320,13 @@ function ParentUpdateRow({ meeting, student, updateId }: { meeting: Meeting; stu
   const started = useStartedPending(Boolean(item))
   const parent = findParent(student, update.parentId)
   if (!parent) return null
-  const body = <Bilingual language={parent.language} en={update.bodyEn} local={update.bodyLocal} recipient={parent.name} />
+  // Bilingual puts the words on Paper itself: both languages on one sheet.
+  const body = (
+    <div className="flex flex-col gap-2">
+      <p className="text-caption text-muted">{recipientLine(parent)}</p>
+      <Bilingual language={parent.language} en={update.bodyEn} local={update.bodyLocal} recipient={parent.name} />
+    </div>
+  )
   const copy = (
     <Button
       onClick={() => {
@@ -385,7 +338,7 @@ function ParentUpdateRow({ meeting, student, updateId }: { meeting: Meeting; stu
     </Button>
   )
   return (
-    <li {...HOME} className={cx(ROW, update.review === 'dismissed' && 'opacity-60')}>
+    <li {...HOME} className={cx('focus:outline-none', update.review === 'dismissed' && 'opacity-60')}>
       {item ? (
         // On a channel that is not connected the card's own button is the copy, so a second one is not shown beside it.
         <ApprovalCard item={item} compact hideKind actions={sentByHand(item) ? undefined : copy}>
@@ -393,7 +346,6 @@ function ParentUpdateRow({ meeting, student, updateId }: { meeting: Meeting; stu
         </ApprovalCard>
       ) : (
         <div className="flex flex-col gap-3">
-          <span className="text-[13px] font-medium text-ink-soft">{recipientLine(parent)}</span>
           {body}
           <span className="flex flex-wrap items-center gap-2">
             <Settled here={started} review={update.review} approval={update.approval} approvedLabel={`Sent by ${CHANNEL_LABEL[parent.channel]}`} />
@@ -405,58 +357,60 @@ function ParentUpdateRow({ meeting, student, updateId }: { meeting: Meeting; stu
   )
 }
 
-// ── 4. Recap for the student ────────────────────────────────────────────────
+// ── Recap for the student ───────────────────────────────────────────────────
 
-function RecapSection({ n, meeting, student }: { n: number; meeting: Meeting; student: Student }) {
+function RecapSection({ meeting, student }: { meeting: Meeting; student: Student }) {
   const recap = meeting.recap!
   const item = useApproval(meeting, 'recap')
   const body = (
-    <div className="rounded-control bg-canvas p-3 text-sm leading-relaxed">
-      <p className="max-w-prose">{recap.summary}</p>
-      {recap.nextSteps.length > 0 && (
-        <ol className="mt-2 max-w-prose list-decimal space-y-1 pl-5">
-          {recap.nextSteps.map((s, i) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ol>
-      )}
-    </div>
+    <Paper to={`To ${student.firstName}`} ai={Boolean(item)}>
+      <div className="whitespace-normal">
+        <p>{recap.summary}</p>
+        {recap.nextSteps.length > 0 && (
+          <ol className="mt-2 list-decimal pl-5">
+            {recap.nextSteps.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </Paper>
   )
   return (
-    <Section k="recap" n={n} title={`Recap for ${student.firstName}`} right={<SectionState review={recap.review} approval={recap.approval} approvedLabel={`Shared with ${student.firstName}`} />}>
+    <Part k="recap" title={`Recap for ${student.firstName}`} items={[item]} review={recap.review} approval={recap.approval} approvedLabel={`Shared with ${student.firstName}`}>
       <div {...HOME} className="focus:outline-none">
         {item ? (
-          <ApprovalCard item={item} compact hideKind note={`${student.firstName} sees this in the student view only after you approve it.`}>
+          <ApprovalCard item={item} compact hideKind note={`${student.firstName} sees it after you approve.`}>
             {body}
           </ApprovalCard>
         ) : (
           body
         )}
       </div>
-    </Section>
+    </Part>
   )
 }
 
-// ── 5. Things to remember ───────────────────────────────────────────────────
+// ── Remember ────────────────────────────────────────────────────────────────
 
 /**
  * Personal details the student mentioned, picked out by the AI. Reviewed like
  * profile changes: approve, edit or discard. Only approved ones are saved, and
- * they are used only in texts to the student.
+ * they are used only in texts to the student. How they are used is behind the
+ * page's "?".
  */
-function RememberSection({ n, meeting, student }: { n: number; meeting: Meeting; student: Student }) {
+function RememberSection({ meeting }: { meeting: Meeting }) {
+  const data = useData()
   const notes = meeting.ai!.personalNotes ?? []
+  const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'remember')
   return (
-    <Section k="remember" n={n} title="Things to remember" right={<ReviewTag review={groupReview(notes)} approvedLabel="Saved" />}>
-      <p className="text-[13px] text-muted">
-        Things {student.firstName} mentioned in passing. A saved one is brought up in a text to {student.firstName}: good luck beforehand, “how did it go?” afterwards, then never again. One with a date is kept until it has happened; one without is dropped at the next meeting. They are never used in anything a parent reads, and {student.firstName} cannot see this list.
-      </p>
-      <ul className="flex flex-col">
+    <Part k="remember" title="Remember" items={items} review={groupReview(notes)} approvedLabel="Saved">
+      <ul className="flex flex-col border-t border-line">
         {notes.map((note) => (
           <DraftNoteRow key={note.id} meeting={meeting} note={note} />
         ))}
       </ul>
-    </Section>
+    </Part>
   )
 }
 
@@ -464,13 +418,11 @@ function DraftNoteRow({ meeting, note }: { meeting: Meeting; note: DraftPersonal
   const item = useApproval(meeting, 'remember', note.id)
   const started = useStartedPending(Boolean(item))
   const body = (
-    <div className="text-sm">
-      <p className="font-medium">
-        {note.text}
-        {note.eventDate && <span className="font-normal text-muted"> · {note.eventDateApprox ? `around ${formatDate(note.eventDate)} (estimated: no exact day was given)` : formatDateLong(note.eventDate)}</span>}
-        {!note.eventDate && item && <span className="font-normal text-muted"> · no date, so it is dropped at the next meeting</span>}
+    <div>
+      <p className="text-body">{note.text}</p>
+      <p className="text-caption text-muted">
+        {[note.eventDate ? (note.eventDateApprox ? `Around ${formatDate(note.eventDate)}` : formatDateLong(note.eventDate)) : 'No date', `“${note.evidence}”`].join(' · ')}
       </p>
-      <p className="mt-0.5 text-[13px] italic text-muted">From the meeting: {note.evidence}</p>
     </div>
   )
   return (
@@ -489,18 +441,20 @@ function DraftNoteRow({ meeting, note }: { meeting: Meeting; note: DraftPersonal
   )
 }
 
-// ── 6. Profile changes ──────────────────────────────────────────────────────
+// ── Profile changes ─────────────────────────────────────────────────────────
 
-function ProfileSection({ n, meeting }: { n: number; meeting: Meeting }) {
+function ProfileSection({ meeting }: { meeting: Meeting }) {
+  const data = useData()
   const changes = meeting.ai!.profileChanges
+  const items = meetingApprovals(data, meeting).filter((i) => i.kind === 'profile')
   return (
-    <Section k="profile" n={n} title="Profile changes" right={<ReviewTag review={groupReview(changes)} approvedLabel="Applied" />}>
-      <ul className="flex flex-col">
+    <Part k="profile" title="Profile changes" items={items} review={groupReview(changes)} approvedLabel="Applied">
+      <ul className="flex flex-col border-t border-line">
         {changes.map((c) => (
           <ProfileChangeRow key={c.id} meeting={meeting} change={c} />
         ))}
       </ul>
-    </Section>
+    </Part>
   )
 }
 
@@ -508,12 +462,12 @@ function ProfileChangeRow({ meeting, change: c }: { meeting: Meeting; change: Pr
   const item = useApproval(meeting, 'profile', c.id)
   const started = useStartedPending(Boolean(item))
   const body = (
-    <div className="min-w-0 text-sm">
-      <SectionLabel>{c.label}</SectionLabel>
-      <p className="mt-0.5">
-        <span className="text-muted line-through">{c.from}</span> <span aria-label="changes to">→</span> <span className="font-semibold">{c.to}</span>
+    <div className="min-w-0">
+      <p className="text-caption text-muted">{c.label}</p>
+      <p className="text-body">
+        <span className="text-muted line-through">{c.from}</span> <span aria-label="changes to">→</span> <span className="text-heading">{c.to}</span>
       </p>
-      <p className="mt-0.5 text-[13px] italic text-muted">From the meeting: {c.evidence}</p>
+      <p className="text-caption text-muted">“{c.evidence}”</p>
     </div>
   )
   return (

@@ -1,45 +1,85 @@
-// App chrome. Counselor: a light sidebar on the canvas colour, with the logo
-// and the assistant at the top, and the page beside it. On narrow screens the
-// same things are one bar: logo, Assistant, Menu. Student: a slim bar and a
-// phone-width column.
+// App chrome. Counselor: a porcelain desk. The sidebar lies on the desk and
+// recedes: no fill, no border, muted words, one navy dot that travels to the
+// page that is open. Everything else is on one white Page beside it, with a
+// second sheet showing under its left and bottom edges. Search and New sit at
+// the top of the sidebar; the assistant and the account at the bottom. Below
+// 1024px there is no sidebar: the Page fills the window and a bar along the
+// bottom holds five places, with New as a round button above it.
 //
-// Six places in the sidebar, Today first. Activity, Settings and Sign out sit
-// in its footer. The Inbox badge is the only count.
+// The Inbox count is the only number in the navigation.
 
-import { ArrowLeft, Building2, CalendarDays, ClipboardList, FolderOpen, Inbox, LayoutTemplate, LogOut, Menu, Send, Settings, Sun, Users, X, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchReplies } from '../services/replies'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
+import { fetchStatus } from '../services/aiClient'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
 import { signOut } from '../store/session'
 import { useData, useStore } from '../store/store'
-import { AiConnection } from './AiConnection'
+import { setAppearance, useAppearance } from '../theme'
+import { NEW_ACTIONS, NewActions, runNew } from './actions'
 import { GOOGLE_RETURN } from './google/GoogleAccount'
 import { AgentPanel, useAgentPanel } from './agent/AgentPanel'
+import { CommandBar, openCommandBar } from './CommandBar'
+import { Menu, above, opensMenu, under, type MenuItem } from './files/browser/Menu'
 import { UploadTray } from './files/Tray'
 import { Logo, Spark } from './Logo'
-import { Count, focusPage, useIsLaptop, useMarker } from './motion'
-import { Button, Card, cx, usePageTitle, useConfirm, useToast } from './ui'
+import { Count, MOD_KEY, focusPage, useGo, useIsLaptop, useMarker } from './motion'
+import { Peek } from './Peek'
+import { Portrait } from './Portrait'
+import { StudentColumn } from './StudentColumn'
+import { Button, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
 
-/** Navigation and button icons: 20px, stroke 1.75. Always beside a text label. */
-const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
+/** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
+const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
+const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 
-const NAV_ITEM = 'relative flex min-h-11 items-center gap-2.5 rounded-control px-3 text-sm'
+interface Place {
+  to: string
+  label: string
+  icon: LucideIcon
+  end?: boolean
+  count?: number
+}
 
-function NavItem({ to, label, icon: Icon, end = false, badge = 0 }: { to: string; label: string; icon: LucideIcon; end?: boolean; badge?: number }) {
+const isAt = (pathname: string, place: Place) => (place.end ? pathname === place.to || pathname === `${place.to}/` : pathname === place.to || pathname.startsWith(`${place.to}/`))
+
+/** A row of the sidebar. The open page is in the heading colour and has the dot beside it; nothing is filled. */
+const NAV_ROW = 'text-label relative flex h-10 w-full items-center gap-3 rounded-control pl-[18px] pr-2 text-left'
+
+function NavRow({ place, active, onGo }: { place: Place; active: boolean; onGo: (to: string, e: MouseEvent) => void }) {
+  const Icon = place.icon
   return (
-    <NavLink
-      to={to}
-      end={end}
-      data-press
-      className={({ isActive }) => cx(NAV_ITEM, isActive ? 'bg-sidebar-active font-semibold text-heading' : 'font-medium hover:bg-chip hover:text-heading')}
+    <Link
+      to={place.to}
+      aria-current={active ? 'page' : undefined}
+      data-nav
+      onClick={(e) => onGo(place.to, e)}
+      className={cx(NAV_ROW, 'group', active ? 'text-heading' : 'text-muted hover:text-heading')}
     >
-      <Icon {...ICON} className="shrink-0" />
-      <span className="min-w-0 flex-1 whitespace-nowrap">{label}</span>
-      {badge > 0 && <Count value={badge} label={`${badge} to review`} className="inline-block rounded-full bg-primary px-1.5 text-xs font-semibold text-on-primary" />}
-    </NavLink>
+      <Icon {...NAV_ICON} className={cx('shrink-0', active ? 'text-heading' : 'text-faint group-hover:text-heading')} />
+      <span className="min-w-0 flex-1 whitespace-nowrap">{place.label}</span>
+      {(place.count ?? 0) > 0 && <Count value={place.count!} label={`${place.count} to review`} className="text-caption text-muted" />}
+    </Link>
   )
+}
+
+/** Whether drafts are real. Says nothing until the server has answered, and nothing in a built app when the request simply failed. */
+function useAiOff(): boolean {
+  const [off, setOff] = useState(false)
+  useEffect(() => {
+    let live = true
+    void fetchStatus().then((s) => {
+      if (!live) return
+      if (!s) setOff(!import.meta.env.PROD)
+      else setOff(!(s.hasKey && s.hasAuth))
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+  return off
 }
 
 export function CounselorLayout() {
@@ -48,146 +88,259 @@ export function CounselorLayout() {
   // The link is shown to owners only. That is tidiness: the server and the database refuse everyone else.
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   const location = useLocation()
-  const [menuOpen, setMenuOpen] = useState(false)
+  const go = useGo()
   const panel = useAgentPanel()
   const laptop = useIsLaptop()
-  const menu = useRef<HTMLDivElement>(null)
-  const menuButton = useRef<HTMLButtonElement>(null)
+  const aiOff = useAiOff()
+  const { appearance } = useAppearance()
+  const rail = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = useState<{ kind: 'new' | 'more' | 'account'; at: ReturnType<typeof under> | ReturnType<typeof above> }>()
+  const [sheet, setSheet] = useState(false)
   useGoogleReturn()
   useArrival()
-  useEffect(() => setMenuOpen(false), [location.pathname, location.search])
+  useEffect(() => setSheet(false), [location.pathname, location.search])
   // Replies to emails sent from here are looked for once a minute while the app is open. It does nothing unless the counselor turned it on.
   useEffect(() => watchReplies(), [])
 
-  // Escape closes the menu on a phone and returns to the button that opened it.
-  useEffect(() => {
-    if (!menuOpen || laptop) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setMenuOpen(false)
-      menuButton.current?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [menuOpen, laptop])
-
-  // The only count in the sidebar, so nothing is counted twice.
+  // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])
-  const nav = [
+  const places: Place[] = [
     { to: '/app/today', label: 'Today', icon: Sun },
-    { to: '/app', label: 'Inbox', icon: Inbox, end: true, badge: waiting },
+    { to: '/app', label: 'Inbox', icon: Inbox, end: true, count: waiting },
     { to: '/app/students', label: 'Students', icon: Users },
     { to: '/app/meetings', label: 'Meetings', icon: CalendarDays },
     { to: '/app/messages', label: 'Messages', icon: Send },
     { to: '/app/documents', label: 'Documents', icon: FolderOpen },
   ]
-  const marker = useMarker(menu, 'a[aria-current="page"]', `${location.pathname}${menuOpen}${laptop}`)
+  const more: Place[] = [
+    { to: '/app/templates', label: 'Templates', icon: LayoutTemplate },
+    { to: '/app/activity', label: 'Activity', icon: Activity },
+  ]
+  const inMore = more.find((p) => isAt(location.pathname, p))
+  const marker = useMarker(rail, '[aria-current="page"]', `${location.pathname}${laptop}`)
   // On a narrow screen the open assistant is a dialog: the page behind it is out of reach.
   const covered = panel.open && !laptop
 
+  // A plain press goes with the page transition; a press that asks for a new tab is left to the browser.
+  const onGo = (to: string, e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+    e.preventDefault()
+    go(to)
+  }
+
+  const first = data.firm.counselorFirstName.trim() || data.firm.counselorName
+  const newItems: MenuItem[] = NEW_ACTIONS.map((a) => ({ label: a.label, icon: <a.icon {...ICON} />, onChoose: () => runNew(a.key) }))
+  const moreItems: MenuItem[] = more.map((p) => ({ label: p.label, icon: <p.icon {...ICON} />, current: inMore === p, onChoose: () => go(p.to) }))
+  const accountItems: MenuItem[] = [
+    { label: 'Settings', icon: <Settings {...ICON} />, onChoose: () => go('/app/settings') },
+    ...(owner ? [{ label: 'Firm', icon: <Building2 {...ICON} />, onChoose: () => go('/app/firm') }] : []),
+    { label: 'Light', divide: true, current: appearance === 'light', onChoose: () => setAppearance('light') },
+    { label: 'Dark', current: appearance === 'dark', onChoose: () => setAppearance('dark') },
+    { label: 'Match device', current: appearance === 'auto', onChoose: () => setAppearance('auto') },
+    { label: 'Sign out', divide: true, icon: <LogOut {...ICON} />, onChoose: () => void signOut() },
+  ]
+  const assistant = (
+    <>
+      <Spark size={20} />
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        Assistant
+        {aiOff && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
+      </span>
+    </>
+  )
+  const aiTitle = aiOff ? 'AI is off. Drafts are samples.' : undefined
+
   return (
-    <div className="flex min-h-full flex-col lg:flex-row">
+    <div className="min-h-full lg:flex">
       <a
         href="#main"
         inert={covered}
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:flex focus:min-h-11 focus:items-center focus:rounded-control focus:bg-primary focus:px-4 focus:text-sm focus:font-semibold focus:text-on-primary"
+        className="text-label sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:flex focus:min-h-10 focus:items-center focus:rounded-control focus:bg-primary focus:px-4 focus:font-semibold focus:text-on-primary"
         onClick={(e) => {
           e.preventDefault()
           document.getElementById('main')?.focus()
         }}
       >
-        Skip to main content
+        Skip to the page
       </a>
-      <nav
-        aria-label="Main"
-        inert={covered}
-        className="sticky top-0 z-20 flex max-h-dvh shrink-0 flex-col border-b border-line bg-sidebar text-sidebar-ink lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-b-0 lg:border-r"
-      >
-        <div className="flex items-center justify-between gap-1 px-3 py-1.5 lg:flex-col lg:items-stretch lg:gap-4 lg:px-4 lg:pb-4 lg:pt-5">
-          <Link to="/app/today" className="flex min-h-11 shrink-0 items-center rounded-control" aria-label="Today">
-            <Logo width={laptop ? 148 : 124} />
+
+      {laptop && (
+        <nav aria-label="Main" data-sidebar className="sticky top-0 flex h-dvh w-[232px] shrink-0 flex-col overflow-y-auto p-5 pr-4">
+          <Link to="/app/today" onClick={(e) => onGo('/app/today', e)} className="flex shrink-0 items-center rounded-control" aria-label="Today">
+            <Logo width={132} />
           </Link>
-          <div className="flex items-center gap-1">
+
+          <div className="mt-6 flex flex-col gap-2">
+            <button type="button" data-search-row onClick={openCommandBar} aria-keyshortcuts="Meta+K Control+K" className="text-label flex h-10 w-full items-center gap-2 rounded-control bg-surface-2 px-3 text-left text-muted hover:text-heading">
+              <Search {...ICON} className="shrink-0" />
+              <span className="flex-1">Search</span>
+              <span aria-hidden className="text-caption">
+                {MOD_KEY}K
+              </span>
+            </button>
+            {/* The one filled button that is always there. */}
+            <button type="button" data-new {...opensMenu((el) => setMenu({ kind: 'new', at: under(el) }))} aria-expanded={menu?.kind === 'new'} className="text-label flex h-10 w-full items-center justify-center gap-2 rounded-control bg-primary font-semibold text-on-primary hover:bg-primary-hover">
+              <Plus {...ICON} />
+              New
+            </button>
+          </div>
+
+          <div ref={rail} className="relative -ml-5 mt-6 flex flex-col pl-5">
+            {/* One dot, the line's dot, that travels to the page that is open. */}
+            {marker && <span aria-hidden data-nav-dot className="motion-marker pointer-events-none absolute left-5 top-0 h-1.5 w-1.5 rounded-full bg-primary" style={{ transform: `translateY(${marker.y + marker.height / 2 - 3}px)` }} />}
+            {places.map((p) => (
+              <NavRow key={p.to} place={p} active={isAt(location.pathname, p)} onGo={onGo} />
+            ))}
+            <button
+              type="button"
+              {...opensMenu((el) => setMenu({ kind: 'more', at: under(el) }))}
+              aria-expanded={menu?.kind === 'more'}
+              aria-current={inMore ? 'page' : undefined}
+              className={cx(NAV_ROW, 'group', inMore ? 'text-heading' : 'text-muted hover:text-heading')}
+            >
+              {inMore ? <inMore.icon {...NAV_ICON} className="shrink-0" /> : <Ellipsis {...NAV_ICON} className="shrink-0 text-faint group-hover:text-heading" />}
+              <span className="flex-1">{inMore ? inMore.label : 'More'}</span>
+              <ChevronRight {...ICON} className="shrink-0 text-faint" />
+            </button>
+          </div>
+
+          <div className="mt-auto flex flex-col pt-6">
             <button
               type="button"
               id="assistant-button"
-              className={cx(
-                'flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-heading lg:w-full lg:border lg:border-line-strong',
-                panel.open ? 'bg-sidebar-active' : 'hover:bg-chip lg:bg-surface lg:hover:bg-surface-2',
-              )}
+              title={aiTitle}
+              className={cx(NAV_ROW, 'pl-0', panel.open ? 'text-heading' : 'text-muted hover:text-heading')}
               aria-expanded={panel.open}
               aria-controls="agent-panel"
               aria-keyshortcuts="Meta+J Control+J"
               onClick={panel.toggle}
             >
-              <Spark size={16} />
-              <span className="lg:flex-1 lg:text-left">Assistant</span>
-              <span aria-hidden className="hidden text-xs font-medium text-muted lg:inline">
-                ⌘J
+              {assistant}
+              {aiOff && <span className="sr-only">AI is off. Drafts are samples.</span>}
+              <span aria-hidden className="text-caption text-muted">
+                {MOD_KEY}J
               </span>
             </button>
-            <button
-              ref={menuButton}
-              type="button"
-              className="flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-heading hover:bg-chip lg:hidden"
-              aria-expanded={menuOpen}
-              aria-controls="main-menu"
-              onClick={() => setMenuOpen(!menuOpen)}
-            >
-              {menuOpen ? <X {...ICON} /> : <Menu {...ICON} />}
-              {menuOpen ? 'Close' : 'Menu'}
+            <button type="button" data-account {...opensMenu((el) => setMenu({ kind: 'account', at: above(el) }))} aria-expanded={menu?.kind === 'account'} className={cx(NAV_ROW, 'h-12 pl-0 text-muted hover:text-heading')}>
+              <Portrait name={data.firm.counselorName} id={email || data.firm.counselorName} size={28} />
+              <span className="min-w-0 flex-1 truncate">{first}</span>
+              <ChevronRight {...ICON} className="shrink-0 text-faint" />
             </button>
           </div>
+        </nav>
+      )}
+
+      <main
+        id="main"
+        tabIndex={-1}
+        inert={covered}
+        className="page relative min-w-0 flex-1 px-5 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
+      >
+        {!laptop && (
+          <button type="button" aria-label="Search" onClick={openCommandBar} className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-control text-muted">
+            <Search {...NAV_ICON} />
+          </button>
+        )}
+        <div className="page-content flex max-w-[1040px] flex-col gap-8">
+          <LegacyImport />
+          {/* A new page rises in. Filters and tabs change only the query, and do not. */}
+          <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
+            <Outlet />
+          </div>
         </div>
+      </main>
 
-        <div id="main-menu" ref={menu} className={cx('relative min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-4 lg:flex lg:overflow-visible', menuOpen ? 'motion-page flex' : 'hidden')}>
-          {/* One marker that moves between the places, so the eye can follow it. */}
-          {marker && (
-            <span aria-hidden className="motion-marker pointer-events-none absolute left-3 top-0 z-10 h-px w-0.5 bg-primary" style={{ transform: `translateY(${marker.y + 8}px) scaleY(${marker.height - 16})` }} />
-          )}
-          {nav.map((item) => (
-            <NavItem key={item.to} {...item} />
-          ))}
+      {/* The student opened beside the list. The assistant takes its place when both would be open. */}
+      {laptop && !panel.open && <Peek />}
+      {/* Stays mounted while closed so each thread survives a toggle. */}
+      <AgentPanel open={panel.open} onClose={panel.close} />
+      {/* Files on their way in: uploads and Drive imports carry on from screen to screen. */}
+      <UploadTray />
+      <CommandBar />
+      <NewActions />
 
-          <div className="mt-6 flex flex-col gap-3 lg:mt-auto lg:pt-6">
-            <div className="flex flex-col gap-1 border-t border-line pt-3">
-              <NavItem to="/app/activity" label="Activity" icon={ClipboardList} />
-              <NavItem to="/app/templates" label="Templates" icon={LayoutTemplate} />
-              {owner && <NavItem to="/app/firm" label="Firm" icon={Building2} />}
-              <NavItem to="/app/settings" label="Settings" icon={Settings} />
-              <button type="button" className={cx(NAV_ITEM, 'w-full text-left font-medium hover:bg-chip hover:text-heading')} onClick={() => void signOut()}>
-                <LogOut {...ICON} className="shrink-0" />
+      {!laptop && (
+        <>
+          <button type="button" data-new aria-label="New" {...opensMenu((el) => setMenu({ kind: 'new', at: above(el) }))} inert={covered} className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-float">
+            <Plus {...NAV_ICON} />
+          </button>
+          <nav aria-label="Main" data-bottom-bar inert={covered} className="fixed inset-x-0 bottom-0 z-20 flex h-[calc(56px+env(safe-area-inset-bottom))] items-start border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+            {[places[0], places[1], places[2], places[4]].map((p) => {
+              const active = isAt(location.pathname, p)
+              return (
+                <Link key={p.to} to={p.to} aria-current={active ? 'page' : undefined} className={cx('text-caption relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5', active ? 'text-heading' : 'text-muted')}>
+                  {active && <span aria-hidden className="absolute top-1 h-1.5 w-1.5 rounded-full bg-primary" />}
+                  <p.icon {...NAV_ICON} />
+                  <span>
+                    {p.label}
+                    {(p.count ?? 0) > 0 && <span className="nums"> {p.count}</span>}
+                  </span>
+                </Link>
+              )
+            })}
+            <button type="button" aria-expanded={sheet} onClick={() => setSheet(true)} className="text-caption flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-muted">
+              <Ellipsis {...NAV_ICON} />
+              More
+            </button>
+          </nav>
+          {sheet && (
+            <Sheet label="More" onClose={() => setSheet(false)}>
+              {[places[3], places[5], ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
+                <Link key={p.to} to={p.to} className="text-label flex min-h-12 items-center gap-3 px-2 text-heading" onClick={() => setSheet(false)}>
+                  <p.icon {...NAV_ICON} className="text-muted" />
+                  {p.label}
+                </Link>
+              ))}
+              <button
+                type="button"
+                title={aiTitle}
+                className="text-label flex min-h-12 w-full items-center gap-3 px-2 text-left text-heading"
+                onClick={() => {
+                  setSheet(false)
+                  panel.toggle()
+                }}
+              >
+                {assistant}
+              </button>
+              <button type="button" className="text-label flex min-h-12 w-full items-center gap-3 px-2 text-left text-heading" onClick={() => void signOut()}>
+                <LogOut {...NAV_ICON} className="text-muted" />
                 Sign out
               </button>
-            </div>
-            <AiConnection />
-            <p className="px-3 text-[13px] leading-relaxed text-sidebar-muted">
-              {data.firm.name}
-              <br />
-              Signed in as {data.firm.counselorName}
-              <br />
-              <span className="break-all">{email}</span>
-            </p>
-          </div>
-        </div>
-      </nav>
+            </Sheet>
+          )}
+        </>
+      )}
 
-      <div className="flex min-w-0 flex-1 flex-col lg:flex-row">
-        <main id="main" tabIndex={-1} inert={covered} className="min-w-0 flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-10 lg:py-8">
-          <div className="mx-auto flex max-w-[1240px] flex-col gap-6">
-            <LegacyImport />
-            {/* A new page cross-fades in. Filters and tabs change only the query, and do not. */}
-            <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-6">
-              <Outlet />
-            </div>
-          </div>
-        </main>
-        {/* Stays mounted while closed so each thread survives a toggle. */}
-        <AgentPanel open={panel.open} onClose={panel.close} />
-        {/* Files on their way in: uploads and Drive imports carry on from screen to screen. */}
-        <UploadTray />
-      </div>
+      {menu?.kind === 'new' && <Menu label="New" items={newItems} at={menu.at} onClose={() => setMenu(undefined)} />}
+      {menu?.kind === 'more' && <Menu label="More" items={moreItems} at={menu.at} onClose={() => setMenu(undefined)} />}
+      {menu?.kind === 'account' && (
+        <Menu
+          label="Account"
+          items={accountItems}
+          at={menu.at}
+          onClose={() => setMenu(undefined)}
+          header={
+            <>
+              <span className="block text-heading">{data.firm.name}</span>
+              <span className="block break-all">{email}</span>
+            </>
+          }
+        />
+      )}
     </div>
+  )
+}
+
+/** A sheet that rises from the bottom of a phone. Escape and a press outside close it. */
+function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (ref.current && !ref.current.open) ref.current.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} aria-label={label} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} className="float mb-0 mt-auto w-full max-w-none rounded-b-none p-3 pb-[calc(12px+env(safe-area-inset-bottom))] text-ink">
+      {children}
+    </dialog>
   )
 }
 
@@ -244,10 +397,8 @@ function LegacyImport() {
   const [show, setShow] = useState(hasLegacyData)
   if (!show) return null
   return (
-    <Card tone="accent" className="flex flex-wrap items-center justify-between gap-3 p-4">
-      <p className="min-w-0 flex-1 basis-64 text-sm">
-        <span className="font-semibold">This browser has students saved from before accounts existed.</span> Import them into your firm, or leave them behind. Either way they are removed from this browser.
-      </p>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+      <p className="text-body min-w-0 flex-1 basis-64">This browser holds students from before accounts. Import them, or leave them behind.</p>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
@@ -256,7 +407,7 @@ function LegacyImport() {
             setShow(false)
           }}
         >
-          Import the data saved in this browser
+          Import
         </Button>
         <Button
           onClick={async () => {
@@ -269,7 +420,7 @@ function LegacyImport() {
           Not needed
         </Button>
       </div>
-    </Card>
+    </div>
   )
 }
 
@@ -283,31 +434,27 @@ export function StudentLayout() {
   if (!student) return <Navigate to="/app" replace />
 
   return (
-    <div className="min-h-full">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-sidebar px-4 py-1.5 text-sidebar-ink">
-        <label className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
-          <span className="shrink-0">Student view</span>
-          <select
-            aria-label="Which student"
-            className="min-h-11 min-w-0 rounded-control border border-line-strong bg-surface px-2 text-sm text-ink"
-            value={student.id}
-            onChange={(e) => navigate(`/student/${e.target.value}`)}
-          >
-            {activeStudents(data).map((s) => (
-              <option key={s.id} value={s.id}>
-                {fullName(s)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Link to={`/app/students/${student.id}`} className="flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-accent hover:bg-accent-soft">
-          <ArrowLeft {...ICON} />
-          Back to counselor view
-        </Link>
-      </div>
-      <main className="student-scale mx-auto flex min-h-[calc(100dvh-56px)] max-w-md flex-col gap-4 px-4 py-6">
-        <Outlet context={student} />
-      </main>
-    </div>
+    <StudentColumn
+      bar={
+        <div data-preview-bar className="text-caption flex flex-wrap items-center justify-between gap-x-4 px-5 pb-2 text-muted sm:px-2">
+          <label className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0">Student view</span>
+            <select aria-label="Which student" className={cx(textSelectClass, 'min-w-0')} value={student.id} onChange={(e) => navigate(`/student/${e.target.value}`)}>
+              {activeStudents(data).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {fullName(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Link to={`/app/students/${student.id}`} className="text-label inline-flex min-h-8 items-center gap-2 text-accent hover:underline pointer-coarse:min-h-11">
+            <ArrowLeft {...ICON} />
+            Counselor view
+          </Link>
+        </div>
+      }
+    >
+      <Outlet context={student} />
+    </StudentColumn>
   )
 }

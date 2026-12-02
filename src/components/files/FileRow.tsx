@@ -67,7 +67,7 @@ export function FilePreview({ doc, onClose }: { doc: StudentDocument; onClose: (
     <Modal title={fileTitle(doc)} onClose={close} wide>
       <div className="flex flex-col gap-3">
         {error ? (
-          <p role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-sm text-bad">
+          <p role="alert" className="text-body text-bad">
             {error}
           </p>
         ) : !src ? (
@@ -75,12 +75,12 @@ export function FilePreview({ doc, onClose }: { doc: StudentDocument; onClose: (
             <Skeleton className="h-[60dvh] w-full" />
           </div>
         ) : doc.mimeType === 'application/pdf' ? (
-          <iframe title={fileTitle(doc)} src={src} className="h-[60dvh] w-full rounded-lg border border-line" />
+          <iframe title={fileTitle(doc)} src={src} className="h-[60dvh] w-full rounded-control" />
         ) : (
-          <img alt={fileTitle(doc)} src={src} className="h-[60dvh] w-full rounded-lg border border-line object-contain" />
+          <img alt={fileTitle(doc)} src={src} className="h-[60dvh] w-full rounded-control object-contain" />
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 break-all text-[13px] text-muted">{doc.originalFilename}</span>
+          <span className="min-w-0 break-all text-caption text-muted">{doc.originalFilename}</span>
           <Button onClick={() => void save()}>Download</Button>
         </div>
       </div>
@@ -175,12 +175,12 @@ export function FileRow({ doc, showStudent, showFolder = showStudent, goneFromDr
     return (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
         <FileText size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
-        <Pill className="w-14 justify-center rounded-md px-1">{fileKind(doc)}</Pill>
+        <Pill className="w-14">{fileKind(doc)}</Pill>
         <div className="min-w-[12rem] flex-1">
           <span className="break-all text-sm font-semibold">{doc.originalFilename ?? title}</span>
           <Thinking inline label="Sorting…" />
         </div>
-        <div className="text-[13px] text-muted">
+        <div className="text-caption text-muted">
           {showStudent && student && `${fullName(student)} · `}
           {uploadedBy(doc, student, me)} · {formatDate(doc.addedOn)}
         </div>
@@ -191,7 +191,7 @@ export function FileRow({ doc, showStudent, showFolder = showStudent, goneFromDr
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 transition-colors hover:bg-surface-2">
       <FileText size={20} strokeWidth={1.75} className="-mr-1 shrink-0 text-muted" aria-hidden />
-      <Pill className="w-14 justify-center rounded-md px-1">{fileKind(doc)}</Pill>
+      <Pill className="w-14">{fileKind(doc)}</Pill>
       <div className="min-w-[12rem] flex-1">
         {renaming !== undefined ? (
           <form
@@ -225,7 +225,7 @@ export function FileRow({ doc, showStudent, showFolder = showStudent, goneFromDr
             {goneFromDrive && <Pill>No longer in Drive</Pill>}
           </div>
         )}
-        <div className="text-[13px] text-muted">
+        <div className="text-caption text-muted">
           {showStudent && student && (
             <>
               <Link to={`/app/students/${student.id}?tab=documents`} className="tap-link font-medium text-ink-soft underline">
@@ -283,7 +283,7 @@ export function FileRow({ doc, showStudent, showFolder = showStudent, goneFromDr
         </Button>
       </div>
       {problem && (
-        <p role="alert" className="basis-full text-[13px] text-bad">
+        <p role="alert" className="basis-full text-caption text-bad">
           {problem}
         </p>
       )}

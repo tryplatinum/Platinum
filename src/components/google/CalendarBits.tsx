@@ -16,7 +16,8 @@ import { activeStudents, fullName } from '../../lib/derive'
 import { calendarReady, useGoogleStatus } from '../../services/google'
 import { useData, useStore } from '../../store/store'
 import type { Meeting } from '../../types'
-import { Button, Field, Modal, Pill, cx, inputClass, useConfirm, useToast } from '../ui'
+import { Dot } from '../Line'
+import { Button, Field, Modal, cx, inputClass, useConfirm, useToast } from '../ui'
 
 /** Google events that are not already a Platinum meeting: neither tied to one, nor made by Platinum for one that still exists. */
 export function looseEvents(events: CalendarEvent[], meetings: Meeting[]): CalendarEvent[] {
@@ -39,18 +40,23 @@ export function changeFor(meeting: Meeting, events: CalendarEvent[]): { change: 
 export function GoogleEventRow({ event, className, noTime }: { event: CalendarEvent; className?: string; /** Where the time is already beside the row (Today's timeline). */ noTime?: boolean }) {
   const [linking, setLinking] = useState(false)
   return (
-    <div className={cx('flex flex-col gap-1 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-2 text-left', className)}>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Pill>Google</Pill>
-        {!noTime && <span className="nums text-xs font-semibold text-muted">{event.time ? formatTime(event.time) : 'All day'}</span>}
-      </span>
-      <span className="break-words text-[13px] font-semibold text-ink">{event.title}</span>
-      {event.location && <span className="break-words text-xs text-muted">{event.location}</span>}
-      {event.time && (
-        <Button variant="quiet" className="-ml-3 self-start" onClick={() => setLinking(true)} aria-label={`Link “${event.title}” to a student`}>
-          Link to a student
-        </Button>
+    <div data-google-event className={cx('flex min-w-0 items-start gap-2 text-left', className)}>
+      {!noTime && (
+        <span className="mt-[7px] shrink-0">
+          <Dot kind="later" />
+        </span>
       )}
+      <span className="flex min-w-0 flex-col items-start">
+        <span className="nums text-caption text-muted">{noTime ? 'Google' : `${event.time ? formatTime(event.time) : 'All day'} · Google`}</span>
+        <span title={event.location} className="text-body break-words text-muted">
+          {event.title}
+        </span>
+        {event.time && (
+          <Button variant="text" onClick={() => setLinking(true)} aria-label={`Link “${event.title}” to a student`}>
+            Link
+          </Button>
+        )}
+      </span>
       {linking && <LinkEventModal event={event} onClose={() => setLinking(false)} />}
     </div>
   )
@@ -79,13 +85,12 @@ function LinkEventModal({ event, onClose }: { event: CalendarEvent; onClose: () 
           onClose()
         }}
       >
-        <p className="text-sm text-ink-soft">
-          <span className="font-semibold text-ink">{event.title}</span>
-          <br />
+        <p className="text-body">
+          <span className="text-row block">{event.title}</span>
           {formatDateLong(event.date)}
           {event.time && `, ${formatTime(event.time)}`}
         </p>
-        <Field label="Student" hint={suggested ? `Suggested because the title names ${suggested.firstName}. Check before you link.` : 'This makes a Platinum meeting for the student, tied to this event. The event itself is not changed.'}>
+        <Field label="Student" hint={suggested ? 'Suggested from the title. Check first.' : 'The Google event is not changed.'}>
           <select data-autofocus className={inputClass} value={studentId} onChange={(e) => setStudentId(e.target.value)}>
             <option value="">Choose a student…</option>
             {students.map((s) => (
@@ -95,7 +100,7 @@ function LinkEventModal({ event, onClose }: { event: CalendarEvent; onClose: () 
             ))}
           </select>
         </Field>
-        <Field label="What the meeting is about" hint="From the event’s title. Change it if it is not what you would call the meeting.">
+        <Field label="About">
           <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
         </Field>
         <div className="flex flex-wrap justify-end gap-2">
@@ -118,9 +123,9 @@ export function GoogleChangeNote({ meeting, events, className, name }: { meeting
   const { change, event } = found
   const keep = () => setMeetingCalendar(meeting.id, { googleSync: `kept:${event.updated ?? ''}` })
   return (
-    <div role="status" className={cx('flex flex-col gap-2 rounded-lg bg-warn-soft px-3 py-2', className)}>
-      <p className="text-[13px] font-medium text-warn">
-        {name && <span className="font-semibold">{name}: </span>}
+    <div role="status" className={cx('flex flex-col items-start gap-1', className)}>
+      <p className="text-caption text-warn">
+        {name && <span>{name}: </span>}
         {change.kind === 'moved' ? (
           <>
             Changed in Google Calendar: now {formatDateLong(change.date)}, {formatTime(change.time)}
@@ -130,9 +135,11 @@ export function GoogleChangeNote({ meeting, events, className, name }: { meeting
           'Cancelled in Google Calendar. Remove the meeting here too?'
         )}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-4">
         {change.kind === 'moved' ? (
-          <Button onClick={() => changeMeeting(meeting.id, { date: change.date, time: change.time, durationMin: change.durationMin })}>Update</Button>
+          <Button variant="text" onClick={() => changeMeeting(meeting.id, { date: change.date, time: change.time, durationMin: change.durationMin })}>
+            Update
+          </Button>
         ) : (
           <Button
             variant="danger"
@@ -143,7 +150,7 @@ export function GoogleChangeNote({ meeting, events, className, name }: { meeting
             Remove meeting
           </Button>
         )}
-        <Button variant="quiet" onClick={keep}>
+        <Button variant="text" onClick={keep}>
           Keep
         </Button>
       </div>
@@ -157,12 +164,12 @@ export function CalendarLine({ meeting, className }: { meeting: Meeting; classNa
   const [busy, setBusy] = useState(false)
   if (!on || meeting.status !== 'scheduled') return null
   const there = Boolean(meeting.googleEventId) && meeting.googleSync !== 'failed'
-  if (there) return <p className={cx('text-xs text-muted', className)}>{meeting.googleSync === 'linked' ? 'Tied to an event on your Google Calendar.' : 'On your Google Calendar.'}</p>
+  if (there) return <p className={cx('text-caption text-muted', className)}>{meeting.googleSync === 'linked' ? 'Tied to an event on your Google Calendar.' : 'On your Google Calendar.'}</p>
   return (
-    <p className={cx('flex flex-wrap items-center gap-x-2 text-[13px] font-medium text-warn', className)}>
+    <p className={cx('text-caption flex flex-wrap items-center gap-x-2 text-warn', className)}>
       Not on your calendar yet.
       <Button
-        variant="quiet"
+        variant="text"
         busy={busy}
         aria-label={`Put “${meeting.title}” on your Google Calendar`}
         onClick={() => {

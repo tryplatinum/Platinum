@@ -1,6 +1,6 @@
 // Documents: every student's files, laid out like a drive. A rail of places
 // (To file, Recent, All students, From Google Drive), a breadcrumb, folders you
-// open, a list or a grid, and one "New" button. The browser itself is
+// open, a list or a grid, and one "Upload" button. The browser itself is
 // components/files/browser; a student's Documents tab uses the same one.
 //
 // "To file" is where a counselor's upload sits until a person files it. It is
@@ -13,7 +13,7 @@ export default function Documents() {
   usePageTitle('Documents')
   return (
     <>
-      <PageHeader title="Documents" sub="Every student’s files, the uploads waiting for you to file, and what is new." />
+      <PageHeader title="Documents" />
       <FileBrowser />
     </>
   )

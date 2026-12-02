@@ -8,7 +8,8 @@ import { BriefCard } from '../../../components/meeting/BriefCard'
 import { MeetingReport, meetingHeading } from '../../../components/meeting/MeetingReport'
 import { MeetingReview } from '../../../components/meeting/MeetingReview'
 import { removeMeeting } from '../../../lib/meetings'
-import { Button, Card, CardHeader, Empty, PhoneFold, Pill, SectionLabel, useConfirm } from '../../../components/ui'
+import { Line } from '../../../components/Line'
+import { Button, Empty, Section, useConfirm } from '../../../components/ui'
 import { formatDate, formatDateLong, formatTime } from '../../../lib/dates'
 import { meetingBuckets, meetingOneLine, pendingInMeeting, taskProgress, tasksFromMeeting } from '../../../lib/derive'
 import { useData } from '../../../store/store'
@@ -24,122 +25,96 @@ export default function MeetingsTab({ student }: { student: Student }) {
   const needsDrafting = recent && !recent.ai && !recent.recap
   const reviewing = recent && (pendingInMeeting(recent) > 0 || (needsDrafting && recent.transcript))
 
+  const shown = showAll ? past : past.slice(0, 4)
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="flex min-w-0 flex-col gap-6">
+    <div className="grid grid-cols-1 items-start gap-12 xl:grid-cols-[minmax(0,600px)_304px] xl:gap-16">
+      <div className="flex min-w-0 flex-col gap-12">
         {recent ? (
-          <Card className="flex flex-col gap-4 p-5">
-            <div>
-              <SectionLabel>Most recent meeting{reviewing ? ' · to review' : ''}</SectionLabel>
-              <h2 className="mt-0.5 text-xl font-bold">{meetingHeading(recent)}</h2>
-              <p className="text-[13px] text-muted">
-                {recent.durationMin} minutes{recent.location && ` on ${recent.location}`}
-                {recent.ai?.notesApproval && ` · notes approved by ${recent.ai.notesApproval.by}, ${formatDate(recent.ai.notesApproval.at.slice(0, 10))}`}
-              </p>
-            </div>
+          <Section title={meetingHeading(recent)}>
+            <p className="text-caption -mt-3 mb-4 text-muted">
+              {recent.durationMin} min{recent.location && ` · ${recent.location}`}
+              {recent.ai?.notesApproval && ` · notes approved by ${recent.ai.notesApproval.by}, ${formatDate(recent.ai.notesApproval.at.slice(0, 10))}`}
+            </p>
             {reviewing ? <MeetingReview meeting={recent} student={student} /> : <MeetingReport meeting={recent} student={student} />}
-          </Card>
+          </Section>
         ) : (
-          <Card>
-            <Empty title={`No meetings with ${student.firstName} yet. Log one that happened, or schedule the first.`}>
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button onClick={() => setModal('log')}>
-                  Log a meeting
+          <Empty title="No meetings yet.">
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setModal('log')}>Log a meeting</Button>
+              {!upcoming && (
+                <Button variant="text" onClick={() => setModal('schedule')}>
+                  Schedule
                 </Button>
-                {!upcoming && <Button onClick={() => setModal('schedule')}>Schedule a meeting</Button>}
-              </div>
-            </Empty>
-          </Card>
+              )}
+            </div>
+          </Empty>
         )}
 
         {past.length > 0 && (
-          <Card>
-            <CardHeader size="section" className="px-5 py-4" title="Past meetings" action={<span className="text-[13px] text-muted">{past.length + 1} in all</span>} />
-            <ul>
-              {(showAll ? past : past.slice(0, 4)).map((m) => {
+          <Section title="Past meetings" count={past.length}>
+            <Line
+              times
+              label="Past meetings"
+              entries={shown.map((m) => {
                 const progress = taskProgress(tasksFromMeeting(data, m.id))
                 const open = viewing === m.id
                 // An older meeting can still have drafts waiting: its row says so and opens the review, not the report.
                 const waiting = pendingInMeeting(m)
-                return (
-                  <li key={m.id} className="border-t border-line px-5 py-3">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <div className="w-16 shrink-0 text-sm font-semibold">{formatDate(m.date)}</div>
-                      <div className="min-w-[12rem] flex-1">
-                        <div className="text-sm font-semibold">{m.title}</div>
-                        <div className="text-[13px] text-muted">{meetingOneLine(m)}</div>
-                      </div>
-                      {waiting > 0 ? <Pill tone="accent">{waiting} to review</Pill> : <div className="text-[13px] text-muted">{progress.total ? `${progress.done} of ${progress.total} tasks done` : 'No tasks'}</div>}
-                      <Button variant="quiet" onClick={() => setViewing(open ? undefined : m.id)} aria-expanded={open} aria-label={`${open ? 'Hide' : waiting > 0 ? 'Review' : 'View report of'} the ${formatDate(m.date)} meeting`}>
-                        {open ? 'Hide' : waiting > 0 ? 'Review' : 'View report'}
+                return {
+                  key: m.id,
+                  kind: waiting > 0 ? 'ai' : 'past',
+                  when: formatDate(m.date),
+                  title: m.title,
+                  caption: waiting > 0 ? <span className="text-accent">{waiting} to review</span> : `${meetingOneLine(m)}${progress.total ? ` · ${progress.done} of ${progress.total} tasks done` : ''}`,
+                  action: (
+                    <Button variant="text" onClick={() => setViewing(open ? undefined : m.id)} aria-expanded={open} aria-label={`${open ? 'Hide' : waiting > 0 ? 'Review' : 'View report of'} the ${formatDate(m.date)} meeting`}>
+                      {open ? 'Hide' : waiting > 0 ? 'Review' : 'View'}
+                    </Button>
+                  ),
+                  children: open ? (
+                    <div className="motion-rise mt-3 flex flex-col gap-3">
+                      {waiting > 0 ? <MeetingReview meeting={m} student={student} /> : <MeetingReport meeting={m} student={student} />}
+                      <Button
+                        variant="danger"
+                        className="self-start"
+                        onClick={async () => {
+                          if (await confirm({ title: 'Delete meeting', body: 'Delete this meeting and its notes? Tasks that came from it are kept.', action: 'Delete meeting' })) {
+                            removeMeeting(m)
+                          }
+                        }}
+                      >
+                        Delete meeting
                       </Button>
                     </div>
-                    {open && (
-                      <div className="mt-3 flex flex-col gap-3">
-                        {waiting > 0 ? <MeetingReview meeting={m} student={student} /> : <MeetingReport meeting={m} student={student} />}
-                        <Button
-                          variant="danger"
-                          className="self-start"
-                          onClick={async () => {
-                            if (await confirm({ title: 'Delete meeting', body: 'Delete this meeting and its notes? Tasks that came from it are kept.', action: 'Delete meeting' })) {
-                              removeMeeting(m)
-                            }
-                          }}
-                        >
-                          Delete meeting
-                        </Button>
-                      </div>
-                    )}
-                  </li>
-                )
+                  ) : undefined,
+                }
               })}
-            </ul>
+            />
             {past.length > 4 && (
-              <div className="border-t border-line px-5 py-2">
-                <Button variant="quiet" onClick={() => setShowAll(!showAll)}>
-                  {showAll ? 'Show fewer' : `Show ${past.length - 4} older ${past.length - 4 === 1 ? 'meeting' : 'meetings'}`}
-                </Button>
-              </div>
+              <Button variant="text" onClick={() => setShowAll(!showAll)}>
+                {showAll ? 'Show fewer' : `Show ${past.length - 4} older`}
+              </Button>
             )}
-          </Card>
+          </Section>
         )}
       </div>
 
-      <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex min-w-0 flex-col gap-12">
         {upcoming ? (
-          <PhoneFold label="Brief for the upcoming meeting">
-            <BriefCard meeting={upcoming} student={student} heading="Upcoming" />
-          </PhoneFold>
+          <BriefCard meeting={upcoming} student={student} />
         ) : (
-          <Card tone="accent" className="flex flex-col items-start gap-3 p-5">
-            <h2 className="text-base font-semibold">Nothing scheduled</h2>
-            <p className="text-sm text-ink-soft">Schedule the next meeting to get a brief before it.</p>
-            <Button onClick={() => setModal('schedule')}>
-              Schedule a meeting
-            </Button>
-          </Card>
+          <Section title="Next meeting">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-body text-muted">No meeting scheduled.</p>
+              <Button onClick={() => setModal('schedule')}>Schedule</Button>
+            </div>
+          </Section>
         )}
         {later.length > 0 && (
-          <Card className="p-5">
-            <h2 className="text-base font-semibold">Also scheduled</h2>
-            <ul className="mt-2 text-sm">
-              {later.map((m) => (
-                <li key={m.id} className="border-t border-line py-2 first:border-t-0">
-                  <span className="font-semibold">{m.title}</span>
-                  <span className="block text-[13px] text-muted">
-                    {formatDateLong(m.date)}, {formatTime(m.time)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <Section title="Also scheduled">
+            <Line label="Also scheduled" entries={later.map((m) => ({ key: m.id, kind: 'later' as const, title: m.title, caption: `${formatDateLong(m.date)} · ${formatTime(m.time)}` }))} />
+          </Section>
         )}
-        <Card className="flex flex-col items-start gap-2 p-5">
-          <h2 className="text-base font-semibold">After a meeting</h2>
-          <p className="text-sm text-ink-soft">
-            Press “Log a meeting” at the top of this page, paste your notes or a transcript, and the AI drafts notes, tasks, a parent update and profile changes for your review. Nothing goes to {student.firstName} or the family until you approve it.
-          </p>
-        </Card>
       </div>
 
       {modal === 'log' && <LogMeetingModal studentId={student.id} onClose={() => setModal(undefined)} />}

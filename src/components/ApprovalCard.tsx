@@ -2,6 +2,12 @@
 // text, who it goes to, why it was drafted, and Approve, Edit and Discard.
 // The Inbox, the assistant panel and the student's own tabs all use this
 // card, so a draft reads and is edited the same way wherever it is met.
+//
+// Words written to someone (a message, a reminder, a report, a recap, notes)
+// are set on Paper. A change to the record (a task, a profile change, a
+// college, a meeting time) is plain text: what it was and what it becomes.
+// In the Inbox's reading pane (`bar`) the buttons sit in a bar that stays at
+// the bottom of the pane, with their keys printed on them.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskChangePayload, slotWords } from '../../shared/agent'
@@ -9,7 +15,7 @@ import { Link } from 'react-router-dom'
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW, previewStudentLink } from '../../shared/dispatch'
 import { UNDO_SECONDS } from '../../shared/outbox'
 import { deciding, rememberSend, useApprovalSends } from '../lib/approvalSends'
-import { messageStatusLabel, notConnectedLine, sentByHand } from '../lib/delivery'
+import { messageStatusLabel, sentByHand } from '../lib/delivery'
 import { APPROVAL_TYPE_LABEL, findStudent, fullName, type ApprovalItem } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { WEEKLY_TEXT_MAX, reminderQueue } from '../lib/reminders'
@@ -18,21 +24,31 @@ import { translateProposal } from '../services/agentClient'
 import { ProposalNotDecided, useData, useStore } from '../store/store'
 import { formatDate } from '../lib/dates'
 import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, ProfileChange, ProfilePatch } from '../types'
-import { TimeLeft, focusPage, useLeaving } from './motion'
+import { approvalKind } from './InboxLine'
+import { HoldRing, MOD_KEY, focusPage, useLeaving } from './motion'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from './WeeklyTextSend'
-import { Button, Field, Modal, Pill, SendLabel, cx, inputBase, inputClass, textareaClass, useToast } from './ui'
+import { Button, Field, KindIcon, Modal, Paper, SendLabel, cx, inputBase, inputClass, paperEditClass, textareaClass, useToast } from './ui'
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
 
 /** Tall enough to read the whole message while editing it. */
 const rowsFor = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.length / 60) + text.split('\n').length - 1))
 
-const TwoSides = () => <p className="text-xs text-muted">The two sides are edited separately. If you change one, change the other to match before you approve.</p>
+const TwoSides = () => <p className="text-caption text-muted">Change both sides to match.</p>
+
+/** Words written to someone: these are read, and edited, on Paper. Everything else is a change to the record. */
+const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']>(['notes', 'parent_update', 'recap', 'report', 'essay', 'weekly_text', 'weekly_parent', 'reminder', 'agent_message', 'agent_parent_update', 'template_message'])
+
+/** True for a draft that is read on Paper. The Inbox stamps these when they are approved. */
+export const isPaperItem = (item: Pick<ApprovalItem, 'kind'>): boolean => ON_PAPER.has(item.kind)
+
+/** A source line that only repeats what the kind's icon already says. */
+const SAYS_NOTHING = /^(Drafted as a parent report|Parent report draft|Drafted by the assistant)$/
 
 /**
  * `children` takes the place of the plain preview, for a screen that shows more
  * of the draft. `actions` follow the buttons and `note` is a line under them.
- * `compact` is the size for the assistant panel and for a card inside a card.
+ * `compact` is the size for the assistant panel and for a draft inside another list.
  */
 export function ApprovalCard({
   item,
@@ -44,13 +60,19 @@ export function ApprovalCard({
   actions,
   note,
   primary,
+  bar,
+  keys: printKeys = false,
   onDecide,
 }: {
   item: ApprovalItem
   /** Told how the draft was decided, in the same press, for a screen that shows it somewhere else as it leaves. */
   onDecide?: (how: 'approved' | 'copied' | 'discarded' | 'skipped') => void
-  /** The one filled button of the view it is in. Everywhere else the decision is an outlined button. */
+  /** The one filled button of the view it is in. Everywhere else the decision is a quiet button. */
   primary?: boolean
+  /** The Inbox's reading pane: the buttons are a bar that stays at the bottom, with their keys on them, and the pane's own heading says what this is. */
+  bar?: boolean
+  /** Print the keys that press the buttons: only where the screen listens for them. */
+  keys?: boolean
   compact?: boolean
   showStudent?: boolean
   /** The heading around the card already says what it is. */
@@ -123,7 +145,11 @@ export function ApprovalCard({
       return
     }
     void run(() => work, 'approved', 'Could not approve.')
-      .then(() => toast(copied && item.channel ? `Copied. Paste it into ${CHANNEL_LABEL[item.channel]}${item.toName ? ` to ${item.toName}` : ''}.` : item.isSend ? `Approved. Sending in ${UNDO_SECONDS} seconds.` : 'Approved.'))
+      .then(() => {
+        // A message that was queued says so itself, with its Undo: one toast, not two.
+        if (copied && item.channel) toast(`Copied. Paste it into ${CHANNEL_LABEL[item.channel]}${item.toName ? ` to ${item.toName}` : ''}.`)
+        else if (!item.isSend) toast('Approved.')
+      })
       .catch(() => undefined)
   }
 
@@ -164,123 +190,198 @@ export function ApprovalCard({
     }
   }
 
+  const onPaper = isPaperItem(item)
+  const to = item.toName ? `To ${item.toName}${item.channel ? ` · ${CHANNEL_LABEL[item.channel]}` : ''}${item.language && item.language !== 'en' ? ` · ${LANGUAGE_LABEL[item.language]}` : ''}` : undefined
+  const english = englishOf(data, item)
+  const notes = item.kind === 'notes' ? meeting?.ai : undefined
+  const fromTheAssistant = item.kind.startsWith('agent_') || item.kind === 'reminder' || item.kind === 'weekly_text' || item.kind === 'weekly_parent' || Boolean(meeting) || item.sourceLine === 'Drafted as a parent report' || item.kind === 'essay'
+  const keys = printKeys ? { approve: primary ? `${MOD_KEY}↵` : undefined, edit: 'E' } : undefined
+
+  /** One line each, in amber or red, kept beside the buttons so they are read before anything is approved. */
+  const warnings = !leaving && (
+    <>
+      {byHand && item.channel && <p className="text-caption text-warn">Send by hand in {CHANNEL_LABEL[item.channel]}.</p>}
+      {item.problem && (
+        <p role="alert" className="text-caption text-bad">
+          {item.problem} It cannot be approved until then.
+        </p>
+      )}
+      {item.caution && <p className="text-caption text-warn">{item.caution}</p>}
+      {weekly && weeklyTextTooLong(weekly.body) && <p className="text-caption text-bad">Too long for one text.</p>}
+      {error && (
+        <p role="alert" className="text-caption text-bad">
+          {error}
+        </p>
+      )}
+    </>
+  )
+
+  const decision = leaving ? (
+    <span className={cx('motion-fade text-caption inline-flex min-h-10 items-center', settled === 'approved' || (weekly && !settled) ? 'text-good' : 'text-muted')}>
+      {settled === 'approved' || (weekly && !settled) ? (byHand ? 'Copied' : 'Approved') : settled ? (settled === 'skipped' || weekly ? 'Skipped' : 'Discarded') : ''}
+    </span>
+  ) : sending ? (
+    <SendState messageId={sending} />
+  ) : weekly ? (
+    student && <WeeklyTextSend draft={weekly} student={student} text={weekly.body} primary={primary} keys={keys?.approve} />
+  ) : byHand && item.channel ? (
+    <Button variant={primary ? 'primary' : 'quiet'} data-action="approve" keys={keys?.approve} onClick={() => void onCopy()} disabled={blank} busy={busy || copying}>
+      Copy for {CHANNEL_LABEL[item.channel]}
+    </Button>
+  ) : (
+    <Button variant={primary ? 'primary' : 'quiet'} data-action="approve" keys={keys?.approve} onClick={() => onApprove()} disabled={blank} busy={busy}>
+      {item.isSend ? <SendLabel>Approve and send</SendLabel> : 'Approve'}
+    </Button>
+  )
+
+  const buttons = (
+    <>
+      {decision}
+      {!leaving && (
+        <>
+          {canEdit(item) && !sending && (
+            <Button data-action="edit" keys={editing ? undefined : keys?.edit} onClick={() => setEditing(!editing)} aria-expanded={editing} disabled={busy}>
+              {editing ? 'Done' : 'Edit'}
+            </Button>
+          )}
+          {item.kind === 'reminder' && (
+            <Button variant="text" className="text-muted" onClick={() => setSkipping(true)}>
+              Skip
+            </Button>
+          )}
+          {actions}
+          {canDiscard(item) && (
+            <Button variant="text" className="text-muted" onClick={() => setDiscarding(true)} disabled={busy}>
+              {weekly ? 'Skip' : 'Discard'}
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  )
+
+  const editingNow = editing && !sending && !leaving && Boolean(student)
+  const body = children ? (
+    children
+  ) : editingNow ? (
+    onPaper ? (
+      <div data-paper className="paper motion-rise max-w-[680px]">
+        {to && <p className="text-caption mb-3 text-muted">{to}</p>}
+        <EditPanel item={item} onClose={() => setEditing(false)} />
+      </div>
+    ) : (
+      <div className="motion-rise">
+        <EditPanel item={item} onClose={() => setEditing(false)} />
+      </div>
+    )
+  ) : proposed ? (
+    <ProposedChange proposal={proposed} disabled={Boolean(leaving) || busy} />
+  ) : profile ? (
+    <div className="text-body">
+      <p className="text-row">{profile.label}</p>
+      <p>
+        <span className="text-muted line-through">{profile.from}</span> <span aria-label="changes to">→</span> <span className="font-semibold">{profile.to}</span>
+      </p>
+    </div>
+  ) : onPaper ? (
+    <Paper to={to} ai={fromTheAssistant} className={compact ? '!p-4' : undefined}>
+      {notes ? (
+        <div className="flex flex-col gap-4">
+          {(
+            [
+              ['Decided', notes.decided],
+              ['Progress', notes.progress],
+              ['Watch', notes.watch],
+            ] as const
+          )
+            .filter(([, lines]) => lines.length > 0)
+            .map(([label, lines]) => (
+              <div key={label}>
+                <p className="text-label text-heading">{label}</p>
+                <ul className="list-disc pl-5">
+                  {lines.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          {notes.decided.length + notes.progress.length + notes.watch.length === 0 && previewStudentLink(item.preview)}
+        </div>
+      ) : (
+        <>
+          {english !== undefined && item.language && <span className="text-caption mb-1 block text-muted">{LANGUAGE_LABEL[item.language]}</span>}
+          <span lang={item.language}>{previewStudentLink(item.preview)}</span>
+          {/* What the student will see behind the message, so it can all be read before it is approved. */}
+          {recap && recap.nextSteps.length > 0 && (
+            <ol className="mt-2 list-decimal whitespace-normal pl-5" aria-label="Next steps">
+              {recap.nextSteps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+          )}
+          {english !== undefined && (
+            <span lang="en" className="mt-4 block border-t border-paper-edge pt-4">
+              <span className="text-caption mb-1 block text-muted">English</span>
+              {english}
+            </span>
+          )}
+        </>
+      )}
+    </Paper>
+  ) : (
+    <p lang={item.language} className="text-body max-w-prose whitespace-pre-wrap break-words">
+      {previewStudentLink(item.preview)}
+    </p>
+  )
+
   return (
-    <div ref={root} className={cx('flex flex-col gap-3', compact ? 'w-full' : 'px-4 py-3 sm:px-5', className)} data-settled={leaving ? settled : undefined}>
-      <div className={cx('flex gap-x-6 gap-y-3', compact ? 'flex-col' : 'flex-wrap items-start justify-between')}>
-        <div className={cx('min-w-0', !compact && 'max-w-full flex-1 basis-80')}>
+    <div ref={root} className={cx('flex flex-col', bar ? 'min-h-full' : 'gap-3', compact && 'w-full', className)} data-settled={leaving ? settled : undefined}>
+      <div className={cx('flex min-w-0 flex-col gap-3', bar && 'pb-6')} data-stamp={onPaper ? 'paper' : 'plain'}>
+        {(!hideKind || (showStudent && student)) && !bar && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {!hideKind && <Pill>{APPROVAL_TYPE_LABEL[item.kind]}</Pill>}
+            {!hideKind && (
+              <span className="text-caption inline-flex items-center gap-2 text-muted">
+                <KindIcon kind={approvalKind(item.kind)} name={APPROVAL_TYPE_LABEL[item.kind]} />
+                <span aria-hidden>{APPROVAL_TYPE_LABEL[item.kind]}</span>
+              </span>
+            )}
             {showStudent && student && (
-              <Link to={`/app/students/${student.id}`} className="tap-link text-[13px] font-semibold text-accent hover:underline">
+              <Link to={`/app/students/${student.id}`} className="tap-link text-caption text-accent hover:underline">
                 {fullName(student)}
               </Link>
             )}
-            {item.toName && (
-              <span className="text-[13px] text-muted">
-                To {item.toName}
-                {item.channel && ` · ${CHANNEL_LABEL[item.channel]}`}
-                {item.language && item.language !== 'en' && ` · ${LANGUAGE_LABEL[item.language]}`}
-              </span>
-            )}
+            {to && !onPaper && <span className="text-caption text-muted">{to}</span>}
           </div>
-          {byHand && item.channel && !leaving && <p className="mt-1 text-[13px] font-medium text-warn">{notConnectedLine(item.channel)}</p>}
-          {item.problem && !leaving && (
-            <p role="alert" className="mt-1 text-[13px] font-semibold text-bad">
-              {item.problem} It cannot be approved until then.
-            </p>
-          )}
-          {item.caution && !leaving && <p className="mt-1 text-[13px] font-medium text-warn">{item.caution}</p>}
-          {children ? (
-            <div className="mt-3">{children}</div>
-          ) : proposed ? (
-            <ProposedChange proposal={proposed} disabled={Boolean(leaving) || busy} />
-          ) : profile ? (
-            <div className="mt-2 text-sm leading-relaxed">
-              <p className="font-medium">{profile.label}</p>
-              <p className="mt-0.5">
-                <span className="text-muted line-through">{profile.from}</span> <span aria-label="changes to">→</span> <span className="font-semibold">{profile.to}</span>
-              </p>
-            </div>
-          ) : (
-            <>
-              <p lang={item.language} className="mt-2 max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed">
-                {previewStudentLink(item.preview)}
-              </p>
-              {/* What the student will see behind the message, so it can all be read before it is approved. */}
-              {recap && recap.nextSteps.length > 0 && (
-                <ol className="mt-1 max-w-prose list-decimal space-y-1 pl-5 text-sm leading-relaxed" aria-label="Next steps">
-                  {recap.nextSteps.map((step, i) => (
-                    <li key={i}>{step}</li>
-                  ))}
-                </ol>
-              )}
-            </>
-          )}
-          {/* The assistant's source line is its reason, which the panel shows once, below. */}
-          {!children && !(compact && item.rationale) && item.sourceLine !== item.rationale && <p className="mt-1 text-[13px] text-muted">{item.sourceLine}</p>}
-          {(item.kind === 'agent_message' || item.kind === 'agent_parent_update') && item.language && item.language !== 'en' && item.proposalId && <ShowInEnglish proposalId={item.proposalId} />}
-          {item.rationale && item.kind.startsWith('agent_') && <p className="mt-1 text-[13px] text-ink-soft">Why: {item.rationale}</p>}
-          {item.sourcesLine && <p className="mt-0.5 text-[13px] text-muted">Sources: {item.sourcesLine}</p>}
-          {weekly && student && !leaving && <WeeklyTextSendNote student={student} />}
-          {weekly && !leaving && weeklyTextTooLong(weekly.body) && <p className="text-[13px] font-semibold text-bad">Too long for one text: shorten it.</p>}
-        </div>
-
-        <div className="flex min-h-11 flex-wrap items-center gap-2">
-          {leaving ? (
-            <span className="motion-fade inline-flex min-h-11 items-center">
-              {settled === 'approved' || (weekly && !settled) ? (
-                <Pill tone="good">{byHand ? 'Copied' : 'Approved'}</Pill>
-              ) : (
-                settled && <Pill>{settled === 'skipped' || weekly ? 'Skipped' : 'Discarded'}</Pill>
-              )}
-            </span>
-          ) : sending ? (
-            <SendState messageId={sending} />
-          ) : weekly ? (
-            student && <WeeklyTextSend draft={weekly} student={student} text={weekly.body} primary={primary} />
-          ) : byHand && item.channel ? (
-            <Button variant={primary ? 'primary' : 'secondary'} data-action="approve" onClick={() => void onCopy()} disabled={blank} busy={busy || copying}>
-              Copy for {CHANNEL_LABEL[item.channel]}
-            </Button>
-          ) : (
-            <Button variant={primary ? 'primary' : 'secondary'} data-action="approve" onClick={() => onApprove()} disabled={blank} busy={busy}>
-              {item.isSend ? <SendLabel>Approve and send</SendLabel> : 'Approve'}
-            </Button>
-          )}
-          {!leaving && (
-            <>
-              {canEdit(item) && !sending && (
-                <Button data-action="edit" onClick={() => setEditing(!editing)} aria-expanded={editing} disabled={busy}>
-                  {editing ? 'Done' : 'Edit'}
-                </Button>
-              )}
-              {item.kind === 'reminder' && <Button onClick={() => setSkipping(true)}>Skip</Button>}
-              {actions}
-              {canDiscard(item) && (
-                <Button variant="quiet" onClick={() => setDiscarding(true)} disabled={busy}>
-                  {weekly ? 'Skip' : 'Discard'}
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+        )}
+        {bar && to && !onPaper && <p className="text-caption text-muted">{to}</p>}
+        {body}
+        {/* The assistant's source line is its reason, which is shown once, below. */}
+        {!children && !(compact && item.rationale) && item.sourceLine !== item.rationale && !SAYS_NOTHING.test(item.sourceLine) && <p className="text-caption text-muted">{item.sourceLine}</p>}
+        {(item.kind === 'agent_message' || item.kind === 'agent_parent_update') && item.language && item.language !== 'en' && item.proposalId && english === undefined && <ShowInEnglish proposalId={item.proposalId} />}
+        {item.rationale && item.kind.startsWith('agent_') && <p className="text-caption text-muted">Why: {item.rationale}</p>}
+        {item.sourcesLine && <p className="text-caption text-muted">Sources: {item.sourcesLine}</p>}
+        {weekly && student && !leaving && <WeeklyTextSendNote student={student} />}
+        {note && !leaving && <p className="text-caption text-muted">{note}</p>}
       </div>
-      {editing && !sending && !leaving && student && (
-        <div className="motion-rise">
-          <EditPanel item={item} onClose={() => setEditing(false)} />
+
+      {bar ? (
+        <div className="sticky bottom-0 z-10 mt-auto flex flex-col gap-1 bg-surface max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))]">
+          {warnings}
+          <div data-action-bar className="flex min-h-16 flex-wrap items-center gap-2 border-t border-line py-2">
+            {buttons}
+          </div>
         </div>
-      )}
-      {note && !leaving && <p className="text-xs text-muted">{note}</p>}
-      {error && !leaving && (
-        <p role="alert" className="text-[13px] text-bad">
-          {error}
-        </p>
+      ) : (
+        <>
+          {warnings}
+          <div className="flex min-h-10 flex-wrap items-center gap-2">{buttons}</div>
+        </>
       )}
 
       {discarding && (
         <Modal title={weekly ? 'Skip this week’s text?' : 'Discard this draft?'} onClose={() => setDiscarding(false)}>
-          <p className="text-sm text-ink-soft">{weekly ? 'It will not be sent this week. You can take it back under “Done this week” in Weekly texts.' : 'It leaves the Inbox and will not be sent or saved.'}</p>
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <p className="text-body">{weekly ? 'It will not be sent this week. You can take it back under “Done this week”.' : 'It leaves the Inbox and will not be sent or saved.'}</p>
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
             <Button data-autofocus onClick={() => setDiscarding(false)}>
               Keep it
             </Button>
@@ -292,20 +393,39 @@ export function ApprovalCard({
       )}
       {skipping && (
         <Modal title="Skip this reminder?" onClose={() => setSkipping(false)}>
-          <p className="text-sm text-ink-soft">It leaves the Inbox. You can undo from the toast.</p>
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <p className="text-body">It leaves the Inbox. You can undo from the toast.</p>
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <Button variant="text" className="text-muted" onClick={() => setSkipping(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void onSkip('until_on')}>Skip until turned on</Button>
             <Button variant="primary" onClick={() => void onSkip('once')}>
               Skip this time
-            </Button>
-            <Button onClick={() => void onSkip('until_on')}>Skip until I turn it back on</Button>
-            <Button variant="quiet" onClick={() => setSkipping(false)}>
-              Cancel
             </Button>
           </div>
         </Modal>
       )}
     </div>
   )
+}
+
+/** The English beside a draft written in another language, when the draft keeps one. Shown under it on the same Paper. */
+function englishOf(data: ReturnType<typeof useData>, item: ApprovalItem): string | undefined {
+  if (!item.language || item.language === 'en') return undefined
+  if (item.kind === 'report') {
+    const report = data.reports.find((r) => r.id === item.reportId)
+    return report?.bodyLocal !== undefined ? report.bodyEn : undefined
+  }
+  if (item.kind === 'parent_update') {
+    const draft = data.meetings.find((m) => m.id === item.meetingId)?.ai?.parentUpdates.find((u) => u.id === item.draftId)
+    return draft?.bodyLocal !== undefined ? draft.bodyEn : undefined
+  }
+  if (item.kind === 'weekly_parent') return data.weeklyTexts.find((w) => w.id === item.weeklyTextId)?.parentCopy?.bodyEn
+  if (item.kind === 'agent_message' || item.kind === 'agent_parent_update') {
+    const stored = data.agentProposals.find((p) => p.id === item.proposalId)?.payload.bodyEn
+    return typeof stored === 'string' && stored.trim() ? stored : undefined
+  }
+  return undefined
 }
 
 /**
@@ -326,18 +446,17 @@ export function SendState({ messageId }: { messageId: ID }) {
     return () => clearInterval(timer)
   }, [counting])
 
-  if (!message) return <span className="text-[13px] font-semibold text-bad">Not queued. Nothing was sent.</span>
+  if (!message) return <span className="text-caption text-bad">Not queued. Nothing was sent.</span>
   const byHand = sentByHand({ isSend: true, channel: message.channel })
-  if (!counting) return <span className="text-[13px] font-semibold text-ink">{message.status === 'queued' && !byHand ? 'Approved. Sending now.' : messageStatusLabel(message, now)}</span>
+  if (!counting) return <span className="text-caption text-ink">{message.status === 'queued' && !byHand ? 'Approved. Sending now.' : messageStatusLabel(message, now)}</span>
   return (
     <span className="motion-fade flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="flex flex-col gap-1">
-        <span className="nums text-[13px] font-semibold text-ink">
-          {byHand ? 'Copied and approved. Undo for' : 'Approved. Sending in'} {left} {left === 1 ? 'second' : 'seconds'}.
-        </span>
-        <TimeLeft from={message.approvedAt ?? message.sentAt} until={message.sendAfter} className="text-accent" />
+      <HoldRing from={message.approvedAt ?? message.sentAt} until={message.sendAfter} className="text-primary" />
+      <span className="nums text-caption text-ink">
+        {byHand ? 'Copied. Undo for' : 'Sending in'} {left} {left === 1 ? 'second' : 'seconds'}
       </span>
       <Button
+        variant="text"
         // The database has to have queued it before it can be cancelled.
         disabled={!confirmed}
         busy={busy}
@@ -354,7 +473,7 @@ export function SendState({ messageId }: { messageId: ID }) {
         Undo
       </Button>
       {failed && (
-        <span role="alert" className="basis-full text-[13px] text-bad">
+        <span role="alert" className="text-caption basis-full text-bad">
           {failed}
         </span>
       )}
@@ -363,7 +482,7 @@ export function SendState({ messageId }: { messageId: ID }) {
 }
 
 /** "Approve all" for a group, with the confirmation that says how many items and how many messages. */
-export function ApproveAll({ items, title = 'Approve all in this group?', ticked = false }: { items: ApprovalItem[]; title?: string; /** The items are ones a counselor ticked, not a whole group: one is enough, and the button says how many. */ ticked?: boolean }) {
+export function ApproveAll({ items, title = 'Approve all in this group?', ticked = false, primary }: { items: ApprovalItem[]; title?: string; /** The items are ones a counselor ticked, not a whole group: one is enough, and the button says how many. */ ticked?: boolean; /** The one filled button of its view. */ primary?: boolean }) {
   const toast = useToast()
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
@@ -383,7 +502,7 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
   ]
     .filter(Boolean)
     .join(' ')
-  if (ticked && items.length > 0 && approvable.length === 0) return <span className="text-[13px] text-ink-soft">{leftLine || 'These cannot be approved together.'}</span>
+  if (ticked && items.length > 0 && approvable.length === 0) return <span className="text-caption text-muted">{leftLine || 'These cannot be approved together.'}</span>
   if (items.length < (ticked ? 1 : 2) || approvable.length === 0) return null
 
   const approveAll = async () => {
@@ -408,18 +527,17 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
 
   return (
     <>
-      {/* Secondary: the filled button is the decision on one draft. */}
-      <Button onClick={() => setConfirming(true)} busy={working}>
+      <Button variant={primary ? 'primary' : 'quiet'} onClick={() => setConfirming(true)} busy={working}>
         {left > 0 ? `Approve ${approvable.length} of ${items.length}` : ticked ? `Approve ${approvable.length}` : 'Approve all'}
       </Button>
       {confirming && (
         <Modal title={title} onClose={() => setConfirming(false)}>
-          <p className="text-sm text-ink-soft">
+          <p className="text-body">
             {approvable.length} {approvable.length === 1 ? 'item' : 'items'}
             {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. Each message keeps its own ${UNDO_SECONDS}-second Undo.` : '. No messages will be queued.'}
             {left > 0 && ` ${leftLine}`}
           </p>
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
             <Button data-autofocus onClick={() => setConfirming(false)}>
               Cancel
             </Button>
@@ -447,21 +565,21 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
   const group = useId()
   if (proposal.kind === 'schedule_meeting') {
     const meeting = ScheduleMeetingPayload.safeParse(proposal.payload)
-    if (!meeting.success) return <p className="mt-2 text-sm text-bad">This proposal could not be read. Discard it and ask again.</p>
+    if (!meeting.success) return <p className="text-body text-bad">This proposal could not be read. Discard it and ask again.</p>
     const { slots, chosen, title, durationMin, location } = meeting.data
     const at = Math.min(chosen, slots.length - 1)
     return (
-      <fieldset className="mt-2 flex flex-col gap-1 text-sm" disabled={disabled}>
-        <legend className="font-medium">
+      <fieldset className="text-body flex flex-col gap-1" disabled={disabled}>
+        <legend className="text-row">
           {title} · {durationMin} minutes{location ? ` · ${location}` : ''}
         </legend>
-        {slots.length > 1 && <p className="text-[13px] text-muted">Choose a time. Approving schedules that one only.</p>}
+        {slots.length > 1 && <p className="text-caption text-muted">Approving schedules the chosen time.</p>}
         {slots.map((slot, i) => (
           <label key={`${slot.date}${slot.time}`} className="check-row">
             <input type="radio" name={group} checked={i === at} onChange={() => useStore.getState().updateAgentProposal(proposal.id, { ...proposal.payload, chosen: i })} />
             <span className="min-w-0">
               <span className="font-semibold">{slotWords(slot)}</span>
-              {slot.reason && <span className="block text-[13px] text-muted">{slot.reason}</span>}
+              {slot.reason && <span className="text-caption block text-muted">{slot.reason}</span>}
             </span>
           </label>
         ))}
@@ -470,18 +588,18 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
   }
   if (proposal.kind === 'apply_template') {
     const use = ApplyTemplatePayload.safeParse(proposal.payload)
-    if (!use.success) return <p className="mt-2 text-sm text-bad">This proposal could not be read. Discard it and ask again.</p>
+    if (!use.success) return <p className="text-body text-bad">This proposal could not be read. Discard it and ask again.</p>
     if (use.data.templateKind === 'message') {
       return (
-        <p className="mt-2 max-w-prose text-sm leading-relaxed">
+        <p className="text-body max-w-prose">
           Use the message template <span className="font-semibold">“{use.data.templateName}”</span> for the {use.data.to}
-          {use.data.dueDate ? `, with ${formatDate(use.data.dueDate)} as the due date it mentions` : ''}. Approving puts its draft in the Inbox for you to read. Nothing is sent by this.
+          {use.data.dueDate ? `, with ${formatDate(use.data.dueDate)} as the due date it mentions` : ''}. Approving puts its draft in the Inbox. Nothing is sent.
         </p>
       )
     }
     return (
-      <div className="mt-2 text-sm leading-relaxed">
-        <p className="font-medium">
+      <div className="text-body">
+        <p className="text-row">
           From the plan “{use.data.templateName}”: {use.data.tasks.length} {use.data.tasks.length === 1 ? 'task' : 'tasks'}
           {use.data.anchor ? `, counted back from ${formatDate(use.data.anchor)}` : ''}
         </p>
@@ -489,7 +607,7 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
           {use.data.tasks.map((task) => (
             <li key={`${task.title}${task.dueDate}`} className="flex flex-wrap justify-between gap-x-4">
               <span className="min-w-0">{task.title}</span>
-              <span className="nums shrink-0 text-[13px] text-muted">
+              <span className="nums text-caption shrink-0 text-muted">
                 {OWNER_WORD[task.owner]} · due {formatDate(task.dueDate)}
               </span>
             </li>
@@ -500,7 +618,7 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
   }
   if (proposal.kind === 'task_change') {
     const change = TaskChangePayload.safeParse(proposal.payload)
-    if (!change.success) return <p className="mt-2 text-sm text-bad">This proposal could not be read. Discard it and ask again.</p>
+    if (!change.success) return <p className="text-body text-bad">This proposal could not be read. Discard it and ask again.</p>
     const { before, patch, markDone } = change.data
     const rows: [label: string, was: string, now: string][] = [
       ['Title', before.title, patch.title ?? before.title],
@@ -509,14 +627,14 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
       ['Status', before.status === 'done' ? 'Done' : 'Open', markDone ? 'Done' : before.status === 'done' ? 'Done' : 'Open'],
     ]
     return (
-      <div className="mt-2 text-sm leading-relaxed">
-        <p className="font-medium">{before.title}</p>
+      <div className="text-body">
+        <p className="text-row">{before.title}</p>
         <dl className="mt-1 flex flex-col gap-0.5">
           {rows
             .filter(([, was, now]) => was !== now)
             .map(([label, was, now]) => (
               <div key={label} className="flex flex-wrap gap-x-2">
-                <dt className="w-14 shrink-0 text-[13px] text-muted">{label}</dt>
+                <dt className="text-caption w-14 shrink-0 pt-[3px] text-muted">{label}</dt>
                 <dd className="min-w-0">
                   <span className="text-muted line-through">{was}</span> <span aria-label="changes to">→</span> <span className="font-semibold">{now}</span>
                 </dd>
@@ -527,12 +645,12 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
     )
   }
   const college = AddCollegePayload.safeParse(proposal.payload)
-  if (!college.success) return <p className="mt-2 text-sm text-bad">This proposal could not be read. Discard it and ask again.</p>
+  if (!college.success) return <p className="text-body text-bad">This proposal could not be read. Discard it and ask again.</p>
   return (
-    <div className="mt-2 text-sm leading-relaxed">
-      <p className="font-medium">Add {college.data.name} to the college list</p>
-      <p className="text-[13px] text-muted">
-        {[college.data.plan && `Plan ${college.data.plan}`, college.data.deadline && `deadline ${formatDate(college.data.deadline)}`].filter(Boolean).join(' · ') || 'No plan or deadline yet'}. Its figures come from the college directory.
+    <div className="text-body">
+      <p className="text-row">Add {college.data.name} to the college list</p>
+      <p className="text-caption text-muted">
+        {[college.data.plan && `Plan ${college.data.plan}`, college.data.deadline && `deadline ${formatDate(college.data.deadline)}`].filter(Boolean).join(' · ') || 'No plan or deadline yet'}.
       </p>
     </div>
   )
@@ -545,11 +663,11 @@ function ShowInEnglish({ proposalId }: { proposalId: string }) {
   const [english, setEnglish] = useState(stored)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string>()
-  if (english) return <p className="motion-fade mt-2 max-w-prose whitespace-pre-wrap text-sm leading-relaxed text-ink-soft">{english}</p>
+  if (english) return <p className="motion-fade text-letter max-w-prose whitespace-pre-wrap text-muted">{english}</p>
   return (
     <>
       <Button
-        className="mt-2 self-start"
+        className="self-start"
         busy={busy}
         onClick={() => {
           setBusy(true)
@@ -566,7 +684,7 @@ function ShowInEnglish({ proposalId }: { proposalId: string }) {
         {busy ? 'Translating…' : 'Show in English'}
       </Button>
       {failed && (
-        <p role="alert" className="mt-1 text-[13px] text-bad">
+        <p role="alert" className="text-caption text-bad">
           {failed}
         </p>
       )}
@@ -589,7 +707,7 @@ function canDiscard(item: ApprovalItem): boolean {
 /** The box every edit form sits in. What is typed is kept as it is typed; Done only closes the box. */
 function EditBox({ onClose, children, row }: { onClose: () => void; children: ReactNode; row?: boolean }) {
   return (
-    <div className={cx('flex gap-3 rounded-control bg-canvas p-3', row ? 'flex-wrap items-end' : 'flex-col')}>
+    <div className={cx('flex gap-4', row ? 'flex-wrap items-end' : 'flex-col')}>
       {children}
       <Button className="self-start" onClick={onClose}>
         Done
@@ -678,11 +796,11 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       <EditBox onClose={onClose}>
         {draft.bodyLocal !== undefined && (
           <Field label={`${local}, as ${item.toName ?? 'the parent'} will receive it`}>
-            <textarea lang={item.language} className={textareaClass} rows={rowsFor(draft.bodyLocal)} value={draft.bodyLocal} onChange={(e) => patch({ bodyLocal: e.target.value })} />
+            <textarea lang={item.language} className={paperEditClass} rows={rowsFor(draft.bodyLocal)} value={draft.bodyLocal} onChange={(e) => patch({ bodyLocal: e.target.value })} />
           </Field>
         )}
         <Field label={draft.bodyLocal === undefined ? 'Message' : 'English, for your records'}>
-          <textarea className={textareaClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
+          <textarea className={paperEditClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
         </Field>
         {draft.bodyLocal !== undefined && <TwoSides />}
       </EditBox>
@@ -694,7 +812,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label="Recap">
-          <textarea className={textareaClass} rows={4} value={recap.summary} onChange={(e) => store.updateRecap(meeting.id, { summary: e.target.value })} />
+          <textarea className={paperEditClass} rows={4} value={recap.summary} onChange={(e) => store.updateRecap(meeting.id, { summary: e.target.value })} />
         </Field>
         <Field label="Next steps, one per line">
           <textarea
@@ -734,11 +852,11 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
         </Field>
         {report.bodyLocal !== undefined && (
           <Field label={`${local}, as ${item.toName ?? 'the parent'} will receive it`}>
-            <textarea lang={item.language} className={textareaClass} rows={rowsFor(report.bodyLocal)} value={report.bodyLocal} onChange={(e) => store.updateReport(report.id, { bodyLocal: e.target.value })} />
+            <textarea lang={item.language} className={paperEditClass} rows={rowsFor(report.bodyLocal)} value={report.bodyLocal} onChange={(e) => store.updateReport(report.id, { bodyLocal: e.target.value })} />
           </Field>
         )}
         <Field label={report.bodyLocal === undefined ? 'Message' : 'English, for your records'}>
-          <textarea className={textareaClass} rows={rowsFor(report.bodyEn)} value={report.bodyEn} onChange={(e) => store.updateReport(report.id, { bodyEn: e.target.value })} />
+          <textarea className={paperEditClass} rows={rowsFor(report.bodyEn)} value={report.bodyEn} onChange={(e) => store.updateReport(report.id, { bodyEn: e.target.value })} />
         </Field>
         {report.bodyLocal !== undefined && <TwoSides />}
       </EditBox>
@@ -754,7 +872,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label="Overall">
-          <textarea className={textareaClass} rows={4} value={feedback.overall} onChange={(e) => store.updateEssayFeedback(doc.id, { overall: e.target.value })} />
+          <textarea className={paperEditClass} rows={4} value={feedback.overall} onChange={(e) => store.updateEssayFeedback(doc.id, { overall: e.target.value })} />
         </Field>
         <Field label="What works, one per line">
           <textarea
@@ -767,7 +885,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
         </Field>
         {feedback.points.map((p, i) => (
           <fieldset key={i} className="flex flex-col gap-2">
-            <legend className="mb-1 text-[13px] font-semibold text-muted">
+            <legend className="text-caption mb-1 text-muted">
               {p.area}
               {p.location && ` · ${p.location}`}
             </legend>
@@ -790,7 +908,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       <EditBox onClose={onClose}>
         <Field label={`Text to ${student?.firstName ?? 'the student'}`} hint={`${weeklyTextLength(text.body)} of ${WEEKLY_TEXT_MAX} characters.`}>
           <textarea
-            className={textareaClass}
+            className={paperEditClass}
             rows={4}
             value={previewStudentLink(text.body)}
             onChange={(e) => store.updateWeeklyText(text.id, e.target.value.split(STUDENT_LINK_PREVIEW).join(STUDENT_LINK_PLACEHOLDER))}
@@ -807,11 +925,11 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label={copy.bodyEn === undefined ? 'Message' : `${local}, as ${item.toName ?? 'the parent'} will receive it`}>
-          <textarea lang={copy.language} className={textareaClass} rows={rowsFor(copy.body)} value={copy.body} onChange={(e) => store.updateWeeklyParentCopy(text.id, { body: e.target.value })} />
+          <textarea lang={copy.language} className={paperEditClass} rows={rowsFor(copy.body)} value={copy.body} onChange={(e) => store.updateWeeklyParentCopy(text.id, { body: e.target.value })} />
         </Field>
         {copy.bodyEn !== undefined && (
           <Field label="English, for your records">
-            <textarea className={textareaClass} rows={rowsFor(copy.bodyEn)} value={copy.bodyEn} onChange={(e) => store.updateWeeklyParentCopy(text.id, { bodyEn: e.target.value })} />
+            <textarea className={paperEditClass} rows={rowsFor(copy.bodyEn)} value={copy.bodyEn} onChange={(e) => store.updateWeeklyParentCopy(text.id, { bodyEn: e.target.value })} />
           </Field>
         )}
       </EditBox>
@@ -829,7 +947,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
           </Field>
         )}
         <Field label={`Message, as ${item.toName ?? 'they'} will receive it`}>
-          <textarea lang={draft.language} className={textareaClass} rows={rowsFor(draft.body)} value={draft.body} onChange={(e) => store.updateMessageDraft(draft.id, { body: e.target.value })} />
+          <textarea lang={draft.language} className={paperEditClass} rows={rowsFor(draft.body)} value={draft.body} onChange={(e) => store.updateMessageDraft(draft.id, { body: e.target.value })} />
         </Field>
       </EditBox>
     )
@@ -844,11 +962,11 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       return (
         <EditBox onClose={onClose}>
           <Field label={typeof payload.bodyEn === 'string' ? `${local}, as ${item.toName ?? 'they'} will receive it` : 'Message'}>
-            <textarea lang={item.language} className={textareaClass} rows={rowsFor(String(payload.body ?? ''))} value={String(payload.body ?? '')} onChange={(e) => save({ ...payload, body: e.target.value })} />
+            <textarea lang={item.language} className={paperEditClass} rows={rowsFor(String(payload.body ?? ''))} value={String(payload.body ?? '')} onChange={(e) => save({ ...payload, body: e.target.value })} />
           </Field>
           {typeof payload.bodyEn === 'string' && (
             <Field label="English, for your records">
-              <textarea className={textareaClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value })} />
+              <textarea className={paperEditClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value })} />
             </Field>
           )}
         </EditBox>

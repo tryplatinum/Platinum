@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE } from '../lib/language'
 import type { Language, Parent } from '../types'
-import { SectionLabel, SegmentedControl, cx, textareaClass } from './ui'
+import { SectionLabel, SegmentedControl, cx, paperEditClass } from './ui'
 
 /** "To Zhang Wei · WeChat · Simplified Chinese" */
 export const recipientLine = (parent: Parent) => `To ${parent.name} · ${CHANNEL_LABEL[parent.channel]} · ${LANGUAGE_LABEL[parent.language]}`
@@ -38,16 +38,16 @@ export function Bilingual({
     <div className="min-w-0">
       <SectionLabel className="mb-1.5">{label}</SectionLabel>
       {editable ? (
-        <textarea lang={lang} aria-label={label} className={textareaClass} rows={rows} value={value} onChange={(e) => onChange?.(e.target.value)} />
+        <textarea lang={lang} aria-label={label} className={paperEditClass} rows={rows} value={value} onChange={(e) => onChange?.(e.target.value)} />
       ) : (
-        <p lang={lang} className={cx('whitespace-pre-wrap rounded-lg px-3 py-2.5 text-sm leading-relaxed text-ink', received ? 'bg-canvas' : 'border border-line')}>
+        <p lang={lang} data-received={received} className="text-letter whitespace-pre-wrap text-ink">
           {value}
         </p>
       )}
     </div>
   )
 
-  if (!hasLocal) return pane(`What ${recipient} will receive`, en, onChangeEn, 'en', true)
+  if (!hasLocal) return <div className="paper max-w-[680px]">{pane(`To ${recipient}`, en, onChangeEn, 'en', true)}</div>
 
   return (
     <div className="flex flex-col gap-3">
@@ -57,22 +57,19 @@ export function Bilingual({
         value={view}
         onChange={setView}
         options={[
-          { value: 'both', label: 'Side by side' },
+          { value: 'both', label: 'Both' },
           { value: 'local', label: LANGUAGE_NATIVE[language] },
           { value: 'en', label: 'English' },
         ]}
         />
       </div>
-      <div className={cx('grid gap-4', view === 'both' && 'lg:grid-cols-2')}>
-        {view !== 'en' && pane(`What ${recipient} will receive`, local!, onChangeLocal, language, true)}
-        {view !== 'local' && pane('English, for your review', en, onChangeEn, 'en', false)}
+      {/* Both languages on one Paper, a hairline between them. */}
+      <div data-paper className={cx('paper grid gap-6', view === 'both' && 'lg:grid-cols-2')}>
+        {view !== 'en' && pane(LANGUAGE_NATIVE[language], local!, onChangeLocal, language, true)}
+        {view !== 'local' && <div className={cx('min-w-0', view === 'both' && 'border-t border-paper-edge pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0')}>{pane('English', en, onChangeEn, 'en', false)}</div>}
       </div>
-      {editable && (
-        <p className="text-xs text-muted">
-          {/* TODO: re-translate the other side when one side is edited. */}
-          The two sides are edited separately. If you change one, change the other to match before you approve.
-        </p>
-      )}
+      {/* TODO: re-translate the other side when one side is edited. */}
+      {editable && <p className="text-caption text-muted">Change both sides to match.</p>}
     </div>
   )
 }

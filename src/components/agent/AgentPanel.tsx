@@ -3,12 +3,13 @@
 // data.agentProposals, so a person can decide it in either place.
 // Open or closed is remembered in this browser. Each student's thread, and the
 // general thread, stay in memory for the session.
-// On a laptop it is a panel beside the page. On anything narrower it lies over
-// the page and is a dialog: the page behind it is out of reach, Escape closes
+// On a laptop it is a page that floats over the right side, the same one the
+// peek uses, and the page behind stays in reach. On anything narrower it fills
+// the window and is a dialog: the page behind it is out of reach, Escape closes
 // it, and focus goes back to the Assistant button.
 
-import { X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUp, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { assistantPrompts } from '../../lib/assistantPrompts'
 import { agentItemFor, agentRouteFor, proposalSummary, type AgentHistoryMessage, type AgentPage, type AgentProposalKind, type AgentProposalOut, type AgentProposalStatus, type AgentTurnSource } from '../../../shared/agent'
@@ -19,7 +20,7 @@ import { useData, useStore } from '../../store/store'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
-import { Button, Card, Empty, Pill, Skeleton, Thinking, cx, textareaClass } from '../ui'
+import { Button, Skeleton, Thinking, cx } from '../ui'
 
 const OPEN_KEY = 'platinum.agentPanel'
 
@@ -37,7 +38,10 @@ const KIND_LABEL: Record<AgentProposalKind, string> = {
 }
 
 const STATUS_LABEL: Record<AgentProposalStatus, string> = { pending: 'Pending', approved: 'Approved', discarded: 'Discarded' }
-const STATUS_TONE = { pending: 'accent', approved: 'good', discarded: 'neutral' } as const
+const STATUS_LOOK = { pending: 'text-accent', approved: 'text-good', discarded: 'text-muted' } as const
+
+/** Six lines of body text and the box's own padding: the composer grows this far and then scrolls. */
+const COMPOSER_MAX = 6 * 24 + 16
 
 type CardProposal = {
   id: string
@@ -154,8 +158,12 @@ function withoutRetry(messages: Bubble[], text: string): Bubble[] {
 
 const OPEN_EVENT = 'platinum:open-assistant'
 
-/** Opens the panel from a page (Today's Assistant card). The panel itself lives in the layout. */
-export const openAssistant = () => window.dispatchEvent(new Event(OPEN_EVENT))
+/**
+ * Opens the panel from anywhere (Today's Assistant row, the command bar). The
+ * panel itself lives in the layout. With `text`, the words are placed in its
+ * input and the input is focused. Nothing is sent.
+ */
+export const openAssistant = (text?: string) => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: typeof text === 'string' ? { text } : undefined }))
 
 /** Open or closed, plus Cmd+J / Ctrl+J. Cmd+K is reserved for the command bar. */
 export function useAgentPanel() {
@@ -354,6 +362,34 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
     }
   }, [covers, onClose])
 
+  // Words handed over from the command bar: put in the box and left there for the counselor to send.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: string } | undefined>).detail?.text
+      if (typeof text !== 'string') return
+      setThreads((prev) => ({ ...prev, [threadKey]: { ...(prev[threadKey] ?? emptyThread()), draft: text } }))
+      // After the panel has opened and taken focus for itself.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const input = inputRef.current
+          if (!input) return
+          input.focus()
+          input.setSelectionRange(text.length, text.length)
+        }),
+      )
+    }
+    window.addEventListener(OPEN_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_EVENT, onOpen)
+  }, [threadKey])
+
+  // One line that grows with what is typed, up to six.
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, COMPOSER_MAX)}px`
+  }, [thread.draft, open])
+
   const patch = (key: string, update: (current: ThreadUi) => ThreadUi) => {
     setThreads((prev) => {
       const current = prev[key] ?? emptyThread()
@@ -442,55 +478,44 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <>
-      {covers && <div aria-hidden className="motion-page fixed inset-0 z-30 hidden bg-[var(--backdrop)] sm:block lg:hidden" onClick={onClose} />}
+      {covers && <div aria-hidden className="motion-fade fixed inset-0 z-30 bg-[var(--backdrop)]" onClick={onClose} />}
       <aside
         id="agent-panel"
         ref={panelRef}
-        role={covers ? 'dialog' : undefined}
+        role={covers ? 'dialog' : 'complementary'}
         aria-modal={covers || undefined}
         aria-labelledby="agent-panel-title"
         data-open={open}
         className={cx(
-          'motion-panel z-40 h-dvh min-h-0 w-full flex-col border-l border-line bg-surface',
+          'motion-panel fixed inset-0 z-40 min-h-0 flex-col bg-surface text-ink',
           open ? 'flex' : 'hidden',
-          'fixed inset-y-0 right-0 shadow-float sm:w-96',
-          'lg:sticky lg:bottom-auto lg:right-auto lg:top-0 lg:z-10 lg:shrink-0 lg:shadow-none',
+          'lg:float-page lg:inset-y-3 lg:left-auto lg:right-3 lg:z-30 lg:w-[480px]',
         )}
       >
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 py-2">
+        <header className="flex shrink-0 items-center justify-between gap-2 px-6 pb-2 pt-5">
           <div className="flex min-w-0 items-center gap-2">
             <Spark size={16} />
-            <h2 id="agent-panel-title" className="truncate text-base font-semibold" title={title}>
+            <h2 id="agent-panel-title" className="text-section truncate" title={title}>
               {title}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close assistant"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading"
-          >
-            <X size={20} strokeWidth={1.75} aria-hidden />
+          <button type="button" onClick={onClose} aria-label="Close assistant" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:h-11 pointer-coarse:w-11">
+            <X size={16} strokeWidth={1.75} aria-hidden />
           </button>
         </header>
 
-        <div ref={logRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 py-4" role="log" aria-label="Conversation" tabIndex={0}>
+        <div ref={logRef} className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-6 py-4" role="log" aria-label="Conversation" tabIndex={0}>
           {!thread.hydrated && !thread.pending && (
             <div className="flex flex-col gap-3" role="status" aria-label="Opening this conversation">
-              <Skeleton className="ml-auto h-9 w-2/3" />
-              <Skeleton className="h-20 w-full" />
+              <Skeleton className="ml-auto h-10 w-2/3" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
             </div>
           )}
           {showSuggestions && (
-            <Empty
-              title={
-                <>
-                  <span className="block font-display text-base font-semibold text-heading">{student ? `Ask about ${student.firstName}` : 'Ask about your students'}</span>
-                  <span className="mt-1 block">Choose one to put it in the box, or write your own. Nothing is sent until you press Send.</span>
-                </>
-              }
-            >
-              <div className="flex w-full flex-col gap-2">
+            <div className="flex flex-col gap-2">
+              <p className="text-lede text-muted">{student ? `Ask about ${student.firstName}.` : 'Ask about your students.'}</p>
+              <div className="flex w-full flex-col">
                 {prompts.map((prompt) => (
                   <button
                     key={prompt}
@@ -501,13 +526,13 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
                       patch(threadKey, (current) => ({ ...current, draft: prompt }))
                       inputRef.current?.focus()
                     }}
-                    className="min-h-11 rounded-control border border-line-strong bg-surface px-3 py-2 text-left text-sm font-medium text-heading hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="row text-body flex min-h-12 items-center border-b border-line py-2 text-left text-heading disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {prompt}
                   </button>
                 ))}
               </div>
-            </Empty>
+            </div>
           )}
           {thread.messages.map((message) => (
             <BubbleView key={message.id} message={message} studentId={studentId} pending={thread.pending} onRetry={(text) => submit(text, true)} />
@@ -516,34 +541,36 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
 
         <form
-          className="shrink-0 border-t border-line p-3"
+          className="shrink-0 px-6 pb-[calc(20px+env(safe-area-inset-bottom))] pt-2"
           onSubmit={(event) => {
             event.preventDefault()
             submit(thread.draft)
           }}
         >
-          <textarea
-            ref={inputRef}
-            className={textareaClass}
-            rows={3}
-            value={thread.draft}
-            disabled={thread.pending}
-            placeholder="Ask the assistant…"
-            aria-label="Message the assistant"
-            onChange={(event) => {
-              const value = event.target.value
-              patch(threadKey, (current) => ({ ...current, draft: value }))
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              submit(thread.draft)
-            }}
-          />
-          <div className="mt-2 flex justify-end">
-            <Button type="submit" variant="remind" disabled={thread.pending || thread.draft.trim() === ''}>
-              Send
-            </Button>
+          <div className="flex items-end gap-2 rounded-control border border-line-strong bg-surface py-1 pl-3 pr-1 focus-within:border-accent focus-within:shadow-[0_0_0_1px_var(--color-accent)]">
+            <textarea
+              ref={inputRef}
+              className="text-body my-1 min-h-6 flex-1 resize-none border-0 bg-transparent p-0 text-ink placeholder:text-faint focus:outline-none max-lg:text-[16px]"
+              rows={1}
+              // The box around it shows the focus; the global ring would draw a second one inside.
+              style={{ outline: 'none' }}
+              value={thread.draft}
+              disabled={thread.pending}
+              placeholder="Ask"
+              aria-label="Message the assistant"
+              onChange={(event) => {
+                const value = event.target.value
+                patch(threadKey, (current) => ({ ...current, draft: value }))
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                submit(thread.draft)
+              }}
+            />
+            <button type="submit" aria-label="Send" title="Send" disabled={thread.pending || thread.draft.trim() === ''} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 pointer-coarse:h-10 pointer-coarse:w-10">
+              <ArrowUp size={16} strokeWidth={1.75} aria-hidden />
+            </button>
           </div>
         </form>
       </aside>
@@ -556,24 +583,20 @@ function BubbleView({ message, studentId, pending, onRetry }: { message: Bubble;
   const fresh = message.id.startsWith('agent-')
   if (message.role === 'user') {
     return (
-      <div className={cx('ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-card bg-primary px-3 py-2 text-sm leading-relaxed text-on-primary', fresh && 'motion-rise')}>
+      <div data-from="counselor" className={cx('text-body ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-card bg-surface-2 px-4 py-2 text-ink', fresh && 'motion-rise')}>
         {message.text}
       </div>
     )
   }
   if (message.role === 'notice') return <Notice message={message} pending={pending} onRetry={onRetry} />
   return (
-    <div className={cx('flex w-full flex-col items-start gap-2', fresh && 'motion-rise')}>
-      <div className="w-full whitespace-pre-wrap break-words rounded-card border border-line bg-canvas px-3 py-2 text-sm leading-relaxed">{message.text}</div>
-      {message.sources.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {message.sources.map((source) => (
-            <Pill key={`${source.kind}:${source.id}`} tone="neutral">
-              {source.label}
-            </Pill>
-          ))}
-        </div>
-      )}
+    <div data-from="assistant" className={cx('flex w-full flex-col items-start gap-3', fresh && 'motion-rise')}>
+      {/* Plain text on the page, with the spark at the start of the first line. */}
+      <div className="flex w-full items-start gap-2">
+        <Spark size={14} className="mt-[5px]" />
+        <p className="text-body min-w-0 flex-1 whitespace-pre-wrap break-words">{message.text}</p>
+      </div>
+      {message.sources.length > 0 && <p className="text-caption pl-[22px] text-muted">{message.sources.map((source) => source.label).join(' · ')}</p>}
       {message.proposals.map((proposal) => (
         // Focus comes to this box when the card's buttons are gone.
         <div key={proposal.id} tabIndex={-1} data-focus-home className="w-full focus:outline-none">
@@ -588,11 +611,11 @@ function BubbleView({ message, studentId, pending, onRetry }: { message: Bubble;
 function Notice({ message, pending, onRetry }: { message: NoticeBubble; pending: boolean; onRetry: (text: string) => void }) {
   const warn = message.tone === 'warn'
   return (
-    <div role={warn ? 'status' : 'alert'} className={warn ? 'rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn' : 'rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-[13px] text-bad'}>
-      <p>{message.text}</p>
+    <div role={warn ? 'status' : 'alert'} className="flex flex-wrap items-center gap-3">
+      <p className={cx('text-body min-w-0 flex-1 basis-48', warn ? 'text-warn' : 'text-bad')}>{message.text}</p>
       {message.retryText && (
-        <Button className="mt-2" disabled={pending} onClick={() => onRetry(message.retryText ?? '')}>
-          Retry
+        <Button disabled={pending} onClick={() => onRetry(message.retryText ?? '')}>
+          Try again
         </Button>
       )}
     </div>
@@ -618,22 +641,23 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
   const messageId = useApprovalSends((s) => s.messageOf[proposal.id])
   const status = row?.status ?? proposal.status
 
+  // A proposal is words waiting to be approved: it sits on Paper.
   if (row && status === 'pending') {
     return (
-      <Card className="w-full p-3">
+      <div data-paper className="paper w-full p-4!">
         <ApprovalCard item={proposalApproval(row)} compact showStudent={showStudent} />
-      </Card>
+      </div>
     )
   }
   return (
-    <Card className="motion-fade w-full p-3">
+    <div data-paper className="paper motion-fade w-full p-4!">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-muted">{KIND_LABEL[proposal.kind]}</p>
-        <Pill tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Pill>
+        <p className="text-caption text-muted">{KIND_LABEL[proposal.kind]}</p>
+        <span className={cx('text-caption', STATUS_LOOK[status])}>{STATUS_LABEL[status]}</span>
       </div>
-      <p className="mt-1 break-words text-sm">{proposal.summary}</p>
+      <p className="text-body mt-1 break-words">{proposal.summary}</p>
       {status === 'pending' && (
-        <Link to={inboxHref(proposal.studentId)} className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">
+        <Link to={inboxHref(proposal.studentId)} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
           Review in the Inbox
         </Link>
       )}
@@ -642,6 +666,6 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
           <SendState messageId={messageId} />
         </div>
       )}
-    </Card>
+    </div>
   )
 }

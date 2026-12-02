@@ -16,7 +16,7 @@ import type { DocumentRow } from '../../services/files'
 import { DRIVE_FOLDER_LINE } from './DrivePicker'
 import { useStore } from '../../store/store'
 import type { ID, Student } from '../../types'
-import { Button, Card, CardHeader, Pill, ProgressBar, useConfirm, useToast } from '../ui'
+import {Button, CardHeader, Pill, ProgressBar, useConfirm, useToast } from '../ui'
 
 interface SyncAnswer {
   folder: LinkedFolder
@@ -140,14 +140,14 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
   const ready = driveReady(status)
 
   return (
-    <Card>
-      <CardHeader className="px-5 py-4" title="Linked Drive folders" count={linked.folders.length} sub={`Files Platinum can see in a linked folder are imported for ${student.firstName} and kept in sync. ${DRIVE_FOLDER_LINE}`} />
+    <section>
+      <CardHeader className="mb-3" title={<span title={`Files in a linked folder are imported for ${student.firstName} and kept in sync. ${DRIVE_FOLDER_LINE}`}>Linked Drive folders</span>} count={linked.folders.length} />
       {linked.error && (
-        <p role="alert" className="border-t border-line px-5 py-3 text-sm text-bad">
+        <p role="alert" className="text-body mb-3 text-bad">
           {linked.error}
         </p>
       )}
-      <ul>
+      <ul className="border-t border-line">
         {linked.folders.map((folder) => {
           const busy = linked.syncing(folder.id)
           const working = busy || folder.status === 'syncing'
@@ -155,24 +155,24 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
           // Notes about the folder as a whole (too many files, too deep) have no file name for anyone.
           const notes = folder.skipped.filter((s) => !s.name && (folder.mine || owner || GENERAL.includes(s.reason)))
           return (
-            <li key={folder.id} className="flex flex-col gap-2 border-t border-line px-5 py-4">
+            <li key={folder.id} className="flex flex-col gap-2 border-b border-line py-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <FolderSync size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
+                <FolderSync size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
                 <div className="min-w-[12rem] flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="break-all text-sm font-semibold">{folder.name}</span>
+                    <span className="text-row break-all">{folder.name}</span>
                     {folder.status === 'reconnect' && <Pill tone="warn">Reconnect Google to sync</Pill>}
                     {folder.status === 'error' && !busy && <Pill tone="bad">Sync stopped</Pill>}
                   </div>
-                  <p role="status" className="text-[13px] text-muted">
+                  <p role="status" className="text-caption text-muted">
                     {working && folder.total > 0
                       ? `Imported ${folder.done} of ${folder.total}…`
                       : working
                         ? 'Reading the folder…'
                         : folder.status === 'reconnect'
                           ? folder.mine
-                            ? 'Your Google connection has ended. Reconnect it in Settings. Files already imported are not affected.'
-                            : 'The colleague who linked this folder needs to reconnect Google. Files already imported are not affected.'
+                            ? 'Your Google connection has ended. Reconnect it in Settings.'
+                            : 'The colleague who linked this folder needs to reconnect Google.'
                           : folder.status === 'error'
                             ? (folder.lastError ?? 'The last sync stopped.')
                             : folder.lastSyncedAt
@@ -183,7 +183,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {folder.url && (
-                    <a href={folder.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center px-2 text-sm font-semibold text-accent underline">
+                    <a href={folder.url} target="_blank" rel="noreferrer" className="text-label flex min-h-8 items-center px-1 text-accent hover:underline">
                       Open in Drive
                     </a>
                   )}
@@ -191,7 +191,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                     {working ? 'Syncing…' : 'Sync now'}
                   </Button>
                   <Button
-                    variant="quiet"
+                    variant="text"
                     disabled={busy}
                     aria-label={`Unlink the folder ${folder.name}`}
                     onClick={async () => {
@@ -212,9 +212,9 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
               )}
 
               {(folder.skipped.length > 0 || folder.removedHere > 0 || folder.missingFileIds.length > 0) && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-ink-soft">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted">
                   {folder.skipped.length > 0 && (
-                    <button type="button" className="min-h-11 font-semibold text-accent underline" aria-expanded={open === folder.id} onClick={() => setOpen(open === folder.id ? undefined : folder.id)}>
+                    <button type="button" className="min-h-8 text-accent underline pointer-coarse:min-h-11" aria-expanded={open === folder.id} onClick={() => setOpen(open === folder.id ? undefined : folder.id)}>
                       {folder.skippedCount > notes.length ? `${folder.skippedCount - notes.length} ${folder.skippedCount - notes.length === 1 ? 'file was' : 'files were'} not imported` : 'Some of the folder was not read'}
                     </button>
                   )}
@@ -226,7 +226,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                   {folder.removedHere > 0 && (
                     <span className="flex flex-wrap items-center gap-2">
                       {folder.removedHere} deleted here {folder.removedHere === 1 ? 'is' : 'are'} not imported again.
-                      <button type="button" className="min-h-11 font-semibold text-accent underline" disabled={working || !ready} onClick={() => void linked.importRemoved(folder.id).catch((e) => toast(reasonOf(e)))}>
+                      <button type="button" className="min-h-8 text-accent underline pointer-coarse:min-h-11" disabled={working || !ready} onClick={() => void linked.importRemoved(folder.id).catch((e) => toast(reasonOf(e)))}>
                         Import {folder.removedHere === 1 ? 'it' : 'them'} again
                       </button>
                     </span>
@@ -234,9 +234,9 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                 </div>
               )}
               {open === folder.id && folder.skipped.length > 0 && (
-                <ul className="motion-rise flex flex-col gap-1 rounded-control bg-surface-2 px-3 py-2 text-[13px]">
+                <ul className="motion-rise text-caption flex flex-col gap-1 border-l-2 border-line pl-4">
                   {notes.map((s, i) => (
-                    <li key={`note-${i}`} className="text-ink-soft">
+                    <li key={`note-${i}`} className="text-muted">
                       {s.reason}
                     </li>
                   ))}
@@ -250,7 +250,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                     folder.skipped
                       .filter((s) => !s.name && !GENERAL.includes(s.reason))
                       .map((s, i) => (
-                        <li key={`why-${i}`} className="text-ink-soft">
+                        <li key={`why-${i}`} className="text-muted">
                           {s.reason}
                         </li>
                       ))}
@@ -261,10 +261,10 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
         })}
       </ul>
       {ready && (
-        <div className="border-t border-line px-5 py-3">
+        <div className="mt-3">
           <Button onClick={onLink}>Link another Drive folder</Button>
         </div>
       )}
-    </Card>
+    </section>
   )
 }

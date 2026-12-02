@@ -13,7 +13,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { Splash } from '../../components/RequireFirm'
+import { SPLASH_PAGE, Splash } from '../../components/RequireFirm'
 import { MIN_PASSWORD } from '../../../shared/account'
 import { Button, Field, LinkButton, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
@@ -27,16 +27,17 @@ function useFrom(): string | undefined {
   return from && /^\/(app|student)(\/|\?|$)/.test(from) ? from : undefined
 }
 
-export const LINK_CLASS = 'inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline'
+/** A text link under a form. */
+export const LINK_CLASS = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
 
 export function Panel({ title, sub, children, onSubmit }: { title: string; sub?: ReactNode; children: ReactNode; onSubmit: (e: FormEvent) => void }) {
   usePageTitle(title)
   return (
     <Splash>
-      <form className="motion-page flex w-full flex-col gap-4 rounded-card border border-line bg-surface p-6 text-left" onSubmit={onSubmit}>
+      <form className={SPLASH_PAGE} onSubmit={onSubmit}>
         <div>
-          <h1 className="text-lg font-semibold">{title}</h1>
-          {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
+          <h1 className="text-title">{title}</h1>
+          {sub && <p className="text-caption mt-1 break-words text-muted">{sub}</p>}
         </div>
         {children}
       </form>
@@ -46,7 +47,7 @@ export function Panel({ title, sub, children, onSubmit }: { title: string; sub?:
 
 export const ErrorNote = ({ children }: { children: ReactNode }) =>
   children ? (
-    <p role="alert" className="rounded-lg bg-bad-tint px-3 py-2 text-sm text-bad">
+    <p role="alert" className="text-body text-bad">
       {children}
     </p>
   ) : null
@@ -57,7 +58,7 @@ export function PasswordInput({ value, onChange, autoComplete }: { value: string
   return (
     <span className="relative block">
       <input className={`${inputClass} pr-16!`} type={shown ? 'text' : 'password'} required minLength={autoComplete === 'new-password' ? MIN_PASSWORD : undefined} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} />
-      <button type="button" aria-label={shown ? 'Hide the password' : 'Show the password'} className="absolute inset-y-0 right-0 min-w-11 rounded-control px-3 text-[13px] font-semibold text-accent hover:underline" onClick={() => setShown(!shown)}>
+      <button type="button" aria-label={shown ? 'Hide the password' : 'Show the password'} className="text-label absolute inset-y-0 right-0 min-w-11 rounded-control px-3 text-accent hover:underline" onClick={() => setShown(!shown)}>
         {shown ? 'Hide' : 'Show'}
       </button>
     </span>
@@ -125,10 +126,10 @@ export default function SignIn() {
   }
 
   return (
-    <Panel title={mode === 'signin' ? 'Sign in' : 'Reset your password'} sub={mode === 'forgot' ? 'We will email you a link to choose a new one.' : 'For counselors, firm owners and students.'} onSubmit={submit}>
-      {!supabaseConfigured && <ErrorNote>This build has no Supabase settings. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see the README) and restart.</ErrorNote>}
+    <Panel title={mode === 'signin' ? 'Sign in' : 'Reset your password'} sub={mode === 'forgot' ? 'We will email you a link.' : undefined} onSubmit={submit}>
+      {!supabaseConfigured && <p className="text-caption text-warn">This build has no Supabase settings.</p>}
       {notice && (
-        <p role="status" className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-ink">
+        <p role="status" className="text-body text-ink">
           {notice}
         </p>
       )}
@@ -160,7 +161,7 @@ export default function SignIn() {
           </button>
         )}
       </div>
-      {mode === 'signin' && <p className="border-t border-line pt-3 text-[13px] leading-relaxed text-muted">Invited by your firm or your counselor? Open the link they sent you. It sets up your sign-in.</p>}
+      {mode === 'signin' && <p className="text-caption text-muted">Invited? Open the link you were sent.</p>}
     </Panel>
   )
 }
@@ -187,10 +188,10 @@ export function SignUp() {
   if (sent) {
     return (
       <Splash>
-        <div className="motion-page flex w-full flex-col gap-3 rounded-card border border-line bg-surface p-6 text-left">
-          <h1 className="text-lg font-semibold">Confirm your email</h1>
-          <p className="text-sm leading-relaxed text-ink-soft">
-            We sent a link to <span className="font-semibold text-ink">{sent}</span>. Open it in this browser to confirm your address, then sign in. {firm.trim()} is made as soon as you do. In another browser you will be asked for the firm’s name once more.
+        <div className={SPLASH_PAGE}>
+          <h1 className="text-title">Confirm your email</h1>
+          <p className="text-body">
+            We sent a link to <span className="break-all text-heading">{sent}</span>. Open it in this browser, then sign in.
           </p>
           <Link to="/signin" className={LINK_CLASS}>
             Back to sign in
@@ -203,7 +204,7 @@ export function SignUp() {
   return (
     <Panel
       title="Start a firm"
-      sub="You will be its owner, and can invite counselors and students afterwards."
+      sub="You will be its owner."
       onSubmit={(e) => {
         e.preventDefault()
         void run(async () => {
@@ -215,8 +216,8 @@ export function SignUp() {
         })
       }}
     >
-      {!supabaseConfigured && <ErrorNote>This build has no Supabase settings. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see the README) and restart.</ErrorNote>}
-      <Field label="Your name" hint="Used to sign messages and to record who approved each draft.">
+      {!supabaseConfigured && <p className="text-caption text-warn">This build has no Supabase settings.</p>}
+      <Field label="Your name" hint="Signs your messages.">
         <input className={inputClass} name="name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
       </Field>
       <Field label="Work email">
@@ -261,31 +262,25 @@ export function Start() {
   const home = homeOf(account)
   if (account.status === 'loading') return <Splash>{null}</Splash>
   if (account.status === 'signed_out') return <Navigate to="/signin" replace />
-  if (account.status === 'error') return <Splash><p className="text-sm text-ink-soft">{account.message}</p></Splash>
+  if (account.status === 'error') return <Splash><p className="text-body text-bad">{account.message}</p></Splash>
   if (account.status !== 'needs_firm') return <Navigate to={home ?? '/signin'} replace />
 
   return (
     <Splash>
-      <div className="motion-page flex w-full flex-col gap-4 rounded-card border border-line bg-surface p-6 text-left">
+      <div className={SPLASH_PAGE}>
         <div>
-          <h1 className="text-lg font-semibold">You are signed in, but not part of a firm yet</h1>
-          <p className="mt-0.5 break-all text-[13px] text-muted">Signed in as {account.email}</p>
+          <h1 className="text-title">No firm yet</h1>
+          <p className="text-caption mt-1 break-all text-muted">Signed in as {account.email}</p>
         </div>
-        <div className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold">Starting your own practice?</h2>
-          <LinkButton to="/setup" variant="primary" className="self-start">
-            Start a firm
-          </LinkButton>
-        </div>
-        <div className="flex flex-col gap-1 border-t border-line pt-4">
-          <h2 className="text-sm font-semibold">I was invited</h2>
-          <p className="text-sm leading-relaxed text-ink-soft">Open the link your firm sent you. It finishes setting up this sign-in. If you cannot find it, ask them for a new one.</p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line pt-2">
+        <LinkButton to="/setup" variant="primary" className="self-start">
+          Start a firm
+        </LinkButton>
+        <p className="text-caption text-muted">Invited? Open the link your firm sent you.</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
           <button type="button" className={LINK_CLASS} onClick={() => void signOut()}>
             Sign out
           </button>
-          <button type="button" className="inline-flex min-h-11 items-center text-sm font-semibold text-bad hover:underline" onClick={() => void remove()}>
+          <button type="button" className={LINK_CLASS.replace('text-accent', 'text-bad')} onClick={() => void remove()}>
             Delete this sign-in
           </button>
         </div>
@@ -304,7 +299,7 @@ export function FirmSetup() {
 
   if (account.status === 'signed_out') return <Navigate to="/signin" replace />
   if (account.status === 'ready' || account.status === 'student') return <Navigate to={homeOf(account)!} replace />
-  if (account.status !== 'needs_firm') return <Splash>{account.status === 'error' && <p className="text-sm text-sidebar-muted">{account.message}</p>}</Splash>
+  if (account.status !== 'needs_firm') return <Splash>{account.status === 'error' && <p className="text-body text-bad">{account.message}</p>}</Splash>
 
   return (
     <Panel
@@ -318,7 +313,7 @@ export function FirmSetup() {
       <Field label="Firm name">
         <input className={inputClass} required maxLength={200} value={firm} onChange={(e) => setFirm(e.target.value)} placeholder="Northgate College Counseling" autoComplete="organization" />
       </Field>
-      <Field label="Your name" hint="Used to sign messages and to record who approved each draft.">
+      <Field label="Your name" hint="Signs your messages.">
         <input className={inputClass} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
       </Field>
       <ErrorNote>{error}</ErrorNote>
@@ -348,9 +343,9 @@ export function ResetPassword() {
   if (account.status === 'signed_out') {
     return (
       <Splash>
-        <div className="flex w-full flex-col gap-3 rounded-card border border-line bg-surface p-6 text-left">
-          <h1 className="text-lg font-semibold">This reset link has expired</h1>
-          <p className="text-sm text-ink-soft">Reset links work once and for a short time. Ask for a new one from the sign-in page.</p>
+        <div className={SPLASH_PAGE}>
+          <h1 className="text-title">This reset link has expired</h1>
+          <p className="text-body">Reset links work once. Ask for a new one.</p>
           <Link to="/signin" className={LINK_CLASS}>
             Back to sign in
           </Link>

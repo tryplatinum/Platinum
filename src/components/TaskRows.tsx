@@ -1,15 +1,16 @@
 // Task rows, used in the counselor's student page, meeting reports and the
-// student's own view. Open tasks are bordered rows with a check circle; late
-// ones get the red left edge and tint. Done tasks are quiet grey rows.
+// student's own view. A row is a check circle, the title with who owns it
+// under it, and the due date at the right, red when late. No boxes: a hairline
+// under each row. For the counselor a bell reminds and "⋯" opens the details.
 
-import { BellRing } from 'lucide-react'
+import { Bell, Ellipsis } from 'lucide-react'
 import { useState } from 'react'
 import { formatDate } from '../lib/dates'
 import { DOC_CATEGORIES, daysLate, isLate, isOpen, ownerLabel } from '../lib/derive'
 import { useData, useStore } from '../store/store'
 import type { Actor, DocCategory, Student, Task } from '../types'
 import { ReminderComposer, reminderRecipient } from './ReminderComposer'
-import { Button, CheckCircle, Pill, SectionLabel, cx, inputBase, inputClass, useConfirm } from './ui'
+import { Button, CheckCircle, Late, SectionLabel, cx, inputBase, inputClass, useConfirm } from './ui'
 
 type Viewer = Extract<Actor, 'student' | 'counselor'>
 
@@ -21,10 +22,11 @@ const WHO: Record<Actor, (s: Student) => string> = {
   system: () => 'the system',
 }
 
-function DueChip({ task }: { task: Task }) {
+/** The due date at the right of a row: red and in days when it is late. */
+function Due({ task }: { task: Task }) {
   const late = daysLate(task)
-  if (late > 0) return <Pill tone="bad" className="px-3 py-1 text-[13px]">{late} {late === 1 ? 'day' : 'days'} late</Pill>
-  return <Pill tone="neutral" className="px-3 py-1 text-[13px]">Due {formatDate(task.dueDate)}</Pill>
+  if (late > 0) return <Late>{late} {late === 1 ? 'day' : 'days'} late</Late>
+  return <span className="nums text-caption whitespace-nowrap text-muted">{formatDate(task.dueDate)}</span>
 }
 
 /** Where a task came from, e.g. "from the Nov 10 meeting". */
@@ -47,49 +49,56 @@ export function TaskItem({ task, student, viewer }: { task: Task; student: Stude
   const toggle = () => updateTaskProgress(task.id, { status: isOpen(task) ? 'done' : 'todo' }, viewer)
   const owner = viewer === 'student' && task.owner === 'student' ? undefined : ownerLabel(task, student)
 
+  const ICON_BUTTON = 'control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading'
+
   if (!isOpen(task)) {
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-canvas px-4 py-2.5">
+      <div className="flex min-h-12 flex-wrap items-center gap-x-3 border-b border-line">
         <CheckCircle done label={task.title} onToggle={toggle} />
-        <span className="min-w-0 flex-1 text-sm text-muted line-through">{task.title}</span>
-        <span className="text-[13px] text-muted">
-          Done{task.completedOn && ` ${formatDate(task.completedOn)}`}
-          {task.completedBy && ` by ${WHO[task.completedBy](student)}`}
+        <span className="text-body min-w-0 flex-1 text-muted line-through">{task.title}</span>
+        <span className="text-caption text-muted">
+          {task.completedOn && formatDate(task.completedOn)}
+          {task.completedBy && ` · ${WHO[task.completedBy](student)}`}
         </span>
       </div>
     )
   }
 
+  const facts = [owner, source, task.status === 'in_progress' ? 'in progress' : undefined, task.attachments.length ? `${task.attachments.length} attached` : undefined].filter(Boolean)
   return (
-    <div
-      className={cx(
-        'rounded-control border border-l-4',
-        late ? 'border-bad-line border-l-bad-bar bg-bad-tint' : task.owner === 'counselor' && viewer === 'counselor' ? 'border-line border-l-accent bg-surface' : 'border-line border-l-line-strong bg-surface',
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+    <div className="border-b border-line" data-task={task.id}>
+      <div className="flex min-h-14 items-center gap-3 py-1">
         <CheckCircle done={false} late={late} label={task.title} onToggle={toggle} />
-        <button type="button" className="flex min-h-11 min-w-[12rem] flex-1 flex-col justify-center text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span className="block text-[15px] font-medium text-ink">{task.title}</span>
-          <span className="block text-[13px] text-muted">
-            {[owner, source, task.status === 'in_progress' ? 'in progress' : undefined, task.attachments.length ? `${task.attachments.length} attached` : undefined].filter(Boolean).join(' · ') || 'Details'}
-          </span>
-        </button>
-        <DueChip task={task} />
+        <div className="min-w-0 flex-1">
+          <button type="button" className="text-row block w-full text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+            {task.title}
+          </button>
+          {viewer === 'student' ? (
+            <button type="button" className="text-caption text-accent hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
+              Add file
+            </button>
+          ) : (
+            facts.length > 0 && (
+              <p className="text-caption truncate text-muted" title={facts.join(' · ')}>
+                {facts.slice(0, 2).join(' · ')}
+              </p>
+            )
+          )}
+        </div>
+        <Due task={task} />
         {viewer === 'counselor' && reminderRecipient(student, task) && (
-          // A late task says "Remind". One that is not late keeps the same button as an icon, so the list is not a column of them.
-          <Button variant={late ? 'remind' : 'secondary'} className={late ? undefined : 'w-11 px-0!'} title={late ? undefined : 'Remind'} onClick={() => setReminding(!reminding)} aria-expanded={reminding} aria-label={`Remind about ${task.title}`}>
-            {late ? 'Remind' : <BellRing size={20} strokeWidth={1.75} className="shrink-0" aria-hidden />}
-          </Button>
+          <button type="button" className={ICON_BUTTON} title="Remind" onClick={() => setReminding(!reminding)} aria-expanded={reminding} aria-label={`Remind about ${task.title}`}>
+            <Bell size={16} strokeWidth={1.75} aria-hidden />
+          </button>
         )}
-        {viewer === 'student' && (
-          <Button onClick={() => setOpen(!open)} aria-expanded={open}>
-            Add file or link
-          </Button>
+        {viewer === 'counselor' && (
+          <button type="button" className={cx(ICON_BUTTON, '-ml-2')} title="Details" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Details of ${task.title}`}>
+            <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
+          </button>
         )}
       </div>
       {reminding && (
-        <div className="motion-rise px-4 pb-3">
+        <div className="motion-rise pb-4 pl-9">
           <ReminderComposer student={student} task={task} onDone={() => setReminding(false)} />
         </div>
       )}
@@ -119,23 +128,23 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t border-line px-4 py-3">
+    <div className="flex flex-col gap-3 pb-4 pl-9">
       {/* A handout written in Platinum is the task's own text: kept line for line. */}
-      {task.detail && <p className="whitespace-pre-wrap text-sm text-ink-soft">{task.detail}</p>}
-      {task.progressNote && viewer === 'counselor' && <p className="text-sm italic text-ink-soft">“{task.progressNote}”</p>}
+      {task.detail && <p className="text-body whitespace-pre-wrap">{task.detail}</p>}
+      {task.progressNote && viewer === 'counselor' && <p className="text-body text-muted">“{task.progressNote}”</p>}
 
       {task.attachments.length > 0 && (
         <ul className="flex flex-col gap-1">
           {task.attachments.map((a) => (
-            <li key={a.id} className="text-sm">
+            <li key={a.id} className="text-body">
               {a.url ? (
-                <a href={a.url} target="_blank" rel="noreferrer" className="tap-link font-medium text-accent underline">
+                <a href={a.url} target="_blank" rel="noreferrer" className="tap-link text-accent underline">
                   {a.name}
                 </a>
               ) : (
-                <span className="font-medium">{a.name}</span>
+                <span>{a.name}</span>
               )}
-              <span className="text-[13px] text-muted">
+              <span className="text-caption text-muted">
                 {' '}
                 · {a.kind === 'link' ? 'link' : 'file name only'} · {WHO[a.addedBy](student)}, {formatDate(a.addedOn)}
               </span>
@@ -151,11 +160,11 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
           addLink()
         }}
       >
-        <input className={cx(inputBase, 'min-w-[12rem] flex-1')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a link, e.g. a Google Doc" aria-label="Link" />
+        <input className={cx(inputBase, 'min-w-[12rem] flex-1')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Link" aria-label="Link" />
         <Button type="submit" disabled={!url.trim()}>
           Add link
         </Button>
-        {!onLink && <label className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-line-strong bg-surface px-4 text-sm font-semibold text-heading hover:bg-surface-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+        {!onLink && <label className="text-label control inline-flex cursor-pointer items-center rounded-control bg-surface-2 px-4 text-heading hover:bg-line has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
           <input
             type="file"
             className="sr-only"
@@ -169,7 +178,7 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
           Add a file
         </label>}
       </form>
-      <p className="-mt-1 text-xs text-muted">Only the file’s name is recorded here. The file itself is not stored.</p>
+      {!onLink && <p className="text-caption -mt-1 text-muted">Only the file’s name is kept.</p>}
 
       <form
         className="flex flex-wrap gap-2"
@@ -182,7 +191,7 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
           className={cx(inputBase, 'min-w-[12rem] flex-1')}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder={viewer === 'student' ? 'Where are you with this? Anything in the way?' : 'Progress note'}
+          placeholder={viewer === 'student' ? 'Where are you with this?' : 'Note'}
           aria-label="Progress note"
         />
         <Button type="submit" disabled={note.trim() === (task.progressNote ?? '')}>
@@ -227,19 +236,15 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
 export function TaskStateRow({ task, student }: { task: Task; student: Student }) {
   const late = daysLate(task)
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2 first:border-t-0">
+    <li className="flex min-h-12 flex-wrap items-center gap-x-3 border-b border-line last:border-b-0">
       <CheckCircle done={!isOpen(task)} late={late > 0} label={task.title} />
-      <span className={cx('min-w-0 flex-1 text-sm', !isOpen(task) && 'text-muted line-through')}>
-        {task.title} <span className="text-muted no-underline">· {ownerLabel(task, student)}</span>
+      <span className={cx('text-body min-w-0 flex-1', !isOpen(task) && 'text-muted line-through')}>
+        {task.title} <span className="text-caption text-muted no-underline">· {ownerLabel(task, student)}</span>
       </span>
       {!isOpen(task) ? (
-        <Pill tone="good">Done{task.completedOn && ` ${formatDate(task.completedOn)}`}</Pill>
-      ) : late > 0 ? (
-        <Pill tone="bad">
-          {late} {late === 1 ? 'day' : 'days'} late
-        </Pill>
+        <span className="nums text-caption whitespace-nowrap text-good">Done{task.completedOn && ` ${formatDate(task.completedOn)}`}</span>
       ) : (
-        <Pill tone="neutral">Due {formatDate(task.dueDate)}</Pill>
+        <Due task={task} />
       )}
     </li>
   )
@@ -254,7 +259,7 @@ export function AddTaskForm({ student, onDone }: { student: Student; onDone: () 
   const [expects, setExpects] = useState('')
   return (
     <form
-      className="flex flex-col gap-3 rounded-lg bg-canvas p-4"
+      className="flex flex-col gap-3 border-b border-line pb-4"
       onSubmit={(e) => {
         e.preventDefault()
         if (!title.trim() || !due) return
@@ -270,7 +275,7 @@ export function AddTaskForm({ student, onDone }: { student: Student; onDone: () 
         onDone()
       }}
     >
-      <input className={inputClass} autoFocus required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What needs to happen?" aria-label="Task" />
+      <input className={inputClass} autoFocus required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Task" aria-label="Task" />
       <div className="flex flex-wrap items-end gap-3">
         <label>
           <SectionLabel className="mb-1">Owner</SectionLabel>

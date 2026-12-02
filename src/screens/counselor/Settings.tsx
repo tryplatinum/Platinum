@@ -1,66 +1,92 @@
-// Settings: the firm, its folders, the Google account, the counselor's phone,
-// reminder rules, appearance, and the demo data controls. Links can point at a
-// section by its id (/app/settings#reminder-rules).
+// Settings: a list of sections at the left and the chosen one at the right.
+// Which section is open is in the address (?section=you|folders|google|phone|
+// reminders|appearance|data). Older links that point at a section by its id
+// (/app/settings#reminder-rules, #google, #appearance …) open that section.
+// Each setting is a row: its name, at most one caption line, its control at
+// the right. What explains how the product works is behind the page's "?".
 
 import { REMINDER_MODE_LABEL } from '../../lib/reminders'
-import { useEffect, useState, type ReactNode } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderSettings } from '../../components/files/FolderSettings'
 import { GoogleAccount } from '../../components/google/GoogleAccount'
 import { YourPhone } from '../../components/phone/YourPhone'
-import { Button, Card, CardHeader, CheckRow, Field, PageHeader, SegmentedControl, cx, inputBase, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { SettingRow } from '../../components/settings'
+import { Button, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { WEEKDAYS } from '../../lib/derive'
 import { useData, useStore } from '../../store/store'
-import { setAppearance, useAppearance } from '../../theme'
+import { setAppearance, useAppearance, type Appearance } from '../../theme'
 import type { ReminderMode } from '../../types'
+
+const SECTIONS = [
+  { key: 'you', label: 'You' },
+  { key: 'folders', label: 'Folders' },
+  { key: 'google', label: 'Google' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'reminders', label: 'Reminders' },
+  { key: 'appearance', label: 'Appearance' },
+  { key: 'data', label: 'Data' },
+] as const
+type SectionKey = (typeof SECTIONS)[number]['key']
+
+/** The ids links used before the sections had their own address. */
+const FROM_HASH: Record<string, SectionKey> = { firm: 'you', folders: 'folders', google: 'google', phone: 'phone', 'reminder-rules': 'reminders', appearance: 'appearance', 'demo-data': 'data' }
 
 export default function Settings() {
   const { hash } = useLocation()
+  const [params, setParams] = useSearchParams()
   usePageTitle('Settings')
+  const asked = params.get('section') ?? FROM_HASH[hash.slice(1)]
+  const section: SectionKey = SECTIONS.some((s) => s.key === asked) ? (asked as SectionKey) : 'you'
+  // An older link's #id becomes the address of the section it meant.
   useEffect(() => {
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
-  }, [hash])
+    if (!params.get('section') && FROM_HASH[hash.slice(1)]) setParams({ section: FROM_HASH[hash.slice(1)] }, { replace: true })
+  }, [hash]) // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <>
-      <PageHeader title="Settings" />
-      <div className="flex max-w-3xl flex-col gap-6">
-        <Section id="firm">
-          <FirmForm />
-        </Section>
-        <Section id="folders">
-          <FolderSettings />
-        </Section>
-        {/* These two show nothing when the server is not set up for them. */}
-        <Section id="google">
-          <GoogleAccount />
-        </Section>
-        <Section id="phone">
-          <YourPhone />
-        </Section>
-        <Section id="reminder-rules">
-          <ReminderRules />
-        </Section>
-        <Section id="appearance">
-          <AppearanceSetting />
-        </Section>
-        <Section id="demo-data">
-          <DemoData />
-        </Section>
+      <PageHeader
+        title="Settings"
+        help={
+          <>
+            <p>Reminder rules decide which reminders are due and whether each waits for you. “Next daily send” puts a reminder in the queue; it goes out when you press “Send now” in Messages.</p>
+            <p>Scheduled reminders use fixed wording. Reminders you start with “Remind”, and everything else the AI writes, always wait for your approval.</p>
+            <p>With sorting on, the AI reads the first two pages of each upload to choose a folder and a title. A student’s upload is filed at once; yours waits with a suggestion. Off, every upload lands under Other and nothing is sent to the AI.</p>
+            <p>Archiving a folder moves nothing. It only stops new files going in.</p>
+            <p>The Google connection is yours alone. Files you import from Drive are copied here. Calendar reads events on calendars you own and writes one event for each meeting you schedule: first name, title, time, place and a link back. It never adds a guest.</p>
+          </>
+        }
+      />
+      <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-12">
+        <nav aria-label="Settings sections" className="flex shrink-0 gap-x-4 overflow-x-auto lg:w-[200px] lg:flex-col lg:overflow-visible">
+          {SECTIONS.map((s) => (
+            <Link
+              key={s.key}
+              to={`?section=${s.key}`}
+              replace
+              aria-current={section === s.key ? 'page' : undefined}
+              data-selected={section === s.key}
+              className={cx('row text-label flex h-10 shrink-0 items-center whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', section === s.key ? 'text-heading' : 'text-muted hover:text-heading')}
+            >
+              {s.label}
+            </Link>
+          ))}
+        </nav>
+        <div key={section} className="motion-page min-w-0 max-w-[600px] flex-1">
+          {section === 'you' && <FirmForm />}
+          {section === 'folders' && <FolderSettings />}
+          {section === 'google' && <GoogleAccount />}
+          {section === 'phone' && <YourPhone />}
+          {section === 'reminders' && <ReminderRules />}
+          {section === 'appearance' && <AppearanceSetting />}
+          {section === 'data' && <DemoData />}
+        </div>
       </div>
     </>
   )
 }
 
-/** A place a link can point at, clear of the bar at the top of the page. Takes no room when its section shows nothing. */
-function Section({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <div id={id} className="scroll-mt-20 empty:hidden">
-      {children}
-    </div>
-  )
-}
-
-// ── Firm ────────────────────────────────────────────────────────────────────
+// ── You ─────────────────────────────────────────────────────────────────────
 
 function FirmForm() {
   const firm = useData().firm
@@ -70,10 +96,9 @@ function FirmForm() {
   const [counselor, setCounselor] = useState(firm.counselorName)
   const unchanged = name.trim() === firm.name && counselor.trim() === firm.counselorName
   return (
-    <Card className="flex flex-col gap-4 p-5">
-      <CardHeader size="section" title="Firm" />
+    <Section title="You">
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col border-t border-line"
         onSubmit={(e) => {
           e.preventDefault()
           const next = { name: name.trim() || firm.name, counselorName: counselor.trim() || firm.counselorName }
@@ -83,21 +108,21 @@ function FirmForm() {
           toast('Saved.')
         }}
       >
-        <Field label="Firm name">
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Your name" hint="Used to sign messages and to record who approved each draft.">
-          <input className={inputClass} value={counselor} onChange={(e) => setCounselor(e.target.value)} />
-        </Field>
-        <Button type="submit" variant={unchanged ? 'secondary' : 'primary'} className="self-start" disabled={unchanged}>
+        <SettingRow label={<label htmlFor="settings-your-name">Your name</label>} caption="Signs your messages.">
+          <input id="settings-your-name" className={cx(inputBase, 'w-64 max-w-full')} value={counselor} onChange={(e) => setCounselor(e.target.value)} />
+        </SettingRow>
+        <SettingRow label={<label htmlFor="settings-firm-name">Firm name</label>}>
+          <input id="settings-firm-name" className={cx(inputBase, 'w-64 max-w-full')} value={name} onChange={(e) => setName(e.target.value)} />
+        </SettingRow>
+        <Button type="submit" variant="primary" className="mt-4 self-start" disabled={unchanged}>
           Save
         </Button>
       </form>
-    </Card>
+    </Section>
   )
 }
 
-// ── Reminder rules ──────────────────────────────────────────────────────────
+// ── Reminders ───────────────────────────────────────────────────────────────
 
 const MODES: { value: ReminderMode; label: string }[] = (['automatic', 'needs_approval', 'off'] as const).map((value) => ({ value, label: REMINDER_MODE_LABEL[value] }))
 
@@ -105,77 +130,60 @@ function ReminderRules() {
   const { reminderRules: rules, firm } = useData()
   const { updateRule, updateFirm } = useStore.getState()
   return (
-    <Card>
-      <CardHeader size="section" className="px-5 py-4" title="Reminder rules" sub="These decide which reminders are due, and whether each waits for you. Nothing is sent on a timer: “Next daily send” puts a reminder in the queue that goes out when you press “Run the daily send now” in Messages." />
-      <ul>
+    <Section title="Reminders">
+      <p className="text-caption mb-3 text-muted">Nothing sends on a timer.</p>
+      <div className="border-t border-line">
         {rules.map((rule) => (
-          <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-            <div className="min-w-0 flex-1 basis-56">
-              <p className="text-sm font-semibold">{rule.label}</p>
-              <p className="text-[13px] text-muted">{rule.description}</p>
-            </div>
+          <SettingRow key={rule.id} label={<span title={rule.description}>{rule.label}</span>}>
             {rule.id !== 'student_late' && rule.id !== 'parent_late' && (
-              <label className="flex items-center gap-2 text-[13px] text-muted">
-                <input type="number" min={1} max={14} className={cx(inputBase, 'w-16 text-center')} value={rule.days} onChange={(e) => updateRule(rule.id, { days: Math.max(1, Number(e.target.value) || 1) })} aria-label={`Days for: ${rule.label}`} />
+              <label className="text-caption flex items-center gap-2 text-muted">
+                <input type="number" min={1} max={14} className={cx(inputBase, 'nums w-16 text-center')} value={rule.days} onChange={(e) => updateRule(rule.id, { days: Math.max(1, Number(e.target.value) || 1) })} aria-label={`Days for: ${rule.label}`} />
                 {rule.id === 'parent_escalation' ? 'days late' : 'days before'}
               </label>
             )}
             <SegmentedControl label={`Mode for: ${rule.label}`} value={rule.mode} onChange={(mode) => updateRule(rule.id, { mode })} options={MODES} />
-          </li>
+          </SettingRow>
         ))}
-      </ul>
-      <p className="border-t border-line px-5 py-3 text-[13px] text-muted">
-        Scheduled reminders use fixed wording. Reminders you start with a “Remind” button are drafted by the AI and always wait for you. Anything else the AI writes (reports, recaps, feedback) always waits for your approval, whatever these are set
-        to.
-      </p>
-      <label className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-        <span className="min-w-[14rem] flex-1">
-          <span className="block text-sm font-semibold">Weekly text day</span>
-          <span className="block text-[13px] text-muted">The day each week’s texts to students start on.</span>
-        </span>
-        <select className={inputBase} value={firm.weeklyTextDay} onChange={(e) => updateFirm({ weeklyTextDay: Number(e.target.value) })}>
-          {WEEKDAYS.map((name, day) => (
-            <option key={name} value={day}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-    </Card>
+        <SettingRow label={<label htmlFor="settings-weekly-day">Weekly text day</label>}>
+          <select id="settings-weekly-day" className={inputBase} value={firm.weeklyTextDay} onChange={(e) => updateFirm({ weeklyTextDay: Number(e.target.value) })}>
+            {WEEKDAYS.map((name, day) => (
+              <option key={name} value={day}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+      </div>
+    </Section>
   )
 }
 
 // ── Appearance ──────────────────────────────────────────────────────────────
 
-/**
- * Light or dark. Follows the device until that is switched off; then the
- * counselor chooses. Kept in this browser, not with the firm.
- */
+/** Light, dark, or whatever the device is showing. Kept in this browser, not with the firm. It changes at once. */
 function AppearanceSetting() {
   const { appearance, theme } = useAppearance()
-  const auto = appearance === 'auto'
   return (
-    <Card className="flex flex-col items-start gap-3 p-5">
-      <CardHeader size="section" title="Appearance" sub="Kept in this browser." />
-      <CheckRow checked={auto} onChange={(on) => setAppearance(on ? 'auto' : theme)} hint={auto ? `Showing ${theme} now` : 'Off: choose below'}>
-        Match this device
-      </CheckRow>
-      {!auto && (
-        <SegmentedControl
-          label="Appearance"
-          value={theme}
-          onChange={setAppearance}
-          options={[
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
-        />
-      )}
-    </Card>
+    <Section title="Appearance">
+      <div className="border-t border-line">
+        <SettingRow label="Theme" caption={appearance === 'auto' ? `Showing ${theme} now.` : 'Kept in this browser.'}>
+          <SegmentedControl<Appearance>
+            label="Theme"
+            value={appearance}
+            onChange={setAppearance}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'auto', label: 'Match device' },
+            ]}
+          />
+        </SettingRow>
+      </div>
+    </Section>
   )
 }
 
-// ── Demo data ───────────────────────────────────────────────────────────────
+// ── Data ────────────────────────────────────────────────────────────────────
 
 function DemoData() {
   const navigate = useNavigate()
@@ -187,64 +195,67 @@ function DemoData() {
   // Both delete students, which only an owner can do. The database refuses anyone else; this says so first.
   if (!owner) {
     return (
-      <Card className="flex flex-col gap-2 p-5">
-        <CardHeader size="section" title="Demo data" sub="Resetting or emptying the firm deletes every student, so only an owner can do it. Ask an owner of your firm." />
-      </Card>
+      <Section title="Data">
+        <p className="text-caption text-muted">Only an owner can reset or empty the firm.</p>
+      </Section>
     )
   }
   return (
-    <Card className="flex flex-col gap-4 p-5">
-      <CardHeader size="section" title="Demo data" sub="Both delete every student, task, meeting and message in your firm. Each asks you to type a word first." />
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="danger"
-          busy={busy === 'reset'}
-          disabled={Boolean(busy)}
-          onClick={async () => {
-            // Deleting a firm's data cannot be undone, so it takes a typed word, not a click.
-            const yes = await confirm({
-              title: 'Reset demo',
-              body: 'Reset to the sample caseload? This permanently deletes every student, task, meeting and message in your firm and loads the invented demo students.',
-              action: 'Reset demo',
-              word: 'RESET',
-              wrongWord: 'Nothing was changed. Type RESET exactly to confirm.',
-            })
-            if (!yes) return
-            setBusy('reset')
-            // Said only once it has happened: a counselor who is not the owner can be refused.
-            const done = await resetDemo()
-            setBusy(undefined)
-            if (!done) return
-            navigate('/app/today')
-            toast('Sample caseload loaded.')
-          }}
-        >
-          Reset demo
-        </Button>
-        <Button
-          variant="danger"
-          busy={busy === 'empty'}
-          disabled={Boolean(busy)}
-          onClick={async () => {
-            const yes = await confirm({
-              title: 'Start empty',
-              body: 'Start with an empty firm? This permanently deletes every student, task, meeting and message in your firm.',
-              action: 'Start empty',
-              word: 'DELETE',
-              wrongWord: 'Nothing was changed. Type DELETE exactly to confirm.',
-            })
-            if (!yes) return
-            setBusy('empty')
-            const done = await startEmpty()
-            setBusy(undefined)
-            if (!done) return
-            navigate('/app/students')
-            toast('Empty firm ready. Add your first student.')
-          }}
-        >
-          Start empty
-        </Button>
+    <Section title="Data">
+      <div className="border-t border-line">
+        <SettingRow label="Reset demo" caption="Deletes everything. Loads the sample caseload.">
+          <Button
+            variant="danger"
+            busy={busy === 'reset'}
+            disabled={Boolean(busy)}
+            onClick={async () => {
+              // Deleting a firm's data cannot be undone, so it takes a typed word, not a click.
+              const yes = await confirm({
+                title: 'Reset demo',
+                body: 'Reset to the sample caseload? This permanently deletes every student, task, meeting and message in your firm and loads the invented demo students.',
+                action: 'Reset demo',
+                word: 'RESET',
+                wrongWord: 'Nothing was changed. Type RESET exactly to confirm.',
+              })
+              if (!yes) return
+              setBusy('reset')
+              // Said only once it has happened: a counselor who is not the owner can be refused.
+              const done = await resetDemo()
+              setBusy(undefined)
+              if (!done) return
+              navigate('/app/today')
+              toast('Sample caseload loaded.')
+            }}
+          >
+            Reset demo
+          </Button>
+        </SettingRow>
+        <SettingRow label="Start empty" caption="Deletes every student, task, meeting and message.">
+          <Button
+            variant="danger"
+            busy={busy === 'empty'}
+            disabled={Boolean(busy)}
+            onClick={async () => {
+              const yes = await confirm({
+                title: 'Start empty',
+                body: 'Start with an empty firm? This permanently deletes every student, task, meeting and message in your firm.',
+                action: 'Start empty',
+                word: 'DELETE',
+                wrongWord: 'Nothing was changed. Type DELETE exactly to confirm.',
+              })
+              if (!yes) return
+              setBusy('empty')
+              const done = await startEmpty()
+              setBusy(undefined)
+              if (!done) return
+              navigate('/app/students')
+              toast('Empty firm ready. Add your first student.')
+            }}
+          >
+            Start empty
+          </Button>
+        </SettingRow>
       </div>
-    </Card>
+    </Section>
   )
 }

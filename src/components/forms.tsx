@@ -3,10 +3,10 @@
 // writes through a store action.
 
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MAX_TEXT_CHARS } from '../../shared/constants'
-import { addDays, formatDateLong, formatTime, todayISO } from '../lib/dates'
+import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../lib/dates'
 import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { draftMeeting, type DraftMode } from '../services/workflows'
@@ -19,7 +19,7 @@ const LANGUAGES = Object.entries(LANGUAGE_LABEL) as [Language, string][]
 
 function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy }: { onClose: () => void; submit: string; onDelete?: () => void; deleteLabel?: string; disabled?: boolean; busy?: boolean }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-4">
       {onDelete ? (
         <Button variant="danger" onClick={onDelete}>
           {deleteLabel}
@@ -103,7 +103,6 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
             ))}
           </select>
         </Field>
-        <p className="text-[13px] text-muted">You can add parents, tasks, colleges and scores on the student’s page next.</p>
         <FormActions onClose={onClose} submit="Add student" />
       </form>
     </Modal>
@@ -179,7 +178,7 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
             <input className={inputClass} value={f.lineId} onChange={(e) => set({ lineId: e.target.value })} />
           </Field>
         </div>
-        <Field label="Preferred channel" hint="Reports and reminders to this parent are drafted for this channel.">
+        <Field label="Preferred channel" hint="Drafts are written for this channel.">
           <select className={inputClass} value={f.channel} onChange={(e) => set({ channel: e.target.value as Channel })}>
             {CHANNELS.map(([value, label]) => (
               <option key={value} value={value}>
@@ -192,7 +191,7 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
           Main contact for this family
         </CheckRow>
         <Field label="Your private note (optional)">
-          <input className={inputClass} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="e.g. replies fastest to voice messages" />
+          <input className={inputClass} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="Note" />
         </Field>
         <FormActions
           onClose={onClose}
@@ -232,7 +231,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   return (
     <Modal title={meeting ? 'Reschedule meeting' : 'Schedule a meeting'} onClose={onClose}>
       {students.length === 0 ? (
-        <p className="text-sm text-muted">Add a student first, then you can schedule a meeting with them.</p>
+        <p className="text-body text-muted">Add a student first.</p>
       ) : (
         <form
           className="flex flex-col gap-4"
@@ -256,8 +255,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               </select>
             </Field>
           )}
-          <Field label="What the meeting is about">
-            <input className={inputClass} data-autofocus value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. UC essays and campus list" />
+          <Field label="About">
+            <input className={inputClass} data-autofocus value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="Topic" />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Date">
@@ -266,14 +265,14 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             <Field label="Time">
               <input className={inputClass} type="time" required value={f.time} onChange={(e) => set({ time: e.target.value })} />
             </Field>
-            <Field label="Length (minutes)">
+            <Field label="Minutes">
               <input className={inputClass} inputMode="numeric" value={f.durationMin} onChange={(e) => set({ durationMin: e.target.value })} />
             </Field>
             <Field label="Where">
               <input className={inputClass} value={f.location} onChange={(e) => set({ location: e.target.value })} />
             </Field>
           </div>
-          <p className="text-[13px] text-muted">Platinum keeps your schedule. It does not send calendar invitations.</p>
+          <p className="text-caption text-muted">No invitation is sent.</p>
           <FormActions
             onClose={onClose}
             submit={meeting ? 'Save' : 'Schedule'}
@@ -329,6 +328,9 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const [logged, setLogged] = useState<ID>()
   const who = findStudent(data, student)
   const tooLong = notes.length > MAX_TEXT_CHARS
+  const [changing, setChanging] = useState(false)
+  const fieldsId = useId()
+  const notesId = useId()
 
   const open = (id: ID) => {
     onClose()
@@ -350,10 +352,14 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
       open(student)
     })
 
+  const chosen = scheduled.find((m) => m.id === which)
+  const heldToday = heldOn === todayISO()
+  const overLimit = notes.length > MAX_TEXT_CHARS * 0.8
+
   return (
     <Modal title="Log a meeting" onClose={onClose} wide typed={notes.trim() !== ''}>
       {students.length === 0 ? (
-        <p className="text-sm text-muted">Add a student first, then you can log a meeting with them.</p>
+        <p className="text-body text-muted">Add a student first.</p>
       ) : (
         <form
           className="flex flex-col gap-4"
@@ -362,89 +368,108 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
             void submit()
           }}
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            {!studentId && (
-              <Field label="Student">
-                <select
-                  className={inputClass}
-                  value={student}
-                  disabled={Boolean(logged)}
-                  onChange={(e) => {
-                    setStudent(e.target.value)
-                    setWhich(meetingBuckets(data, e.target.value).upcoming?.id ?? NEW_MEETING)
-                  }}
-                >
-                  {students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {fullName(s)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+          {/* Who, which meeting and when, in one line. "Change" shows the fields behind it. */}
+          <p className="text-body flex flex-wrap items-baseline gap-x-3">
+            <span data-log-line>
+              {[who ? fullName(who) : 'No student', chosen ? chosen.title : title.trim() || 'Not on the schedule', heldToday ? 'today' : formatDate(heldOn)].join(' · ')}
+            </span>
+            {!logged && (
+              <button type="button" className="text-label text-accent hover:underline" aria-expanded={changing} aria-controls={fieldsId} onClick={() => setChanging(!changing)}>
+                {changing ? 'Done' : 'Change'}
+              </button>
             )}
-            <Field label="Which meeting">
+          </p>
+          <div id={fieldsId} hidden={!changing} className="grid gap-4 sm:grid-cols-2">
+            <Field label="Student">
+              <select
+                className={inputClass}
+                value={student}
+                disabled={Boolean(logged) || Boolean(studentId)}
+                onChange={(e) => {
+                  setStudent(e.target.value)
+                  setWhich(meetingBuckets(data, e.target.value).upcoming?.id ?? NEW_MEETING)
+                }}
+              >
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {fullName(s)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Meeting">
               <select className={inputClass} value={which} disabled={Boolean(logged)} onChange={(e) => setWhich(e.target.value)}>
                 {scheduled.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.title} · {formatDateLong(m.date)}, {formatTime(m.time)}
                   </option>
                 ))}
-                <option value={NEW_MEETING}>A meeting that was not on the schedule</option>
+                <option value={NEW_MEETING}>Not on the schedule</option>
               </select>
             </Field>
-            {which === NEW_MEETING && (
-              <Field label="What it was about">
-                <input className={inputClass} value={title} disabled={Boolean(logged)} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Essay check-in" />
-              </Field>
-            )}
             <Field label="Held on">
               <input className={inputClass} type="date" required max={todayISO()} value={heldOn} disabled={Boolean(logged)} onChange={(e) => setHeldOn(e.target.value)} />
             </Field>
+            {which === NEW_MEETING && (
+              <Field label="About">
+                <input className={inputClass} value={title} disabled={Boolean(logged)} onChange={(e) => setTitle(e.target.value)} placeholder="Topic" />
+              </Field>
+            )}
           </div>
 
-          <Field label="Your notes or a transcript" hint={`${notes.length.toLocaleString()} of ${MAX_TEXT_CHARS.toLocaleString()} characters. The AI reads only what is here.`}>
-            <textarea className={textareaClass} rows={9} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste or type what was discussed, decided and assigned…" />
-          </Field>
-          <div className="flex flex-wrap items-center gap-3">
-            <label data-press className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-line-strong px-4 text-sm font-semibold hover:bg-surface-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
-              <input
-                type="file"
-                accept=".txt,.md,.vtt,text/plain"
-                className="sr-only"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0]
-                  // Read in the browser only. The file itself is not uploaded or stored.
-                  if (file) setNotes(await file.text())
-                  e.target.value = ''
-                }}
-              />
-              Load a text file
-            </label>
+          <div>
+            <div className="mb-1 flex items-baseline justify-between gap-3">
+              <label htmlFor={notesId} className="text-label text-heading">
+                Notes
+              </label>
+              <label className="text-label cursor-pointer text-accent hover:underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+                <input
+                  type="file"
+                  accept=".txt,.md,.vtt,text/plain"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]
+                    // Read in the browser only. The file itself is not uploaded or stored.
+                    if (file) setNotes(await file.text())
+                    e.target.value = ''
+                  }}
+                />
+                Load a file
+              </label>
+            </div>
+            <textarea id={notesId} data-autofocus className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" />
+            {/* The count appears only when the limit is near. */}
+            {overLimit && (
+              <p aria-live="polite" className={`nums text-caption mt-1 ${tooLong ? 'text-bad' : 'text-muted'}`}>
+                {notes.length.toLocaleString()} of {MAX_TEXT_CHARS.toLocaleString()}
+              </p>
+            )}
+          </div>
+          <div>
             <SegmentedControl
               label="What to draft"
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: 'full', label: 'Notes, tasks, parent update' },
-                { value: 'tasks', label: 'Tasks only' },
-              ]}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'full', label: 'Everything' },
+              { value: 'tasks', label: 'Tasks only' },
+            ]}
             />
           </div>
 
-          {tooLong && <AiErrorNote message="That is more text than one request can carry. Shorten it or split it across two meetings." />}
+          {tooLong && <AiErrorNote message="Too long for one request. Shorten it or split it." />}
           <AiErrorNote message={error} />
           {logged && error && (
-            <p className="text-[13px] text-muted">
-              The meeting itself is saved. You can try drafting again, or{' '}
-              <button type="button" className="tap-link font-semibold text-accent underline" onClick={() => open(student)}>
-                open it without drafts
+            <p className="text-caption text-muted">
+              The meeting is saved.{' '}
+              <button type="button" className="text-accent hover:underline" onClick={() => open(student)}>
+                Open it without drafts
               </button>
-              .
             </p>
           )}
-          {busy && <Thinking label={`AI is reading the notes and drafting follow-ups for ${who?.firstName}…`} />}
-          <p className="text-[13px] text-muted">Everything drafted waits for your approval. Nothing goes to {who?.firstName ?? 'the student'} or the family from here.</p>
-          <FormActions onClose={onClose} submit={logged ? 'Try drafting again' : notes.trim() ? 'Log and draft' : 'Log without notes'} disabled={tooLong} busy={busy} />
+          {busy && <Thinking label="Reading the notes…" />}
+          <p className="text-caption text-muted">Nothing is sent until you approve.</p>
+          <FormActions onClose={onClose} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
         </form>
       )}
     </Modal>
