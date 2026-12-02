@@ -1,8 +1,9 @@
 // The counselor's assistant. It proposes and never acts. A pending proposal is
 // the same approval card the Inbox shows, built from the same row in
 // data.agentProposals, so a person can decide it in either place.
-// Open or closed is remembered in this browser. Each student's thread, and the
-// general thread, stay in memory for the session.
+// Open or closed is remembered in this browser. There is one conversation, the
+// same on every page; the page (and the student it is about) is sent with each
+// message as context, and is never a separate thread.
 // On a laptop it is a panel beside the page. On anything narrower it lies over
 // the page and is a dialog: the page behind it is out of reach, Escape closes
 // it, and focus goes back to the Assistant button.
@@ -206,10 +207,10 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const data = useData()
   const routeStudentId = studentIdFromLocation(pathname, search)
   const student = routeStudentId ? findStudent(data, routeStudentId) : undefined
-  // A student page whose id is not in the firm falls back to the general thread.
+  // The student whose page this is: context for the assistant, not a thread of their own.
   const studentId = student ? student.id : null
-  const threadKey = studentId ?? 'all'
-  const title = student ? `Assistant · ${fullName(student)}` : 'Assistant · All students'
+  const threadKey = 'all'
+  const title = student ? `Assistant · on ${fullName(student)}’s page` : 'Assistant'
   const prompts = assistantPrompts(pathname, student?.firstName)
 
   const [threads, setThreads] = useState<Record<string, ThreadUi>>({})
@@ -223,15 +224,14 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const panelRef = useRef<HTMLElement>(null)
   const wasOpen = useRef(false)
 
-  // Reload history when the panel opens or the student changes, so a proposal
+  // Reload history when the panel opens, so a proposal
   // approved on another page shows its new status. An in-flight send is left alone.
   useEffect(() => {
     if (!open) return
-    const key = studentId ?? 'all'
-    const scope = studentId
+    const key = 'all'
     const started = Date.now()
     let cancel = false
-    void agentClient.loadThread(scope).then((loaded) => {
+    void agentClient.loadThread(null).then((loaded) => {
       if (cancel) return
       setThreads((prev) => {
         const existing = prev[key]
@@ -270,7 +270,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
     return () => {
       cancel = true
     }
-  }, [open, studentId])
+  }, [open])
 
   // The browser keeps only pending proposals, so a decided one leaves `data` at the
   // next reload. Its status is copied onto the card while the row is still there.
@@ -299,7 +299,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       void useStore
         .getState()
         .reload(true)
-        .then(() => agentClient.loadThread(studentId))
+        .then(() => agentClient.loadThread(null))
         .then((loaded) => {
           if (cancel) return
           const status = new Map<string, AgentProposalStatus>(loaded.messages.flatMap((m) => m.proposals.map((p) => [p.id, p.status] as const)))
@@ -311,7 +311,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       cancel = true
       window.clearInterval(timer)
     }
-  }, [open, missing, studentId])
+  }, [open, missing])
 
   useEffect(() => {
     if (!thread.pending) return
@@ -551,7 +551,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   )
 }
 
-function BubbleView({ message, studentId, pending, onRetry }: { message: Bubble; /** The thread's student. Null on the general thread, where each card names its student. */ studentId: string | null; pending: boolean; onRetry: (text: string) => void }) {
+function BubbleView({ message, studentId, pending, onRetry }: { message: Bubble; /** The student whose page this is, if any. A card about anyone else names its student. */ studentId: string | null; pending: boolean; onRetry: (text: string) => void }) {
   // A bubble made here has just arrived; one from the stored thread was already there.
   const fresh = message.id.startsWith('agent-')
   if (message.role === 'user') {

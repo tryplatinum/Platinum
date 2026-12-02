@@ -29,7 +29,7 @@ function studentQuery(request: Request): string | null | Response {
   return parsed.data
 }
 
-/** This counselor's thread for one student, or the general thread when studentId is null. */
+/** This counselor's conversation with the assistant. It is the same one on every page. */
 export async function GET(request: Request): Promise<Response> {
   if (!authConfigured()) {
     return fail('not_configured', 'The server has no Supabase settings, so it cannot run the assistant.', 503)
@@ -45,7 +45,8 @@ export async function GET(request: Request): Promise<Response> {
   const studentId = studentQuery(request)
   if (studentId instanceof Response) return studentId
   try {
-    return json(await loadAgentThread(caller.client, caller.firmId, caller.userId, studentId))
+    // One conversation for each counselor: the student in the address only says which page they are on.
+    return json(await loadAgentThread(caller.client, caller.firmId, caller.userId, null))
   } catch (error) {
     if (error instanceof AgentHttpError) return fail(error.code as AgentErrorCode, error.message, error.status)
     console.error('[agent] history:', error instanceof Error ? error.message : 'unknown')

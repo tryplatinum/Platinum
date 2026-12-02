@@ -243,7 +243,7 @@ export async function runAgent(args: {
     loadCounselorName(args.user, args.counselorId),
     loadFirmName(args.user, args.firmId),
     args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId) : Promise.resolve(''),
-    pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
+    pageLine(args.user, args.firmId, args.page, null).catch(() => ''),
   ])
   let studentName: string | undefined
   let studentGradYear: number | undefined
@@ -255,7 +255,10 @@ export async function runAgent(args: {
     studentOnboarded = s.onboarded_on
   }
 
-  const threadId = await ensureThread(args.service, args.firmId, args.counselorId, args.studentId)
+  // One conversation for each counselor, on every page. The student whose page
+  // they are on is context for this turn (the loaded record, a default for the
+  // tools), never a separate thread and never a lock.
+  const threadId = await ensureThread(args.service, args.firmId, args.counselorId, null)
   const history = await loadHistory(args.service, threadId)
 
   const ctx: AgentContext = {
@@ -264,7 +267,8 @@ export async function runAgent(args: {
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
     firmName,
-    studentId: args.studentId,
+    studentId: null,
+    focusStudentId: args.studentId,
     studentName,
     studentGradYear,
     threadId,
@@ -285,7 +289,7 @@ export async function runAgent(args: {
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
     student: args.studentId
-      ? { name: studentName!, gradYear: studentGradYear!, onboardedOn: studentOnboarded, header }
+      ? { name: studentName!, gradYear: studentGradYear!, onboardedOn: studentOnboarded, header, id: args.studentId }
       : null,
     page,
     today: new Date().toISOString().slice(0, 10),

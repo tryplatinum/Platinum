@@ -28,7 +28,7 @@ export class AgentNetworkError extends Error {
 }
 
 export interface AgentClient {
-  /** Send one counselor message. `studentId` null is the general thread. `requestId` lets the panel poll progress. */
+  /** Send one counselor message. `studentId` is the student whose page the counselor is on, or null; the conversation is the same either way. `requestId` lets the panel poll progress. */
   send(studentId: string | null, message: string, requestId?: string, page?: AgentPage): Promise<AgentResponse>
   /** The saved thread for this page. Empty when this counselor has not written here yet. */
   loadThread(studentId: string | null): Promise<AgentHistory>

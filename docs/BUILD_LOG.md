@@ -1,5 +1,16 @@
 # Build log
 
+## One assistant conversation on every page (same branch; William's decision, Dec 1)
+
+Before: a thread for each student plus a general one, and on a student's page the assistant refused to talk about anyone else. Now there is one conversation for each counselor.
+
+- `server/agent/run.ts`: every request uses the counselor's one thread (the row with no student). The student whose page they are on is `ctx.focusStudentId`: the loaded record in the prompt and the default for a tool call that names no student. `ctx.studentId` is null in every request, so nothing is refused for being about another student. The lock code in `tools.ts` is still there and still tested, but no request sets it.
+- `server/prompts.ts`: on a student's page the prompt says whose page it is, gives the id, and says earlier messages may be about other students.
+- `api/agent.ts` GET returns that one thread whatever student is in the address. `AgentPanel.tsx` keeps one thread in memory and its heading says whose page it is.
+- `propose_message` to a student takes the name from the student's record. In the general thread it used to be the word "Student".
+- **Old per-student threads are not shown any more.** Their rows are still in `agent_threads` and `agent_messages`; nothing was deleted or moved, and their proposals are unaffected.
+- Checks: `typecheck`, `lint`, `test:notes` (6 new assistant checks). **Not run against the model**: whether it handles a history that moves between students well is untested.
+
 ## "The assistant could not reach Claude" on a long thread (same branch)
 
 **Confirmed in the Vercel log** of `/api/agent`: Anthropic answered 400, "messages.80: `tool_use` ids were found without `tool_result` blocks immediately after".

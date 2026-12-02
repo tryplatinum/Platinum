@@ -452,18 +452,20 @@ This is how the counselor arranged their own Drive, so it is a hint about what t
 export function agentSystemPrompt(input: {
   counselorName: string
   counselorFirstName: string
-  student: { name: string; gradYear: number; onboardedOn?: string; header?: string } | null
+  /** The student whose page the counselor is on, if any. `id` is given so student tools need no lookup. */
+  student: { name: string; gradYear: number; onboardedOn?: string; header?: string; id?: string } | null
   /** Where the counselor is, in one sentence the server wrote from its own lookup. Never text from the browser. */
   page?: string
   /** Today's date, so "next week" has a meaning. */
   today?: string
 }): string {
+  const roster = `You can look across the whole caseload. When the counselor names a student, call find_students with the name first to get the id, and only then use student-specific tools with that explicit studentId. If find_students returns more than one match, ask which student they mean and do nothing else. If it returns none, say so. Never guess an id.`
   const who = input.student
-    ? `This thread is about ${input.student.name}, class of ${input.student.gradYear}${input.student.onboardedOn ? `, onboarded ${input.student.onboardedOn}` : ''}. Stay with this student. If the counselor asks about a different student, refuse and tell them to open that student’s thread or the general thread.`
-    : `This is the general (roster) thread. You can look across the caseload. When the counselor names a student, call find_students with the name first to get the id, and only then use student-specific tools with that explicit studentId. If find_students returns more than one match, ask which student they mean and do nothing else. If it returns none, say so. Never guess an id.`
+    ? `This is the counselor's one conversation with you. It is the same conversation on every page, so earlier messages may be about other students or other pages. Right now the counselor is on the page of ${input.student.name}, class of ${input.student.gradYear}${input.student.onboardedOn ? `, onboarded ${input.student.onboardedOn}` : ''}${input.student.id ? ` (studentId ${input.student.id})` : ''}. When they say "this student", "they", or name no one, they mean ${input.student.name}: use that studentId directly, with no find_students. When they name someone else, help with that student just the same. ${roster}`
+    : `This is the counselor's one conversation with you. It is the same conversation on every page, so earlier messages may have been written while they were looking at one student. They are not on a student's page now. ${roster}`
 
   const header = input.student?.header
-    ? `\nRecord already loaded. If this answers the question, reply with no tools. Call a tool only for a fact that is not here.\n\n${input.student.header}\n`
+    ? `\nRecord of ${input.student.name} already loaded, because the counselor is on their page. If it answers the question, reply with no tools. Call a tool only for a fact that is not here, or for another student.\n\n${input.student.header}\n`
     : ''
 
   return `${SITUATION}

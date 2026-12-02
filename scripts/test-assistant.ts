@@ -409,6 +409,21 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('the assistant is told to check what is pending before it drafts about a task', /list_pending_review/.test(prompt) && /do not draft another/i.test(prompt))
 }
 
+// ── One conversation, on every page ────────────────────────────────────────
+{
+  // What a request makes now: locked to no one, with the page's student as a default.
+  const onEmilysPage = (): AgentContext => ({ ...context(null), focusStudentId: EMILY })
+  const mine = await data(onEmilysPage(), 'list_college_list')
+  check('on a student’s page a tool that names no student is about that student', mine !== undefined)
+  check('…and the same conversation can read another student', (await data(onEmilysPage(), 'list_college_list', { studentId: KEVIN })) !== undefined)
+  check('…and can look across the firm', (await data(onEmilysPage(), 'find_students', { query: 'kevin' })) !== undefined)
+  check('off a student’s page a student tool still has to be told who', /studentId is required/.test((await error(general(), 'list_college_list')) ?? ''))
+  const prompt = agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: { name: 'Emily Chen', gradYear: 2027, id: EMILY } })
+  check('on a student’s page the assistant is told whose page it is, with the id, and is not told to refuse other students', prompt.includes(EMILY) && /same conversation on every page/.test(prompt) && /find_students/.test(prompt) && !/refuse and tell them/.test(prompt))
+  const run = readFileSync(new URL('../server/agent/run.ts', import.meta.url), 'utf8')
+  check('a request always uses the counselor’s one thread', /ensureThread\(args\.service, args\.firmId, args\.counselorId, null\)/.test(run) && /studentId: null,\n\s+focusStudentId: args\.studentId/.test(run))
+}
+
 // ── A stored thread the API will accept ─────────────────────────────────────
 {
   const said = (t: string) => ({ role: 'user' as const, content: [{ type: 'text' as const, text: t }] })

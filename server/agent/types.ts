@@ -11,8 +11,10 @@ export interface AgentContext {
   counselorName: string
   counselorFirstName: string
   firmName: string
-  /** Null = general / roster thread. */
+  /** A student this request is locked to: every read and draft is refused for anyone else. Null in the counselor's conversation, which is never locked. */
   studentId: string | null
+  /** The student whose page the counselor is on, if any. Only a default for a tool call that names no student; nothing is refused because of it. */
+  focusStudentId?: string | null
   studentName?: string
   studentGradYear?: number
   threadId: string

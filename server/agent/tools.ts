@@ -39,7 +39,7 @@ function assertStudent(ctx: AgentContext, studentId: string | undefined): ToolRe
   return null
 }
 
-const scopeStudent = (ctx: AgentContext, studentId?: string): string | undefined => studentId ?? ctx.studentId ?? undefined
+const scopeStudent = (ctx: AgentContext, studentId?: string): string | undefined => studentId ?? ctx.studentId ?? ctx.focusStudentId ?? undefined
 
 const SOURCES = {
   type: 'array',
@@ -133,7 +133,7 @@ export const AGENT_TOOLS = [
   },
   {
     name: 'list_meetings',
-    description: 'Meetings in a date range across the caseload (or for one student): status and whether notes are logged. In the general thread also lists active students with no meeting scheduled.',
+    description: 'Meetings in a date range across the caseload (or for one student): status and whether notes are logged. When no student is given, also lists active students with no meeting scheduled.',
     input_schema: {
       type: 'object',
       properties: { studentId: { type: 'string' }, from: { type: 'string', description: 'YYYY-MM-DD. Today when left out.' }, to: { type: 'string', description: 'YYYY-MM-DD. 14 days after `from` when left out.' } },
@@ -432,7 +432,8 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {
-        const record = ctx.studentId ? await essayRecord(ctx, ctx.studentId) : undefined
+        const essayFor = ctx.studentId ?? ctx.focusStudentId
+        const record = essayFor ? await essayRecord(ctx, essayFor) : undefined
         const result = await essayBrainstorm({
           prompt: String(input.prompt ?? ''),
           notes: input.notes ? String(input.notes) : undefined,
@@ -720,7 +721,7 @@ async function resolveStudentId(ctx: AgentContext, input: Record<string, unknown
   const id = ctx.studentId ?? scopeStudent(ctx, input.studentId as string | undefined)
   const bad = assertStudent(ctx, id)
   if (bad) return bad
-  if (!id) return { ok: false, error: 'studentId is required in the general thread.' }
+  if (!id) return { ok: false, error: 'studentId is required: the counselor is not on a student’s page. Use find_students to get it from a name.' }
   return id
 }
 
@@ -747,10 +748,11 @@ async function proposeMessage(ctx: AgentContext, input: Record<string, unknown>)
     preferred = parent.channel
     person = { email: parent.email, phone: parent.phone, lineId: parent.line_id }
   } else {
-    const { data: student } = await ctx.user.from('students').select('email, phone, preferred_channel').eq('id', studentId).maybeSingle()
+    const { data: student } = await ctx.user.from('students').select('first_name, last_name, email, phone, preferred_channel').eq('id', studentId).maybeSingle()
     person = { email: student?.email ?? null, phone: student?.phone ?? null, lineId: null }
     preferred = student?.preferred_channel ?? undefined
-    toName = ctx.studentName ?? 'Student'
+    // The name on the record, not the page's student: the conversation can be about anyone in the firm.
+    toName = student ? `${student.first_name} ${student.last_name}`.trim() : (ctx.studentName ?? 'Student')
   }
 
   // A draft that is already waiting is said first: it is true whatever channel is connected.
