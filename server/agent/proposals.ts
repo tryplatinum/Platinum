@@ -42,7 +42,12 @@ export async function insertProposal(
     .select('id')
     .single()
   if (error || !data) {
-    console.error('[agent] proposal insert failed:', error?.message ?? 'no row')
+    console.error('[agent] proposal insert failed:', error?.code ?? '', error?.message ?? 'no row')
+    // 23514: the database's check on kind refused it, so this database has not had the migration
+    // that added the kind (20261211000001_agent_proposal_kinds). Trying again cannot help.
+    if (error?.code === '23514') {
+      throw new Error(`This database does not accept a "${args.kind}" card yet: a migration has not been applied. Nothing was saved. Do not try again. Tell the counselor exactly that, and that they can do this themselves on the screen for now.`)
+    }
     throw new Error('Could not save the proposal. Nothing was saved.')
   }
   const proposal: CreatedProposal = {
