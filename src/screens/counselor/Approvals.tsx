@@ -530,8 +530,7 @@ export default function Inbox() {
           <OnTheirWay />
           {/* Stays in view while the list scrolls under it. */}
           <div className="sticky top-0 z-10 -my-2 bg-surface py-2">{filters}</div>
-          {/* Room under the last row for the round New button on a phone. */}
-          {count === 0 ? <div className="motion-page">{nothing}</div> : <div className="max-lg:pb-[72px]">{list}</div>}
+          {count === 0 ? <div className="motion-page">{nothing}</div> : list}
         </>
       )}
     </div>

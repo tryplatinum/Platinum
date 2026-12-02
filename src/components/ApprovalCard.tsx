@@ -63,6 +63,7 @@ export function ApprovalCard({
   bar,
   keys: printKeys = false,
   onDecide,
+  startEditing = false,
 }: {
   item: ApprovalItem
   /** Told how the draft was decided, in the same press, for a screen that shows it somewhere else as it leaves. */
@@ -81,11 +82,13 @@ export function ApprovalCard({
   children?: ReactNode
   actions?: ReactNode
   note?: ReactNode
+  /** Opens with its editor showing: for a row that was sent here by its own Edit. */
+  startEditing?: boolean
 }) {
   const data = useData()
   const toast = useToast()
   const leaving = useLeaving()
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const [discarding, setDiscarding] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const [settled, setSettled] = useState<'approved' | 'discarded' | 'skipped'>()

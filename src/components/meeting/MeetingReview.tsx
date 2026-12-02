@@ -451,17 +451,12 @@ function useApproval(meeting: Meeting, kind: ApprovalItem['kind'], draftId?: str
  */
 function EditCard({ item, bar }: { item: ApprovalItem; bar?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
-  const opened = useRef(false)
   useEffect(() => {
-    if (opened.current) return
-    opened.current = true
-    const edit = box.current?.querySelector<HTMLElement>('[data-action="edit"]')
-    edit?.click()
-    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('input, textarea, select')?.focus())
+    box.current?.querySelector<HTMLElement>('input, textarea, select')?.focus()
   }, [])
   return (
     <div ref={box} className="w-full py-2">
-      <ApprovalCard item={item} compact hideKind bar={bar} />
+      <ApprovalCard item={item} compact hideKind bar={bar} startEditing />
     </div>
   )
 }

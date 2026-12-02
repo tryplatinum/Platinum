@@ -291,7 +291,7 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
       {students.length > 0 && (
         <p className="pt-3">
           {/* Students has no filter for a set of people yet: it opens in deadline order, where these come first, and carries who was asked for. */}
-          <Link to={`/app/students?sort=deadline&students=${students.join(',')}`} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
+          <Link to={`/app/students?sort=deadline&ids=${students.join(',')}`} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
             See these students
           </Link>
         </p>

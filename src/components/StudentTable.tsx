@@ -161,7 +161,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
   const peek = usePeek()
   const [reminding, setReminding] = useState<string>()
   return (
-    <div role="table" aria-label="Students" data-roster className="max-lg:pb-[72px]">
+    <div role="table" aria-label="Students" data-roster>
       <div role="row" className={cx(GRID, 'border-b border-line pb-1')}>
         <span role="columnheader">
           <span className="sr-only">Select</span>
@@ -250,7 +250,7 @@ function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection 
   const peek = usePeek()
   const [reminding, setReminding] = useState<string>()
   return (
-    <ul data-roster className="max-lg:pb-[72px]">
+    <ul data-roster>
       {rows.map((s) => {
         const id = s.student.id
         const name = fullName(s.student)

@@ -178,19 +178,23 @@ export default function Activity() {
   )
 }
 
-/** One thing that happened, on one line: the time, the sentence, the student. Who did it is the row's tooltip. */
+/** One thing that happened, on one line: the time, who did it and the sentence, the student. */
 function entryOf(event: ActivityEvent, data: AppData, counselorName: string): LineEntry {
   const student = findStudent(data, event.studentId as ID)
   return {
     key: event.id,
     kind: 'past',
     when: new Date(event.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-    title: <span className="text-body font-normal text-ink">{event.text}</span>,
+    title: (
+      <span className="text-body font-normal text-ink">
+        <span className="text-caption mr-2 text-muted">{whoDidIt(event.actor, counselorName)}</span>
+        {event.text}
+      </span>
+    ),
     action: student && (
       <Link to={`/app/students/${student.id}`} className="text-label text-accent hover:underline">
         {fullName(student)}
       </Link>
     ),
-    hint: `By ${whoDidIt(event.actor, counselorName)}`,
   }
 }
