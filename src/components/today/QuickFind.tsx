@@ -99,7 +99,7 @@ export function QuickFind({ className }: { className?: string }) {
         hidden={!shown}
         // Pressing a result must not take focus from the field before the press lands.
         onMouseDown={(e) => e.preventDefault()}
-        className="float motion-menu absolute inset-x-0 top-full z-30 mt-1 max-h-[min(28rem,60dvh)] overflow-y-auto overscroll-contain p-2 text-left"
+        className="float motion-menu absolute left-0 top-full z-30 mt-1 w-80 min-w-full max-w-[calc(100vw-2.5rem)] max-h-[min(28rem,60dvh)] overflow-y-auto overscroll-contain p-2 text-left"
       >
         {shown && flat.length === 0 && <p className="text-body px-3 py-2 text-muted">Nothing matches “{query.trim()}”.</p>}
         {shown &&

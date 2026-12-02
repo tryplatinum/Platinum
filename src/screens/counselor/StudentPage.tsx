@@ -61,15 +61,16 @@ export default function StudentPage() {
     <>
       {/* The header block: the name, its buttons, then the tabs, which sit on the block's line. */}
       <div data-page-header className="flex flex-col gap-6 border-b border-line">
-      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
-          <p className="text-caption mb-2 text-muted">
-            <Link to="/app/students" className="tap-link text-accent hover:underline">
-              Students
-            </Link>
-            {student.archived && ' · archived'}
-          </p>
-          <div className="flex items-center gap-4">
+      <header>
+        <p className="text-caption mb-2 text-muted">
+          <Link to="/app/students" className="tap-link text-accent hover:underline">
+            Students
+          </Link>
+          {student.archived && ' · archived'}
+        </p>
+        {/* The buttons start level with the name, so their words share its line. */}
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 items-center gap-4 max-lg:pr-10">
             <Portrait name={name} id={student.id} size={64} shared />
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-x-3">
@@ -93,15 +94,14 @@ export default function StudentPage() {
               </p>
             </div>
           </div>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button variant="primary" onClick={() => setModal('log')}>
-            Log a meeting
-          </Button>
-          <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
-          <button type="button" aria-label="More" title="More" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="control flex w-10 items-center justify-center rounded-control bg-surface-2 text-heading hover:bg-line">
-            <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
-          </button>
+          <div data-page-actions className="flex min-w-0 flex-wrap items-center gap-2">
+            <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
+            <button type="button" aria-label="More" title="More" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="control flex w-10 items-center justify-center rounded-control bg-surface-2 text-heading hover:bg-line">
+              <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
+            </button>
+            <Button variant="primary" onClick={() => setModal('log')}>
+              Log a meeting
+            </Button>
           <Help label="How this page works">
             <p>Things to remember: a text to {student.firstName} brings one up once, good luck beforehand or “how did it go?” afterwards, and then not again.</p>
             <p>With a date, a note is kept until a week after the day. Without one, it is dropped when you log the next meeting.</p>
@@ -109,6 +109,7 @@ export default function StudentPage() {
             <p>“Also tell a parent” decides whether a reminder or weekly text to {student.firstName} starts with a parent copy ticked. The copy is its own draft, approved separately. Parents never sign in.</p>
             <p>After a meeting, “Log a meeting” drafts notes, tasks and a parent update from what you paste. Nothing is sent until you approve.</p>
           </Help>
+          </div>
         </div>
       </header>
       <Tabs tabs={tabs} label={`${student.firstName}’s pages`} />

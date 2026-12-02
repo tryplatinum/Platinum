@@ -24,7 +24,8 @@ import { useStore } from '../../store/store'
 import { ApprovalCard } from '../ApprovalCard'
 import { Line, type DotKind, type LineEntry } from '../Line'
 import { usePeek } from '../Peek'
-import { Button, KindIcon, Modal, Paper, cx, useToast, type Kind } from '../ui'
+import { Button, DecisionBar, KindIcon, Modal, ModalFooter, Paper, cx, useToast, type Kind } from '../ui'
+import { ROW_BAR } from './WeeklyTextRow'
 import { useGoogleStatusQuietly } from '../../services/google'
 import { ReplyBubble } from './ReplyBubble'
 import { SentBubble } from './SentBubble'
@@ -249,18 +250,18 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
           </span>
         )}
       </Paper>
-      {!deliverable && <p className="text-caption text-warn">{notConnectedLine(m.channel)}</p>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {/* One bar under the text. Why it cannot go the usual way is inside it, not on a line above. */}
+      <DecisionBar label="This reminder" className={ROW_BAR} note={deliverable ? undefined : <span className="text-warn">{notConnectedLine(m.channel)}</span>}>
         {deliverable ? <Button onClick={sendNow}>Send now</Button> : <Button onClick={copy}>Copy for {CHANNEL_LABEL[m.channel]}</Button>}
-        <Button variant="text" onClick={() => setSkipping(true)}>
-          Skip
-        </Button>
         {m.bodyEn && (
           <Button variant="text" aria-expanded={english} onClick={() => setEnglish(!english)}>
             {english ? 'Hide English' : 'Show English'}
           </Button>
         )}
-      </div>
+        <Button variant="text" onClick={() => setSkipping(true)}>
+          Skip
+        </Button>
+      </DecisionBar>
       {error && (
         <p role="alert" className="text-caption text-bad">
           {error}
@@ -269,7 +270,7 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
       {skipping && (
         <Modal title="Skip this reminder?" onClose={() => setSkipping(false)}>
           <p className="text-body">It will not be sent. You can undo from the toast.</p>
-          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <ModalFooter>
             <Button variant="text" onClick={() => setSkipping(false)}>
               Cancel
             </Button>
@@ -277,7 +278,7 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
             <Button variant="primary" onClick={() => void skip('once')}>
               Skip this time
             </Button>
-          </div>
+          </ModalFooter>
         </Modal>
       )}
     </div>

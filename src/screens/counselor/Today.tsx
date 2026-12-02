@@ -30,7 +30,7 @@ import { QuickFind } from '../../components/today/QuickFind'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Columns, Empty, KindIcon, Late, LinkButton, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Columns, Empty, KindIcon, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
@@ -72,28 +72,36 @@ export default function Today() {
 
   return (
     <>
-      <header className="flex flex-col gap-x-8 gap-y-4 min-[1180px]:flex-row min-[1180px]:items-end min-[1180px]:justify-between">
-        <div className="min-w-0">
-          <p className="text-caption mb-1 text-muted max-lg:pr-12">{formatDateLong(todayISO())}</p>
+      <header data-page-header>
+        <p className="text-caption mb-1 text-muted max-lg:pr-12">{formatDateLong(todayISO())}</p>
+        {/* One row: the greeting, then the search field and the buttons on its baseline, the filled one last. It wraps under the greeting when there is no room. */}
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-4">
           {/* Focus lands here when the page changes, so a screen reader says where it is. */}
-          <h1 tabIndex={-1} className="text-display focus:outline-none">
+          <h1 tabIndex={-1} className="text-display min-w-0 focus:outline-none">
             {greeting()}
             {name && `, ${name}`}
           </h1>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 min-[1180px]:items-end">
-          {!none && <QuickFind className="w-full min-[1180px]:w-80" />}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={none} onClick={() => setOpen({ kind: 'log' })} aria-label="Log a meeting">
-              Log meeting
-            </Button>
-            <Button disabled={none} onClick={() => setOpen({ kind: 'schedule' })} aria-label="Schedule a meeting">
-              Schedule
-            </Button>
-            <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
+          <div data-page-actions className={cx('flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-lg:basis-full max-lg:justify-start', !none && 'lg:min-w-[37rem]')}>
+            {!none && <QuickFind className="min-w-40 flex-1 max-lg:basis-full lg:max-w-80" />}
             <Button onClick={() => chooseFiles()} aria-label="Upload files">
               Upload
             </Button>
+            {none ? (
+              // With nobody to meet, the one thing to do is add the first student.
+              <Button variant="primary" onClick={() => setOpen({ kind: 'student' })}>
+                Add student
+              </Button>
+            ) : (
+              <>
+                <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
+                <Button onClick={() => setOpen({ kind: 'schedule' })} aria-label="Schedule a meeting">
+                  Schedule
+                </Button>
+                <Button variant="primary" onClick={() => setOpen({ kind: 'log' })} aria-label="Log a meeting">
+                  Log meeting
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -163,7 +171,17 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
   const [open, setOpen] = useState<string>()
   const shown = waitingSpread(inbox.approvals, SHOWN).map((item) => approvalRow(data, item))
   return (
-    <Section title="To review" action={<SectionLink to="/app" aria-label="All to review">All</SectionLink>}>
+    <Section
+      title="To review"
+      action={
+        <>
+          {waiting > 0 && <SectionLink to={shown[0] ? `/app?item=${encodeURIComponent(shown[0].key)}` : '/app'}>Start review</SectionLink>}
+          <SectionLink to="/app" aria-label="All to review">
+            All
+          </SectionLink>
+        </>
+      }
+    >
       <OnTheirWay />
       {waiting === 0 && <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">All clear.</p>}
       {/* Straight under the heading its rule is the first row's top line. */}
@@ -172,11 +190,6 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
           <WaitingRow key={row.key} row={row} open={open === row.key} onToggle={() => setOpen(open === row.key ? undefined : row.key)} />
         ))}
       </MotionList>
-      {waiting > 0 && (
-        <LinkButton to={shown[0] ? `/app?item=${encodeURIComponent(shown[0].key)}` : '/app'} className="mt-4">
-          Start review
-        </LinkButton>
-      )}
     </Section>
   )
 }

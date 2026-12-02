@@ -30,7 +30,15 @@ export default function Students() {
   const [params, setParams] = useSearchParams()
   const [sorting, setSorting] = useState<ReturnType<typeof under>>()
   const all = summarizeAll(data)
-  const found = all.filter((s) => `${fullName(s.student)} ${s.student.localName ?? ''} ${s.student.school}`.toLowerCase().includes(query.trim().toLowerCase()))
+  // `?ids=a,b`: only these students, from a link such as the season line's "See these students".
+  const only = new Set((params.get('ids') ?? '').split(',').map((id) => id.trim()).filter(Boolean))
+  const named = only.size > 0 ? all.filter((s) => only.has(s.student.id)) : all
+  const clearIds = () => {
+    const next = new URLSearchParams(params)
+    next.delete('ids')
+    setParams(next, { replace: true })
+  }
+  const found = named.filter((s) => `${fullName(s.student)} ${s.student.localName ?? ''} ${s.student.school}`.toLowerCase().includes(query.trim().toLowerCase()))
   // The views count what the search has left, so a tab's number is what pressing it shows.
   const views = studentViews(found)
   const view = useTab(views, 'view')
@@ -82,10 +90,27 @@ export default function Students() {
       <PageHeader
         title="Students"
         actions={
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            Add student
-          </Button>
+          <>
+            {all.length > 0 && (
+              <>
+                <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
+                  Sort
+                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+                </button>
+                <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
+                  <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                  <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </label>
+              </>
+            )}
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              Add student
+            </Button>
+          </>
         }
+        rule={all.length > 0}
+        // The view tabs sit on the header's line. Sort and Search are on the title's row, left of the one filled button.
+        below={all.length > 0 && <Tabs tabs={views} param="view" label="Views" counts="always" />}
       />
 
       {all.length === 0 ? (
@@ -99,30 +124,24 @@ export default function Students() {
         </Empty>
       ) : (
         <div className="flex flex-col gap-4">
-          {/* Tick students to do one thing to several of them: the bar takes the tab row's place. */}
-          {chosen.length > 0 ? (
-            <div className="motion-fade flex min-h-10 flex-wrap items-center gap-2" role="status">
+          {/* Tick students to do one thing to several of them: a bar between the tabs and the table. The tabs, Sort and Search keep their places. */}
+          {chosen.length > 0 && (
+            <div data-selection-bar className="motion-fade flex min-h-12 flex-wrap items-center gap-2 border-b border-line" role="status">
               <span className="text-label mr-auto text-heading">{chosen.length} selected</span>
               <Button onClick={() => setChoosing(true)}>Assign a template</Button>
               <Button variant="text" onClick={() => setPicked(new Set())}>
                 Clear
               </Button>
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-              <div className="min-w-0 max-w-full">
-                <Tabs tabs={views} param="view" label="Views" counts="always" />
-              </div>
-              <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
-                <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
-                  Sort
-                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-                </button>
-                <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
-                  <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </label>
-              </div>
+          )}
+          {only.size > 0 && (
+            <div data-ids-bar className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line">
+              <span className="text-label mr-auto text-heading">
+                Showing {plural(named.length, 'student')}
+              </span>
+              <Button variant="text" aria-label="Show all students" onClick={clearIds}>
+                Show all
+              </Button>
             </div>
           )}
           {sorting && <Menu label="Sort students" items={sortItems} at={sorting} onClose={() => setSorting(undefined)} />}

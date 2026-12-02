@@ -165,7 +165,7 @@ function Remember({ student }: { student: Student }) {
         {note.text}
         {note.eventDate && <span className="text-caption ml-2 whitespace-nowrap text-muted">{note.eventDateApprox ? `around ${formatDate(note.eventDate)}` : `${formatDateLong(note.eventDate)}, ${eventWhen(note.eventDate)}`}</span>}
       </p>
-      <Button variant="text" className="shrink-0 text-muted" aria-label={`Delete: ${note.text}`} onClick={() => deletePersonalNote(note.id)}>
+      <Button variant="danger" className="shrink-0" aria-label={`Delete: ${note.text}`} onClick={() => deletePersonalNote(note.id)}>
         Delete
       </Button>
     </div>

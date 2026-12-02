@@ -19,9 +19,16 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { WEEKLY_TEXT_MAX, weeklyTextFactLines, weeklyTextFacts } from '../../lib/reminders'
 import { useData, useStore } from '../../store/store'
 import type { Student, WeeklyText } from '../../types'
-import { AiErrorNote, AiTag, Button, CheckRow, Disclosure, Note, Paper, RuledHeading, cx, paperEditClass, useToast } from '../ui'
+import { AiErrorNote, AiTag, Button, CheckRow, DecisionBar, Disclosure, Note, Paper, RuledHeading, cx, paperEditClass, useToast } from '../ui'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from '../WeeklyTextSend'
 import { draftWeekly, parentChoice, setTellParent, useWeeklyDrafting } from './weeklyDrafting'
+
+/**
+ * The decision bar of one message among several on a page: the same order and
+ * the same place for the reason, but not stuck to the bottom and with no line
+ * of its own. It sits right under its Paper, and its row ends on a line.
+ */
+export const ROW_BAR = '!static w-full !border-t-0 !bg-transparent !py-0'
 
 export function WeeklyTextRow({ row }: { row: Row }) {
   const { student, draft } = row
@@ -85,12 +92,12 @@ export function WeeklyTextRow({ row }: { row: Row }) {
     return (
       <div className="flex flex-col items-start gap-2">
         <p className="text-caption text-muted">{to} · Not drafted</p>
-        <div className="flex flex-wrap items-center gap-2">
+        <DecisionBar label={`Text to ${student.firstName}`} className={ROW_BAR}>
           <Button onClick={() => onDraft()} busy={busy} aria-label={`Draft the text to ${student.firstName}`}>
             {busy ? 'Drafting…' : 'Draft'}
           </Button>
           {skip}
-        </div>
+        </DecisionBar>
         <AiErrorNote message={error} />
         <Disclosure label="Details">
           <div className="flex flex-col gap-3 pb-1">
@@ -119,14 +126,15 @@ export function WeeklyTextRow({ row }: { row: Row }) {
       </p>
       {draft.source?.kind === 'placeholder' && <Note tone="warn">Fixed template, not AI wording.</Note>}
       <AiErrorNote message={error} />
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Copy or Open in Messages first, then Redraft, then Skip. With no number on file the bar says so. */}
+      <DecisionBar label={`Text to ${student.firstName}`} className={ROW_BAR} note={phone ? undefined : `${student.firstName} has no phone number.`}>
         <WeeklyTextSend draft={draft} student={student} text={text}>
           <Button variant="text" onClick={() => onDraft()} busy={busy}>
             {busy ? 'Drafting' : 'Redraft'}
           </Button>
         </WeeklyTextSend>
         {skip}
-      </div>
+      </DecisionBar>
       <Disclosure label={draft.parentCopy ? 'Details and parent copy' : 'Details'}>
         <div className="flex flex-col gap-3 pb-1">
           {factsUsed}
@@ -145,7 +153,7 @@ export function WeeklyTextRow({ row }: { row: Row }) {
               </Button>
             </p>
           )}
-          <WeeklyTextSendNote student={student} />
+          {phone && <WeeklyTextSendNote student={student} />}
           {tell}
           {draft.parentCopy && <ParentCopyBlock text={draft} student={student} />}
         </div>
@@ -276,7 +284,7 @@ export function ParentCopyBlock({ text, student, bare }: { text: WeeklyText; stu
               </div>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <DecisionBar label={`Message to ${parent.name}`} className={ROW_BAR} note="Copying approves this message.">
             <Button
               disabled={!body.trim()}
               onClick={() => {
@@ -288,8 +296,7 @@ export function ParentCopyBlock({ text, student, bare }: { text: WeeklyText; stu
             >
               Copy for {channel}
             </Button>
-            <span className="text-caption text-muted">Copying approves this message.</span>
-          </div>
+          </DecisionBar>
         </>
       )}
     </div>

@@ -8,7 +8,7 @@ import { formatTimestamp } from '../lib/dates'
 import { forgetStudentLink } from '../lib/studentLinks'
 import { useStore } from '../store/store'
 import type { Student } from '../types'
-import { Button, LinkButton, Modal, SectionLabel, inputClass, useToast } from './ui'
+import { Button, LinkButton, Modal, ModalFooter, RuledHeading, inputClass, useToast } from './ui'
 
 export function StudentLinkModal({ student, onClose }: { student: Student; onClose: () => void }) {
   const links = useStore((s) => s.studentLinks).filter((l) => l.studentId === student.id)
@@ -45,41 +45,21 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
           <LinkButton to={`/student/${student.id}`}>Preview as student</LinkButton>
         </div>
 
-        {fresh ? (
-          <div className="flex flex-col gap-2">
-            <SectionLabel>New link</SectionLabel>
+        {fresh && (
+          <div className="flex flex-col gap-3">
+            <RuledHeading level={3}>New link</RuledHeading>
             <input className={inputClass} readOnly value={fresh} aria-label="Student link" onFocus={(e) => e.target.select()} />
-            <div>
-              <Button variant="primary" onClick={() => void copy(fresh)} disabled={busy}>
-                Copy link
-              </Button>
-            </div>
           </div>
-        ) : (
-          links.length === 0 && (
-            <div>
-              <Button
-                variant="primary"
-                onClick={() =>
-                  void attempt(async () => {
-                    const token = await createStudentLink(student.id)
-                    setFresh(studentLinkUrl(window.location.origin, token))
-                  })
-                }
-                disabled={busy}
-              >
-                Create link
-              </Button>
-            </div>
-          )
         )}
 
         <div>
-          <SectionLabel>Active links</SectionLabel>
+          <RuledHeading level={3} count={links.length || undefined}>
+            Active links
+          </RuledHeading>
           {links.length === 0 ? (
-            <p className="text-body mt-1 text-muted">None yet.</p>
+            <p className="text-row mt-3 text-muted">None yet.</p>
           ) : (
-            <ul className="mt-1">
+            <ul>
               {links.map((link) => (
                 <li key={link.id} className="text-body flex min-h-12 flex-wrap items-center gap-3 border-b border-line py-1">
                   <span className="mr-auto">Created {formatTimestamp(link.createdAt)}</span>
@@ -116,6 +96,30 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
           )}
         </div>
       </div>
+      {/* Close, then the one filled action, at the bottom right. */}
+      <ModalFooter>
+        <Button onClick={onClose}>Close</Button>
+        {fresh ? (
+          <Button variant="primary" onClick={() => void copy(fresh)} disabled={busy}>
+            Copy link
+          </Button>
+        ) : (
+          links.length === 0 && (
+            <Button
+              variant="primary"
+              onClick={() =>
+                void attempt(async () => {
+                  const token = await createStudentLink(student.id)
+                  setFresh(studentLinkUrl(window.location.origin, token))
+                })
+              }
+              disabled={busy}
+            >
+              Create link
+            </Button>
+          )
+        )}
+      </ModalFooter>
     </Modal>
   )
 }

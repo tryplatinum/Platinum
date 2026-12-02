@@ -20,6 +20,7 @@ export function Bilingual({
   onChangeEn,
   onChangeLocal,
   recipient = 'the parent',
+  start = 'both',
 }: {
   language: Language
   en: string
@@ -29,9 +30,11 @@ export function Bilingual({
   onChangeLocal?: (value: string) => void
   /** First name or short label, for "What Zhang Wei will receive". */
   recipient?: string
+  /** The side shown first. "Both" stays a choice whatever this is. */
+  start?: 'local' | 'en' | 'both'
 }) {
   const hasLocal = language !== 'en' && local !== undefined
-  const [view, setView] = useState<View>('both')
+  const [view, setView] = useState<View>(start)
   const rows = Math.max(5, Math.ceil(en.length / 70) + en.split('\n').length)
 
   const pane = (label: string, value: string, onChange: ((v: string) => void) | undefined, lang: string, received: boolean) => (

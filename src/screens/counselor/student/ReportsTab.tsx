@@ -168,7 +168,7 @@ function DraftCard({ report, student, count }: { report: ParentReport; student: 
   return (
     <Section title={report.subject} count={count > 1 ? `${count} to review` : 'To review'} action={<PlaceholderNote source={report.source} />}>
       <div className="flex flex-col gap-3">
-        <ApprovalCard item={reportApproval(data, report)} compact>
+        <ApprovalCard item={reportApproval(data, report)} bar>
           <Bilingual language={report.language} en={report.bodyEn} local={report.bodyLocal} recipient={parent.name} />
           {report.facts && report.facts.length > 0 && (
             <Disclosure className="mt-2" label="Facts used" count={report.facts.length}>

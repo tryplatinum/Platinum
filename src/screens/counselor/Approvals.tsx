@@ -12,8 +12,8 @@
 // The list is narrowed the way a mail inbox is: tabs with counts (`?tab=`), a
 // search, a student and a sort (`?sort=`) as two text menus, and tick boxes to
 // approve several at once through the same confirmation as ever. A tick box
-// shows on the row pointed at or focused, and on every row once one is ticked;
-// on a touch screen "Select" turns them on. Ticking never opens or approves.
+// is on every row, muted until ticked; on a touch screen "Select" turns
+// them on. Ticking never opens or approves.
 // Below 1024px there is one column: the list, and a row opens in its place.
 
 import { ChevronDown, ChevronLeft, ChevronUp, Paperclip, Search, X } from 'lucide-react'
@@ -29,7 +29,7 @@ import { OnTheirWay } from '../../components/OnTheirWay'
 import { MOD_KEY, MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
 import { usePeek } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
-import { Button, LinkButton, PageHeader, Paper, SectionLink, Tabs, cx, searchClass, usePageTitle, useTab } from '../../components/ui'
+import { Button, DecisionBar, IconButton, LinkButton, PageHeader, Paper, SectionLink, Tabs, cx, searchClass, usePageTitle, useTab } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { replyFromName } from '../../lib/conversations'
 import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName } from '../../lib/derive'
@@ -65,7 +65,7 @@ const TWO_PANES = 700
 /** What the sort's button says. */
 const SORT_WORDS: Record<InboxSort, string> = { student: 'By student', urgent: 'Most urgent', newest: 'Newest', oldest: 'Oldest' }
 
-/** A screen with nothing to point with: a tick box cannot show on hover there. */
+/** A screen with nothing to point with: the tick boxes wait for "Select" there, so a row keeps its width. */
 function useTouch() {
   const [touch, setTouch] = useState(() => window.matchMedia('(hover: none)').matches)
   useEffect(() => {
@@ -161,10 +161,10 @@ export default function Inbox() {
       return next
     })
   const tickedItems = rows.flatMap((r) => (r.item && ticks.has(r.key) ? [r.item] : []))
-  // The boxes: on every row once one is ticked. Before that, on the row pointed at or focused; on a touch screen, after "Select".
+  // The boxes: on every row, muted until ticked. On a touch screen, after "Select".
   const touch = useTouch()
   const [selecting, setSelecting] = useState(false)
-  const boxes: Ticks['show'] = tickedItems.length > 0 || (touch && selecting) ? 'always' : touch ? 'never' : 'hover'
+  const boxes: Ticks['show'] = tickedItems.length > 0 || !touch || selecting ? 'always' : 'never'
   const canTick = rows.some((r) => r.item)
 
   // "/" puts the cursor in the search.
@@ -440,12 +440,12 @@ export default function Inbox() {
           </span>
           {two && (
             <>
-              <button type="button" aria-label="Previous" disabled={at <= 0} onClick={() => step(-1)} className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading disabled:opacity-45">
+              <IconButton label="Previous" disabled={at <= 0} onClick={() => step(-1)} className="!h-8 !min-h-8 !w-8">
                 <ChevronUp size={16} strokeWidth={1.75} aria-hidden />
-              </button>
-              <button type="button" aria-label="Next" disabled={at >= keys.length - 1} onClick={() => step(1)} className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading disabled:opacity-45">
+              </IconButton>
+              <IconButton label="Next" disabled={at >= keys.length - 1} onClick={() => step(1)} className="!h-8 !min-h-8 !w-8">
                 <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-              </button>
+              </IconButton>
             </>
           )}
         </span>
@@ -530,7 +530,8 @@ export default function Inbox() {
           <OnTheirWay />
           {/* Stays in view while the list scrolls under it. */}
           <div className="sticky top-0 z-10 -my-2 bg-surface py-2">{filters}</div>
-          {count === 0 ? <div className="motion-page">{nothing}</div> : list}
+          {/* Room under the last row for the round New button on a phone. */}
+          {count === 0 ? <div className="motion-page">{nothing}</div> : <div className="max-lg:pb-[72px]">{list}</div>}
         </>
       )}
     </div>
@@ -628,16 +629,15 @@ interface Ticks {
   ids: ReadonlySet<string>
   toggle: (key: string) => void
   all: (keys: string[], on: boolean) => void
-  /** `hover`: on the row pointed at or focused. `always`: on every row. `never`: a touch screen before "Select". */
-  show: 'hover' | 'always' | 'never'
+  /** `always`: on every row. `never`: a touch screen before "Select". */
+  show: 'always' | 'never'
 }
 
-/** The box's place at the start of a row or a heading. Hidden until pointed at or focused, it keeps its room, so nothing moves. */
-function TickBox({ select, inside, ...box }: { select: Ticks; /** The hover group it answers to. */ inside: 'row' | 'head' } & React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
-  const quiet = inside === 'row' ? 'opacity-0 focus-within:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100' : 'opacity-0 focus-within:opacity-100 group-focus-within/head:opacity-100 group-hover/head:opacity-100'
+/** The box's place at the start of a row or a heading. Always there, muted until it is ticked, pointed at or focused. */
+function TickBox(box: React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
   return (
-    <label className={cx('flex h-10 w-7 shrink-0 cursor-pointer items-center', select.show === 'hover' && quiet)}>
-      <input type="checkbox" className="h-4 w-4" {...box} />
+    <label className="flex h-10 w-7 shrink-0 cursor-pointer items-center">
+      <input type="checkbox" className="h-4 w-4 opacity-60 checked:opacity-100 indeterminate:opacity-100 hover:opacity-100 focus-visible:opacity-100" {...box} />
     </label>
   )
 }
@@ -654,8 +654,6 @@ function Group({ group, open, onToggle, selected, onOpen, select }: { group: Inb
         {select.show !== 'never' &&
           (canTick.length > 0 ? (
             <TickBox
-              select={select}
-              inside="head"
               title="Select all"
               aria-label={`Select all: ${group.name}`}
               checked={every}
@@ -697,7 +695,7 @@ function RowButton({ row, selected: chosen, onOpen, select }: { row: InboxRow; s
   return (
     <div data-selected={selected} className="row group/row flex min-h-16 items-center">
       {/* Only an approval can be ticked. Ticking is not opening: the box is beside the row's button, not inside it. */}
-      {select.show !== 'never' && (row.item ? <TickBox select={select} inside="row" disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} /> : <span className="w-7 shrink-0" />)}
+      {select.show !== 'never' && (row.item ? <TickBox disabled={leaving} checked={select.ids.has(row.key)} onChange={() => select.toggle(row.key)} aria-label={`Select: ${row.label}`} /> : <span className="w-7 shrink-0" />)}
       <button type="button" data-inbox-row={row.key} aria-current={selected ? 'true' : undefined} aria-label={row.label} onClick={() => onOpen(row.key)} className="flex min-h-16 min-w-0 flex-1 items-center py-2 text-left">
         <InboxLine row={row} className="flex-1" outcome={leaving ? decided.get(row.key) : undefined} />
       </button>
@@ -708,12 +706,11 @@ function RowButton({ row, selected: chosen, onOpen, select }: { row: InboxRow; s
 /** The bar that stays at the bottom of the reading pane, for the rows that are not approvals. */
 function PaneBar({ children, note }: { children: ReactNode; note?: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-10 mt-auto flex flex-col gap-1 bg-surface max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))]">
-      {note && <p className="text-caption text-muted">{note}</p>}
-      <div data-action-bar className="flex min-h-16 flex-wrap items-center gap-2 border-t border-line py-2">
+    <DecisionBar note={note} label="Decide this row">
+      <div data-action-bar className="contents">
         {children}
       </div>
-    </div>
+    </DecisionBar>
   )
 }
 
