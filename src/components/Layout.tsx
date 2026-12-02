@@ -7,6 +7,7 @@
 // in its footer. The Inbox badge is the only count.
 
 import { ArrowLeft, Building2, CalendarDays, ClipboardList, FolderOpen, Inbox, LayoutTemplate, LogOut, Menu, Send, Settings, Sun, Users, X, type LucideIcon } from 'lucide-react'
+import { watchReplies } from '../services/replies'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { activeStudents, findStudent, fullName } from '../lib/derive'
@@ -55,6 +56,8 @@ export function CounselorLayout() {
   useGoogleReturn()
   useArrival()
   useEffect(() => setMenuOpen(false), [location.pathname, location.search])
+  // Replies to emails sent from here are looked for once a minute while the app is open. It does nothing unless the counselor turned it on.
+  useEffect(() => watchReplies(), [])
 
   // Escape closes the menu on a phone and returns to the button that opened it.
   useEffect(() => {

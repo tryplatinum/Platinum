@@ -5,7 +5,8 @@
 //
 // It sends one plain-text message as the counselor who approved it (the outbox
 // row's approved_by), from their connected Google address, under their display
-// name. The only scope it uses is gmail.send: it cannot read mail.
+// name. The only scope it uses is gmail.send: nothing here reads mail. (Showing
+// replies is a separate permission and a separate file, server/google/replies.ts.)
 //
 // Every failure is thrown as a short, plain sentence, which the dispatcher
 // records on the row. A token, a mail body or Google's raw answer is never put
@@ -129,7 +130,7 @@ export class GmailTransport implements Transport {
       if (!res.ok) throw new Error('Gmail did not accept the message')
       const sent = gmailSent.safeParse(await res.json().catch(() => undefined))
       if (!sent.success) throw new Error('Gmail gave no message id')
-      return { providerMessageId: sent.data.id }
+      return { providerMessageId: sent.data.id, ...(sent.data.threadId ? { threadId: sent.data.threadId } : {}) }
     }
   }
 }

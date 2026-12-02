@@ -51,7 +51,7 @@ export async function callGoogle<T>(action: string, body: Record<string, unknown
 
 // ── Status ──────────────────────────────────────────────────────────────────
 
-const HIDDEN: GoogleStatus = { available: false, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, reconnect: false }
+const HIDDEN: GoogleStatus = { available: false, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, repliesAvailable: false, replies: false, reconnect: false }
 
 let status: GoogleStatus | undefined
 let loading: Promise<void> | undefined
@@ -98,11 +98,19 @@ export function useGoogleStatus(): GoogleStatus | undefined {
   return value
 }
 
+/**
+ * The connection as last heard, without asking: for a screen that only words
+ * something differently when a feature is on, and must not cause a request.
+ */
+export function useGoogleStatusQuietly(): GoogleStatus | undefined {
+  return useSyncExternalStore(subscribe, () => status)
+}
+
 /** True when Drive can be used right now: connected, allowed, and not waiting for a reconnect. */
 export const driveReady = (s: GoogleStatus | undefined) => Boolean(s?.available && s.connected && s.drive && !s.reconnect)
 
 /** Sends the person to Google's consent screen. They come back to /app?google=…. */
-export async function startGoogleConnect(options: { gmail?: boolean; calendar?: boolean } = {}): Promise<void> {
+export async function startGoogleConnect(options: { gmail?: boolean; calendar?: boolean; replies?: boolean } = {}): Promise<void> {
   const { url } = await callGoogle<{ url: string }>('connect', options)
   window.location.assign(url)
 }

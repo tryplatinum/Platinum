@@ -10,7 +10,7 @@
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
 import { applyProposal } from '../lib/proposals'
-import { ACTIVITY_LIMIT, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
+import { ACTIVITY_LIMIT, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import { notify, notifyQueued, notifySkipUndo } from '../lib/notify'
 import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
@@ -141,6 +141,8 @@ interface Actions {
    * memory changes, nothing is written back. Never use it for a change the person made.
    */
   absorb: (fn: (data: AppData) => AppData) => void
+  /** Marks replies as seen: the thread they are in was opened. Nothing is sent and nothing else changes. */
+  markRepliesSeen: (ids: ID[]) => void
 
   // Students and families
   addStudent: (student: NewStudent) => ID
@@ -395,6 +397,7 @@ function emptyData(firm: Firm): AppData {
     documents: [],
     reports: [],
     outbox: [],
+    replies: [],
     reminderRules: DEFAULT_REMINDER_RULES.map((r) => ({ ...r })),
     activity: [],
     weeklyTexts: [],
@@ -611,7 +614,7 @@ export const useStore = create<State & Actions>()((set, get) => {
       const saved = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) ?? 'null') as { state?: { schema?: unknown; data?: unknown } } | null
       const data = migrate(saved?.state?.schema, saved?.state?.data)
       // Saved before weekly texts and things to remember existed.
-      return data && data.students.length > 0 ? { ...data, templates: data.templates ?? [], messageDrafts: data.messageDrafts ?? [], weeklyTexts: data.weeklyTexts ?? [], personalNotes: (data.personalNotes ?? []).map((n) => ({ ...n, uses: n.uses ?? [] })) } : undefined
+      return data && data.students.length > 0 ? { ...data, replies: [], templates: data.templates ?? [], messageDrafts: data.messageDrafts ?? [], weeklyTexts: data.weeklyTexts ?? [], personalNotes: (data.personalNotes ?? []).map((n) => ({ ...n, uses: n.uses ?? [] })) } : undefined
     } catch {
       return undefined
     }
@@ -726,6 +729,13 @@ export const useStore = create<State & Actions>()((set, get) => {
       if (after === before || get().mode === 'student_link') return
       revision++
       set({ data: after })
+    },
+    markRepliesSeen: (ids) => {
+      const unseen = get().data.replies.filter((r) => !r.seenAt && ids.includes(r.id))
+      if (unseen.length === 0) return
+      const at = nowTimestamp()
+      get().absorb((d) => ({ ...d, replies: d.replies.map((r) => (unseen.some((x) => x.id === r.id) ? { ...r, seenAt: at } : r)) }))
+      if (get().account.status === 'ready') for (const r of unseen) void markReplySeen(r.id).catch(() => undefined)
     },
 
     updateFirm: (firm) =>

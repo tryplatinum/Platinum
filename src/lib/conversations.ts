@@ -14,7 +14,7 @@
 
 import { HAND_SENT_NOTE, PHONE_REASON } from '../../shared/phoneGateway.js'
 import { previewStudentLink } from '../../shared/dispatch.js'
-import type { AppData, ID, OutboxKind, OutboxMessage, Parent, Student, WeeklyText } from '../types'
+import type { AppData, ID, OutboxKind, OutboxMessage, Parent, Reply, Student, WeeklyText } from '../types'
 import { todayISO } from './dates.js'
 import { canDeliver } from './delivery.js'
 import { allPendingApprovals, fullName, weeklyTextRows, weeklyTextWeek, type ApprovalItem, type WeeklyTextRow } from './derive.js'
@@ -53,11 +53,36 @@ export interface Conversation {
   parent?: Parent
   /** Everything sent to them, whatever its status, oldest first. */
   sent: OutboxMessage[]
+  /** What they wrote back to an email, oldest first. Empty unless "Show replies" is on. */
+  replies: Reply[]
   waiting: WaitingItem[]
-  counts: { drafts: number; scheduled: number; weekly: number; attention: number }
-  /** For sorting: the newest thing sent, or now when nothing has been and something is waiting. */
+  counts: { drafts: number; scheduled: number; weekly: number; attention: number; /** Replies nobody has opened yet. */ unseen: number }
+  /** For sorting: the newest thing sent or received, or now when there is neither and something is waiting. */
   newestAt: string
 }
+
+/** One thing in a thread that has happened: a message that went out, or a reply that came back. */
+export type ThreadEntry = { type: 'sent'; at: string; message: OutboxMessage } | { type: 'reply'; at: string; reply: Reply }
+
+/** A conversation's sent messages and replies as one list, in the order they happened. */
+export function timeline(c: Pick<Conversation, 'sent' | 'replies'>): ThreadEntry[] {
+  return [...c.sent.map((message): ThreadEntry => ({ type: 'sent', at: message.sentAt, message })), ...c.replies.map((reply): ThreadEntry => ({ type: 'reply', at: reply.receivedAt, reply }))].sort((a, b) => a.at.localeCompare(b.at))
+}
+
+/** What `?message=` holds for a reply, and what its bubble is marked with. */
+export const replyMark = (id: ID) => `reply-${id}`
+
+/** Which conversation a reply belongs to: the one the email it answers is in. Undefined when that email is not loaded. */
+export function conversationOfReply(data: AppData, reply: Pick<Reply, 'outboxId'>): string | undefined {
+  const answered = data.outbox.find((m) => m.id === reply.outboxId)
+  return answered ? conversationOfMessage(data, answered) : undefined
+}
+
+/** The first line of a reply, for a row. */
+export const replyLine = (reply: Pick<Reply, 'body' | 'attachments'>): string => reply.body.replace(/\s+/g, ' ').trim() || (reply.attachments > 0 ? 'Sent a file. Open it in Gmail.' : 'An empty reply.')
+
+/** Who a reply says it is from: the name it gave, or the address. */
+export const replyFromName = (reply: Pick<Reply, 'fromName' | 'fromAddress'>): string => reply.fromName?.trim() || reply.fromAddress
 
 /** The same text, logged later as sent by hand, or answered on the phone as sent again: the row needs nothing more. */
 export function answeredByHand(outbox: readonly OutboxMessage[], m: OutboxMessage): boolean {
@@ -130,8 +155,9 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
       student,
       parent,
       sent: [],
+      replies: [],
       waiting: [],
-      counts: { drafts: 0, scheduled: 0, weekly: 0, attention: 0 },
+      counts: { drafts: 0, scheduled: 0, weekly: 0, attention: 0, unseen: 0 },
       newestAt: '',
     }
     byId.set(id, made)
@@ -150,6 +176,16 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
     c.sent.push(m)
     c.newestAt = m.sentAt
     if (needsAttention(data.outbox, m)) c.counts.attention++
+  }
+
+  // ── Replies, oldest first, each in the conversation of the email it answers ──
+  for (const reply of [...data.replies].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))) {
+    const answered = data.outbox.find((m) => m.id === reply.outboxId)
+    if (!answered) continue
+    const c = fromId(conversationOfMessage(data, answered), answered.toName)
+    c.replies.push(reply)
+    if (reply.receivedAt > c.newestAt) c.newestAt = reply.receivedAt
+    if (!reply.seenAt) c.counts.unseen++
   }
 
   // ── Waiting ──
@@ -190,9 +226,9 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   return [...byId.values()].sort(inOrder)
 }
 
-/** Anything that needs attention or approval first, then whoever was heard about most recently. */
+/** Anything that needs attention or approval, or holds a reply nobody has read, first. Then whoever was heard about most recently. */
 function inOrder(a: Conversation, b: Conversation): number {
-  const first = (c: Conversation) => (c.counts.attention > 0 || c.counts.drafts > 0 ? 0 : 1)
+  const first = (c: Conversation) => (c.counts.attention > 0 || c.counts.drafts > 0 || c.counts.unseen > 0 ? 0 : 1)
   return first(a) - first(b) || b.newestAt.localeCompare(a.newestAt) || a.name.localeCompare(b.name)
 }
 
@@ -217,7 +253,7 @@ export function filterCounts(list: readonly Conversation[]): Record<Conversation
 export function matchesSearch(c: Conversation, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length === 0) return true
-  const hay = [c.name, c.student ? fullName(c.student) : '', c.student?.localName ?? '', c.parent?.localName ?? '', ...c.sent.flatMap((m) => [m.body, m.bodyEn ?? '']), ...c.waiting.map((w) => w.text)].join('\n').toLowerCase()
+  const hay = [c.name, c.student ? fullName(c.student) : '', c.student?.localName ?? '', c.parent?.localName ?? '', ...c.sent.flatMap((m) => [m.body, m.bodyEn ?? '']), ...c.replies.flatMap((r) => [r.body, r.fromName ?? '']), ...c.waiting.map((w) => w.text)].join('\n').toLowerCase()
   return words.every((word) => hay.includes(word))
 }
 
@@ -225,19 +261,24 @@ export function matchesSearch(c: Conversation, query: string): boolean {
 export function onlyKind(list: readonly Conversation[], kind: string): Conversation[] {
   return list.flatMap((c) => {
     const sent = c.sent.filter((m) => m.kind === kind)
-    return sent.length ? [{ ...c, sent, waiting: [], counts: { drafts: 0, scheduled: 0, weekly: 0, attention: c.counts.attention } }] : []
+    return sent.length ? [{ ...c, sent, replies: [], waiting: [], counts: { drafts: 0, scheduled: 0, weekly: 0, attention: c.counts.attention, unseen: 0 } }] : []
   })
 }
 
 /** "Student", or "Parent of Kevin". */
 export const whoLine = (c: Conversation) => (c.who === 'student' ? 'Student' : `Parent of ${c.student?.firstName ?? 'a student'}`)
 
-/** The newest thing in a conversation, on one line: what is waiting if anything is, else the last thing sent. */
+/**
+ * The newest thing in a conversation, on one line: a reply nobody has read
+ * yet, else what is waiting if anything is, else the last thing sent or received.
+ */
 export function newestLine(c: Conversation): string {
+  const unseen = c.replies.filter((r) => !r.seenAt).at(-1)
+  if (unseen) return replyLine(unseen)
   const waiting = c.waiting.at(-1)
   if (waiting) return waiting.text
-  const last = c.sent.at(-1)
-  return last ? oneLine(last.body) : ''
+  const last = timeline(c).at(-1)
+  return last ? (last.type === 'reply' ? replyLine(last.reply) : oneLine(last.message.body)) : ''
 }
 
 /** Today as a time, this week as a weekday, older as a date. */

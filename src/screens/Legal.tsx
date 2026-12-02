@@ -3,7 +3,7 @@
 //
 // FIRST DRAFT, written by the founders and not reviewed by a lawyer. What the
 // privacy page says about Google data is taken from the code: server/google/
-// (connection.ts, driveFiles.ts, calendar.ts), server/transport/gmail.ts and
+// (connection.ts, driveFiles.ts, calendar.ts, replies.ts), server/transport/gmail.ts and
 // server/documentSorting.ts. Change this page when any of those change.
 //
 // The contact address is VITE_CONTACT_EMAIL, so it is set in the deployment and
@@ -95,7 +95,10 @@ export function Privacy() {
             <strong>Google Drive, files you choose</strong> (<code>drive.file</code>). You pick files or a folder in Google’s own file picker. {PRODUCT_NAME} can open only what you picked. It copies those files into the student’s documents in {PRODUCT_NAME}, and keeps each file’s Drive id, link and last-changed time so it can show where the file came from. It never changes, moves or deletes anything in your Drive.
           </li>
           <li>
-            <strong>Gmail, send only</strong> (<code>gmail.send</code>). When you approve a message whose channel is email, {PRODUCT_NAME} sends it from your Gmail address. It cannot read, search or delete your mail, and it sends nothing you have not approved.
+            <strong>Gmail, send only</strong> (<code>gmail.send</code>). When you approve a message whose channel is email, {PRODUCT_NAME} sends it from your Gmail address. With this permission alone it cannot read, search or delete your mail, and it sends nothing you have not approved.
+          </li>
+          <li>
+            <strong>Gmail, replies to what {PRODUCT_NAME} sent</strong> (<code>gmail.readonly</code>). This is off unless you press “Show replies” in Settings. Google’s permission would let an app view all of your email; Google offers no narrower one that returns a message’s text. {PRODUCT_NAME} uses it for one thing: it opens the conversations it started, using the id Gmail gave when it sent each email, to find what the student or parent wrote back. It does not list, search or browse your mailbox, and it reads no other conversation. From a reply it stores the sender’s name and address, the text, the time, and how many files were attached. The files are not downloaded. The reply is shown to the members of your firm, in that person’s thread. It is not sent to our AI provider. {PRODUCT_NAME} never changes, labels or deletes anything in your mailbox. You can stop it at any time with “Stop showing replies”; replies already shown stay until the student or the firm is deleted.
           </li>
           <li>
             <strong>Google Calendar, your own events</strong> (<code>calendar.events.owned</code>). {PRODUCT_NAME} reads the events on your primary calendar to show them beside your meetings, and adds, updates or removes the events it created for meetings you schedule. It never adds guests and never sends invitations. Events read from your calendar are shown on screen and are not stored.

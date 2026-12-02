@@ -25,6 +25,8 @@ export type TransportSend = {
 
 export type TransportResult = {
   providerMessageId: string
+  /** Gmail's id for the conversation the email went out in, when Gmail gave one. Kept so replies in it can be found. */
+  threadId?: string
   /** True when nothing has been sent yet: the message was handed to the counselor's phone and the row waits for it. */
   waiting?: boolean
 }

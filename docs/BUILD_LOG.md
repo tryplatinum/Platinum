@@ -11,6 +11,42 @@ Before: a thread for each student plus a general one, and on a student's page th
 - **Old per-student threads are not shown any more.** Their rows are still in `agent_threads` and `agent_messages`; nothing was deleted or moved, and their proposals are unaffected.
 - Checks: `typecheck`, `lint`, `test:notes` (6 new assistant checks). **Not run against the model**: whether it handles a history that moves between students well is untested.
 
+## Replies to emails, shown in Platinum (branch `gmail-replies`, from `main` at `81257a0`)
+
+When a student or parent replies to an email Platinum sent from a counselor's Gmail, the reply shows in that person's thread on Messages and as a row in the Inbox. Email only. Nothing is sent by this.
+
+**Off unless turned on twice:** `GMAIL_REPLIES=on` on the server, and "Show replies" pressed in Settings (the `gmail.readonly` scope on that counselor's connection). With either missing nothing is asked of Google, nothing is read, and no conversation id is stored.
+
+- **The one Gmail read** is `gmailRead` in `server/google/replies.ts`: a thread (`format=full`) or a message (`format=minimal`, to learn its thread) by an id Platinum stored, checked against `^[0-9a-f]{1,32}$` before it goes in the address. No list, search, history, label or watch call exists. `scripts/test-replies.ts` fails if any other Gmail address is requested, and if any other file builds one.
+- **`checkReplies(caller)`** uses only the caller's own connection and only outbox rows that caller approved (email, sent, last 30 days). At most once a minute for each counselor (`google_connections.replies_checked_at`, written before reading), 20 lookups of older emails and 40 conversations a call, inside 20 seconds. A message is a reply when it has no `SENT` or `DRAFT` label and is not from the connected address. It answers `{ added }` only. A 404 is passed over; a 401 asks for a fresh token once; 403, 429, 5xx or an ended grant end the run quietly. Nothing is logged.
+- **Reply text is untrusted** (`server/google/replyText.ts`, pure). The first `text/plain` part, else `text/html` with tags removed, else Gmail's snippet; the quoted earlier message is cut ("On … wrote:", the Chinese "…寫道：", an Outlook header block, lines starting with `>`); NUL and control characters removed; 20,000 characters at most. The screens put it on the page as plain text: no HTML, nothing made into a link. Attachments are counted, never downloaded.
+- **Never given to a model.** `loadCaseload` loads replies only when asked (`{ replies: true }`, the browser's call). The assistant's copy of the caseload has none, so `list_recent_messages`, the student summary and the Inbox tool cannot see them. A check fails if anything under `server/agent` touches them.
+- **Sending never depends on it.** `GmailTransport` returns Gmail's `threadId` when there is one (`gmailSent` parses it as optional); the dispatcher saves it in its own update after `markSent`, and a failure there is ignored. A missing column or table (migration not pushed) means: sends are marked sent as today, the firm loads with no replies, a check does nothing.
+- **Migration `20261213000001_email_replies`** (not pushed): `outbox.gmail_thread_id`, `google_connections.replies_checked_at`, table `inbound_messages` (members select, as the outbox; only the service role writes), `mark_reply_seen(reply)`. Named `…13…` because the latest remote version is `20261211000001` (`npx supabase migration list --remote`, read only) and the unmerged tip of `claude/project-thread-ymq8xl` holds `20261212000001`. `src/lib/database.types.ts` was edited by hand to match.
+- **The permission** follows the calendar's pattern exactly: `connectInput.replies`, the signed state's `r`, asked for only when requested this time or already on, recorded only under the same rule, kept across a reconnect, outcome `replies_on`, action `replies_off`. It can only be turned on when sending from Gmail is on.
+- **Screens.** `ReplyBubble.tsx`: on the left, outlined, with the sender's name, the address when it is not the one on file, the time and "1 attachment, open it in Gmail". `timeline()` in `src/lib/conversations.ts` merges sent messages and replies by time. The conversation list shows a dot and the reply's first line while it is unseen; opening the thread calls `mark_reply_seen`. The Inbox has a Replies tab (hidden while empty) and a "Replies" group first under "By student"; a row's pane shows the text with "Open the conversation" and "Mark as read". No approve button anywhere.
+- **Preview.** Two invented replies are in the preview sample (Kevin, already read; Emily's father in Traditional Chinese, unread, one attachment). `preview.html?replies=on` or `replies=off` shows the Settings block in each state.
+- **Fake mode.** With `GOOGLE_FAKE=1` the invented Gmail now gives hex ids like Gmail's, and answers a thread read with the sent email and one invented reply.
+
+**Choices made without asking:**
+- "Seen" is for the whole firm: one member opening the thread clears the dot and the Inbox row for everyone.
+- The student page lists no sent messages today (it links to Messages filtered to the student), so nothing was added there; that filtered Messages view shows the replies.
+- The Inbox counts unseen replies in its number (the sidebar badge and Today's "to review").
+- A reply whose sender is the counselor's own address is skipped even without a `SENT` label. Messages labelled `SPAM` or `TRASH` are not treated specially: the prompt's rule was followed as written.
+- When replies are on for the connection, the server also requires that it can still send from Gmail.
+- Replies already stored stay visible after "Stop showing replies" or after `GMAIL_REPLIES` is unset. Only new reading stops.
+- A sent email whose Gmail message is gone (404 on the lookup) is remembered in the function instance's memory only, so a cold start asks once more.
+- `runDispatch()` now resolves to how many messages were sent, so the browser can check for replies after a send.
+- The assistant test's "whole migration chain" check no longer names one file as the last.
+
+**Checks:** `typecheck`, `lint`, `test:notes` (new `scripts/test-replies.ts`, 94 checks; 21 new screen checks; 14 new database checks of the table's policies and `mark_reply_seen` in `test-accounts-db.ts`) and `test:outbox` pass.
+
+**Never run:** the real Gmail API (every Gmail answer in the tests is written from Google's reference pages, and `messages.send` returning `threadId` was not read there, so it is parsed as optional), Google's consent screen with the new scope, the live database, a model. `GOOGLE_FAKE=1 npm run dev` was not opened in a browser: it needs a database to sign in to, and the only one linked here is production. The fake path was run offline instead (section 10 of `test-replies.ts`: send through the dispatcher, then a check stores the invented reply). The screens were seen in `preview.html` only.
+
+**For William, in this order:** add `gmail.readonly` to the Google project's Data access (keep it in Testing with both founders as test users); `npm run db:push`; set `GMAIL_REPLIES=on` in Vercel and redeploy; press "Show replies" in Settings; approve an email to an allowlisted address, reply from it, open Messages.
+
+**Limits:** replies appear only while someone has the app open; a new email that is not a reply never shows; emails sent before the scope was granted are covered for the last 30 days only; real firms cannot use this until Google's restricted-scope review and yearly security assessment are done, or the design changes to a Reply-To address.
+
 ## "The assistant could not reach Claude" on a long thread (same branch)
 
 **Confirmed in the Vercel log** of `/api/agent`: Anthropic answered 400, "messages.80: `tool_use` ids were found without `tool_result` blocks immediately after".

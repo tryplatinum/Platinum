@@ -1,5 +1,6 @@
-// The right pane of Messages: one person's thread. What was sent, oldest first
-// with a line per day, then, after "Not sent yet", everything waiting to go out
+// The right pane of Messages: one person's thread. What was sent, and what they
+// wrote back to an email when "Show replies" is on, oldest first with a line per
+// day, then, after "Not sent yet", everything waiting to go out
 // to them. A waiting item has a dashed outline and no fill, so it can never be
 // taken for something that went out.
 //
@@ -14,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref 
 import { Link } from 'react-router-dom'
 import { previewStudentLink } from '../../../shared/dispatch'
 import { UNDO_SECONDS } from '../../../shared/outbox'
-import { KIND_LABEL, dayHeading, localDay, type Conversation, type WaitingItem } from '../../lib/conversations'
+import { KIND_LABEL, dayHeading, localDay, replyMark, timeline, type Conversation, type WaitingItem } from '../../lib/conversations'
 import { canDeliver, notConnectedLine } from '../../lib/delivery'
 import { APPROVAL_TYPE_LABEL } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
@@ -23,6 +24,8 @@ import { copyText, textWithStudentLink } from '../../lib/studentLinks'
 import { useStore } from '../../store/store'
 import { ApprovalCard } from '../ApprovalCard'
 import { Button, Modal, Pill, cx, useToast } from '../ui'
+import { useGoogleStatusQuietly } from '../../services/google'
+import { ReplyBubble } from './ReplyBubble'
 import { SentBubble } from './SentBubble'
 import { ParentCopyBlock, WeeklyTextRow } from './WeeklyTextRow'
 
@@ -63,6 +66,17 @@ export function Thread({
     return () => clearTimeout(timer)
   }, [messageId, c.id])
 
+  // Opening the thread is reading it: its replies stop being new, here and in the Inbox.
+  const markRepliesSeen = useStore((s) => s.markRepliesSeen)
+  const unseen = c.replies.filter((r) => !r.seenAt).map((r) => r.id).join(' ')
+  useEffect(() => {
+    if (unseen) markRepliesSeen(unseen.split(' '))
+  }, [unseen, markRepliesSeen])
+  const repliesOn = Boolean(useGoogleStatusQuietly()?.replies)
+  const entries = timeline(c)
+  /** The email addresses Platinum holds for this person. */
+  const onFile = [c.who === 'parent' ? c.parent?.email : c.student?.email].filter((a): a is string => Boolean(a))
+
   const person = c.who === 'parent' ? c.parent : undefined
   const channel = person?.channel ?? (c.who === 'student' ? c.student?.preferredChannel : undefined)
   const language = person?.language ?? (c.who === 'student' ? 'en' : undefined)
@@ -102,20 +116,21 @@ export function Thread({
             </span>
           )}
           <span className="nums">
-            {[channel && `Prefers ${CHANNEL_LABEL[channel]}`, language && LANGUAGE_LABEL[language], `${c.sent.length} sent${c.waiting.length > 0 ? `, ${c.waiting.length} not sent yet` : ''}`].filter(Boolean).join(' · ')}
+            {[channel && `Prefers ${CHANNEL_LABEL[channel]}`, language && LANGUAGE_LABEL[language], `${c.sent.length} sent${c.replies.length > 0 ? `, ${c.replies.length} ${c.replies.length === 1 ? 'reply' : 'replies'}` : ''}${c.waiting.length > 0 ? `, ${c.waiting.length} not sent yet` : ''}`].filter(Boolean).join(' · ')}
           </span>
         </p>
       </header>
 
       <div ref={body} className={cx('flex flex-col gap-4 px-4 py-4 sm:px-5', scrolls && 'min-h-0 flex-1 overflow-y-auto')}>
-        {c.sent.length === 0 && <p className="text-center text-[13px] text-muted">Nothing has been sent to {c.name} yet.</p>}
-        <ol className="flex flex-col gap-4" aria-label={`Sent to ${c.name}`}>
-          {c.sent.map((m) => {
-            const starts = localDay(m.sentAt) !== day
-            day = localDay(m.sentAt)
+        {entries.length === 0 && <p className="text-center text-[13px] text-muted">Nothing has been sent to {c.name} yet.</p>}
+        <ol className="flex flex-col gap-4" aria-label={c.replies.length > 0 ? `Messages with ${c.name}` : `Sent to ${c.name}`}>
+          {entries.map((entry) => {
+            const starts = localDay(entry.at) !== day
+            day = localDay(entry.at)
+            const key = entry.type === 'sent' ? entry.message.id : replyMark(entry.reply.id)
             return (
-              <FragmentWithDay key={m.id} day={starts ? dayHeading(m.sentAt) : undefined}>
-                <SentBubble message={m} marked={marked === m.id} />
+              <FragmentWithDay key={key} day={starts ? dayHeading(entry.at) : undefined}>
+                {entry.type === 'sent' ? <SentBubble message={entry.message} marked={marked === key} /> : <ReplyBubble reply={entry.reply} mark={key} marked={marked === key} onFile={onFile} />}
               </FragmentWithDay>
             )
           })}
@@ -132,7 +147,11 @@ export function Thread({
           </>
         )}
 
-        <p className="pt-2 text-center text-[13px] text-muted">Replies arrive in your own email and phone. Platinum shows what it sent.</p>
+        <p className="pt-2 text-center text-[13px] text-muted">
+          {repliesOn || c.replies.length > 0
+            ? 'Replies to emails sent from Platinum show here while the app is open. Everything else arrives in your own email and phone.'
+            : 'Replies arrive in your own email and phone. Platinum shows what it sent.'}
+        </p>
       </div>
     </div>
   )

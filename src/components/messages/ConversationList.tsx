@@ -9,7 +9,7 @@
 import { Search, X } from 'lucide-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { KIND_LABEL, badgeOf, newestLine, whenShort, whoLine, type Conversation, type ConversationFilter } from '../../lib/conversations'
+import { KIND_LABEL, badgeOf, newestLine, timeline, whenShort, whoLine, type Conversation, type ConversationFilter } from '../../lib/conversations'
 import { canDeliver } from '../../lib/delivery'
 import { WEEKDAYS, weeklyTextRows } from '../../lib/derive'
 import { REMINDER_MODE_LABEL, type ReminderDraft } from '../../lib/reminders'
@@ -138,12 +138,21 @@ export function ConversationList({
                     className={cx('flex min-h-11 w-full flex-col gap-0.5 border-l-2 py-2.5 pl-3.5 pr-4 text-left', open ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2')}
                   >
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate text-sm font-semibold text-heading">{c.name}</span>
-                      <span className="nums shrink-0 text-xs text-muted">{c.sent.length > 0 ? whenShort(c.sent.at(-1)!.sentAt, new Date(now)) : ''}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {/* A reply nobody has opened yet. The words are for a screen reader; the dot is not colour alone, the line under it is the reply. */}
+                        {c.counts.unseen > 0 && (
+                          <span data-unseen className="inline-flex shrink-0 items-center">
+                            <span aria-hidden className="h-2 w-2 rounded-full bg-accent" />
+                            <span className="sr-only">{c.counts.unseen === 1 ? 'New reply.' : `${c.counts.unseen} new replies.`}</span>
+                          </span>
+                        )}
+                        <span className="min-w-0 truncate text-sm font-semibold text-heading">{c.name}</span>
+                      </span>
+                      <span className="nums shrink-0 text-xs text-muted">{c.sent.length + c.replies.length > 0 ? whenShort(timeline(c).at(-1)!.at, new Date(now)) : ''}</span>
                     </span>
                     <span className="text-[13px] text-muted">{whoLine(c)}</span>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[13px] text-ink-soft">{newestLine(c)}</span>
+                      <span className={cx('min-w-0 flex-1 truncate text-[13px]', c.counts.unseen > 0 ? 'font-semibold text-heading' : 'text-ink-soft')}>{newestLine(c)}</span>
                       {badge && (
                         <Pill tone={badge.tone} className="shrink-0">
                           {badge.label}
