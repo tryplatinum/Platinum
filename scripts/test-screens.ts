@@ -215,7 +215,9 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('a reply’s row says who, which student, the first line and when', row.pill === 'Reply' && row.who.startsWith(`From 陳志豪 · ${emily.firstName} ${emily.lastName} · `) && row.line === '老師您好， 報告收到了。' && row.key === 'reply:r3' && row.item === undefined)
   check('…and leads to the thread, at that reply', row.to === `/app/messages?c=${encodeURIComponent(withParent.id)}&message=reply-r3`)
   check('…in a group of its own, first, when the Inbox is by student', inboxGroups(data, inbox)[0].id === 'replies' && inboxGroups(data, inbox)[0].rows.length === 1)
-  check('…and in the flat list by when it arrived', inboxFlat(data, inbox, 'newest')[0].key === 'reply:r3')
+  // The sample caseload is dated from today, so the reply is given a time later than anything in it.
+  const late: AppData = { ...data, replies: data.replies.map((r) => (r.id === 'r3' ? { ...r, receivedAt: '2099-01-01T00:00:00.000Z' } : r)) }
+  check('…and in the flat list by when it arrived', inboxFlat(late, inboxContents(late), 'newest')[0].key === 'reply:r3' && inboxFlat(late, inboxContents(late), 'oldest').at(-1)?.key === 'reply:r3')
   check('search finds a reply by its sender and its words', searchInbox(data, inbox, '陳志豪').replies.length === 1 && searchInbox(data, inbox, '報告').replies.length === 1 && searchInbox(data, inbox, 'zzz').replies.length === 0)
   check('the Inbox for one student holds only that student’s replies', inboxContents(data, kevin.id).replies.length === 0 && inboxContents(data, emily.id).replies.length === 1)
   const seen = { ...data, replies: data.replies.map((r) => ({ ...r, seenAt: r.seenAt ?? '2026-12-01T10:00:00.000Z' })) }
