@@ -2,7 +2,8 @@
 // dispatcher uses. WeChat never sends. LINE has no transport, so a LINE id on
 // the parent does not make it sendable. Email sends when Gmail is the transport
 // and this counselor is connected. Text sends when the phone gateway is the
-// transport and a device is connected. The log transport counts only when
+// transport, a device is connected and Gmail is connected (the phone is woken
+// by an email from the counselor's own Gmail). The log transport counts only when
 // ALLOW_LOG_TRANSPORT=true, which is for development.
 
 import { activeDevice, gmailOf, textViaPhone } from '../phoneGateway/config.js'
@@ -37,18 +38,28 @@ async function gmailCap(firmId: string, counselorId: string): Promise<{ ok: bool
 
 async function textCap(firmId: string, counselorId: string): Promise<{ ok: boolean; why: string }> {
   if (textViaPhone()) {
-    const device = await activeDevice({ userId: counselorId, firmId })
-    return device ? { ok: true, why: 'Your phone is connected' } : { ok: false, why: 'The phone gateway is not connected' }
+    const who = { userId: counselorId, firmId }
+    const device = await activeDevice(who)
+    if (!device) return { ok: false, why: 'The phone gateway is not connected' }
+    // The dispatcher refuses a text when it cannot wake the phone, and it wakes it through Gmail.
+    const gmail = await gmailOf(who)
+    return gmail.connected ? { ok: true, why: 'Your phone is connected' } : { ok: false, why: 'Gmail is not connected, and Platinum needs it to wake your phone' }
   }
   return logTransportAllowed()
     ? { ok: true, why: 'Text uses the log transport' }
     : { ok: false, why: 'The phone gateway is not connected' }
 }
 
+/** Channels Platinum sends on itself once they are set up. WeChat and LINE are sent by hand. */
+const OWN: readonly string[] = ['email', 'text']
+
 /**
  * A channel the message can actually use. A requested channel wins when it can
- * send. Otherwise the preferred channel, then the first that can. Fails only
- * when nothing can send, so a blocked name does not force another model round.
+ * send. Otherwise the person's preferred channel. When they prefer email or
+ * text and that cannot send, this fails and says why: a draft is never moved
+ * to a channel the person did not choose without the counselor asking for it.
+ * Someone with no preference, or who prefers WeChat or LINE (which Platinum
+ * cannot send on), gets the first channel that can send.
  */
 export function pickSendable(
   states: ChannelState[],
@@ -60,6 +71,13 @@ export function pickSendable(
   if (named) return { channel: named.channel }
   const pref = preferred ? sendable.find((state) => state.channel === preferred) : undefined
   if (pref) return { channel: pref.channel }
+  const blocked = preferred && OWN.includes(preferred) ? states.find((state) => state.channel === preferred) : undefined
+  if (blocked) {
+    const others = sendable.map((state) => state.channel)
+    return {
+      error: `This person prefers ${blocked.channel}, and ${blocked.channel} cannot send: ${blocked.why}. Tell the counselor that, and do not propose on another channel unless they ask for it${others.length ? ` (${others.join(', ')} can send)` : ''}.`,
+    }
+  }
   if (sendable[0]) return { channel: sendable[0].channel }
   return {
     error: `No sendable channel. ${states.map((state) => `${state.channel}: ${state.why}`).join('; ')}. Tell the counselor and do not propose.`,

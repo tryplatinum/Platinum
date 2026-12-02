@@ -9,14 +9,26 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { CalendarEvent, CalendarRead } from '../../shared/calendar'
-import { calendarReady, callGoogle, googleStatusNow, useGoogleStatus } from '../services/google'
+import { calendarReady, callGoogle, googleStatusNow, loadGoogleStatus, useGoogleStatus } from '../services/google'
 import { useStore } from '../store/store'
 import type { ID, Meeting } from '../types'
 import { notify } from './notify'
 
+/**
+ * Whether the calendar can be used, asking the server first when no screen has
+ * yet. The connection is only loaded by a screen that shows something of
+ * Google's, so a meeting approved from the Inbox or the assistant's panel
+ * right after the app opens would otherwise be taken for "calendar off" and
+ * never reach the calendar.
+ */
+async function calendarOn(): Promise<boolean> {
+  if (!googleStatusNow()) await loadGoogleStatus()
+  return calendarReady(googleStatusNow())
+}
+
 /** Makes or updates the event for a meeting. Resolves when the answer is on the meeting; never rejects. */
 export async function syncMeetingToCalendar(meetingId: ID): Promise<void> {
-  if (!calendarReady(googleStatusNow())) return
+  if (!(await calendarOn())) return
   const store = useStore.getState()
   // The server reads the meeting from the database, so it has to be there first.
   await store.whenSaved()
@@ -31,7 +43,7 @@ export async function syncMeetingToCalendar(meetingId: ID): Promise<void> {
 
 /** After a meeting is cancelled here: removes the event Platinum made for it. An event it did not make is left on the calendar. */
 export async function removeMeetingFromCalendar(meeting: Pick<Meeting, 'id' | 'googleEventId'>): Promise<void> {
-  if (!meeting.googleEventId || !calendarReady(googleStatusNow())) return
+  if (!meeting.googleEventId || !(await calendarOn())) return
   try {
     const { removed, reason } = await callGoogle<{ removed: boolean; reason?: string }>('calendar_remove', { meetingId: meeting.id, eventId: meeting.googleEventId })
     if (!removed && reason === 'not_ours') notify('The meeting is removed here. Its event was made in Google Calendar, so it is still on your calendar.')
