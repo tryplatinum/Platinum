@@ -15,6 +15,7 @@ import {
 import { emailSubject } from '../shared/emailSubject.js'
 import { QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared/outbox.js'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
+import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
@@ -212,6 +213,9 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
       return 'waiting'
     }
     await markSent(row, result.providerMessageId)
+    // The email's conversation, kept so a reply in it can be shown. Its own update, after the
+    // message is already marked sent: if it fails (the column not there yet), the send is no less sent.
+    if (result.threadId) await saveThreadId(row.id, result.threadId).catch(() => undefined)
     return 'sent'
   } catch (error) {
     const message = withoutStudentLinks(error instanceof Error ? error.message : 'send failed')

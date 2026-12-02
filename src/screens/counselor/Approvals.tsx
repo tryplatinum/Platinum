@@ -31,10 +31,12 @@ import { OnTheirWay } from '../../components/OnTheirWay'
 import { MotionList, Reveal, focusPage, useLeaving, useRoomFor } from '../../components/motion'
 import { Button, Card, Empty, LinkButton, PageHeader, Tabs, cx, inputBase, usePageTitle, useTab } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
+import { replyFromName } from '../../lib/conversations'
 import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName } from '../../lib/derive'
 import { isStoredFile } from '../../lib/files'
 import { INBOX_SORTS, INBOX_TABS, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, rowAfter, searchInbox, tabCounts, visibleTabs, type InboxGroup, type InboxRow, type InboxSort } from '../../lib/inbox'
 import { useData, useStore } from '../../store/store'
+import type { Reply } from '../../types'
 
 const FILES = 'files'
 const LISTS = 'college-list-drafts'
@@ -123,6 +125,7 @@ export default function Inbox() {
       toFile: !kind || kind === FILES ? all.toFile : [],
       toCheck: !kind || kind === FILES ? all.toCheck : [],
       listDrafts: !kind || kind === LISTS ? all.listDrafts : [],
+      replies: kind ? [] : all.replies,
     },
     query,
   )
@@ -656,6 +659,45 @@ function RowButton({ row, selected: chosen, onOpen, select }: { row: InboxRow; s
   )
 }
 
+/**
+ * A reply, whole. It was written by someone outside the firm, so it is shown as
+ * plain text only. There is nothing to approve: it leaves the Inbox once its
+ * thread has been opened, or when it is marked as read here.
+ */
+function ReplyDetail({ row, reply }: { row: InboxRow; reply: Reply }) {
+  const markRepliesSeen = useStore((s) => s.markRepliesSeen)
+  return (
+    <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
+      <p className="text-[13px] text-muted">
+        <span className="font-semibold text-heading">{replyFromName(reply)}</span>
+        {reply.fromName && ` · ${reply.fromAddress}`} · Email · {formatTimestamp(reply.receivedAt)}
+      </p>
+      {reply.body ? <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-md border border-line-strong px-4 py-2.5 text-sm leading-relaxed">{reply.body}</p> : <p className="text-sm text-muted">No text in this reply.</p>}
+      {reply.attachments > 0 && (
+        <p className="text-[13px] text-muted">
+          {reply.attachments} {reply.attachments === 1 ? 'attachment' : 'attachments'}, open {reply.attachments === 1 ? 'it' : 'them'} in Gmail.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {row.to && (
+          <LinkButton variant="primary" to={row.to}>
+            Open the conversation
+          </LinkButton>
+        )}
+        <Button
+          onClick={() => {
+            decided.set(row.key, 'Read')
+            markRepliesSeen([reply.id])
+          }}
+        >
+          Mark as read
+        </Button>
+      </div>
+      <p className="text-[13px] text-muted">To answer, reply from your own email. Platinum does not send from here.</p>
+    </div>
+  )
+}
+
 /** The whole of one row: the shared approval card, the filing row, or the way into a list draft. */
 function Detail({ row }: { row: InboxRow }) {
   const data = useData()
@@ -668,6 +710,7 @@ function Detail({ row }: { row: InboxRow }) {
       </div>
     )
   if (row.toCheck) return <FileRow doc={row.toCheck} showStudent />
+  if (row.reply) return <ReplyDetail row={row} reply={row.reply} />
   if (row.listDraft && student)
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">

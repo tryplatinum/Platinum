@@ -26,6 +26,7 @@ const DEFAULTS: Record<string, () => Row> = {
   phone_send_jobs: () => ({ outbox_id: null, status: 'pending', claim_id: null, claimed_at: null, lease_expires_at: null, reported_at: null, error: null, expires_at: new Date(Date.now() + 600_000).toISOString() }),
   phone_job_events: () => ({ at: new Date().toISOString(), from_status: null, actor_id: null, late: false }),
   phone_setup_codes: () => ({ used_at: null, notice_shown: false }),
+  inbound_messages: () => ({ seen_at: null, attachments: 0, from_name: null, channel: 'email' }),
 }
 
 const UNIQUE: Record<string, (row: Row) => string | undefined> = {
@@ -34,6 +35,8 @@ const UNIQUE: Record<string, (row: Row) => string | undefined> = {
   // One job per outbox row; at most one phone in use per counselor.
   phone_send_jobs: (r) => (r.outbox_id ? String(r.outbox_id) : undefined),
   phone_devices: (r) => (r.revoked_at ? undefined : String(r.counselor_id)),
+  // One row per Gmail message.
+  inbound_messages: (r) => `${r.firm_id}|${r.gmail_message_id}`,
 }
 const KEY: Record<string, string> = { google_connections: 'user_id' }
 
@@ -51,6 +54,12 @@ export function fakeSupabase() {
     return { id, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString(), ...(known ? { email: known.email, email_confirmed_at: known.confirmed ? new Date(0).toISOString() : null } : {}) }
   }
   const table = (name: string) => tables.get(name) ?? tables.set(name, []).get(name)!
+  /**
+   * What a migration that has not been pushed yet leaves out: a table by name,
+   * or a column as `table.column`. Reads and writes that touch one are refused
+   * the way PostgREST refuses them.
+   */
+  const missing = new Set<string>()
   let seq = 0
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -125,13 +134,20 @@ export function fakeSupabase() {
       if (rows.length === 1) return json(rows[0], status)
       return json({ code: 'PGRST116', details: `The result contains ${rows.length} rows`, hint: null, message: 'JSON object requested, multiple (or no) rows returned' }, 406)
     }
+    if (missing.has(name)) return json({ code: 'PGRST205', details: null, hint: null, message: `Could not find the table 'public.${name}' in the schema cache` }, 404)
+    const gone = (column: string) => missing.has(`${name}.${column}`)
+    const asked = [...(url.searchParams.get('select') ?? '').split(','), ...[...url.searchParams.keys()].filter((key) => !['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or'].includes(key))].map((c) => c.trim())
+    const lost = asked.find(gone)
+    if (lost) return json({ code: '42703', details: null, hint: null, message: `column ${name}.${lost} does not exist` }, 400)
     if (method === 'GET' || method === 'HEAD') return reply(matching(name, url.searchParams))
     if (method === 'DELETE') {
       const gone = matching(name, url.searchParams)
       tables.set(name, table(name).filter((row) => !gone.includes(row)))
       return reply(gone)
     }
-    const body = JSON.parse(String(init.body)) as Row | Row[]
+    const body = JSON.parse(typeof init.body === 'string' ? init.body : new TextDecoder().decode(init.body as ArrayBuffer)) as Row | Row[]
+    const written = (Array.isArray(body) ? body : [body]).flatMap((row) => Object.keys(row)).find(gone)
+    if (written) return json({ code: 'PGRST204', details: null, hint: null, message: `Could not find the '${written}' column of '${name}' in the schema cache` }, 400)
     if (method === 'PATCH') {
       const rows = matching(name, url.searchParams)
       for (const row of rows) {
@@ -159,6 +175,8 @@ export function fakeSupabase() {
         table(name).push(row)
         if (conflict(name, row)) {
           table(name).pop()
+          // "on conflict do nothing": the row that is already there stays, and is not in the answer.
+          if (headers.get('prefer')?.includes('resolution=ignore-duplicates')) continue
           return json({ code: '23505', message: 'duplicate key value violates unique constraint', details: null, hint: null }, 409)
         }
         made.push(row)
@@ -193,6 +211,7 @@ export function fakeSupabase() {
     tables,
     objects,
     table,
+    missing,
     users,
     people,
     /** Registers a stand-in for a database function called with supabase.rpc(name, args). */

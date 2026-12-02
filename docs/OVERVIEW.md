@@ -113,6 +113,7 @@ Status: **Working** (in use end to end), **Partial** (works with a stated piece 
 | Document storage and auto-sorting | Documents as a drive: a rail of places (To file, Recent, All students, From Google Drive), students then the firm's folders then files, list or grid, search, select and act, drag to move, a preview; one "New" button and an upload tray; the same browser on a student's Documents tab | Browser uploads straight to a private bucket; the server checks type by first bytes and hash; the AI suggests a folder (counselor uploads) or files it (student uploads) | `api/documents.ts`, `server/documentSorting.ts`, `server/fileText.ts`, `src/screens/counselor/Documents.tsx`, `src/components/files/browser/*`, `src/components/files/Tray.tsx`, `src/lib/files.ts` | Working |
 | Owner-only files | Files in Decisions and awards, Financial aid, Identity and visa, Firm paperwork (or any folder marked so) disappear for non-owners | `document_is_owner_only` is called by the table policies, the bucket policies and the event log | `supabase/migrations/20261127000002_owner_only_link_rows.sql`, `src/components/files/FolderSettings.tsx` | Working |
 | Gmail sending | Settings: turn on sending from Gmail. Approved emails go from the approver's own address | `GmailTransport` with the `gmail.send` scope, chosen when `TRANSPORT_EMAIL=gmail` | `server/transport/gmail.ts`, `src/components/google/GoogleAccount.tsx` | Off by default |
+| Email replies | Settings: "Show replies", after sending from Gmail is on. A reply to an email Platinum sent shows in that person's thread on Messages, and on the Inbox's Replies tab until someone opens it. Nothing is sent | `checkReplies` reads only the Gmail conversations Platinum started, by the thread id kept when the email was sent, with the `gmail.readonly` scope. The browser asks on load, after a send, and every minute while the tab is visible | `server/google/replies.ts`, `server/google/replyText.ts`, `src/services/replies.ts`, `src/components/messages/ReplyBubble.tsx`, `src/lib/conversations.ts`, `src/lib/inbox.ts` | Off unless `GMAIL_REPLIES=on` and the counselor turns it on. Email only. Reply text is shown as plain text and is never given to the assistant |
 | Google Drive and the Picker | Connect Google Drive, choose files or folders in Google's Picker, import them, link a folder to a student | `drive.file` scope; Picker gets a short-lived access token from `/api/google` | `api/google.ts`, `server/google/*`, `src/components/google/DrivePicker.tsx` (the Picker, and linking a folder), `DriveFolders.tsx`, `src/components/files/Tray.tsx` (the import) | Off by default |
 | Phone gateway (iPhone Shortcut) | Settings → Your phone: setup code, test text, last used, revoke. Messages shows "Waiting for your phone" and unconfirmed states | Dispatcher makes a job; a wake email nudges the phone; the Shortcut claims, sends with Messages, reports | `api/phone.ts`, `server/phoneGateway/*`, `server/transport/phoneGateway.ts`, `src/components/phone/YourPhone.tsx`, `docs/phone-gateway/ios-setup.md` | Off by default (setup steps are a draft) |
 | Dispatcher and allowlist | Messages shows queued, sending, sent, failed | `/api/dispatch` claims due rows, checks `SEND_ALLOWLIST`, fills any student link, picks a transport | `api/dispatch.ts`, `server/dispatch.ts`, `shared/dispatch.ts` | Working (log transport by default) |
@@ -254,6 +255,7 @@ For phone texts, `outbox.delivery_detail` adds the case: `phone_waiting` (handed
 | --- | --- | --- |
 | `https://www.googleapis.com/auth/drive.file` | Connecting Drive | Non-sensitive (only files the user picks or the app creates) |
 | `https://www.googleapis.com/auth/gmail.send` | Only when the counselor turns on sending from Gmail | Sensitive (send only, cannot read mail) |
+| `https://www.googleapis.com/auth/gmail.readonly` | Only when the server has `GMAIL_REPLIES=on`, sending from Gmail is already on, and the counselor presses "Show replies" | Restricted. Google has no narrower scope that returns a message's text. The code makes one kind of read with it: a thread or message by an id Platinum stored. Usable while the Google project is in Testing with the founders as test users; real firms need Google's restricted-scope review and yearly security assessment first, or a different design (a Reply-To address) |
 
 Consent uses `include_granted_scopes=false`, so an older, broader Drive grant is not carried over. A connection without `drive.file` is asked to reconnect.
 
@@ -337,7 +339,8 @@ Row level security is enabled on every table below. "Members" means policies lim
 | `document_events` | Insert-only file log | Members, actor bound to the caller |
 | `college_directory`, `college_programs` | Shared Scorecard data | Signed-in read only |
 | `college_list_drafts`, `college_list_draft_items` | List drafts and their items | Members |
-| `google_connections` | Encrypted refresh token, scopes, address | Server only |
+| `google_connections` | Encrypted refresh token, scopes, address, when replies were last checked | Server only |
+| `inbound_messages` | Replies to emails Platinum sent: sender, plain text, time, how many attachments | Members read; the server writes; `mark_reply_seen` marks one seen |
 | `student_drive_folders` | Drive folders linked to a student | Members read public columns; server writes |
 | `reminder_skips` | Skipped reminder keys | Members read, insert, delete |
 | `agent_threads`, `agent_messages`, `agent_proposals` | Assistant conversations and proposals | Members read; changes through functions or the server |
@@ -387,7 +390,7 @@ Storage: bucket `documents` is private. Object policies require the first path s
 - **Log redaction.** The log transport prints a masked recipient and body length only. Student-link addresses are stripped from send errors. Server errors reach the browser as a fixed sentence.
 - **Cost guard.** A daily model-call budget per firm, reserved atomically before each call, plus a round limit per request and per-route request limits.
 - **The assistant reads with the counselor's token.** Every caseload read goes through row level security. It can write only pending proposals, and only for a student found in the caller's firm. It cannot send, queue or edit records.
-- **Narrow Google scopes.** `drive.file` and, only when turned on, `gmail.send`. Refresh tokens are encrypted per user. Fake Google and fake wake modes refuse to run in a build or on Vercel.
+- **Narrow Google scopes.** `drive.file` and, only when turned on, `gmail.send`. `gmail.readonly` is the one broad scope, off unless the server and the counselor both turn replies on, and used by a single function that reads only by a stored id (`server/google/replies.ts`; `scripts/test-replies.ts` fails if any other Gmail address is requested). A reply's text is untrusted: plain text only, never given to a model. Refresh tokens are encrypted per user. Fake Google and fake wake modes refuse to run in a build or on Vercel.
 - **Files.** A private bucket, type checked by first bytes, 25 MB cap, 60-second download links, owner-only folders enforced in table and storage policies, student uploads limited per day, in total, and to 5 minutes from start to finish.
 - **No secrets in the browser.** Only `VITE_` names are bundled; server code is never imported by `src/`.
 - **Things to remember never reach a parent.** `npm run test:notes` and `test:isolation` check parent requests and the student link.
@@ -414,6 +417,7 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 | `SEND_ALLOWLIST` | To send anything | No | Comma-separated phones and emails that may receive a send |
 | `TRANSPORT` | No | No | Transport for all channels; only `log` exists |
 | `TRANSPORT_EMAIL` | No | No | `gmail` sends email from the approver's Gmail |
+| `GMAIL_REPLIES` | No | No | Exactly `on` lets a counselor turn on "Show replies". Anything else: no permission to read mail is asked for and nothing is read |
 | `TRANSPORT_TEXT` | No | No | `phone` hands texts to the approver's iPhone |
 | `ALLOW_LOG_TRANSPORT` | No | No | Development: lets the log transport count as able to send |
 | `PUBLIC_APP_URL` | For student links in messages | No | Origin used when the dispatcher fills a link |

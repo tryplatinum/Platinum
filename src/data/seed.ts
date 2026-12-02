@@ -1136,6 +1136,8 @@ export function buildSeed(): AppData {
     documents,
     reports,
     outbox: outbox.sort((a, b) => b.sentAt.localeCompare(a.sentAt)),
+    // The sample has none: replies only exist where a counselor turned them on. The preview adds two invented ones.
+    replies: [],
     reminderRules: DEFAULT_REMINDER_RULES.map((r) => ({ ...r })),
     activity: activity.sort((a, b) => b.at.localeCompare(a.at)),
     weeklyTexts: [],

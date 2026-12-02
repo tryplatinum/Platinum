@@ -9,6 +9,7 @@ import { ChevronRight, Inbox, LoaderCircle, Send, X, type LucideIcon } from 'luc
 import { notify, onNotify, type Notice } from '../lib/notify'
 import { messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
+import { checkReplies } from '../services/replies'
 import { useStore } from '../store/store'
 import { undoReminderSkip } from '../data/repo'
 import {
@@ -665,7 +666,10 @@ function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; send
   useEffect(() => {
     if (open || dispatched || cancelled) return
     setDispatched(true)
-    void runDispatch()
+    // An email that has just gone has a conversation to watch for replies.
+    void runDispatch().then((sent) => {
+      if (sent > 0) void checkReplies()
+    })
   }, [open, dispatched, cancelled])
   // On a channel that is not connected, the toast says it was approved to send by hand, never that it is being sent.
   const channel = useStore((s) => s.data.outbox.find((m) => m.id === messageId)?.channel) ?? 'text'

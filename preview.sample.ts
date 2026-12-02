@@ -199,6 +199,55 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /*
   message(hoursAgo(2), { channel: 'text', kind: 'reminder_late', status: 'sending', detail: 'phone_unknown', body: 'Hi Kevin, checking in on the essay draft. A rough version is fine.', taskId: late?.id })
   // A WeChat message to his father, copied and sent by hand.
   seed.outbox.push({ id: stableId(`message-${++m}`), sentAt: stamp(1, '18:20'), studentId: kevin.id, toKind: 'parent', toName: dad.name, parentId: dad.id, channel: 'wechat', language: dad.language, kind: 'reminder_late', body: '张先生您好，凯文的文书初稿已经逾期两天了。我这边会直接跟进，也麻烦您在家提醒一下。谢谢！', bodyEn: 'Hello Mr. Zhang, Kevin’s essay draft is now two days late. I am following up directly, and a nudge at home would help. Thank you!', trigger: 'approved', status: 'sent', sendAfter: stamp(1, '18:20'), note: HAND_SENT_NOTE, approval: { by: 'Sarah Lindqvist', byId: 'u', at: stamp(1, '18:20') } })
+
+  // ── Replies: two invented ones, as they look when a counselor has "Show replies" on ──
+  // Kevin answered the email about his essay. Already read, so it is only a bubble in his thread.
+  const feedback = seed.outbox.find((o) => o.studentId === kevin.id && o.kind === 'essay_feedback' && o.channel === 'email')
+  if (feedback)
+    seed.replies.push({
+      id: stableId('reply-1'),
+      studentId: kevin.id,
+      outboxId: feedback.id,
+      fromAddress: kevin.email ?? 'kevin.zhang@example.com',
+      fromName: `${kevin.firstName} ${kevin.lastName}`,
+      body: 'Thanks. I see what you mean about the middle. I will cut the second telling and send a new draft by Thursday.\n\nKevin',
+      attachments: 0,
+      receivedAt: stamp(1, '12:30'),
+      seenAt: stamp(1, '13:00'),
+    })
+  // A parent who reads Chinese answered a report, from an address that is on file. Not read yet: a row in the Inbox and a dot in Messages.
+  const emily = student('Emily')
+  const father = emily?.parents.find((p) => p.channel === 'email')
+  if (emily && father) {
+    const reportId = stableId(`message-${++m}`)
+    seed.outbox.push({
+      id: reportId,
+      sentAt: stamp(3, '10:00'),
+      studentId: emily.id,
+      toKind: 'parent',
+      toName: father.name,
+      parentId: father.id,
+      channel: 'email',
+      language: father.language,
+      kind: 'parent_report',
+      body: '陳先生您好，跟您報告 Emily 這個月的進度：共同申請的主文書已經完成第二稿，補充文書還有兩篇要寫，我們約好這個週末完成。成績單和推薦信都已經送出。有任何問題歡迎隨時跟我聯絡。',
+      bodyEn: 'Hello Mr. Chen, an update on Emily this month: the second draft of her main essay is done, and two supplements are left, which we agreed she will finish this weekend. The transcript and recommendations have been sent. Please reach out with any questions.',
+      trigger: 'approved',
+      status: 'sent',
+      sendAfter: stamp(3, '10:00'),
+      approval: { by: 'Sarah Lindqvist', byId: 'u', at: stamp(3, '10:00') },
+    })
+    seed.replies.push({
+      id: stableId('reply-2'),
+      studentId: emily.id,
+      outboxId: reportId,
+      fromAddress: father.email ?? 'chihhao.chen@example.com',
+      fromName: father.localName ?? father.name,
+      body: '老師您好，報告收到了，謝謝您。補充文書我會盯著她，週日前一定請她交給您。另外想請教一下，提前申請的截止日是十一月一日還是十五日？我們想先把時間排好。\n\n陳志豪',
+      attachments: 1,
+      receivedAt: stamp(3, '20:15'),
+    })
+  }
   seed.outbox.sort((a, b) => b.sentAt.localeCompare(a.sentAt))
 
   // ── This week's texts: one drafted with its parent copy, one sent, one skipped ──

@@ -233,13 +233,18 @@ class PreviewUpload {
 
 // ── /api/google ─────────────────────────────────────────────────────────────
 
+/** `replies=off`: the server allows replies and the counselor has not turned them on. `replies=on`: they are on. Anything else: no such feature, as before. */
+const REPLIES = GOOGLE === 'connected' ? params.get('replies') : null
 const STATUS: GoogleStatus = {
   available: GOOGLE !== 'none',
   connected: GOOGLE === 'connected' || GOOGLE === 'reconnect',
   address: GOOGLE === 'connected' || GOOGLE === 'reconnect' ? 'sarah@alderandvine.example' : undefined,
   drive: GOOGLE === 'connected' || GOOGLE === 'reconnect',
-  gmail: false,
+  gmail: REPLIES === 'on' || REPLIES === 'off',
   calendar: false,
+  repliesAvailable: REPLIES === 'on' || REPLIES === 'off',
+  replies: REPLIES === 'on',
+  ...(REPLIES === 'on' ? { repliesCheckedAt: new Date(Date.now() - 40_000).toISOString() } : {}),
   driveReconnect: false,
   reconnect: GOOGLE === 'reconnect',
 }
@@ -274,6 +279,11 @@ async function google(body: Row): Promise<Response> {
   switch (body.action) {
     case 'status':
       return ok(STATUS)
+    // The preview's two replies are in the sample already: a check finds nothing new.
+    case 'replies_check':
+      return ok({ added: 0 })
+    case 'replies_off':
+      return ok({ ...STATUS, replies: false, repliesCheckedAt: undefined })
     case 'picker':
       if (STATUS.reconnect) return refuse('Google has ended the connection. Reconnect it in Settings.', 409, 'reconnect')
       return ok({ token: 'preview' })

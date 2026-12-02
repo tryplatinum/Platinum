@@ -58,6 +58,56 @@ const youngStudent = randomUUID()
 const otherStudent = randomUUID()
 await service(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Emily', 'Chen', 2027), ($3, $2, 'Theo', 'Park', 2033), ($4, $5, 'Nia', 'Okafor', 2027)`, [student, firm, youngStudent, otherStudent, otherFirm])
 
+// ── Replies to emails: read by the firm, written by the server only ─────────
+{
+  const email = randomUUID()
+  const otherEmail = randomUUID()
+  const sentEmail = `insert into public.outbox (id, firm_id, student_id, to_kind, to_name, channel, language, kind, body, trigger, status, send_after) values ($1, $2, $3, 'student', 'A student', 'email', 'en', 'meeting_recap', 'Hello.', 'approved', 'sent', now())`
+  await service(sentEmail, [email, firm, student])
+  await service(sentEmail, [otherEmail, otherFirm, otherStudent])
+  const reply = randomUUID()
+  const otherReply = randomUUID()
+  const stored = `insert into public.inbound_messages (id, firm_id, student_id, outbox_id, owner_user, from_address, from_name, body, received_at, gmail_message_id) values ($1, $2, $3, $4, $5, 'someone@example.com', 'Someone', 'A reply.', now(), $6)`
+  await service(stored, [reply, firm, student, email, owner, '18c1a0000000b001'])
+  await service(stored, [otherReply, otherFirm, otherStudent, otherEmail, otherOwner, '18c1a0000000b001'])
+  check('the server stores a reply, and the same Gmail message once more in another firm', (await service(`select id from public.inbound_messages where gmail_message_id = '18c1a0000000b001'`)).rows.length === 2)
+  const twice = await serviceRefused(stored, [randomUUID(), firm, student, email, owner, '18c1a0000000b001'])
+  check('…but not twice in one firm', twice?.code === '23505', twice?.message)
+  const badId = await serviceRefused(stored, [randomUUID(), firm, student, email, owner, '../messages'])
+  check('a Gmail id that is not one is refused by the table', badId?.code === '23514', badId?.message)
+  const badThread = await serviceRefused(`update public.outbox set gmail_thread_id = 'threads?q=all' where id = $1`, [email])
+  check('…and so is a conversation id that is not one', badThread?.code === '23514', badThread?.message)
+  const tooLong = await serviceRefused(`update public.inbound_messages set body = repeat('x', 20001) where id = $1`, [reply])
+  check('a reply longer than 20,000 characters is refused', tooLong?.code === '23514', tooLong?.message)
+
+  const seenBy = async (userId: string) => (await rpc(userId, `select id from public.inbound_messages order by id`)).rows.map((r) => (r as { id: string }).id)
+  check('a member reads their own firm’s replies and no other firm’s', (await seenBy(owner)).join() === reply && (await seenBy(otherOwner)).join() === otherReply)
+  const insert = await refused(owner, stored, [randomUUID(), firm, student, email, owner, '18c1a0000000b002'])
+  check('a member cannot insert a reply', insert?.code === '42501', insert?.message)
+  const update = await refused(owner, `update public.inbound_messages set body = 'changed' where id = $1`, [reply])
+  check('…or change one', update?.code === '42501', update?.message)
+  const remove = await refused(owner, `delete from public.inbound_messages where id = $1`, [reply])
+  check('…or delete one', remove?.code === '42501', remove?.message)
+
+  const seenAt = async (id: string) => (await service(`select seen_at from public.inbound_messages where id = $1`, [id])).rows[0] as { seen_at: string | null }
+  await rpc(otherOwner, `select public.mark_reply_seen($1)`, [reply])
+  check('mark_reply_seen does nothing for another firm’s reply', (await seenAt(reply)).seen_at === null)
+  await rpc(owner, `select public.mark_reply_seen($1)`, [reply])
+  const first = (await seenAt(reply)).seen_at
+  check('…and marks a reply in the caller’s own firm', first !== null && (await seenAt(otherReply)).seen_at === null)
+  await rpc(owner, `select public.mark_reply_seen($1)`, [reply])
+  check('…once: the time it was first seen is kept', String((await seenAt(reply)).seen_at) === String(first))
+  const noGrant = await refusal(() => db.transaction(async (tx) => {
+    await tx.exec(`set local role anon`)
+    return tx.query(`select public.mark_reply_seen($1)`, [reply])
+  }))
+  check('someone who is not signed in cannot call it', noGrant?.code === '42501', noGrant?.message)
+  const checkedAt = await refused(owner, `select replies_checked_at from public.google_connections`)
+  check('a member still cannot read any Google connection', checkedAt?.code === '42501', checkedAt?.message)
+  await service(`delete from public.inbound_messages where firm_id in ($1, $2)`, [firm, otherFirm])
+  await service(`delete from public.outbox where id in ($1, $2)`, [email, otherEmail])
+}
+
 // ── Nobody writes firm_members directly ─────────────────────────────────────
 {
   const stranger = await person('stranger@nowhere.example')

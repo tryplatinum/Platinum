@@ -12,6 +12,21 @@ export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 /** The previous Drive permission. A connection that still has only this one must reconnect. */
 export const DRIVE_SCOPE_RETIRED = 'https://www.googleapis.com/auth/drive.readonly'
 export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send'
+/**
+ * Reading mail, for "Show replies" only. Google has no narrower permission that
+ * returns a message's text. The server uses it for one thing: opening the
+ * conversations Platinum itself started, by the id Gmail gave when the email
+ * was sent (server/google/replies.ts). Asked for on its own, never with the
+ * first consent, and only when the server has GMAIL_REPLIES=on.
+ */
+export const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
+
+/** A Gmail message or thread id: lowercase hex. Checked before one is stored, and again before one goes in a URL. */
+export const GMAIL_ID = /^[0-9a-f]{1,32}$/
+/** A reply's text is kept up to this many characters. The database refuses more. */
+export const MAX_REPLY_CHARS = 20_000
+/** Conversations are read at most this often for one counselor. */
+export const REPLIES_EVERY_MS = 60_000
 
 /** A linked folder is read at most this many files and this many levels deep. */
 export const MAX_FOLDER_FILES = 500
@@ -37,8 +52,8 @@ const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 export const driveId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/)
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
-/** `gmail` and `calendar` are each asked for on their own, after Drive. Neither is part of the first consent. */
-export const connectInput = z.object({ gmail: z.boolean().optional(), calendar: z.boolean().optional() })
+/** `gmail`, `calendar` and `replies` are each asked for on their own, after Drive. None is part of the first consent. */
+export const connectInput = z.object({ gmail: z.boolean().optional(), calendar: z.boolean().optional(), replies: z.boolean().optional() })
 
 export const browseInput = z.object({
   /** root: My Drive. shared: Shared with me. drives: the list of shared drives. Otherwise a folder's id. */
@@ -82,7 +97,41 @@ export type DriveFile = z.infer<typeof driveFile>
 
 export const driveList = z.object({ files: z.array(driveFile).default([]), nextPageToken: z.string().optional() })
 export const sharedDriveList = z.object({ drives: z.array(z.object({ id: driveId, name: z.string().max(2000) })).default([]), nextPageToken: z.string().optional() })
-export const gmailSent = z.object({ id: z.string().min(1) })
+/** What Gmail answers to a send. The conversation's id is beside the message's; a send is never refused for want of it. */
+export const gmailSent = z.object({ id: z.string().min(1), threadId: z.string().optional().catch(undefined) })
+
+const gmailId = z.string().regex(GMAIL_ID)
+
+/** One part of a message: a header list, a body, or more parts inside it. */
+export interface GmailPart {
+  mimeType?: string
+  filename?: string
+  headers?: { name: string; value: string }[]
+  body?: { data?: string; size?: number; attachmentId?: string }
+  parts?: GmailPart[]
+}
+const gmailPart: z.ZodType<GmailPart> = z.lazy(() =>
+  z.object({
+    mimeType: z.string().max(200).optional(),
+    filename: z.string().max(2000).optional(),
+    headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+    body: z.object({ data: z.string().optional(), size: z.number().optional(), attachmentId: z.string().optional() }).optional(),
+    parts: z.array(gmailPart).optional(),
+  }),
+)
+
+export const gmailMessage = z.object({
+  id: gmailId,
+  threadId: gmailId.optional(),
+  labelIds: z.array(z.string()).default([]),
+  snippet: z.string().optional(),
+  /** Epoch milliseconds, as a string. */
+  internalDate: z.string().regex(/^\d{1,16}$/).optional(),
+  payload: gmailPart.optional(),
+})
+export type GmailMessage = z.infer<typeof gmailMessage>
+
+export const gmailThread = z.object({ id: gmailId, messages: z.array(gmailMessage).default([]) })
 
 // ── What the server answers ─────────────────────────────────────────────────
 
@@ -95,6 +144,12 @@ export interface GoogleStatus {
   gmail: boolean
   /** The calendar is turned on for this connection. Off by default; the connection works without it. */
   calendar: boolean
+  /** The server can show replies at all (GMAIL_REPLIES=on). When false, nothing about replies is shown. */
+  repliesAvailable: boolean
+  /** "Show replies" is on for this connection: the server may open the conversations Platinum started. */
+  replies: boolean
+  /** When this counselor's conversations were last read. */
+  repliesCheckedAt?: string
   /** The stored Drive permission is the old whole-Drive one. Do not use that token for Drive. */
   driveReconnect: boolean
   /** Google said the grant is expired or revoked. Everything shows "Reconnect Google". */

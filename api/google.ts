@@ -17,7 +17,8 @@ import { calendarEventsInput, calendarPutInput, calendarRemoveInput } from '../s
 import { browseInput, connectInput, folderInput, foldersInput, importInput, linkInput, syncInput } from '../shared/google.js'
 import { FileError } from '../server/documentSorting.js'
 import { putEvent, readCalendar, removeEvent } from '../server/google/calendar.js'
-import { GoogleError, accessTokenFor, calendarOff, clearStateCookie, connectionStatus, disconnect, finishConnect, scopesOf, startConnect } from '../server/google/connection.js'
+import { GoogleError, accessTokenFor, calendarOff, clearStateCookie, connectionStatus, disconnect, finishConnect, repliesOff, scopesOf, startConnect } from '../server/google/connection.js'
+import { checkReplies } from '../server/google/replies.js'
 import { browseDrive } from '../server/google/drive.js'
 import { importDriveFile, importRemovedAgain, linkFolder, listFolders, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
 import { addressOf, rateLimited } from '../server/rateLimit.js'
@@ -77,6 +78,13 @@ const ACTIONS: Record<string, (caller: SignedIn, body: unknown, request: Request
   calendar_remove: async (caller, body) => ({ data: await removeEvent(caller, checked(calendarRemoveInput, body)) }),
   /** Stops using the calendar. Meetings are untouched. */
   calendar_off: async (caller) => ({ data: await calendarOff(caller) }),
+  /** Stops showing replies. Replies already stored stay in their threads. */
+  replies_off: async (caller) => ({ data: await repliesOff(caller) }),
+  /**
+   * Looks for replies in the caller's own conversations: the ones Platinum started from their Gmail, and nothing
+   * else in the mailbox. Answers only how many were added. Does nothing unless the server and the counselor both turned it on.
+   */
+  replies_check: async (caller) => ({ data: await checkReplies(caller) }),
   /** Forgets which files were deleted here, so the next sync imports them again. */
   import_removed: async (caller, body) => ({ data: await importRemovedAgain(caller, checked(folderInput, body).id) }),
 }

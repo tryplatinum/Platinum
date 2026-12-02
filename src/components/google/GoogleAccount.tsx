@@ -39,6 +39,16 @@ export function GoogleAccount() {
   const turnOnGmail = () => run(() => startGoogleConnect({ gmail: true }))
   // Asked for on its own, like Gmail: never part of the first Drive consent.
   const turnOnCalendar = () => run(() => startGoogleConnect({ calendar: true }))
+  // The third add-on, asked for on its own like the other two, and only once sending from Gmail is on.
+  const turnOnReplies = () => run(() => startGoogleConnect({ replies: true }))
+  const turnOffReplies = async () => {
+    const yes = await confirm({ title: 'Stop showing replies', body: 'Platinum stops reading your email conversations. Replies already shown here stay in their threads.', action: 'Stop showing replies' })
+    if (!yes) return
+    void run(async () => {
+      takeGoogleStatus(await callGoogle<GoogleStatus>('replies_off'))
+      setBusy(false)
+    })
+  }
   const turnOffCalendar = async () => {
     const yes = await confirm({ title: 'Turn off Google Calendar', body: 'Platinum stops reading and writing your calendar. Your meetings here are not touched, and events already on your calendar stay there.', action: 'Turn off' })
     if (!yes) return
@@ -110,7 +120,8 @@ export function GoogleAccount() {
           <p className="min-w-0 flex-1 basis-64 text-[13px] text-ink-soft">
             {status.gmail ? (
               <>
-                <span className="font-semibold text-heading">Sending from Gmail is on.</span> Emails you approve can be sent from {status.address}. Platinum can send mail from this account; it cannot read your mail.
+                <span className="font-semibold text-heading">Sending from Gmail is on.</span> Emails you approve can be sent from {status.address}.{' '}
+                {status.replies ? 'Platinum can send mail from this account. It can also read mail, and uses that only to open the conversations it started (see below).' : 'Platinum can send mail from this account; it cannot read your mail.'}
               </>
             ) : (
               <>
@@ -156,6 +167,38 @@ export function GoogleAccount() {
           )}
         </div>
       )}
+      {/* Only where the server allows it, and only once email is sent from this account. */}
+      {status.connected && !status.reconnect && status.repliesAvailable && status.gmail && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-2 px-3 py-2">
+          <div className="min-w-0 flex-1 basis-64 text-[13px] text-ink-soft">
+            {status.replies ? (
+              <>
+                <p>
+                  <span className="font-semibold text-heading">Showing replies is on.</span> {status.repliesCheckedAt ? `Last checked ${formatTimestamp(status.repliesCheckedAt)}.` : 'Not checked yet.'}
+                </p>
+                <p className="mt-1">
+                  When someone replies to an email Platinum sent from {status.address}, the reply shows in their thread on Messages and in the Inbox. Google’s permission lets Platinum view your email. Platinum only opens the conversations it started and reads nothing
+                  else. Replies are looked for while the app is open.
+                </p>
+              </>
+            ) : (
+              <p>
+                <span className="font-semibold text-heading">Showing replies is off.</span> Turn it on to see replies to emails Platinum sent, inside Platinum. Google will ask to let Platinum view your email. Platinum only opens the conversations it started and reads
+                nothing else.
+              </p>
+            )}
+          </div>
+          {status.replies ? (
+            <Button busy={busy} onClick={() => void turnOffReplies()}>
+              Stop showing replies
+            </Button>
+          ) : (
+            <Button busy={busy} onClick={() => void turnOnReplies()}>
+              Show replies
+            </Button>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-[13px] text-bad">
           {error}{' '}
@@ -173,6 +216,7 @@ export const GOOGLE_RETURN: Record<string, string> = {
   connected: 'Google is connected.',
   gmail_on: 'Sending from Gmail is turned on.',
   calendar_on: 'Google Calendar is turned on.',
+  replies_on: 'Showing replies is turned on.',
   declined: 'Google was not connected: the request was cancelled at Google.',
   unchanged: 'Nothing was changed. Drive access has to stay ticked on Google’s screen.',
   failed: 'Google could not be connected. Please try again.',

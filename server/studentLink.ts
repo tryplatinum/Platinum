@@ -187,6 +187,8 @@ export async function studentPage(link: Link): Promise<AppData> {
     documents,
     reports: [],
     outbox: [],
+    // What a parent or the student wrote back is the firm's to read, never the student page's.
+    replies: [],
     reminderRules: [],
     activity: [],
     weeklyTexts: [],

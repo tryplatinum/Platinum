@@ -305,7 +305,7 @@ const reasonOf = async (work: () => Promise<unknown>) => {
 const mail = { channel: 'email' as const, to: 'allowed@example.com', body: '您好', language: 'zh-Hant' as const, subject: '近期進展' }
 
 const sentOne = await gmail.send({ ...mail, senderUserId: LIN })
-check('Gmail sends as the approving counselor and returns Google’s message id', sentOne.providerMessageId.startsWith('fake-gmail-') && gmailSends.length === 1)
+check('Gmail sends as the approving counselor and returns Google’s message id', /^[0-9a-f]{16}$/.test(sentOne.providerMessageId) && gmailSends.length === 1)
 check('…from their display name and connected address', gmailSends[0].message.headers.from === '林老師 <sample.counselor@example.com>')
 check('…to the recipient, with the subject and body given', gmailSends[0].message.headers.to === '<allowed@example.com>' && gmailSends[0].message.headers.subject === '近期進展' && gmailSends[0].message.body === '您好')
 check('a message with no counselor fails plainly', (await reasonOf(() => gmail.send(mail))) === 'No counselor on this message')
@@ -372,7 +372,7 @@ const notConnected = queue({ approved_by: NO_GMAIL })
 const text = queue({ channel: 'text' })
 const line = queue({ channel: 'line' })
 const summary = await dispatch({ email: 'gmail', allowlist: ALLOW })
-check('with TRANSPORT_EMAIL=gmail an allowlisted email goes out through Gmail', rowOf(good).status === 'sent' && String(rowOf(good).provider_message_id).startsWith('fake-gmail-') && gmailSends.length === 2)
+check('with TRANSPORT_EMAIL=gmail an allowlisted email goes out through Gmail', rowOf(good).status === 'sent' && /^[0-9a-f]{16}$/.test(String(rowOf(good).provider_message_id)) && gmailSends.length === 2)
 check('…as the row’s approved_by, with a subject from its kind and language', gmailSends[1].message.headers.from === '林老師 <sample.counselor@example.com>' && gmailSends[1].message.headers.subject === '近期進展' && gmailSends[1].message.headers.to === '<Allowed@example.com>')
 check('…carrying the body the dispatcher passed', gmailSends[1].message.body === '陳媽媽您好，怡安本週進度良好。')
 check('an off-allowlist recipient fails at the allowlist', rowOf(offList).status === 'failed' && rowOf(offList).error === 'recipient not on allowlist')

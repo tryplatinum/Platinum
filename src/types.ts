@@ -736,6 +736,28 @@ export interface OutboxMessage {
   detail?: DeliveryDetail
 }
 
+/**
+ * What a student or parent wrote back to an email Platinum sent, read from the
+ * approving counselor's own Gmail when "Show replies" is on. Email only.
+ *
+ * `body` is whatever the sender wrote. It is shown as plain text and nothing
+ * else, and is never given to the assistant.
+ */
+export interface Reply {
+  id: ID
+  studentId: ID
+  /** The email it answers. Which conversation it belongs to comes from that message. */
+  outboxId: ID
+  fromAddress: string
+  fromName?: string
+  body: string
+  /** How many files came with it. They stay in Gmail. */
+  attachments: number
+  receivedAt: string
+  /** Set once someone in the firm has opened the thread it is in. */
+  seenAt?: string
+}
+
 export type ReminderMode = 'automatic' | 'needs_approval' | 'off'
 
 export interface ReminderRule {
@@ -909,6 +931,8 @@ export interface AppData {
   documents: StudentDocument[]
   reports: ParentReport[]
   outbox: OutboxMessage[]
+  /** Replies to emails sent from Platinum, oldest first. Empty unless a counselor turned "Show replies" on. */
+  replies: Reply[]
   reminderRules: ReminderRule[]
   activity: ActivityEvent[]
   weeklyTexts: WeeklyText[]
