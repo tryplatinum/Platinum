@@ -1,5 +1,16 @@
 # Build log
 
+## Meetings that never showed as on the calendar (branch `claude/project-thread-ymq8xl`, from `main` at `81257a0`)
+
+**Confirmed on the live site**, by pressing Retry on a meeting and reading both answers: `/api/google` `calendar_put` answered 200 with an event id (Google made the event), then `apply_changes` answered 400, code `2201B`, "invalid regular expression: invalid repetition count(s)".
+
+- **Cause.** `20261207000001_calendar` checks `meetings.google_event_id` with a regular expression whose count is `{1,1024}`. Postgres allows at most 255, and reads the expression only when a row with a value is written. So no event id could ever be saved. The store undid the change, the meeting went on saying "Not on your calendar yet", and each Retry made one more event in Google, because the server found no id on the meeting.
+- **Fix.** `20261212000001_calendar_event_id_check.sql` replaces the check with one that can be evaluated (same characters, at most 1024). **William has to push it**; until then nothing changes on the live site. The file is named one after the latest local migration; `npx supabase migration list` could not be run here (not linked), so check the name against the remote list before pushing.
+- `scripts/test-accounts-db.ts`: two checks in PGlite. Without the new migration they fail with the same error the live database gave.
+- **Left on William's calendar:** one event for each Retry so far on the Dec 3 meeting (three of them pressed while finding this). They have to be deleted by hand in Google Calendar; the next Retry after the migration makes the one that is kept.
+- Not done: `putEvent` still makes a new event whenever the meeting holds no id, without first looking for one it already made for that meeting.
+- Checks: `typecheck`, `lint`, `test:notes` pass.
+
 ## The assistant kept to the preferred channel (branch `claude/project-thread-ymq8xl`, from `main` at `90709af`)
 
 William, on the live site: a student who prefers email was drafted a text by the assistant, and approving it failed ("Connect Gmail in settings so Platinum can wake your phone").
