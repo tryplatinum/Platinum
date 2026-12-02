@@ -107,7 +107,7 @@ export default function Today() {
         </div>
       </header>
 
-      {laptop && <SeasonLine season={season} />}
+      <SeasonLine season={season} />
 
       {none ? (
         <NewFirm />
@@ -220,16 +220,20 @@ function WaitingRow({ row, open, onToggle }: { row: InboxRow; open: boolean; onT
         {student ? (
           <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${what}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
             <Portrait name={name} id={student.id} size={28} />
-            <span data-student-name className="text-row min-w-0 truncate">
-              {name}
+            <span className="flex min-w-0 flex-col">
+              <span data-student-name className="text-row truncate">
+                {name}
+              </span>
+              {/* On a phone what it is sits under the name, so neither is cut short. */}
+              <span className="text-caption truncate text-muted sm:hidden">{what}</span>
             </span>
           </button>
         ) : (
           <span className="flex-1" />
         )}
         <span className="text-caption flex min-w-0 shrink items-baseline gap-1 text-muted">
-          <span className="truncate">{what}</span>
-          {row.daysLate !== undefined && <Late className="shrink-0 whitespace-nowrap before:mr-1 before:text-muted before:content-['·']">{lateWords(row.daysLate)}</Late>}
+          <span className={cx('truncate', student && 'max-sm:hidden')}>{what}</span>
+          {row.daysLate !== undefined && <Late className="shrink-0 whitespace-nowrap sm:before:mr-1 sm:before:text-muted sm:before:content-['·']">{lateWords(row.daysLate)}</Late>}
         </span>
         <Button className="w-20" aria-expanded={open} aria-controls={id} aria-label={`Review: ${row.label}`} onClick={onToggle}>
           Review
