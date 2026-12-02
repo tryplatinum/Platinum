@@ -1,18 +1,20 @@
-// The Students page: a line about the whole caseload, views as tabs with
-// counts (`?view=`), then the student table with search, sortable headings
-// (`?sort=`, `?dir=`) and "Add student". Archived students are listed below and
-// can be restored. The views and the sorting are in lib/studentViews.ts.
+// The Students page: who needs what. Views as tabs with counts (`?view=`),
+// search, a "Sort" menu and sortable headings (`?sort=`, `?dir=`), then the
+// roster. Pressing a student opens them in the peek beside the list (`?peek=`).
+// Archived students are listed below and can be restored. The views and the sorting are in lib/studentViews.ts.
 
+import { ChevronDown, Search } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
+import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { StudentFormModal } from '../../components/forms'
-import { StudentTable } from '../../components/StudentTable'
+import { usePeekList } from '../../components/Peek'
+import { Portrait } from '../../components/Portrait'
+import { SORT_WORDS, StudentTable } from '../../components/StudentTable'
 import { ApplyTemplate, TemplatePicker } from '../../components/templates'
 import type { Template } from '../../types'
-import { Button, Card, Empty, PageHeader, Tabs, cx, inputBase, usePageTitle, useTab } from '../../components/ui'
-import { formatDateLong, todayISO } from '../../lib/dates'
+import { Button, Empty, PageHeader, Section, Tabs, cx, searchClass, textSelectClass, usePageTitle, useTab } from '../../components/ui'
 import { classLabel, fullName, summarizeAll } from '../../lib/derive'
-import { inboxCount } from '../../lib/inbox'
 import { STUDENT_SORTS, firstDir, inView, isStudentSort, sortStudents, studentViews, type SortDir, type StudentSortKey } from '../../lib/studentViews'
 import { useData, useStore } from '../../store/store'
 
@@ -26,6 +28,7 @@ export default function Students() {
   const [choosing, setChoosing] = useState(false)
   const [applying, setApplying] = useState<Template>()
   const [params, setParams] = useSearchParams()
+  const [sorting, setSorting] = useState<ReturnType<typeof under>>()
   const all = summarizeAll(data)
   const found = all.filter((s) => `${fullName(s.student)} ${s.student.localName ?? ''} ${s.student.school}`.toLowerCase().includes(query.trim().toLowerCase()))
   // The views count what the search has left, so a tab's number is what pressing it shows.
@@ -55,82 +58,84 @@ export default function Students() {
     next.delete('view')
     setParams(next, { replace: true })
   }
-  const behind = all.filter((s) => s.status === 'behind').length
-  const late = all.reduce((n, s) => n + s.progress.late, 0)
-  const waiting = inboxCount(data)
   const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
   const archived = data.students.filter((s) => s.archived)
+  // The peek moves through the students in the order they are listed.
+  usePeekList(rows.map((s) => s.student.id))
   /** The ticked students, in the order they are listed. */
   const chosen = rows.filter((s) => picked.has(s.student.id)).map((s) => s.student)
+
+  const sortItems: MenuItem[] = [
+    { label: 'Most urgent first', current: !sortKey, onChoose: () => onSort(undefined) },
+    ...STUDENT_SORTS.flatMap((o, i) =>
+      [firstDir(o.key), firstDir(o.key) === 'asc' ? 'desc' : 'asc'].map((d, n) => ({
+        label: `${o.label}: ${SORT_WORDS[o.key][d === 'asc' ? 0 : 1]}`,
+        current: sortKey === o.key && dir === d,
+        divide: n === 0 && i === 0,
+        onChoose: () => onSort(o.key, d as SortDir),
+      })),
+    ),
+  ]
 
   return (
     <>
       <PageHeader
-        above={
-          <>
-            {formatDateLong(todayISO())} · {plural(all.length, 'student')} · {behind} behind · {plural(late, 'late task')} ·{' '}
-            <Link to="/app" className="tap-link font-medium text-accent hover:underline">
-              {waiting} to review
-            </Link>
-          </>
-        }
         title="Students"
-        sub={
-          all.length === 0 ? undefined : sortKey ? (
-            <>
-              Sorted by {STUDENT_SORTS.find((s) => s.key === sortKey)?.label.toLowerCase()}.{' '}
-              <button type="button" className="tap-link font-medium text-accent hover:underline" onClick={() => onSort(undefined)}>
-                Most urgent first
-              </button>
-            </>
-          ) : (
-            'Most urgent first: behind, then by next deadline.'
-          )
-        }
         actions={
-          <>
-            <input className={cx(inputBase, 'min-w-0 flex-1 sm:w-56 sm:flex-none')} type="search" placeholder="Search by name or school" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <Button variant="primary" onClick={() => setAdding(true)}>
-              Add student
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            Add student
+          </Button>
         }
       />
 
-      {all.length > 0 && <Tabs tabs={views} param="view" label="Views" counts="always" />}
-
-      <Card>
-        {all.length === 0 ? (
-          <Empty title="No students yet. Add your first student to start, or load the invented sample caseload to look around.">
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button onClick={() => setAdding(true)}>
-                Add student
+      {all.length === 0 ? (
+        <Empty title="No students yet.">
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setAdding(true)}>Add student</Button>
+            <Button variant="text" onClick={loadSample}>
+              Load the sample
+            </Button>
+          </div>
+        </Empty>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {/* Tick students to do one thing to several of them: the bar takes the tab row's place. */}
+          {chosen.length > 0 ? (
+            <div className="motion-fade flex min-h-10 flex-wrap items-center gap-2" role="status">
+              <span className="text-label mr-auto text-heading">{chosen.length} selected</span>
+              <Button onClick={() => setChoosing(true)}>Assign a template</Button>
+              <Button variant="text" onClick={() => setPicked(new Set())}>
+                Clear
               </Button>
-              <Button onClick={loadSample}>Load the sample caseload</Button>
             </div>
-          </Empty>
-        ) : found.length === 0 ? (
-          <Empty title={`No student matches “${query}”.`}>
-            <Button onClick={() => setQuery('')}>Clear search</Button>
-          </Empty>
-        ) : rows.length === 0 ? (
-          <Empty title={`No student is in “${views.find((v) => v.key === view)?.label}”${query.trim() ? ` and matches “${query.trim()}”` : ''}.`}>
-            <Button onClick={clearView}>All students</Button>
-          </Empty>
-        ) : (
-          <>
-            {/* Tick students to do one thing to several of them. */}
-            {chosen.length > 0 && (
-              <div className="motion-fade flex flex-wrap items-center gap-2 border-b border-line bg-accent-soft px-4 py-2 sm:px-5" role="status">
-                <span className="mr-auto text-sm font-semibold text-heading">
-                  {chosen.length} {chosen.length === 1 ? 'student' : 'students'} selected
-                </span>
-                <Button onClick={() => setChoosing(true)}>Assign a template</Button>
-                <Button variant="quiet" onClick={() => setPicked(new Set())}>
-                  Clear
-                </Button>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <div className="min-w-0 max-w-full">
+                <Tabs tabs={views} param="view" label="Views" counts="always" />
               </div>
-            )}
+              <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none">
+                <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
+                  Sort
+                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+                </button>
+                <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
+                  <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                  <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
+                </label>
+              </div>
+            </div>
+          )}
+          {sorting && <Menu label="Sort students" items={sortItems} at={sorting} onClose={() => setSorting(undefined)} />}
+
+          {found.length === 0 ? (
+            <Empty title={`No student matches “${query}”.`}>
+              <Button onClick={() => setQuery('')}>Clear search</Button>
+            </Empty>
+          ) : rows.length === 0 ? (
+            <Empty title={`No student is in “${views.find((v) => v.key === view)?.label}”.`}>
+              <Button onClick={clearView}>All students</Button>
+            </Empty>
+          ) : (
             <StudentTable
               rows={rows}
               sort={{ key: sortKey, dir, onSort }}
@@ -144,9 +149,9 @@ export default function Students() {
                   }),
               }}
             />
-          </>
-        )}
-      </Card>
+          )}
+        </div>
+      )}
       {choosing && (
         <TemplatePicker
           kinds={['task_plan', 'handout', 'message']}
@@ -174,19 +179,22 @@ export default function Students() {
       </p>
 
       {archived.length > 0 && (
-        <Card className="p-5">
-          <h2 className="text-base font-semibold">Archived · {archived.length}</h2>
-          <ul className="mt-2">
+        <Section title="Archived" count={archived.length} className="mt-4">
+          <ul>
             {archived.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-2 first:border-t-0">
-                <span className="text-sm">
-                  <span className="font-semibold">{fullName(s)}</span> <span className="text-muted">· {classLabel(s.gradYear)}</span>
+              <li key={s.id} className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line">
+                <span className="flex items-center gap-3">
+                  <Portrait name={fullName(s)} id={s.id} size={28} />
+                  <span className="text-row">{fullName(s)}</span>
+                  <span className="text-caption text-muted">{classLabel(s.gradYear)}</span>
                 </span>
-                <Button aria-label={`Restore ${fullName(s)}`} onClick={() => archiveStudent(s.id, false)}>Restore</Button>
+                <Button aria-label={`Restore ${fullName(s)}`} onClick={() => archiveStudent(s.id, false)}>
+                  Restore
+                </Button>
               </li>
             ))}
           </ul>
-        </Card>
+        </Section>
       )}
 
       {adding && <StudentFormModal onClose={() => setAdding(false)} />}

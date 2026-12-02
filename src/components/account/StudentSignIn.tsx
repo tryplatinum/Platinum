@@ -38,7 +38,7 @@ export function InvitationLink({ made, scan }: { made: NewInvitation; scan?: boo
   const toast = useToast()
   const link = joinLink(window.location.origin, made.secret)
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-accent-line bg-accent-soft p-3">
+    <div className="flex flex-col gap-3">
       <Field label={`Invitation link for ${made.email}`}>
         <input className={inputClass} readOnly value={link} onFocus={(e) => e.target.select()} />
       </Field>
@@ -53,10 +53,10 @@ export function InvitationLink({ made, scan }: { made: NewInvitation; scan?: boo
         >
           Copy link
         </Button>
-        <span className="text-[13px] text-muted">Works once, until {formatTimestamp(made.expiresAt)}.</span>
+        <span className="text-caption text-muted">Works once, until {formatTimestamp(made.expiresAt)}.</span>
       </div>
       {scan && <QrCode value={link} label="QR code that opens this invitation" />}
-      <p className="text-[13px] leading-relaxed text-ink-soft">
+      <p className="text-caption text-muted">
         Platinum does not email this. Copy the link and send it yourself, to {made.email} only. It is shown this once; if it is lost, make a new link.
       </p>
     </div>
@@ -167,7 +167,7 @@ export function SignInActions({ signIn, firstName, onChange }: { signIn: Student
       {fresh && (
         <Modal title={`New link for ${firstName}`} typed onClose={() => setFresh(undefined)}>
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-ink-soft">The previous link has stopped working.</p>
+            <p className="text-body text-muted">The previous link has stopped working.</p>
             <InvitationLink made={fresh} scan />
           </div>
         </Modal>
@@ -206,7 +206,7 @@ function InviteStudent({ studentId, firstName, onClose }: { studentId: string; f
         </div>
       ) : (
         <form className="flex flex-col gap-4" onSubmit={submit}>
-          <p className="text-sm leading-relaxed text-ink-soft">
+          <p className="text-body text-muted">
             With a sign-in, {firstName} opens the same page their student link opens, with an email address and a password of their own. It adds nothing they can see or do. The invitation works once, for {INVITE_DAYS} days.
           </p>
           <Field label={`${firstName}’s email`} hint="The sign-in has to be made with this address.">
@@ -247,7 +247,7 @@ export function SignInPanel({ signIn, firstName, onChange }: { signIn: StudentSi
       <div className="flex flex-wrap items-center gap-2">
         <SignInPill signIn={signIn} />
       </div>
-      <p className="text-sm leading-relaxed text-ink-soft">{words[signIn.state]}</p>
+      <p className="text-body text-muted">{words[signIn.state]}</p>
       <SignInActions signIn={signIn} firstName={firstName} onChange={onChange} />
     </div>
   )

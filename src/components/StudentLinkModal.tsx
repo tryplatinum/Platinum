@@ -37,9 +37,8 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
   return (
     <Modal title={`${student.firstName}’s link`} onClose={onClose}>
       <div className="flex flex-col gap-4">
-        <p className="text-sm leading-relaxed text-ink-soft">
-          A private link that opens {student.firstName}’s own page on their phone, with no login. They see their tasks, next meeting, deadlines, and the recap and essay feedback you have approved. They can
-          mark tasks done, leave a note, and attach a link. Anyone who has the link can do the same, so send it only to {student.firstName}. The link can be copied only right after it is generated.
+        <p className="text-body">
+          Opens {student.firstName}’s page with no login. Send it only to {student.firstName}.
         </p>
 
         <div>
@@ -47,7 +46,7 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
         </div>
 
         {fresh ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-accent-line bg-accent-soft p-3">
+          <div className="flex flex-col gap-2">
             <SectionLabel>New link</SectionLabel>
             <input className={inputClass} readOnly value={fresh} aria-label="Student link" onFocus={(e) => e.target.select()} />
             <div>
@@ -78,14 +77,15 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
         <div>
           <SectionLabel>Active links</SectionLabel>
           {links.length === 0 ? (
-            <p className="mt-1 text-sm text-muted">None. {student.firstName} cannot open their page until you create one.</p>
+            <p className="text-body mt-1 text-muted">None yet.</p>
           ) : (
             <ul className="mt-1">
               {links.map((link) => (
-                <li key={link.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-2 text-sm first:border-t-0">
-                  <span>Created {formatTimestamp(link.createdAt)}</span>
+                <li key={link.id} className="text-body flex min-h-12 flex-wrap items-center gap-3 border-b border-line py-1">
+                  <span className="mr-auto">Created {formatTimestamp(link.createdAt)}</span>
                   <Button
                     disabled={busy}
+                    title="The old link stops working"
                     onClick={() =>
                       void attempt(async () => {
                         const token = await rotateStudentLink(link.id)
@@ -95,7 +95,7 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
                       })
                     }
                   >
-                    Generate new link (the old link stops working)
+                    New link
                   </Button>
                   <Button
                     variant="danger"

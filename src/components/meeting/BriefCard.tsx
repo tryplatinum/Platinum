@@ -13,13 +13,16 @@ import { useData } from '../../store/store'
 import { changeMeeting } from '../../lib/meetings'
 import type { Meeting, Student } from '../../types'
 import { LogMeetingModal, MeetingFormModal } from '../forms'
-import { AiErrorNote, AiTag, Button, Card, PlaceholderNote, SectionLabel, Thinking, textareaClass, useAi } from '../ui'
+import { Ellipsis } from 'lucide-react'
+import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
+import { AiErrorNote, AiTag, Button, PlaceholderNote, Section, SectionLabel, Thinking, textareaClass, useAi } from '../ui'
 
-export function BriefCard({ meeting, student, heading = 'Before your next meeting' }: { meeting: Meeting; student: Student; heading?: string }) {
+export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meeting: Meeting; student: Student; heading?: string }) {
   const data = useData()
   const { busy, error, run } = useAi()
   const [modal, setModal] = useState<'reschedule' | 'log'>()
   const [editingAgenda, setEditingAgenda] = useState(false)
+  const [menu, setMenu] = useState<ReturnType<typeof under>>()
   const facts = briefFacts(data, meeting, student)
   const brief = meeting.brief
   const agenda = meeting.agenda ?? brief?.agenda.map((a) => a.topic) ?? []
@@ -32,90 +35,105 @@ export function BriefCard({ meeting, student, heading = 'Before your next meetin
       .filter((d) => d.kind === 'college')
       .slice(0, 2)
       .map((d) => `${d.label} is due ${formatRelative(d.date)}`),
-    facts.waitingOnCounselor.length ? `${facts.waitingOnCounselor.length} of your own approvals are still waiting` : '',
+    facts.waitingOnCounselor.length ? `${facts.waitingOnCounselor.length} of your approvals waiting` : '',
   ].filter(Boolean)
 
+  const more: MenuItem[] = [
+    { label: editingAgenda ? 'Save agenda' : 'Edit agenda', onChoose: () => setEditingAgenda(!editingAgenda) },
+    { label: 'Reschedule', onChoose: () => setModal('reschedule') },
+    { label: 'Log this meeting', onChoose: () => setModal('log') },
+  ]
+
   return (
-    <Card tone="accent" className="flex flex-col gap-3 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <h2 className="text-base font-semibold">{heading}</h2>
-        {brief && <AiTag source={brief.source}>AI brief</AiTag>}
-      </div>
-      <div>
-        <p className="text-lg font-semibold leading-snug">
-          {formatDateLong(meeting.date)}, {formatTime(meeting.time)}
-        </p>
-        <p className="text-[13px] text-ink-soft">
-          {meeting.title} · {formatRelative(meeting.date)} · {meeting.durationMin} minutes{meeting.location && ` · ${meeting.location}`}
-        </p>
-        <CalendarLine meeting={meeting} className="mt-1" />
-      </div>
+    <Section
+      title={heading}
+      action={
+        <button type="button" aria-label="More for this meeting" title="More" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
+          <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div>
+          <p className="text-row">
+            {formatDateLong(meeting.date)} · {formatTime(meeting.time)}
+          </p>
+          <p className="text-caption text-muted">
+            {meeting.title} · {meeting.durationMin} min{meeting.location && ` · ${meeting.location}`}
+          </p>
+          <CalendarLine meeting={meeting} className="mt-1" />
+        </div>
 
-      {brief?.headline && <p className="text-sm leading-relaxed">{brief.headline}</p>}
-      <PlaceholderNote source={brief?.source} />
+        {brief && (
+          <div className="flex items-start gap-2">
+            <span className="mt-1.5">
+              <AiTag source={brief.source} />
+            </span>
+            {brief.headline && <p className="text-body min-w-0">{brief.headline}</p>}
+          </div>
+        )}
+        <PlaceholderNote source={brief?.source} />
 
-      <div>
-        <SectionLabel>From {student.firstName}’s tasks and deadlines</SectionLabel>
-        {lines.length ? (
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+        {lines.length > 0 && (
+          <ul className="text-body flex flex-col gap-1">
             {lines.map((l) => (
               <li key={l}>{l}</li>
             ))}
           </ul>
-        ) : (
-          <p className="mt-1 text-sm text-ink-soft">Nothing is overdue and no application deadline is close.</p>
         )}
-      </div>
 
-      <div>
-        <SectionLabel>{brief && !meeting.agenda ? 'Suggested agenda' : 'Agenda'}</SectionLabel>
-        {editingAgenda ? (
-          <textarea
-            className={`${textareaClass} mt-1`}
-            rows={Math.max(3, agenda.length + 1)}
-            aria-label="Agenda, one item per line"
-            defaultValue={agenda.join('\n')}
-            placeholder="One item per line"
-            onBlur={(e) => changeMeeting(meeting.id, { agenda: e.target.value.split('\n').map((s) => s.trim()).filter(Boolean) })}
-          />
-        ) : agenda.length ? (
-          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed">
-            {agenda.map((a) => (
-              <li key={a}>{a}</li>
-            ))}
-          </ol>
-        ) : (
-          <p className="mt-1 text-sm text-ink-soft">No agenda yet. Write one, or have the AI suggest one from the facts above.</p>
-        )}
-      </div>
-
-      {brief && brief.questions.length > 0 && (
         <div>
-          <SectionLabel>Questions worth asking</SectionLabel>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-relaxed">
-            {brief.questions.map((q) => (
-              <li key={q}>{q}</li>
-            ))}
-          </ul>
+          <SectionLabel>{brief && !meeting.agenda ? 'Suggested agenda' : 'Agenda'}</SectionLabel>
+          {editingAgenda ? (
+            <>
+              <textarea
+                className={`${textareaClass} mt-1`}
+                rows={Math.max(3, agenda.length + 1)}
+                aria-label="Agenda, one item per line"
+                defaultValue={agenda.join('\n')}
+                placeholder="One item per line"
+                autoFocus
+                onBlur={(e) => changeMeeting(meeting.id, { agenda: e.target.value.split('\n').map((s) => s.trim()).filter(Boolean) })}
+              />
+              <Button className="mt-2" onClick={() => setEditingAgenda(false)}>
+                Save agenda
+              </Button>
+            </>
+          ) : agenda.length ? (
+            <ol className="text-body mt-1 list-decimal pl-5">
+              {agenda.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-body mt-1 text-muted">No agenda yet.</p>
+          )}
         </div>
-      )}
 
-      <AiErrorNote message={error} />
-      {busy && <Thinking label="AI is preparing the brief…" />}
+        {brief && brief.questions.length > 0 && (
+          <div>
+            <SectionLabel>Questions</SectionLabel>
+            <ul className="text-body mt-1 list-disc pl-5">
+              {brief.questions.map((q) => (
+                <li key={q}>{q}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setEditingAgenda(!editingAgenda)} aria-expanded={editingAgenda}>
-          {editingAgenda ? 'Save agenda' : 'Edit agenda'}
-        </Button>
-        <Button onClick={() => run(() => prepareBrief(meeting.id))} busy={busy}>
-          {brief ? 'Refresh AI brief' : 'Prepare AI brief'}
-        </Button>
-        <Button onClick={() => setModal('reschedule')}>Reschedule</Button>
-        <Button onClick={() => setModal('log')}>Log this meeting</Button>
+        <AiErrorNote message={error} />
+        {busy && <Thinking inline label="Preparing the brief…" />}
+
+        <div>
+          <Button onClick={() => run(() => prepareBrief(meeting.id))} busy={busy}>
+            {brief ? 'Refresh brief' : 'Prepare brief'}
+          </Button>
+        </div>
       </div>
 
+      {menu && <Menu label="More for this meeting" items={more} at={menu} onClose={() => setMenu(undefined)} />}
       {modal === 'reschedule' && <MeetingFormModal meeting={meeting} onClose={() => setModal(undefined)} />}
       {modal === 'log' && <LogMeetingModal studentId={student.id} meetingId={meeting.id} onClose={() => setModal(undefined)} />}
-    </Card>
+    </Section>
   )
 }

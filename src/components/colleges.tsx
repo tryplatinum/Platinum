@@ -88,7 +88,7 @@ export function CollegePicker({
         aria-autocomplete="list"
         autoComplete="off"
         autoFocus={autoFocus}
-        placeholder="Start typing a name, e.g. MIT"
+        placeholder="College"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -103,23 +103,23 @@ export function CollegePicker({
         }}
       />
       {results && results.length > 0 && (
-        <ul id={listId} role="listbox" aria-label="Colleges in the directory" className="motion-rise mt-1 overflow-hidden rounded-lg border border-line bg-surface">
+        <ul id={listId} role="listbox" aria-label="Colleges in the directory" className="float motion-menu relative z-10 mt-1 overflow-hidden p-2">
           {results.map((c, i) => (
-            <li key={c.unitid} id={`${listId}-${i}`} role="option" aria-selected={i === active} className="border-t border-line first:border-t-0">
-              <button type="button" tabIndex={-1} className={cx('flex min-h-11 w-full flex-col items-start justify-center px-3 py-1.5 text-left text-sm hover:bg-surface-2', i === active && 'bg-surface-2')} onClick={() => onPick(c)}>
-                <span className="font-semibold">{c.name}</span>
-                <span className="text-xs text-muted">
+            <li key={c.unitid} id={`${listId}-${i}`} role="option" aria-selected={i === active} >
+              <button type="button" tabIndex={-1} className={cx('text-body flex min-h-11 w-full flex-col items-start justify-center rounded-control px-3 py-1 text-left hover:bg-surface-2', i === active && 'bg-surface-2')} onClick={() => onPick(c)}>
+                <span className="text-row">{c.name}</span>
+                <span className="text-caption text-muted">
                   {[collegePlace(c), c.control && CONTROL_LABEL[c.control], c.undergradSize !== undefined && `${c.undergradSize.toLocaleString('en-US')} undergraduates`].filter(Boolean).join(' · ')}
                 </span>
               </button>
             </li>
           ))}
-          {total > results.length && <li className="border-t border-line px-3 py-2 text-xs text-muted">Showing the closest {results.length} of {total}. Keep typing to narrow it down.</li>}
+          {total > results.length && <li className="text-caption border-t border-line px-3 py-2 text-muted">{results.length} of {total}. Keep typing.</li>}
         </ul>
       )}
-      {results && results.length === 0 && <p className="mt-1 text-[13px] text-muted">No college in the directory matches “{typed}”.</p>}
+      {results && results.length === 0 && <p className="text-caption mt-1 text-muted">No match for “{typed}”.</p>}
       {error && (
-        <p role="alert" className="mt-1 text-[13px] text-bad">
+        <p role="alert" className="text-caption mt-1 text-bad">
           {error}
         </p>
       )}
@@ -132,7 +132,7 @@ export function CollegePicker({
 function FigureCell({ label, value, year }: { label: string; value?: string; year?: string }) {
   return (
     <div>
-      <dt className="text-xs text-muted">{label}</dt>
+      <dt className="text-caption text-muted">{label}</dt>
       <dd>
         {value === undefined ? (
           <span className="text-muted" aria-label="Not reported">
@@ -140,7 +140,7 @@ function FigureCell({ label, value, year }: { label: string; value?: string; yea
           </span>
         ) : (
           <>
-            <span className="font-semibold">{value}</span> <span className="whitespace-nowrap text-xs text-muted">{year ?? 'year not recorded'}</span>
+            <span className="font-semibold">{value}</span> <span className="text-caption whitespace-nowrap text-muted">{year ?? 'year not recorded'}</span>
           </>
         )}
       </dd>
@@ -155,7 +155,7 @@ export function CollegeFigures({ college }: { college: CollegeSummary }) {
   const math = range(college.satMath25, college.satMath75)
   const sat = ebrw || math ? [ebrw && `Reading and writing ${ebrw}`, math && `Math ${math}`].filter(Boolean).join(' · ') : undefined
   return (
-    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-[13px]">
+    <dl className="text-caption flex flex-wrap gap-x-6 gap-y-2">
       <FigureCell label="Admit rate" value={college.admitRate === undefined ? undefined : formatRate(college.admitRate)} year={year('admitRate')} />
       <FigureCell label="SAT, middle half of enrolled students" value={sat} year={year('satEbrw')} />
       <FigureCell label="ACT, middle half" value={range(college.act25, college.act75)} year={year('act')} />
@@ -176,5 +176,5 @@ export function FiguresLoading() {
 }
 
 export function DirectorySourceNote({ className }: { className?: string }) {
-  return <p className={cx('text-xs text-muted', className)}>Source: {SCORECARD_SOURCE}. A dash means the college did not report that figure.</p>
+  return <p className={cx('text-caption text-muted', className)}>Source: {SCORECARD_SOURCE}. A dash means the college did not report that figure.</p>
 }

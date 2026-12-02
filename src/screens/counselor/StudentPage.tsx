@@ -1,12 +1,17 @@
-// One student. Header with status, the student link and logging a meeting, then
-// six tabs kept in the URL. A reminder starts from the late task itself.
+// One student: everything about them, with the next action obvious. A header
+// with the portrait, status and one line of facts; "Log a meeting" as the one
+// filled button; then six tabs kept in the URL. A reminder starts from the
+// task itself.
 
+import { Ellipsis } from 'lucide-react'
 import { useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
-import { LogMeetingModal } from '../../components/forms'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { StudentSignInModal } from '../../components/account/StudentSignIn'
+import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
+import { LogMeetingModal } from '../../components/forms'
+import { Portrait } from '../../components/Portrait'
 import { StudentLinkModal } from '../../components/StudentLinkModal'
-import { Button, LinkButton, PageHeader, StatusPill, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
+import { Button, Help, LinkButton, Status, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { MEETING_APPROVAL_KINDS, essaysFor, findStudent, fullName, summarize } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { useData } from '../../store/store'
@@ -21,9 +26,11 @@ type TabKey = 'overview' | 'meetings' | 'documents' | 'essays' | 'reports' | 'pr
 
 export default function StudentPage() {
   const data = useData()
+  const navigate = useNavigate()
   const { studentId } = useParams()
   const student = findStudent(data, studentId)
   const [modal, setModal] = useState<'log' | 'link' | 'signin'>()
+  const [menu, setMenu] = useState<ReturnType<typeof under>>()
 
   const inbox = inboxContents(data, studentId)
   const approvals = student ? inbox.approvals : []
@@ -39,60 +46,71 @@ export default function StudentPage() {
   usePageTitle(student ? fullName(student) : 'Students')
   if (!student) return <Navigate to="/app/students" replace />
 
+  const name = fullName(student)
   const summary = summarize(data, student)
   // What the Inbox shows when it is filtered to this student.
   const waiting = inboxSize(inbox)
-  const facts = [
-    `Class of ${student.gradYear}`,
-    student.school,
-    student.gpa ? `GPA ${student.gpa.toFixed(2)}` : '',
-    student.tests.sat ? `SAT ${student.tests.sat}` : student.tests.act ? `ACT ${student.tests.act}` : '',
-    student.majors.slice(0, 2).join(', '),
-  ].filter(Boolean)
+  const facts = [`Class of ${student.gradYear}`, student.school, student.gpa ? `GPA ${student.gpa.toFixed(2)}` : '', student.tests.sat ? `SAT ${student.tests.sat}` : student.tests.act ? `ACT ${student.tests.act}` : ''].filter(Boolean)
+  const more: MenuItem[] = [
+    { label: 'Student link', onChoose: () => setModal('link') },
+    { label: 'Sign-in', onChoose: () => setModal('signin') },
+    { label: 'Preview student page', onChoose: () => void navigate(`/student/${student.id}`) },
+  ]
 
   return (
     <>
-      <PageHeader
-        above={
-          <>
-            <Link to="/app/students" className="tap-link font-medium text-accent hover:underline">
+      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <p className="text-caption mb-2 text-muted">
+            <Link to="/app/students" className="tap-link text-accent hover:underline">
               Students
-            </Link>{' '}
-            / {fullName(student)}
+            </Link>
             {student.archived && ' · archived'}
-          </>
-        }
-        title={
-          <>
-            {fullName(student)}
-            {student.localName && <span className="ml-2 text-xl font-medium text-muted">{student.localName}</span>}
-          </>
-        }
-        pill={<StatusPill status={summary.status} />}
-        sub={
-          <>
-            {facts.join(' · ')}
-            {waiting > 0 && (
-              <>
-                {' · '}
-                <Link to={`/app?student=${student.id}`} className="tap-link font-medium text-accent hover:underline">
-                  To review ({waiting})
-                </Link>
-              </>
-            )}
-          </>
-        }
-        actions={
-          <>
-            <Button onClick={() => setModal('link')}>Student link</Button>
-            <LinkButton to={`/app/messages?student=${student.id}`}>Messages</LinkButton>
-            <Button onClick={() => setModal('signin')}>Sign-in</Button>
-            <Button variant="primary" onClick={() => setModal('log')}>
-              Log a meeting
-            </Button>
-          </>
-        }
-      />
+          </p>
+          <div className="flex items-center gap-4">
+            <Portrait name={name} id={student.id} size={64} shared />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                {/* Focus lands here when the page changes, so a screen reader says where it is. */}
+                <h1 tabIndex={-1} className="text-title focus:outline-none" style={{ viewTransitionName: 'student-name' }}>
+                  {name}
+                </h1>
+                {student.localName && <span className="text-section text-muted">{student.localName}</span>}
+                <Status status={summary.status} />
+              </div>
+              <p className="text-caption mt-1 text-muted">
+                {facts.join(' · ')}
+                {waiting > 0 && (
+                  <>
+                    {' · '}
+                    <Link to={`/app?student=${student.id}`} className="tap-link text-accent hover:underline">
+                      To review ({waiting})
+                    </Link>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button variant="primary" onClick={() => setModal('log')}>
+            Log a meeting
+          </Button>
+          <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
+          <button type="button" aria-label="More" title="More" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="control flex w-10 items-center justify-center rounded-control bg-surface-2 text-heading hover:bg-line">
+            <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
+          </button>
+          <Help label="How this page works">
+            <p>Things to remember: a text to {student.firstName} brings one up once, good luck beforehand or “how did it go?” afterwards, and then not again.</p>
+            <p>With a date, a note is kept until a week after the day. Without one, it is dropped when you log the next meeting.</p>
+            <p>Notes are never used in anything a parent reads, and {student.firstName} cannot see them.</p>
+            <p>“Also tell a parent” decides whether a reminder or weekly text to {student.firstName} starts with a parent copy ticked. The copy is its own draft, approved separately. Parents never sign in.</p>
+            <p>After a meeting, “Log a meeting” drafts notes, tasks and a parent update from what you paste. Nothing is sent until you approve.</p>
+          </Help>
+        </div>
+      </header>
+      {menu && <Menu label="More" items={more} at={menu} onClose={() => setMenu(undefined)} />}
+
       <Tabs tabs={tabs} label={`${student.firstName}’s pages`} />
 
       <TabPanel tab={tab} label={tabs.find((t) => t.key === tab)?.label ?? ''}>
