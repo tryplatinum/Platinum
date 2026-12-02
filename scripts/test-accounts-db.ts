@@ -437,6 +437,12 @@ const acceptStudent = (secretValue: string, who: string, age: string | null = 'a
   await service(`insert into public.meetings (firm_id, student_id, title, date, time, status) values ($1, $2, 'Check-in', current_date, '16:00', 'scheduled')`, [firm, student])
   await service(`insert into public.google_connections (user_id, firm_id, google_address, refresh_token_encrypted) values ($1, $2, 'kai@gmail.example', 'sealed')`, [kai, firm])
 
+  // The first check on this column was a regular expression Postgres could not read, so no event id could ever be saved.
+  const eventId = await serviceRefused(`update public.meetings set google_event_id = 'rfd63lh5t4jocjdjdlb697vlr4', google_sync = 'synced' where firm_id = $1 and student_id = $2`, [firm, student])
+  check('a meeting can keep the id of its Google Calendar event', eventId === undefined, eventId?.message)
+  const badEventId = await serviceRefused(`update public.meetings set google_event_id = 'not an id' where firm_id = $1 and student_id = $2`, [firm, student])
+  check('…and something that is not an event id is still refused', badEventId?.code === '23514', badEventId?.message)
+
   const tables = (await db.query<{ tablename: string }>(`select tablename from pg_tables where schemaname = 'public' order by 1`)).rows.map((r) => r.tablename)
   const filled = new Set<string>()
   for (const t of tables) if ((await one<{ n: number }>(db, `select count(*)::int as n from public."${t}"`)).n > 0) filled.add(t)

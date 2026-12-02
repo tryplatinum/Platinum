@@ -36,6 +36,26 @@ When a student or parent replies to an email Platinum sent from a counselor's Gm
 
 **Limits:** replies appear only while someone has the app open; a new email that is not a reply never shows; emails sent before the scope was granted are covered for the last 30 days only; real firms cannot use this until Google's restricted-scope review and yearly security assessment are done, or the design changes to a Reply-To address.
 
+## "The assistant could not reach Claude" on a long thread (same branch)
+
+**Confirmed in the Vercel log** of `/api/agent`: Anthropic answered 400, "messages.80: `tool_use` ids were found without `tool_result` blocks immediately after".
+
+- **Cause.** `loadHistory` in `server/agent/run.ts` read a thread's *oldest* 80 rows. Once a thread passed 80 rows the assistant never saw anything newer, and when the 80th row was a tool call whose result was the 81st, every later turn in that thread was refused. The general thread of the live firm reached that.
+- **Fix.** The newest 80 rows are read, and `wellFormedHistory` makes whatever was stored acceptable: it starts at something the counselor said, a tool call without its result loses the call, a result without its call is dropped. No stored row is changed and no migration is needed.
+- Checks: `typecheck`, `lint`, `test:assistant` (6 new checks). Not run against the model.
+- Seen and not fixed: after a deploy, a tab opened before it fails on Approve with "Failed to fetch dynamically imported module …/meetings-….js", because `approveAgentProposal` loads `src/lib/meetings` with a dynamic import and the old file is gone. Reloading the page clears it.
+
+## Meetings that never showed as on the calendar (branch `claude/project-thread-ymq8xl`, from `main` at `81257a0`)
+
+**Confirmed on the live site**, by pressing Retry on a meeting and reading both answers: `/api/google` `calendar_put` answered 200 with an event id (Google made the event), then `apply_changes` answered 400, code `2201B`, "invalid regular expression: invalid repetition count(s)".
+
+- **Cause.** `20261207000001_calendar` checks `meetings.google_event_id` with a regular expression whose count is `{1,1024}`. Postgres allows at most 255, and reads the expression only when a row with a value is written. So no event id could ever be saved. The store undid the change, the meeting went on saying "Not on your calendar yet", and each Retry made one more event in Google, because the server found no id on the meeting.
+- **Fix.** `20261212000001_calendar_event_id_check.sql` replaces the check with one that can be evaluated (same characters, at most 1024). **William has to push it**; until then nothing changes on the live site. The file is named one after the latest local migration; `npx supabase migration list` could not be run here (not linked), so check the name against the remote list before pushing.
+- `scripts/test-accounts-db.ts`: two checks in PGlite. Without the new migration they fail with the same error the live database gave.
+- **Left on William's calendar:** one event for each Retry so far on the Dec 3 meeting (three of them pressed while finding this). They have to be deleted by hand in Google Calendar; the next Retry after the migration makes the one that is kept.
+- Not done: `putEvent` still makes a new event whenever the meeting holds no id, without first looking for one it already made for that meeting.
+- Checks: `typecheck`, `lint`, `test:notes` pass.
+
 ## The assistant kept to the preferred channel (branch `claude/project-thread-ymq8xl`, from `main` at `90709af`)
 
 William, on the live site: a student who prefers email was drafted a text by the assistant, and approving it failed ("Connect Gmail in settings so Platinum can wake your phone").

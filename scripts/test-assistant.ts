@@ -24,7 +24,7 @@ import { encryptToken } from '../server/google/secrets.js'
 import { channelsFor, pickSendable } from '../server/agent/channels.js'
 import { formatAnswer } from '../server/agent/format.js'
 import { pageLine } from '../server/agent/page.js'
-import { cutOffInToolCall } from '../server/agent/run.js'
+import { cutOffInToolCall, wellFormedHistory } from '../server/agent/run.js'
 import { sourcesFromTool } from '../server/agent/sources.js'
 import { AGENT_TOOLS, runTool } from '../server/agent/tools.js'
 import type { AgentContext, Db } from '../server/agent/types.js'
@@ -409,6 +409,22 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('the assistant is told to check what is pending before it drafts about a task', /list_pending_review/.test(prompt) && /do not draft another/i.test(prompt))
 }
 
+// ── A stored thread the API will accept ─────────────────────────────────────
+{
+  const said = (t: string) => ({ role: 'user' as const, content: [{ type: 'text' as const, text: t }] })
+  const call = (id: string, words?: string) => ({ role: 'assistant' as const, content: [...(words ? [{ type: 'text' as const, text: words }] : []), { type: 'tool_use' as const, id, name: 'list_tasks', input: {} }] })
+  const result = (id: string) => ({ role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: id, content: '{}' }] })
+  const answer = (t: string) => ({ role: 'assistant' as const, content: [{ type: 'text' as const, text: t }] })
+  const whole = [said('a'), call('t1'), result('t1'), answer('b')]
+  check('a well-formed thread is passed on as it is', text(wellFormedHistory(whole)) === text(whole))
+  const cut = wellFormedHistory([said('a'), call('t1'), result('t1'), answer('b'), said('c'), call('t2', 'Looking.')])
+  check('a tool call left without its result loses the call and keeps its words', text(cut) === text([...whole, said('c'), answer('Looking.')]))
+  check('…and one with no words is dropped', text(wellFormedHistory([said('a'), call('t2')])) === text([said('a')]))
+  check('a window that opens in the middle of a turn starts at what the counselor said next', text(wellFormedHistory([result('t0'), answer('x'), said('a'), answer('b')])) === text([said('a'), answer('b')]))
+  check('a result with no call before it is dropped', text(wellFormedHistory([said('a'), result('t9'), answer('b')])) === text([said('a'), answer('b')]))
+  check('the history is read newest first, so a long thread is not stopped at its 80th row', /order\('created_at', \{ ascending: false \}\)/.test(readFileSync(new URL('../server/agent/run.ts', import.meta.url), 'utf8')))
+}
+
 // ── The channel a draft is made for ─────────────────────────────────────────
 {
   const both = { email: 'student@example.com', phone: '+15555550100' }
@@ -516,7 +532,7 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   await before.db.close()
 
   const { db: pg, applied } = await chain()
-  check(`the whole migration chain runs clean (${applied.length} files, through ${applied.at(-1)})`, (applied.at(-1) ?? '') >= '20261211000001_agent_proposal_kinds.sql')
+  check(`the whole migration chain runs clean (${applied.length} files, through ${applied.at(-1)})`, applied.includes('20261211000001_agent_proposal_kinds.sql'))
   await seed(pg)
   const ids: string[] = []
   for (const kind of AGENT_PROPOSAL_KINDS) ids.push(((await insert(pg, kind)).rows[0] as { id: string }).id)

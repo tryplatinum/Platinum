@@ -97,16 +97,23 @@ async function ensureThread(service: Db, firmId: string, counselorId: string, st
   return data.id
 }
 
+/** How many stored rows of a thread a turn is given. */
+const HISTORY_ROWS = 80
+
 async function loadHistory(service: Db, threadId: string): Promise<Anthropic.MessageParam[]> {
+  // The newest rows, then put back in order. Taking the oldest instead meant a
+  // long thread stopped at its 80th row for good: the assistant never saw
+  // anything later, and when that row was a tool call whose result was the
+  // 81st, every later turn was refused by the API.
   const { data, error } = await service
     .from('agent_messages')
     .select('role, content')
     .eq('thread_id', threadId)
-    .order('created_at', { ascending: true })
-    .limit(80)
+    .order('created_at', { ascending: false })
+    .limit(HISTORY_ROWS)
   if (error) throw agentServerError('loading the history', error)
   const messages: Anthropic.MessageParam[] = []
-  for (const row of data ?? []) {
+  for (const row of [...(data ?? [])].reverse()) {
     const content = row.content as Anthropic.MessageParam['content']
     // Tool rows are stored separately. The API expects them as the next user message.
     if (row.role === 'tool') messages.push({ role: 'user', content })
@@ -116,7 +123,49 @@ async function loadHistory(service: Db, threadId: string): Promise<Anthropic.Mes
       if (typeof kept === 'string' ? kept : kept.length > 0) messages.push({ role: 'assistant', content: kept })
     }
   }
-  return messages
+  return wellFormedHistory(messages)
+}
+
+const blocksOf = (message: Anthropic.MessageParam) => (Array.isArray(message.content) ? message.content : [])
+const toolUseIds = (message: Anthropic.MessageParam) => blocksOf(message).flatMap((block) => (block.type === 'tool_use' ? [block.id] : []))
+const toolResultIds = (message: Anthropic.MessageParam) => blocksOf(message).flatMap((block) => (block.type === 'tool_result' ? [block.tool_use_id] : []))
+
+/**
+ * A history the API will accept, whatever was stored. It starts at something
+ * the counselor said, and every tool call is followed at once by its results.
+ * A call left without its result (the window cut between them, or a request
+ * that died after the call was saved) loses the call and keeps its words; a
+ * result without its call is dropped. One broken row never locks a thread.
+ */
+export function wellFormedHistory(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const start = messages.findIndex((message) => message.role === 'user' && toolResultIds(message).length === 0)
+  if (start < 0) return []
+  const out: Anthropic.MessageParam[] = []
+  const rows = messages.slice(start)
+  for (let i = 0; i < rows.length; i++) {
+    const message = rows[i]
+    if (message.role === 'assistant') {
+      const calls = toolUseIds(message)
+      if (calls.length === 0) {
+        out.push(message)
+        continue
+      }
+      const next = rows[i + 1]
+      const answered = next?.role === 'user' ? toolResultIds(next) : []
+      if (calls.every((id) => answered.includes(id)) && answered.every((id) => calls.includes(id))) {
+        out.push(message, next)
+        i += 1
+        continue
+      }
+      const words = blocksOf(message).filter((block) => block.type !== 'tool_use')
+      if (words.length > 0) out.push({ role: 'assistant', content: words })
+      continue
+    }
+    // A user row: results with no call before them are dropped (a matched pair was taken above).
+    if (toolResultIds(message).length > 0) continue
+    out.push(message)
+  }
+  return out
 }
 
 /**
