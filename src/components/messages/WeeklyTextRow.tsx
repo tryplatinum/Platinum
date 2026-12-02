@@ -19,7 +19,7 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { WEEKLY_TEXT_MAX, weeklyTextFactLines, weeklyTextFacts } from '../../lib/reminders'
 import { useData, useStore } from '../../store/store'
 import type { Student, WeeklyText } from '../../types'
-import { AiErrorNote, AiTag, Button, CheckRow, DecisionBar, Disclosure, Note, Paper, RuledHeading, cx, paperEditClass, useToast } from '../ui'
+import { AiErrorNote, AiTag, Button, CheckRow, DecisionBar, Disclosure, Paper, RuledHeading, cx, paperEditClass, useToast } from '../ui'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from '../WeeklyTextSend'
 import { draftWeekly, parentChoice, setTellParent, useWeeklyDrafting } from './weeklyDrafting'
 
@@ -90,14 +90,17 @@ export function WeeklyTextRow({ row }: { row: Row }) {
   // Nothing to read yet: draft it, or skip the week. The facts are a press away.
   if (!draft) {
     return (
-      <div className="flex flex-col items-start gap-2">
-        <p className="text-caption text-muted">{to} · Not drafted</p>
-        <DecisionBar label={`Text to ${student.firstName}`} className={ROW_BAR}>
-          <Button onClick={() => onDraft()} busy={busy} aria-label={`Draft the text to ${student.firstName}`}>
-            {busy ? 'Drafting…' : 'Draft'}
-          </Button>
-          {skip}
-        </DecisionBar>
+      <div className="flex flex-col items-start gap-1">
+        {/* One row: who it is to at the left, Draft and Skip at the far right. */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-caption min-w-0 text-muted">{to} · Not drafted</p>
+          <div role="group" aria-label={`Text to ${student.firstName}`} className="flex shrink-0 items-center gap-3">
+            <Button onClick={() => onDraft()} busy={busy} aria-label={`Draft the text to ${student.firstName}`}>
+              {busy ? 'Drafting…' : 'Draft'}
+            </Button>
+            {skip}
+          </div>
+        </div>
         <AiErrorNote message={error} />
         <Disclosure label="Details">
           <div className="flex flex-col gap-3 pb-1">
@@ -119,12 +122,12 @@ export function WeeklyTextRow({ row }: { row: Row }) {
           onChange={(e) => setText(e.target.value.split(STUDENT_LINK_PREVIEW).join(STUDENT_LINK_PLACEHOLDER))}
           onBlur={() => updateWeeklyText(draft.id, text)}
         />
+        {/* How long it is, inside the Paper at its bottom right. */}
+        <span className={cx('nums text-caption mt-1 block text-right font-sans', over ? 'text-bad' : 'text-muted')} aria-live="polite">
+          {weeklyTextLength(text)} of {WEEKLY_TEXT_MAX}
+          {over && '. Too long for one text.'}
+        </span>
       </Paper>
-      <p className={cx('nums text-caption', over ? 'text-bad' : 'text-muted')} aria-live="polite">
-        {weeklyTextLength(text)} of {WEEKLY_TEXT_MAX}
-        {over && '. Too long for one text.'}
-      </p>
-      {draft.source?.kind === 'placeholder' && <Note tone="warn">Fixed template, not AI wording.</Note>}
       <AiErrorNote message={error} />
       {/* Copy or Open in Messages first, then Redraft, then Skip. With no number on file the bar says so. */}
       <DecisionBar label={`Text to ${student.firstName}`} className={ROW_BAR} note={phone ? undefined : `${student.firstName} has no phone number.`}>
@@ -247,7 +250,6 @@ export function ParentCopyBlock({ text, student, bare }: { text: WeeklyText; stu
         )}
       </div>
       {task && <p className="text-caption text-muted">About: {task.title}</p>}
-      {!sent && copy.source.kind === 'placeholder' && <p className="text-caption text-warn">Fixed template, not AI wording.</p>}
       {!sent &&
         copy.warnings?.map((w) => (
           <p key={w} role="alert" className="text-caption text-warn">

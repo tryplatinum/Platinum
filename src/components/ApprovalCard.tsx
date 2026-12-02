@@ -337,7 +337,7 @@ export function ApprovalCard({
   )
 
   return (
-    <div ref={root} className={cx('flex flex-col', bar ? 'min-h-full' : 'gap-3', compact && 'w-full', className)} data-settled={leaving ? settled : undefined}>
+    <div ref={root} className={cx('flex flex-col', bar ? 'min-h-full flex-1' : 'gap-3', compact && 'w-full', className)} data-settled={leaving ? settled : undefined}>
       <div className={cx('flex min-w-0 flex-col gap-3', bar && 'pb-6')} data-stamp={onPaper ? 'paper' : 'plain'}>
         {(!hideKind || (showStudent && student)) && !bar && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

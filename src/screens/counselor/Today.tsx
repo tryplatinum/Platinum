@@ -19,22 +19,22 @@ import { ApprovalCard } from '../../components/ApprovalCard'
 import { Menu, opensMenu, under } from '../../components/files/browser/Menu'
 import { chooseFiles } from '../../components/files/Tray'
 import { LogMeetingModal, MeetingFormModal, StudentFormModal } from '../../components/forms'
-import { lateWords, rowKind } from '../../components/InboxLine'
+import { lateWords } from '../../components/InboxLine'
 import { Spark } from '../../components/Logo'
 import { MOD_KEY, MotionList, Reveal, useIsLaptop } from '../../components/motion'
 import { OnTheirWay } from '../../components/OnTheirWay'
-import { usePeekList } from '../../components/Peek'
+import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
-import { FollowUpsCard } from '../../components/today/FollowUps'
+import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { QuickFind } from '../../components/today/QuickFind'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Columns, Empty, KindIcon, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Columns, Empty, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
-import { assistantReady, caseload, classYears, followUpCounts, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
+import { assistantReady, caseload, classYears, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
 import { useData, useStore } from '../../store/store'
 import type { ID } from '../../types'
 
@@ -54,7 +54,8 @@ export default function Today() {
   const meetings = meetingsForToday(data)
   const season = useMemo(() => seasonLine(data), [data])
   const chase = useMemo(() => followUps(data, all), [data, all])
-  const owed = followUpCounts(data)
+  // The tile counts what the list under it shows: students waiting on someone, and how many of those are late.
+  const lateRows = chase.filter((row) => row.daysLate > 0).length
   usePageTitle('Today')
   // J and K in the peek move through the students in the order Follow-ups lists them.
   usePeekList(chase.map((row) => row.student.id))
@@ -115,7 +116,7 @@ export default function Today() {
           <div data-number-row className="grid grid-cols-2 gap-x-6 border-y border-line max-lg:[&_a]:flex-wrap max-lg:[&_a]:gap-y-0 lg:grid-cols-4">
             <StatTile to="/app/meetings" value={today} label="Meetings" />
             <StatTile to="/app" value={waiting} label="To review" />
-            <StatTile to="/app/students?sort=waiting" value={owed.open} label="Follow-ups" chip={owed.overdue > 0 ? { text: `${owed.overdue} late`, tone: 'bad' } : undefined} />
+            <StatTile to={ALL_FOLLOW_UPS} value={chase.length} label="Follow-ups" chip={lateRows > 0 ? { text: `${lateRows} late`, tone: 'bad' } : undefined} />
             <StatTile to="/app/students?view=attention" value={slipping.length} label="Behind" tone="bad" />
           </div>
           {laptop ? (
@@ -194,23 +195,46 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
   )
 }
 
-/** One line: who it is about, what it is and who it goes to, how late. It opens in place to the whole draft, where it is read, edited and approved. */
+/** "Weekly text", "Parent report to Chen Chih-hao": the kind, and who it goes to when that is not the student. */
+function whatItIs(row: InboxRow, studentNames: string): string {
+  const kind = row.pill.replace(/ (to parent|for student)$/, '')
+  const to = row.item?.toName
+  return to && !studentNames.toLowerCase().includes(to.toLowerCase()) ? `${kind} to ${to}` : kind
+}
+
+/**
+ * One line: who it is about, what it is in a few words, how late, and Review.
+ * Review opens it in place to the whole draft, where it is read, edited and
+ * approved. The name opens the student beside the page, as in Follow-ups.
+ */
 function WaitingRow({ row, open, onToggle }: { row: InboxRow; open: boolean; onToggle: () => void }) {
   const id = useId()
+  const peek = usePeek()
   const student = findStudent(useData(), row.studentId ?? '')
   if (!row.item) return null
   const name = student ? fullName(student) : ''
+  const what = whatItIs(row, student ? `${name} ${student.localName ?? ''}` : '')
   return (
     <div>
-      <button type="button" aria-expanded={open} aria-controls={id} aria-label={row.label} onClick={onToggle} className="row flex min-h-14 w-full items-center gap-3 text-left">
-        {student && <Portrait name={name} id={student.id} size={28} />}
-        <span className="text-row min-w-0 truncate">{name}</span>
-        <span className="text-caption flex min-w-0 flex-1 items-center gap-2 text-muted">
-          <KindIcon kind={rowKind(row)} name={row.pill} />
-          <span className="truncate">{row.item.toName}</span>
+      <div className="row flex min-h-14 items-center gap-3">
+        {student ? (
+          <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${what}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
+            <Portrait name={name} id={student.id} size={28} />
+            <span data-student-name className="text-row min-w-0 truncate">
+              {name}
+            </span>
+          </button>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <span className="text-caption flex min-w-0 shrink items-baseline gap-1 text-muted">
+          <span className="truncate">{what}</span>
+          {row.daysLate !== undefined && <Late className="shrink-0 whitespace-nowrap before:mr-1 before:text-muted before:content-['·']">{lateWords(row.daysLate)}</Late>}
         </span>
-        {row.daysLate !== undefined && <Late className="shrink-0">{lateWords(row.daysLate).replace(' late', '')}</Late>}
-      </button>
+        <Button className="w-20" aria-expanded={open} aria-controls={id} aria-label={`Review: ${row.label}`} onClick={onToggle}>
+          Review
+        </Button>
+      </div>
       <Reveal open={open} id={id}>
         <ApprovalCard item={row.item} hideKind className="pb-4 pt-1" />
       </Reveal>

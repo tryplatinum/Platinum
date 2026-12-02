@@ -34,7 +34,7 @@ import { callPhone } from '../../services/phone'
 import { useData, useStore } from '../../store/store'
 
 /** The list beside the thread needs this much room. Narrower, one takes the other's place. */
-const TWO_PANES = 820
+const TWO_PANES = 880
 
 /** The filters over the conversations share `?tab=` with the Queue tab: any value that is not `queue` is Conversations. */
 const FILTER_OF_TAB: Record<string, ConversationFilter> = { weekly: 'weekly', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
@@ -176,7 +176,7 @@ export default function Messages() {
       ) : (
         <div ref={frame}>
           {two ? (
-            <div className="grid grid-cols-[360px_1px_minmax(0,1fr)] items-start gap-x-8">
+            <div className="grid grid-cols-[420px_1px_minmax(0,1fr)] items-start gap-x-8">
               <div className="sticky top-6 flex max-h-[calc(100dvh-48px)] min-h-[24rem] flex-col">{list}</div>
               <div aria-hidden className="sticky top-6 h-[calc(100dvh-48px)] bg-line" />
               <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col">

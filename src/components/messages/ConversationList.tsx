@@ -1,15 +1,15 @@
-// The left pane of Messages: search, the text filters, the kind menu, and one
+// The left pane of Messages: search with the kind filter at its end, the text filters on one row, and one
 // row per person with the student's portrait. The batch work (this week's
 // texts, the daily send) is on the Queue tab (Queue.tsx).
 
-import { Search, X } from 'lucide-react'
+import { ListFilter, Search, X } from 'lucide-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { KIND_LABEL, badgeOf, newestLine, timeline, whenShort, whoLine, type Conversation, type ConversationFilter } from '../../lib/conversations'
 import { fullName, weeklyTextRows } from '../../lib/derive'
 import { useData } from '../../store/store'
 import type { OutboxKind } from '../../types'
 import { Portrait } from '../Portrait'
-import { Button, Empty, FilterChips, LinkButton, cx, searchClass, textSelectClass } from '../ui'
+import { Button, Empty, LinkButton, cx, searchClass } from '../ui'
 
 const FILTERS: { value: ConversationFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -79,22 +79,48 @@ export function ConversationList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <label className="relative block shrink-0">
-        <span className="sr-only">Search messages</span>
-        <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-        <input type="search" className={searchClass} placeholder="Search" value={query} onChange={(e) => onQuery(e.target.value)} />
-      </label>
-      <div className="flex shrink-0 flex-col">
-        <FilterChips label="Show" value={filter} onChange={onFilter} options={filters.map((f) => ({ ...f, count: f.value === 'all' ? undefined : counts[f.value] }))} />
-        <div className="flex flex-wrap items-center gap-x-4">
-          <select aria-label="Filter by kind" className={cx(textSelectClass, 'max-w-full', kind ? 'text-heading' : 'text-muted')} value={kind} onChange={(e) => onKind(e.target.value)}>
-            <option value="">Filter by kind</option>
+      <div className="relative shrink-0">
+        <label className="block">
+          <span className="sr-only">Search messages</span>
+          <Search size={16} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+          <input type="search" className={cx(searchClass, 'pr-11')} placeholder="Search" value={query} onChange={(e) => onQuery(e.target.value)} />
+        </label>
+        {/* "Filter by kind", as an icon at the end of the search field. The choices are the browser's own menu, so a keyboard and a phone open it the usual way. */}
+        <span title={kind ? `Filter by kind: ${KIND_LABEL[kind as OutboxKind] ?? kind}` : 'Filter by kind'} className={cx('absolute right-0 top-0 flex h-full w-10 items-center justify-center rounded-control has-[:focus-visible]:shadow-[0_0_0_2px_var(--color-accent)]', kind ? 'text-accent' : 'text-muted hover:text-heading')}>
+          <ListFilter size={16} strokeWidth={1.75} aria-hidden />
+          {kind && <span aria-hidden className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-accent" />}
+          <select data-kind-filter aria-label="Filter by kind" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={kind} onChange={(e) => onKind(e.target.value)}>
+            <option value="">Every kind</option>
             {(Object.keys(KIND_LABEL) as OutboxKind[]).map((k) => (
               <option key={k} value={k}>
                 {KIND_LABEL[k]}
               </option>
             ))}
           </select>
+        </span>
+      </div>
+      {/* One row, never two: it scrolls sideways before it wraps. */}
+      <div role="group" aria-label="Show" data-filter-row className="-mb-1 flex shrink-0 items-center gap-x-3 overflow-x-auto border-b border-line [scrollbar-width:none]">
+        {filters.map((f) => {
+          const on = filter === f.value
+          const count = f.value === 'all' ? 0 : counts[f.value]
+          return (
+            <button key={f.value} type="button" aria-pressed={on} onClick={() => onFilter(f.value)} className={cx('text-label -mb-px inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pointer-coarse:min-h-11', on ? 'border-heading text-heading' : 'border-transparent text-muted hover:text-heading')}>
+              {f.label}
+              {/* On a phone only the chosen filter shows its number, so all five fit one row. */}
+              {count > 0 && <span className={cx('nums text-caption', on ? 'text-heading' : 'text-muted max-sm:hidden')}>{count}</span>}
+            </button>
+          )
+        })}
+      </div>
+      {(studentName || kind) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-line pb-1">
+          {kind && (
+            <button type="button" onClick={() => onKind('')} className="text-label inline-flex min-h-8 items-center gap-1 text-heading hover:text-accent pointer-coarse:min-h-11" aria-label={`Showing only ${KIND_LABEL[kind as OutboxKind] ?? kind}. Show every kind.`}>
+              {KIND_LABEL[kind as OutboxKind] ?? kind}
+              <X size={16} strokeWidth={1.75} aria-hidden />
+            </button>
+          )}
           {studentName && (
             <button type="button" onClick={onClearStudent} className="text-label inline-flex min-h-8 items-center gap-1 text-heading hover:text-accent pointer-coarse:min-h-11" aria-label={`Showing ${studentName} and parents. Show everyone.`}>
               {studentName} and parents
@@ -102,7 +128,7 @@ export function ConversationList({
             </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* The rows scroll by themselves, so the search and the filters stay in reach. */}
       <div className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3">

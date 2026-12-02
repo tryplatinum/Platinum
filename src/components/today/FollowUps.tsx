@@ -21,7 +21,7 @@ export const ALL_FOLLOW_UPS = '/app/students?sort=waiting'
 export function FollowUpsCard({ rows }: { rows: FollowUp[] }) {
   const [reminding, setReminding] = useState<string>()
   return (
-    <Section title="Follow-ups" action={rows.length > 0 ? <SectionLink to={ALL_FOLLOW_UPS} aria-label="All follow-ups">All</SectionLink> : undefined}>
+    <Section title="Follow-ups" count={rows.length > 0 ? rows.length : undefined} action={rows.length > 0 ? <SectionLink to={ALL_FOLLOW_UPS} aria-label="All follow-ups">All</SectionLink> : undefined}>
       {rows.length === 0 ? (
         <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">Nobody is waiting.</p>
       ) : (

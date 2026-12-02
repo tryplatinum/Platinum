@@ -123,17 +123,18 @@ export function Thread({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header data-heading-row className="mb-4 flex shrink-0 flex-col gap-1 border-b border-line pb-3">
-        {onBack && (
-          <Button variant="text" className="self-start" onClick={onBack}>
-            <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
-            Back
-          </Button>
-        )}
+      {onBack && (
+        <Button variant="text" className="mb-1 shrink-0 self-start" onClick={onBack}>
+          <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
+          Back
+        </Button>
+      )}
+      {/* The name on its line; who they are and where an answer arrives share its baseline. */}
+      <header data-heading-row className="mb-4 flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line pb-3">
         <h2 ref={heading} tabIndex={-1} className="text-section focus:outline-none">
           {c.name}
         </h2>
-        <p className="text-caption flex flex-wrap items-center gap-x-2 text-muted">
+        <p className="text-caption flex flex-wrap items-baseline gap-x-2 text-muted">
           <span>{[channel && CHANNEL_LABEL[channel], language && LANGUAGE_LABEL[language]].filter(Boolean).join(' · ')}</span>
           {c.student && (
             <>

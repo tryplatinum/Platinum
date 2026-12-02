@@ -37,6 +37,7 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
     <div className="flex max-w-[680px] flex-col gap-12">
       <Section
         title="Weekly texts"
+        count={rows.length > 0 ? `${rows.length} this week` : undefined}
         action={
           <>
             {(rows.length > 0 || progress) && (
@@ -53,10 +54,7 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
         }
       >
         <div className="-mt-4 flex flex-col">
-          {/* What there is to do with the whole batch, on a ruled row of its own. */}
-          <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-2">
-            <p className="nums text-row">{rows.length === 0 ? 'None this week.' : `${rows.length} this week.`}</p>
-          </div>
+          {rows.length === 0 && <p className="text-row flex min-h-12 items-center border-b border-line text-muted">None this week.</p>}
           {progress && (
             <div className="flex min-h-10 flex-col justify-center gap-2 border-b border-line py-2">
               <p role="status" className="nums text-caption text-muted">

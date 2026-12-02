@@ -61,8 +61,8 @@ export function QuickFind({ className }: { className?: string }) {
         aria-autocomplete="list"
         aria-keyshortcuts="/"
         autoComplete="off"
-        placeholder="Search"
-        className={cx(searchClass, 'pr-10')}
+        placeholder="Find a student, task or file"
+        className={cx(searchClass, 'text-ellipsis pr-8 placeholder:text-ellipsis')}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)

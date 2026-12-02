@@ -502,7 +502,7 @@ export default function Inbox() {
           </Button>
         </div>
         <OnTheirWay />
-        <div ref={pane} role="region" aria-label={selected.label} data-focus-home tabIndex={-1} className="flex min-h-[calc(100dvh-240px)] flex-col focus:outline-none">
+        <div ref={pane} role="region" aria-label={selected.label} data-focus-home tabIndex={-1} className="flex min-h-[calc(100dvh-56px)] flex-col focus:outline-none">
           {detail}
         </div>
       </div>

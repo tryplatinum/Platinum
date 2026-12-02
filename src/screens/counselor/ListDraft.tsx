@@ -100,7 +100,7 @@ function Chip({ children, onRemove, label }: { children: ReactNode; onRemove: ()
   return (
     <span className="text-caption inline-flex items-center gap-1">
       {children}
-      <button type="button" aria-label={label} className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading" onClick={onRemove}>
+      <button type="button" aria-label={label} title={label} className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading" onClick={onRemove}>
         <X size={16} strokeWidth={1.75} aria-hidden />
       </button>
     </span>

@@ -156,7 +156,7 @@ export default function Activity() {
             {days.map((d) => (
               <div key={d.day}>
                 <RuledHeading count={d.events.length}>{formatDateLong(d.day as ISODate)}</RuledHeading>
-                <Line label={formatDateLong(d.day as ISODate)} entries={d.events.map((e) => entryOf(e, data, data.firm.counselorName))} />
+                <Line times label={formatDateLong(d.day as ISODate)} entries={d.events.map((e) => entryOf(e, data, data.firm.counselorName))} />
               </div>
             ))}
           </div>
@@ -178,27 +178,19 @@ export default function Activity() {
   )
 }
 
-/** One thing that happened: what, then who and when. */
+/** One thing that happened, on one line: the time, the sentence, the student. Who did it is the row's tooltip. */
 function entryOf(event: ActivityEvent, data: AppData, counselorName: string): LineEntry {
   const student = findStudent(data, event.studentId as ID)
   return {
     key: event.id,
     kind: 'past',
+    when: new Date(event.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
     title: <span className="text-body font-normal text-ink">{event.text}</span>,
-    caption: (
-      <>
-        {whoDidIt(event.actor, counselorName)}
-        {student && (
-          <>
-            {' · '}
-            <Link to={`/app/students/${student.id}`} className="text-accent hover:underline">
-              {fullName(student)}
-            </Link>
-          </>
-        )}
-        {' · '}
-        <span className="nums">{new Date(event.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
-      </>
+    action: student && (
+      <Link to={`/app/students/${student.id}`} className="text-label text-accent hover:underline">
+        {fullName(student)}
+      </Link>
     ),
+    hint: `By ${whoDidIt(event.actor, counselorName)}`,
   }
 }

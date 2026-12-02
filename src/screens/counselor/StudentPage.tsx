@@ -81,20 +81,11 @@ export default function StudentPage() {
                 {student.localName && <span className="text-section text-muted">{student.localName}</span>}
                 <Status status={summary.status} />
               </div>
-              <p className="text-caption mt-1 text-muted">
-                {facts.join(' · ')}
-                {waiting > 0 && (
-                  <>
-                    {' · '}
-                    <Link to={`/app?student=${student.id}`} className="tap-link text-accent hover:underline">
-                      To review ({waiting})
-                    </Link>
-                  </>
-                )}
-              </p>
+              <p className="text-caption mt-1 text-muted">{facts.join(' · ')}</p>
             </div>
           </div>
           <div data-page-actions className="flex min-w-0 flex-wrap items-center gap-2">
+            {waiting > 0 && <LinkButton to={`/app?student=${student.id}`}>To review ({waiting})</LinkButton>}
             <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
             <button type="button" aria-label="More" title="More" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="control flex w-10 items-center justify-center rounded-control bg-surface-2 text-heading hover:bg-line">
               <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
