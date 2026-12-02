@@ -53,7 +53,7 @@ function Shown({ doc }: { doc: StudentDocument }) {
 
   if (error)
     return (
-      <p role="alert" className="m-4 rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-sm text-bad">
+      <p role="alert" className="m-4 text-body text-bad">
         {error}
       </p>
     )
@@ -105,7 +105,7 @@ export function PreviewWindow({ list, openId, onOpen, onClose, lockStudent, gone
     <dialog
       ref={ref}
       aria-label={`${fileTitle(doc)}, ${at + 1} of ${list.length}`}
-      className="m-auto h-[min(92dvh,60rem)] w-[min(96vw,80rem)] max-w-none overflow-hidden rounded-card border border-line-strong bg-surface p-0 text-ink shadow-float backdrop:bg-black/50"
+      className="m-auto h-[min(92dvh,60rem)] w-[min(96vw,80rem)] max-w-none overflow-hidden float p-0 text-ink backdrop:bg-black/50"
       onCancel={(e) => {
         e.preventDefault()
         onClose()
@@ -119,8 +119,8 @@ export function PreviewWindow({ list, openId, onOpen, onClose, lockStudent, gone
     >
       <div className="flex h-full flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
-          <h2 className="min-w-0 flex-1 basis-40 truncate text-base font-semibold text-heading">{fileTitle(doc)}</h2>
-          <span className="nums text-[13px] text-muted" aria-live="polite">
+          <h2 className="min-w-0 flex-1 basis-40 truncate text-section">{fileTitle(doc)}</h2>
+          <span className="nums text-caption text-muted" aria-live="polite">
             {at + 1} of {list.length}
           </span>
           <Button variant="quiet" className="min-w-11 justify-center px-3" aria-label="Previous file" disabled={at === 0} onClick={() => go(-1)}>
@@ -137,7 +137,7 @@ export function PreviewWindow({ list, openId, onOpen, onClose, lockStudent, gone
           </Button>
         </header>
         {problem && (
-          <p role="alert" className="border-b border-line px-4 py-2 text-[13px] text-bad">
+          <p role="alert" className="border-b border-line px-4 py-2 text-caption text-bad">
             {problem}
           </p>
         )}
@@ -170,7 +170,7 @@ export function PreviewWindow({ list, openId, onOpen, onClose, lockStudent, gone
                 <FilingRow key={doc.id} doc={doc} lockStudent={lockStudent && Boolean(doc.studentId)} />
               </section>
             )}
-            {needsCheck(doc) && <p className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">Filed without a person choosing the folder. Close this to move it, or to say it is in the right place.</p>}
+            {needsCheck(doc) && <p className="text-caption text-warn">Filed without a person choosing the folder. Close this to move it, or to say it is in the right place.</p>}
             <FileDetails doc={doc} goneFromDrive={goneFromDrive?.(doc)} />
           </aside>
         </div>

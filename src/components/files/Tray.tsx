@@ -212,9 +212,9 @@ export function UploadTray() {
   return (
     <section
       aria-label="Files being added"
-      className="motion-rise fixed inset-x-2 bottom-2 z-30 flex max-h-[min(78dvh,44rem)] flex-col overflow-hidden rounded-card border border-line-strong bg-surface shadow-float sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[30rem]"
+      className="motion-rise fixed inset-x-2 bottom-2 z-30 flex max-h-[min(78dvh,44rem)] flex-col overflow-hidden float sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[30rem]"
     >
-      <header className="flex items-center gap-2 border-b border-line bg-surface-2 py-1 pl-4 pr-1">
+      <header className="flex items-center gap-2 border-b border-line py-1 pl-4 pr-1">
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-heading" role="status">
           {title}
         </h2>
@@ -229,11 +229,11 @@ export function UploadTray() {
       {!collapsed && (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4">
           {problem && (
-            <p role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-sm text-bad">
+            <p role="alert" className="text-body text-bad">
               {problem}
             </p>
           )}
-          {fromDrive && <p className="text-[13px] text-muted">{DRIVE_FILES_LINE}</p>}
+          {fromDrive && <p className="text-caption text-muted">{DRIVE_FILES_LINE}</p>}
           {ready.length > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="min-w-0 flex-1 basis-40 text-sm text-ink-soft">{ready.length} files have a suggestion you can accept as it stands.</p>
@@ -252,27 +252,27 @@ export function UploadTray() {
                 // Where a filed file went, to show it in its folder.
                 const at = doc && doc.fileStatus === 'filed' && doc.studentId ? folderOf(data, doc) : undefined
                 return (
-                  <div key={item.key} className="rounded-control border border-line p-3">
+                  <div key={item.key} className="border-b border-line py-3 last:border-b-0">
                     {waitingDoc ? (
                       <FilingRow doc={waitingDoc} lockStudent={Boolean(item.context.studentId)} presetTypeId={item.context.folderId} suggesting={item.suggesting} onFiled={(note) => patch(item.key, { stage: 'filed', note })} />
                     ) : (
                       <div className="flex flex-col gap-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="min-w-0 break-all text-sm font-semibold">{item.name}</span>
-                          <span className="text-[13px] text-muted">{item.size !== undefined ? formatBytes(item.size) : item.source === 'drive' ? 'From Google Drive' : ''}</span>
+                          <span className="text-caption text-muted">{item.size !== undefined ? formatBytes(item.size) : item.source === 'drive' ? 'From Google Drive' : ''}</span>
                         </div>
-                        {item.stage === 'checking' && <p className="text-[13px] text-muted">Checking…</p>}
-                        {item.stage === 'queued' && <p className="text-[13px] text-muted">Waiting…</p>}
-                        {item.stage === 'copying' && <p className="text-[13px] text-muted">Copying from Drive…</p>}
+                        {item.stage === 'checking' && <p className="text-caption text-muted">Checking…</p>}
+                        {item.stage === 'queued' && <p className="text-caption text-muted">Waiting…</p>}
+                        {item.stage === 'copying' && <p className="text-caption text-muted">Copying from Drive…</p>}
                         {item.stage === 'uploading' && (
                           <div>
                             <ProgressBar label={`Uploading ${item.name}`} done={item.progress} />
-                            <p className="nums mt-1 text-[13px] text-muted">{item.progress >= 1 ? 'Checking the file…' : `Uploading… ${Math.round(item.progress * 100)}%`}</p>
+                            <p className="nums mt-1 text-caption text-muted">{item.progress >= 1 ? 'Checking the file…' : `Uploading… ${Math.round(item.progress * 100)}%`}</p>
                           </div>
                         )}
                         {item.stage === 'duplicate' && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warn-soft px-3 py-2">
-                            <p className="min-w-0 flex-1 basis-40 text-[13px] text-warn">
+                          <div className="flex flex-wrap items-center justify-between gap-2 ">
+                            <p className="min-w-0 flex-1 basis-40 text-caption text-warn">
                               {student?.firstName ?? 'This student'} already has this exact file: “{item.sameAs}”.
                             </p>
                             <div className="flex gap-2">
@@ -282,8 +282,8 @@ export function UploadTray() {
                           </div>
                         )}
                         {item.stage === 'failed' && (
-                          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-bad-line bg-bad-tint px-3 py-2">
-                            <p className="min-w-0 flex-1 basis-40 text-[13px] text-bad">
+                          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 ">
+                            <p className="min-w-0 flex-1 basis-40 text-caption text-bad">
                               <strong>{item.source === 'drive' ? 'Not added.' : 'Not uploaded.'}</strong> {item.error}
                             </p>
                             <div className="flex gap-2">
@@ -295,7 +295,7 @@ export function UploadTray() {
                           </div>
                         )}
                         {(item.stage === 'filed' || item.stage === 'already' || (item.stage === 'uploaded' && !waitingDoc)) && (
-                          <p role="status" className={cx('motion-fade text-[13px] font-medium', item.stage === 'already' ? 'text-muted' : 'text-good')}>
+                          <p role="status" className={cx('motion-fade text-caption font-medium', item.stage === 'already' ? 'text-muted' : 'text-good')}>
                             {item.note ?? (doc ? 'Filed.' : 'Removed.')}{' '}
                             {at && doc && (
                               <Link to={`/app/documents?student=${doc.studentId}&folder=${at.id}`} className="tap-link font-semibold text-accent underline">
@@ -305,7 +305,7 @@ export function UploadTray() {
                           </p>
                         )}
                         {item.stage !== 'failed' && item.error && (
-                          <p role="alert" className="text-[13px] text-bad">
+                          <p role="alert" className="text-caption text-bad">
                             {item.error}
                           </p>
                         )}
@@ -313,11 +313,11 @@ export function UploadTray() {
                     )}
                     {/* A Drive file whose contents the student already has: said beside its filing row. */}
                     {waitingDoc && item.source === 'drive' && item.sameAs && (
-                      <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+                      <p className="mt-2 text-caption text-warn">
                         Added. {student?.firstName ?? 'This student'} already has a file with the same contents: “{item.sameAs}”.
                       </p>
                     )}
-                    {waitingDoc && student && <p className="mt-2 text-[13px] text-muted">For {fullName(student)}.</p>}
+                    {waitingDoc && student && <p className="mt-2 text-caption text-muted">For {fullName(student)}.</p>}
                   </div>
                 )
               })}
@@ -325,7 +325,7 @@ export function UploadTray() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 flex-1 basis-48 text-[13px] text-muted">
+            <p className="min-w-0 flex-1 basis-48 text-caption text-muted">
               {sending > 0
                 ? 'Files still uploading carry on if you close this.'
                 : waiting > 0

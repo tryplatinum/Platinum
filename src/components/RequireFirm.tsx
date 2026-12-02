@@ -12,29 +12,36 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { homeOf, leaveStudentLink, retrySession, signOut } from '../store/session'
 import { useStore } from '../store/store'
 import { Logo } from './Logo'
-import { Button, Skeleton } from './ui'
+import { Button, Skeleton, SkeletonRows } from './ui'
 
 /**
- * A centred message under the logo, on the canvas: sign-in, loading and
- * failures. `reveal` is for the sign-in screen only: the logo fades and rises once.
+ * The desk with the full logo on it, 160px wide, and whatever is said under
+ * it: sign-in, loading and failures. A form or a message goes on a
+ * `SPLASH_PAGE`; a line that is only waiting is plain text on the desk.
  */
-export function Splash({ children, reveal }: { children: ReactNode; reveal?: boolean }) {
+export function Splash({ children }: { children: ReactNode; reveal?: boolean }) {
   return (
-    <main className="flex min-h-full items-center justify-center bg-canvas px-4 py-12">
-      <div className="flex w-full max-w-sm flex-col items-center gap-4 text-center">
-        <Logo width={200} className={reveal ? 'motion-logo' : undefined} />
+    <main className="flex min-h-full items-center justify-center bg-canvas px-5 py-12">
+      <div className="flex w-full max-w-[440px] flex-col items-center gap-8">
+        <Logo width={160} />
         {children}
       </div>
     </main>
   )
 }
 
+/**
+ * The Page at 440px, with its second sheet. On first paint it rises 12px and
+ * fades in, and the second sheet slides out from under it.
+ */
+export const SPLASH_PAGE = 'page motion-page-rise flex w-full flex-col gap-4 p-6 text-left sm:p-8'
+
 function Problem({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <Splash>
-      <div className="flex w-full flex-col gap-3 rounded-card border border-line bg-surface p-6 text-left">
-        <h1 className="text-lg font-semibold">Could not load your workspace</h1>
-        <p className="text-sm text-ink-soft">{message}</p>
+      <div className={SPLASH_PAGE}>
+        <h1 className="text-title">Could not load your workspace</h1>
+        <p className="text-body text-bad">{message}</p>
         <div className="flex gap-2">
           <Button variant="primary" onClick={onRetry}>
             Try again
@@ -46,24 +53,23 @@ function Problem({ message, onRetry }: { message: string; onRetry: () => void })
   )
 }
 
-/** The sidebar and a page, before there is anything to put in them. */
+/** The desk, the sidebar and the Page, before there is anything to put in them. */
 function WorkspaceLoading() {
   return (
-    <div role="status" aria-label="Loading your workspace…" className="flex min-h-full flex-col lg:flex-row">
-      <div className="flex items-center justify-between border-b border-line bg-sidebar px-3 py-1.5 lg:h-dvh lg:w-60 lg:flex-col lg:items-stretch lg:justify-start lg:gap-3 lg:border-b-0 lg:border-r lg:px-4 lg:py-5">
-        <span className="flex min-h-11 items-center">
-          <Logo width={124} />
-        </span>
-        <span className="hidden flex-col gap-3 lg:flex">
+    <div role="status" aria-label="Loading your workspace…" className="min-h-full lg:flex">
+      <div className="hidden h-dvh w-[232px] shrink-0 flex-col gap-6 p-5 pr-4 lg:flex">
+        <Logo width={132} />
+        <span className="flex flex-col gap-2">
           {['a', 'b', 'c', 'd', 'e', 'f'].map((k) => (
-            <Skeleton key={k} className="h-8 w-full" />
+            <Skeleton key={k} className="h-10 w-full" />
           ))}
         </span>
       </div>
-      <div className="flex flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-        <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-40 w-full" />
+      <div className="page flex min-h-dvh flex-1 flex-col gap-8 px-5 pt-6 max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pt-12 xl:px-14">
+        <Skeleton className="h-8 w-48" />
+        <div className="max-w-[1040px]">
+          <SkeletonRows rows={6} />
+        </div>
       </div>
     </div>
   )
@@ -91,7 +97,7 @@ export function RequireFirm() {
 
   const loading = (
     <Splash>
-      <p role="status" className="text-sm text-muted">
+      <p role="status" className="text-body text-muted">
         Loading your workspace…
       </p>
     </Splash>

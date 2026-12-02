@@ -1,776 +1,724 @@
-// The review surface for brand changes: every shared component in each state,
+// The review surface for the design: every shared component in each state,
 // with the tokens they are built from. Open /app/styleguide; it is not in the
-// navigation. Nothing here reads or writes the firm's data.
+// navigation. Nothing here reads or writes the firm's data: every name is
+// invented and every button only shows itself.
 
-import { BellRing, FolderOpen } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { InboxLine } from '../../components/InboxLine'
-import { FollowUpRow } from '../../components/today/FollowUps'
-import { Guilloche } from '../../components/today/Guilloche'
-import { SeasonLine } from '../../components/today/SeasonLine'
-import { STATUS_DOT, StatusRing } from '../../components/today/StatusRing'
-import { addDays } from '../../lib/dates'
-import { latenessOf, seasonLine, type CaseloadShare, type FollowUp } from '../../lib/today'
-import { Logo, Spark } from '../../components/Logo'
-import { Count, MotionList, Reveal, TimeLeft, useLeaving, useReveal } from '../../components/motion'
-import { TEMPLATE_KINDS, TEMPLATE_KIND_LABEL } from '../../../shared/templates'
-import { BY_HAND_CHANNELS } from '../../lib/delivery'
-import { CHANNEL_LABEL } from '../../lib/language'
+import { Bell, Search, Trash2 } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { LOGO_SPARK } from '../../brand'
+import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
+import { Dot, HorizontalLine, Line, type DotKind, type LineEntry } from '../../components/Line'
+import { Spark } from '../../components/Logo'
+import { HoldRing, MOD_KEY, Reveal, useReveal } from '../../components/motion'
+import { Portrait, type PortraitSize } from '../../components/Portrait'
 import {
-  AiErrorNote,
-  AiTag,
-  ApprovalStamp,
   Button,
-  Card,
-  cx,
-  CardHeader,
   CheckCircle,
   CheckRow,
-  DateChip,
   Disclosure,
   Empty,
+  ErrorLine,
   Field,
   FilterChips,
-  LinkButton,
+  Help,
+  KIND,
+  KindIcon,
+  Late,
   Modal,
-  Note,
-  OwnerChip,
-  PhoneFold,
   PageHeader,
-  Pill,
-  PlaceholderNote,
+  Paper,
   ProgressBar,
-  ProgressWithCount,
+  ProgressRing,
   ReviewTag,
-  SectionLabel,
+  Section,
+  SectionLink,
   SegmentedControl,
-  SendLabel,
-  Skeleton,
-  STATUS_LABEL,
+  SkeletonRows,
   StatTile,
-  StatusPill,
+  StateDot,
+  Status,
   Tabs,
   Thinking,
-  inputBase,
+  cx,
   inputClass,
+  paperEditClass,
+  searchClass,
+  textSelectClass,
   textareaClass,
-  useAi,
   useConfirm,
   usePageTitle,
   useTab,
   useToast,
+  type Kind,
   type TabItem,
 } from '../../components/ui'
-import { todayISO } from '../../lib/dates'
-import { GUARDIAN_CONSENT, STUDENT_AGE } from '../../../shared/account'
-import { PASSWORD_HINT, PasswordInput } from './SignIn'
-import { InvitationLink, SignInPill } from '../../components/account/StudentSignIn'
-import type { StudentSignIn } from '../../../shared/account'
-import type { Review } from '../../types'
+import type { StudentStatus } from '../../lib/derive'
 
-const COLORS = [
-  ['canvas', 'bg-canvas', 'page background'],
-  ['surface', 'bg-surface', 'cards, modals'],
-  ['surface-2', 'bg-surface-2', 'table headers, hover rows, disabled inputs'],
-  ['chip / track / line', 'bg-chip', 'neutral tags, empty progress, card borders'],
-  ['line-strong', 'bg-line-strong', 'input, checkbox and secondary button edges'],
-  ['silver', 'bg-silver', 'decoration only, never text'],
-  ['heading', 'bg-heading', 'h1 to h3, card titles'],
-  ['primary', 'bg-primary', 'filled buttons; text on them is on-primary'],
-  ['ink', 'bg-ink', 'body text'],
-  ['ink-soft', 'bg-ink-soft', 'emphasised secondary text, chip text'],
-  ['muted', 'bg-muted', 'secondary text'],
-  ['accent', 'bg-accent', 'links, selected tab, focus ring, AI'],
-  ['accent-soft', 'bg-accent-soft', 'AI panels'],
-  ['accent-soft-2', 'bg-accent-soft-2', 'selected chips'],
-  ['good', 'bg-good', 'on track, done, approved'],
-  ['good-soft', 'bg-good-soft', ''],
-  ['warn', 'bg-warn', 'slipping, check these, placeholder'],
-  ['warn-soft', 'bg-warn-soft', ''],
-  ['bad', 'bg-bad', 'behind, late, errors'],
-  ['bad-soft', 'bg-bad-soft', ''],
-  ['bad-tint', 'bg-bad-tint', 'late rows, error notes'],
-] as const
+// ── Tokens, read from the stylesheet so this page cannot drift from it ──────
 
-const SIGN_IN_SAMPLES: StudentSignIn[] = [
-  { studentId: 'a', name: 'Kevin Zhang', state: 'none', tooYoung: false },
-  { studentId: 'b', name: 'Kevin Zhang', state: 'invited', tooYoung: false, expired: false },
-  { studentId: 'c', name: 'Kevin Zhang', state: 'invited', tooYoung: false, expired: true },
-  { studentId: 'd', name: 'Kevin Zhang', state: 'on', tooYoung: false },
-  { studentId: 'e', name: 'Kevin Zhang', state: 'off', tooYoung: false },
+type Theme = 'light' | 'dark'
+
+/** Every `--color-*` value the stylesheet sets for a theme. Dark falls back to light where it sets nothing of its own. */
+function readTokens(): Record<Theme, Record<string, string>> {
+  const found: Record<Theme, Record<string, string>> = { light: {}, dark: {} }
+  const walk = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule && /:root|:host/.test(rule.selectorText)) {
+        const theme: Theme = rule.selectorText.includes('dark') ? 'dark' : 'light'
+        for (const name of rule.style) if (name.startsWith('--color-')) found[theme][name] = rule.style.getPropertyValue(name).trim()
+      } else if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules)
+    }
+  }
+  for (const sheet of document.styleSheets) {
+    try {
+      walk(sheet.cssRules)
+    } catch {
+      // A sheet from another origin cannot be read; none of ours are.
+    }
+  }
+  found.dark = { ...found.light, ...found.dark }
+  return found
+}
+
+const COLORS: { name: string; use: string }[] = [
+  { name: 'canvas', use: 'The desk' },
+  { name: 'surface', use: 'Page, Float' },
+  { name: 'surface-2', use: 'Hover row, quiet button' },
+  { name: 'paper', use: 'Paper' },
+  { name: 'paper-edge', use: 'Paper’s 1px border' },
+  { name: 'under', use: 'The second sheet' },
+  { name: 'line', use: 'Hairlines between rows' },
+  { name: 'line-strong', use: 'Input borders, tick boxes' },
+  { name: 'thread', use: 'The line that joins dots' },
+  { name: 'heading', use: 'Titles, names' },
+  { name: 'ink', use: 'Body' },
+  { name: 'muted', use: 'Secondary text' },
+  { name: 'faint', use: 'Inactive sidebar, placeholders' },
+  { name: 'primary', use: 'The one filled button' },
+  { name: 'on-primary', use: 'Text on it' },
+  { name: 'accent', use: 'Links, focus ring' },
+  { name: 'accent-soft', use: 'Selected row' },
+  { name: 'bad', use: 'Behind, late, errors' },
+  { name: 'warn', use: 'Slipping, sample text' },
+  { name: 'good', use: 'On track, approved' },
 ]
 
-const TABS: TabItem<'one' | 'two' | 'three'>[] = [
-  { key: 'one', label: 'Overview' },
-  { key: 'two', label: 'Tasks', count: 4 },
-  { key: 'three', label: 'Documents' },
+const TYPE: { role: string; spec: string; sample: string }[] = [
+  { role: 'text-display', spec: 'Manrope 40 / 46, 600. Today’s greeting only', sample: 'Good morning, Sarah' },
+  { role: 'text-title', spec: 'Manrope 28 / 34, 600', sample: 'Students' },
+  { role: 'text-section', spec: 'Manrope 18 / 26, 600', sample: 'Follow-ups' },
+  { role: 'text-row', spec: 'Inter 15 / 22, 600', sample: 'Kevin Zhang' },
+  { role: 'text-body', spec: 'Inter 15 / 24, 400', sample: 'The tax return is the last thing the CSS Profile needs.' },
+  { role: 'text-label', spec: 'Inter 14 / 20, 500', sample: 'Remind' },
+  { role: 'text-caption', spec: 'Inter 13 / 18, 400', sample: 'Dad · 10 days late' },
+  { role: 'text-lede', spec: 'Newsreader 20 / 30, 400', sample: 'Nothing is waiting for you.' },
+  { role: 'text-letter', spec: 'Newsreader 17 / 28, 400', sample: 'Dear Mr. Zhang, a short note about Kevin’s week. 张先生您好。' },
+  { role: 'text-numeral', spec: 'Manrope 28 / 32, 600, tabular', sample: '30' },
 ]
 
-const VIEW_TABS: TabItem<'all' | 'send' | 'files' | 'lists'>[] = [
-  { key: 'all', label: 'All', count: 12 },
-  { key: 'send', label: 'To send', count: 9 },
+const PEOPLE = [
+  { id: 'sg-1', name: 'Kevin Zhang' },
+  { id: 'sg-2', name: 'Emily Chen' },
+  { id: 'sg-3', name: 'Mia Lin' },
+  { id: 'sg-4', name: 'Daniel Kim' },
+  { id: 'sg-5', name: 'Sophia Martinez' },
+  { id: 'sg-8', name: 'Ethan Nguyen' },
+  { id: 'sg-9', name: 'Grace Huang' },
+  { id: 'sg-10', name: '陳志豪' },
+]
+const SIZES: PortraitSize[] = [24, 28, 40, 48, 64]
+const STATUSES: StudentStatus[] = ['behind', 'slipping', 'on_track', 'new']
+const DOTS: { kind: DotKind; use: string }[] = [
+  { kind: 'now', use: 'Happening now' },
+  { kind: 'next', use: 'The next one' },
+  { kind: 'later', use: 'Later, or scheduled' },
+  { kind: 'past', use: 'Done, sent' },
+  { kind: 'late', use: 'Late, failed, not logged' },
+  { kind: 'ai', use: 'Written by the assistant' },
+]
+
+const TABS: TabItem<'all' | 'send' | 'files' | 'lists'>[] = [
+  { key: 'all', label: 'All', count: 30 },
+  { key: 'send', label: 'To send', count: 12 },
   { key: 'files', label: 'Files', count: 3 },
   { key: 'lists', label: 'College lists', count: 0 },
 ]
 
-/** `plain` is for a block that shows cards, so that no card sits inside a card. */
-// Invented, and fixed: the styleguide shows the pieces, not the caseload.
-const SAMPLE_CASELOAD: CaseloadShare[] = [
-  { status: 'behind', count: 2, share: 0.2 },
-  { status: 'slipping', count: 2, share: 0.2 },
-  { status: 'on_track', count: 5, share: 0.5 },
-  { status: 'new', count: 1, share: 0.1 },
-]
-const SAMPLE_SEASON = {
-  ...seasonLine({ students: [], colleges: [] } as never),
-  ticks: [9, 12, 31, 45].map((days, i) => {
-    const date = addDays(todayISO(), days)
-    const base = seasonLine({ students: [], colleges: [] } as never)
-    return { date, at: Math.min(1, base.today + days / 303), deadlines: [{ studentId: `s${i}`, student: ['Sample Student', 'Another Student', 'Third Student', 'Sample Student'][i], college: ['Alder University EA', 'Vine College ED', 'Alder University RD', 'Lindqvist Institute RD'][i] }] }
-  }),
-}
-const sampleFollowUp = (id: string, name: string, title: string, owner: FollowUp['owner'], label: string, due: number, remindedAt?: string): FollowUp => {
-  const dueDate = addDays(todayISO(), due)
-  return { student: { id, firstName: name, lastName: 'Sample', parents: [] } as never, task: { id, title, dueDate, owner } as never, owner, label, daysLate: Math.max(0, -due), lateness: latenessOf({ dueDate }), remindedAt }
-}
-const SAMPLE_FOLLOW_UPS = [
-  sampleFollowUp('a', 'First', 'Upload the tax return', 'parent', 'Mom (Sample Parent)', -6, addDays(todayISO(), -2)),
-  sampleFollowUp('b', 'Second', 'Send the essay draft', 'student', 'Second', 2),
-  sampleFollowUp('c', 'Third', 'Write the counselor letter', 'counselor', 'You', 12),
+const MOTION: [string, string, string, string][] = [
+  ['Route change', 'Navigation', 'The Page’s content cross-fades and rises 8px; the frame and sidebar stay; the nav dot travels', '250ms'],
+  ['Student row to page', 'Navigation from a row or the peek', 'The portrait and name morph into the header', '250ms'],
+  ['Peek', 'Open, close', 'Slides from 24px right and fades; leaves 12px right', '200ms in, 120ms out'],
+  ['Line', 'First paint', 'The line draws from the top, dots fade in 30ms apart', '400ms'],
+  ['Rings and bars', 'First paint', 'The stroke draws once', '400ms'],
+  ['Row hover', 'Pointer', 'The fill fades in', '150ms'],
+  ['Buttons', 'Press', 'Scale 0.97', '80ms'],
+  ['Tabs', 'Change', 'The underline slides', '200ms'],
+  ['Approval stamp', 'Approve', 'The spark draws and fills, the Paper leaves right, the next rises', '440ms'],
+  ['Hold ring', 'Queued message', 'The ring empties', '10s linear'],
+  ['AI draft arriving', 'A draft asked for on this screen', 'Paper text fades in by line, 40ms apart', '600ms cap'],
+  ['Assistant working', 'Request in flight', 'The spark turns', 'Until done'],
+  ['Inbox zero', 'A tab becomes empty', 'The spark draws', '600ms'],
+  ['Menus, toasts', 'Open', '4px rise and fade', '120ms, 200ms'],
 ]
 
-function Block({ title, children, plain }: { title: string; children: ReactNode; plain?: boolean }) {
-  if (plain) {
-    return (
-      <section className="flex flex-col gap-4">
-        <CardHeader size="section" title={title} />
-        {children}
-      </section>
-    )
-  }
-  return (
-    <Card className="flex flex-col gap-4 p-5">
-      <CardHeader size="section" title={title} />
-      {children}
-    </Card>
-  )
-}
-
-const Row = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center gap-3">{children}</div>
-
-/** A colour sample. The value is read from the page, so no colour is written in this file. */
-function Swatch({ name, className, use }: { name: string; className: string; use: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [value, setValue] = useState('')
-  useEffect(() => {
-    if (!ref.current) return
-    const rgb = getComputedStyle(ref.current).backgroundColor.match(/\d+/g)
-    if (rgb) setValue(`#${rgb.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase())
-  }, [])
-  return (
-    <div className="flex items-center gap-3">
-      <div ref={ref} className={`h-11 w-11 shrink-0 rounded-control border border-line ${className}`} />
-      <div className="min-w-0">
-        <div className="text-[13px] font-semibold">{name}</div>
-        <div className="nums text-xs text-muted">
-          {value}
-          {use && ` · ${use}`}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Every pattern of movement, from src/index.css and components/motion.tsx. */
-function Motion() {
-  const [rows, setRows] = useState(['First draft', 'Second draft', 'Third draft'])
-  const [made, setMade] = useState(3)
-  const [list, setList] = useState(0)
-  const [count, setCount] = useState(22)
-  const [time, setTime] = useState(() => span())
-  const [sheet, setSheet] = useState(false)
-  const reveal = useReveal(true)
-  return (
-    <Block title="Motion">
-      <p className="text-[13px] text-muted">
-        Things arrive in 150 to 250 ms and leave faster. Nothing runs over 400 ms except progress, and only loading indicators loop. Nothing waits for an animation: a decision is made first and shown after. With “reduce motion” on, every change is instant.
-      </p>
-
-      <CardHeader title="Rows that come and go" action={<Button onClick={() => (setRows([...rows, `Draft ${made + 1}`]), setMade(made + 1))}>Add a row</Button>} />
-      <Card>
-        <MotionList key={list} stagger itemClassName="border-t border-line first:border-t-0">
-          {rows.map((r) => (
-            <SampleRow key={r} name={r} onDecide={() => setRows((all) => all.filter((x) => x !== r))} />
-          ))}
-        </MotionList>
-        {rows.length === 0 && <Empty title="All decided." />}
-      </Card>
-      <Row>
-        <Button
-          onClick={() => {
-            setRows(['First draft', 'Second draft', 'Third draft'])
-            setList(list + 1)
-          }}
-        >
-          Show the list again
-        </Button>
-        <span className="text-[13px] text-muted">Approved settles, then leaves in 340 ms. Discarded leaves in 160. The first eight rows come in 30 ms apart.</span>
-      </Row>
-
-      <CardHeader title="Open and close" />
-      <div>
-        <Button {...reveal.button}>{reveal.open ? 'Close' : 'Open'}</Button>
-        <Reveal open={reveal.open} id={reveal.id}>
-          <p className="pt-3 text-sm">Opens in 220 ms and closes in 120, by grid rows, with no height measured.</p>
-        </Reveal>
-      </div>
-
-      <CardHeader title="Time left to undo" />
-      <div className="flex max-w-xs flex-col gap-2">
-        <span className="text-[13px] font-semibold">Approved. Sending in 10 seconds.</span>
-        <TimeLeft key={time.until} from={time.from} until={time.until} className="text-accent" />
-        <Button className="self-start" onClick={() => setTime(span())}>
-          Start again
-        </Button>
-      </div>
-
-      <CardHeader title="Counts, panels and the marker" />
-      <Row>
-        <Count value={count} className="inline-block rounded-full bg-primary px-1.5 text-xs font-semibold text-on-primary" />
-        <Button onClick={() => setCount(count - 1)}>Change the badge</Button>
-        <Button onClick={() => setSheet(!sheet)} aria-expanded={sheet}>
-          {sheet ? 'Close the panel' : 'Open the panel'}
-        </Button>
-        <div data-open={sheet} className={`motion-panel rounded-card border border-line bg-surface px-4 py-2 text-sm ${sheet ? 'block' : 'hidden'}`}>
-          Slides in as the assistant does.
-        </div>
-      </Row>
-      <p className="text-[13px] text-muted">The marker under the tabs above, and beside the places in the sidebar, is one mark that moves. Pages and tabs cross-fade in 150 ms.</p>
-    </Block>
-  )
-}
-
+const Group = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cx('flex flex-wrap items-center gap-4', className)}>{children}</div>
+const Label = ({ children }: { children: ReactNode }) => <p className="text-caption text-muted">{children}</p>
 const span = () => ({ from: new Date().toISOString(), until: new Date(Date.now() + 10_000).toISOString() })
 
-function SampleRow({ name, onDecide }: { name: string; onDecide: () => void }) {
-  const leaving = useLeaving()
-  // Kept by the row itself: once it has left the list it is given nothing new.
-  const [settled, setSettled] = useState<'approved' | 'discarded'>()
-  const decide = (how: 'approved' | 'discarded') => {
-    setSettled(how)
-    onDecide()
-  }
+function Swatches({ theme, values }: { theme: Theme; values: Record<string, string> }) {
   return (
-    <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-5 py-2" data-settled={leaving ? settled : undefined}>
-      <span className="text-sm font-semibold">{name}</span>
-      {leaving ? (
-        <Pill tone={settled === 'approved' ? 'good' : 'neutral'}>{settled === 'approved' ? 'Approved' : 'Discarded'}</Pill>
-      ) : (
-        <span className="flex gap-2">
-          <Button variant="primary" onClick={() => decide('approved')}>
-            Approve
-          </Button>
-          <Button variant="quiet" onClick={() => decide('discarded')}>
-            Discard
-          </Button>
-        </span>
-      )}
+    <div>
+      <Label>{theme === 'light' ? 'Light' : 'Dark'}</Label>
+      <ul className="mt-2 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+        {COLORS.map((c) => {
+          const value = values[`--color-${c.name}`] ?? ''
+          return (
+            <li key={c.name} className="flex min-h-12 items-center gap-3 border-b border-line">
+              {/* The value comes from the stylesheet, so the swatch shows the other theme's colour too. */}
+              <span aria-hidden className="h-8 w-8 shrink-0 rounded-control shadow-[inset_0_0_0_1px_var(--color-line-strong)]" style={{ background: value }} />
+              <span className="min-w-0 flex-1">
+                <span className="text-label block text-heading">{c.name}</span>
+                <span className="text-caption block truncate text-muted">{c.use}</span>
+              </span>
+              <code className="nums text-caption shrink-0 text-muted">{value.startsWith('var(') ? value.slice(12, -1) : value}</code>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }
 
 export default function Styleguide() {
-  const [password, setPassword] = useState('')
-  const [tick, setTick] = useState(false)
-  const toast = useToast()
   usePageTitle('Styleguide')
-  const ai = useAi()
-  const tab = useTab(TABS, 'sg')
-  const [segment, setSegment] = useState<'local' | 'en' | 'both'>('both')
-  const [filter, setFilter] = useState<'all' | 'behind' | 'slipping'>('all')
-  const [checked, setChecked] = useState(false)
-  const [progress, setProgress] = useState(2)
-  const [review, setReview] = useState<Review>('pending')
-  const [modal, setModal] = useState(false)
-  const [draft, setDraft] = useState(false)
-  const [working, setWorking] = useState(false)
-  const [ticked, setTicked] = useState(true)
+  const toast = useToast()
   const confirm = useConfirm()
+  const tab = useTab(TABS, 'sg')
+  const [tokens, setTokens] = useState<Record<Theme, Record<string, string>>>()
+  useEffect(() => setTokens(readTokens()), [])
+  const [menu, setMenu] = useState<ReturnType<typeof under>>()
+  const [modal, setModal] = useState<'plain' | 'wide'>()
+  const [busy, setBusy] = useState(false)
+  const [filter, setFilter] = useState<'all' | 'drafts' | 'scheduled'>('all')
+  const [scope, setScope] = useState<'all' | 'tasks'>('all')
+  const [checked, setChecked] = useState(true)
+  const [done, setDone] = useState(false)
+  const [selected, setSelected] = useState('sg-2')
+  const [sparkRun, setSparkRun] = useState(0)
+  const [hold, setHold] = useState(span)
+  const [draft, setDraft] = useState('Dear Mr. Zhang,\nKevin still needs the 2025 tax return for the CSS Profile.\nCould you upload it this week?')
+  const [arriving, setArriving] = useState(0)
+  const reveal = useReveal(true)
+
+  const items: MenuItem[] = [
+    { label: 'Log a meeting', onChoose: () => toast('Log a meeting') },
+    { label: 'Schedule a meeting', hint: 'A second line', onChoose: () => toast('Schedule a meeting') },
+    { label: 'By student', current: true, divide: true },
+    { label: 'Not available', disabled: true },
+    { label: 'Delete', danger: true, divide: true, icon: <Trash2 size={16} strokeWidth={1.75} aria-hidden /> },
+  ]
+
+  const schedule: LineEntry[] = [
+    { key: 'a', kind: 'late', when: <span className="text-bad">Not logged</span>, title: 'Kevin Zhang', action: <Button variant="text">Log</Button>, hint: 'UC submission check · Zoom' },
+    { key: 'b', kind: 'now', when: '3:00', title: 'Emily Chen', action: <Button variant="text">Brief</Button> },
+    { key: 'c', kind: 'next', when: '4:30', title: 'Daniel Kim', action: <Button variant="text">Brief</Button> },
+    { key: 'd', kind: 'later', when: '5:15', title: 'Dentist', caption: 'From your calendar' },
+  ]
+  const thread: LineEntry[] = [
+    { key: 'a', kind: 'past', title: 'Nov 24', caption: 'Sent · Email', children: <Paper className="mt-2">Thank you for meeting on Saturday. My notes are on Kevin’s page.</Paper> },
+    { key: 'r', kind: 'past', title: 'Zhang Wei', caption: 'Reply · Nov 25', children: <Paper className="mt-2">Thank you. I will send the return on Thursday.</Paper> },
+    { key: 'b', kind: 'later', title: 'Dec 6', caption: 'Scheduled' },
+    {
+      key: 'c',
+      kind: 'ai',
+      title: 'Reminder',
+      children: (
+        <div className="mt-2 flex flex-col gap-3">
+          <Paper ai to="To Zhang Wei · Email · English">
+            A short reminder that the 2025 tax return is still needed for the CSS Profile.
+          </Paper>
+          <Group className="gap-2">
+            <Button variant="primary">Approve and send</Button>
+            <Button variant="text">Skip</Button>
+          </Group>
+        </div>
+      ),
+    },
+    { key: 'd', kind: 'late', title: 'Dec 1', caption: <span className="text-bad">Not sent. The address was refused.</span> },
+  ]
 
   return (
     <>
       <PageHeader
-        above="Not in the navigation · /app/styleguide"
         title="Styleguide"
-        sub="Every shared component in each state. Review brand changes here before they reach a screen."
-        pill={<Pill tone="accent">Internal</Pill>}
-        actions={
+        sub="The Page and the Line."
+        help={
           <>
-            <Button>Secondary</Button>
-            <Button variant="primary">Primary</Button>
+            <p>Every shared component, in each state, built from the tokens in src/index.css.</p>
+            <p>Change the theme from your name in the sidebar.</p>
           </>
         }
       />
 
-      <Block title="Logo" plain>
-        <Row>
-          <Logo width={240} />
-          <Logo width={148} />
-          <Logo variant="symbol" width={64} />
-          <Logo variant="symbol" width={40} />
-          <Spark size={16} />
-          <Spark size={14} />
-        </Row>
-        <p className="text-[13px] text-muted">Cropped and resized from the master, never redrawn or recoloured. It keeps its porcelain background: invisible on the light canvas, a light tile in the dark. The spark is the logo’s own star and marks AI work; it is the only decorative use of the logo’s shapes.</p>
-      </Block>
-
-      <Block title="Colour">
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-          {COLORS.map(([name, className, use]) => (
-            <Swatch key={name} name={name} className={className} use={use} />
-          ))}
-        </div>
-      </Block>
-
-      <Block title="Type">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[28px] font-semibold leading-tight tracking-tight">Page title · 28 / 600 Manrope</h1>
-          <h2 className="text-lg font-semibold">Section title · 18 / 600 Manrope</h2>
-          <h3 className="text-base font-semibold">Card title · 16 / 600 Manrope</h3>
-          <p className="text-sm">Body · 14 Inter. Kevin’s Common App essay is due on Friday.</p>
-          <p className="text-[13px] text-muted">Secondary · 13 Inter, muted.</p>
-          <SectionLabel>Label · 12 semibold</SectionLabel>
-          <p className="nums text-sm">Tabular numerals: 1,234 · 11/15 · 08:30</p>
-          <p lang="zh-Hans" className="text-sm">
-            中文示例：家长报告将于周五发送。
-          </p>
-        </div>
-      </Block>
-
-      <Block title="Buttons">
-        <Row>
-          <Button variant="primary">Primary</Button>
-          <Button>Secondary</Button>
-          <Button variant="remind">Remind</Button>
-          <Button variant="quiet">Quiet</Button>
-          <Button variant="danger">Danger</Button>
-          <LinkButton to="/app/styleguide">Link button</LinkButton>
-        </Row>
-        <Row>
-          <Button variant="primary" disabled>
-            Primary
-          </Button>
-          <Button disabled>Secondary</Button>
-          <Button variant="remind" disabled>
-            Remind
-          </Button>
-          <Button variant="quiet" disabled>
-            Quiet
-          </Button>
-          <Button variant="danger" disabled>
-            Danger
-          </Button>
-        </Row>
-        <Row>
-          <Button variant="primary" busy={working} onClick={() => (setWorking(true), setTimeout(() => setWorking(false), 1800))}>
-            {working ? 'Working…' : 'Busy while it works'}
-          </Button>
-          <Button>
-            <SendLabel>Approve and send</SendLabel>
-          </Button>
-          <Button>Approve</Button>
-          <Button>Copy for WeChat</Button>
-          <Button className="w-11 px-0!" title="Remind" aria-label="Remind about a sample task">
-            <BellRing size={20} strokeWidth={1.75} className="shrink-0" aria-hidden />
-          </Button>
-          <span className="text-[13px] text-muted">The send icon is only on a button that sends. Every button moves a little when pressed.</span>
-        </Row>
-        <p className="text-[13px] text-muted">
-          One filled button in a view, for what the counselor most likely came to do. Rows in a list use the outlined button, and a draft’s approve button is filled only where it is the one open draft. A channel that is not connected ({BY_HAND_CHANNELS.map((c) => CHANNEL_LABEL[c]).join(', ')}) gets “Copy for…”, never “Approve and send”. A task that is not late is reminded from the icon button.
-        </p>
-      </Block>
-
-      <Block title="Numbers and short rows">
-        <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
-          <StatTile to="/app/styleguide" value={2} label="Meetings today" />
-          <StatTile to="/app/styleguide" value={4} label="Slipping" tone="warn" />
-          <StatTile to="/app/styleguide" value={3} label="Behind" tone="bad" />
-          <StatTile to="/app/styleguide" value={12} label="Follow-ups" chip={{ text: '3 overdue', tone: 'bad' }} />
-        </div>
-        <p className="text-[13px] text-muted">A stat tile is a link to what it counts. It is tinted only when the number calls for it, and it does not count up.</p>
-        <Card className="max-w-md">
-          <div className="border-l-2 border-accent bg-accent-soft py-2.5 pl-3.5 pr-4">
-            <InboxLine row={{ key: 'a', pill: 'Reminder', who: 'To a parent · Text', line: 'Hello, a reminder that the sample task was due last week and is now late.', label: 'Reminder' }} />
-          </div>
-          <div className="border-l-2 border-t border-transparent border-t-line py-2.5 pl-3.5 pr-4">
-            <InboxLine row={{ key: 'b', pill: 'Parent update', who: 'To a parent · WeChat', line: 'A second row, not chosen. Its message is one line here and whole when it is opened.', label: 'Parent update' }} />
-          </div>
-        </Card>
-        <p className="text-[13px] text-muted">The Inbox’s row, also used on Today: what it is and who it goes to, then one line of the message. It only opens the draft. Nothing is approved from the short form.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          {TEMPLATE_KINDS.map((k) => (
-            <Pill key={k}>{TEMPLATE_KIND_LABEL[k]}</Pill>
-          ))}
-        </div>
-        <p role="alert" className="text-[13px] font-semibold text-bad">
-          Date of the next meeting is still blank: fill it in or take it out. It cannot be approved until then.
-        </p>
-        <p className="text-[13px] text-muted">Templates: the three kinds, and the line a draft shows when a blank could not be filled. That line takes the approve button away; a caution about language is amber and does not.</p>
-        <div className="grid max-w-xl gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-2">
-            <span className="flex items-center gap-2">
-              <Pill>Google</Pill>
-              <span className="nums text-xs font-semibold text-muted">4:00 PM</span>
-            </span>
-            <span className="text-[13px] font-semibold text-ink">An event from Google Calendar</span>
-          </div>
-          <div className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] font-medium text-warn">Changed in Google Calendar: now Tue 4:00 PM. Update the meeting?</div>
-        </div>
-        <p className="text-[13px] text-muted">An event that is Google’s has a dashed edge and the Google label. A change made in Google is asked about in amber; Platinum never moves or removes a meeting by itself.</p>
-        <PhoneFold label="A long card" count={10}>
-          <Card className="p-4 text-sm">On a phone this starts closed under its name. Where there is room it is simply shown.</Card>
-        </PhoneFold>
-      </Block>
-
-      <Block title="Today">
-        <div className="relative h-40 overflow-hidden rounded-card border border-line bg-canvas">
-          <Guilloche className="engraving-fade absolute -right-24 -top-48 h-[40rem] w-[40rem]" />
-        </div>
-        <p className="text-[13px] text-muted">The engraving: the line work of a diploma seal, in silver at very low contrast (the `engrave` token, one value for each theme). Behind the Today header and nowhere else, fading out before it reaches the heading. Never behind running text, never on a card.</p>
-        <SeasonLine season={SAMPLE_SEASON} />
-        <p className="text-[13px] text-muted">The season line: August to May, a diamond for today, a tick for each college deadline in the next 60 days. Point at a tick, or tab to it, for the students and the college. Ticks too close to tell apart are one stop.</p>
-        <div className="flex flex-wrap items-center gap-6">
-          <StatusRing parts={SAMPLE_CASELOAD} total={10} className="w-32" />
-          <ul className="text-sm">
-            {SAMPLE_CASELOAD.map((p) => (
-              <li key={p.status} className="flex min-h-8 items-center gap-2.5">
-                <span aria-hidden className={cx('h-2.5 w-2.5 rounded-full', STATUS_DOT[p.status])} />
-                <span className="w-32 font-semibold text-heading">{STATUS_LABEL[p.status]}</span>
-                <span className="nums text-ink-soft">{p.count}</span>
+      <div className="flex flex-col gap-12">
+        <Section title="Type" count="Ten roles">
+          <ul>
+            {TYPE.map((t) => (
+              <li key={t.role} className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-b border-line py-3">
+                <span className="w-48 shrink-0">
+                  <code className="text-label block text-heading">{t.role}</code>
+                  <span className="text-caption block text-muted">{t.spec}</span>
+                </span>
+                <span className={cx(t.role, 'min-w-0 flex-1')}>{t.sample}</span>
               </li>
             ))}
           </ul>
-        </div>
-        <p className="text-[13px] text-muted">The ring draws once when it arrives and is always beside the same counts in words. Hand-written SVG, no chart library.</p>
-        <Card className="max-w-xl">
-          <ul>
-            {SAMPLE_FOLLOW_UPS.map((row) => (
-              <FollowUpRow key={row.task.id} row={row} open={false} onToggle={() => {}} />
-            ))}
-          </ul>
-        </Card>
-        <p className="text-[13px] text-muted">A follow-up row: the left edge is late, due within three days, or later, and the words say the same. One button a row.</p>
-      </Block>
+        </Section>
 
-      <Block title="Inputs">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Text" hint="A hint sits under the field.">
-            <input className={inputClass} placeholder="Placeholder" />
-          </Field>
-          <Field label="Disabled">
-            <input className={inputClass} disabled value="Cannot be changed" readOnly />
-          </Field>
-          <Field label="Select">
-            <select className={inputClass} defaultValue="b">
-              <option value="a">First choice</option>
-              <option value="b">Second choice</option>
-            </select>
-          </Field>
-          <Field label="Date">
-            <input type="date" className={inputBase} defaultValue={todayISO()} />
-          </Field>
-          <Field label="Textarea" className="sm:col-span-2">
-            <textarea className={textareaClass} rows={3} defaultValue="Longer text goes here." />
-          </Field>
-          <CheckRow checked={ticked} onChange={setTicked} hint="The whole row is the target, at least 44px tall.">
-            Check row
-          </CheckRow>
-          <CheckRow checked={false} disabled onChange={() => undefined}>
-            Check row, disabled
-          </CheckRow>
-        </div>
-      </Block>
+        <Section title="Colour" count="Both themes">
+          <div className="grid gap-8 xl:grid-cols-2">
+            {tokens && <Swatches theme="light" values={tokens.light} />}
+            {tokens && <Swatches theme="dark" values={tokens.dark} />}
+          </div>
+        </Section>
 
-      <Block title="Tags">
-        <Row>
-          <Pill>Neutral</Pill>
-          <Pill tone="accent">Accent</Pill>
-          <Pill tone="good">Good</Pill>
-          <Pill tone="warn">Warn</Pill>
-          <Pill tone="bad">Bad</Pill>
-        </Row>
-        <Row>
-          <StatusPill status="behind" />
-          <StatusPill status="slipping" />
-          <StatusPill status="on_track" />
-          <StatusPill status="new" />
-          <OwnerChip owner="student" label="Kevin" />
-          <OwnerChip owner="parent" label="Parent" />
-          <OwnerChip owner="counselor" label="You" />
-        </Row>
-        <Row>
-          <ReviewTag review="pending" />
-          <ReviewTag review="approved" />
-          <ReviewTag review="dismissed" />
-          <ApprovalStamp approval={{ by: 'Sarah Lindqvist', at: new Date().toISOString() }} />
-        </Row>
-        <Row>
-          <DateChip date={todayISO()} />
-          <DateChip date={todayISO()} tone="bad" />
-          <DateChip date={todayISO()} tone="good" />
-        </Row>
-      </Block>
+        <Section title="Surfaces" count="Three">
+          <div className="grid gap-8 rounded-control bg-canvas p-8 md:grid-cols-3">
+            <div className="page p-6">
+              <p className="text-row">Page</p>
+              <p className="text-caption text-muted">Everything sits on one. A second sheet shows under its left and bottom edges.</p>
+            </div>
+            <div className="paper">
+              <p className="text-letter">Paper</p>
+              <p className="text-caption text-muted">Words written to a family. The only bordered box on a Page.</p>
+            </div>
+            <div className="float p-6">
+              <p className="text-row">Float</p>
+              <p className="text-caption text-muted">Menus, modals, popovers, the peek.</p>
+            </div>
+          </div>
+        </Section>
 
-      <Block title="Tabs, segmented control, filter chips">
-        <Tabs tabs={TABS} param="sg" label="Styleguide tabs" />
-        <p className="text-[13px] text-muted">Selected: {TABS.find((t) => t.key === tab)?.label}. Arrow keys move between tabs.</p>
-        <Tabs tabs={VIEW_TABS} param="sgv" label="Tabs that sort one list" counts="always" />
-        <p className="text-[13px] text-muted">Tabs that sort one list (the Inbox, Students) always show a count. On Students a view with nothing in it is muted. In the Inbox it is hidden, unless it is the one chosen.</p>
-        <div role="group" aria-label="Selected drafts" className="flex max-w-md flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-accent-line bg-accent-soft py-1 pl-4 pr-1">
-          <span className="nums mr-auto text-sm font-semibold text-heading">3 selected</span>
-          <Button>Approve 3</Button>
-          <Button variant="quiet">Clear</Button>
-        </div>
-        <p className="text-[13px] text-muted">The bar shown while rows are ticked: how many, the one thing to do to them, and Clear. The action always opens a confirmation window. A tick box shows when its row is pointed at or focused, and on every row once one is ticked; a group’s heading has a “Select all” tick and no button.</p>
-        <Row>
-          <SegmentedControl
-            label="Language shown"
-            value={segment}
-            onChange={setSegment}
-            options={[
-              { value: 'local', label: '中文' },
-              { value: 'en', label: 'English' },
-              { value: 'both', label: 'Side by side' },
-            ]}
-          />
-        </Row>
-        <FilterChips
-          label="Filter students"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All', count: 12 },
-            { value: 'behind', label: 'Behind', count: 3 },
-            { value: 'slipping', label: 'Slipping', count: 2 },
-          ]}
-        />
-      </Block>
+        <Section title="Portrait">
+          <div className="flex flex-col gap-4">
+            <Group>
+              {SIZES.map((size) => (
+                <span key={size} className="flex flex-col items-center gap-1">
+                  <Portrait name="Kevin Zhang" id="sg-1" size={size} />
+                  <span className="nums text-caption text-muted">{size}</span>
+                </span>
+              ))}
+            </Group>
+            <Group>
+              {PEOPLE.map((p) => (
+                <span key={p.id} className="flex items-center gap-2">
+                  <Portrait name={p.name} id={p.id} size={40} />
+                  <span className="text-row">{p.name}</span>
+                </span>
+              ))}
+            </Group>
+            <Label>Six pairs, picked by a hash of the id: the same person is the same colour everywhere.</Label>
+          </div>
+        </Section>
 
-      <Block title="Progress and check marks">
-        <ProgressBar label="Example" done={progress} total={5} />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <ProgressWithCount progress={{ done: 1, total: 5, late: 2 }} status="behind" text="2 late" />
-          <ProgressWithCount progress={{ done: 3, total: 5, late: 0 }} status="slipping" text="1 due soon" />
-          <ProgressWithCount progress={{ done: 5, total: 5, late: 0 }} status="on_track" text="All done" />
-          <ProgressWithCount progress={{ done: progress, total: 5, late: 0 }} status="new" text="Changes below" long />
-        </div>
-        <Row>
-          <Button onClick={() => setProgress((progress + 1) % 6)}>Move the last bar</Button>
-          <span className="text-[13px] text-muted">Bars ease over 400 ms when the value changes, not on first render.</span>
-        </Row>
-        <Row>
-          <CheckCircle done={checked} label="Example task" onToggle={() => setChecked(!checked)} />
-          <span className="text-sm">Press to tick: the check draws over 180 ms.</span>
-          <CheckCircle done={false} label="Open" />
-          <CheckCircle done={false} late label="Late" />
-          <CheckCircle done label="Done" />
-          <span className="text-[13px] text-muted">Open, late, done (read-only)</span>
-        </Row>
-      </Block>
+        <Section title="Section" count={3} action={<SectionLink to="/app/styleguide">See all</SectionLink>}>
+          <p className="text-body">A heading, an optional count, at most one link at the far right, then content. No border, no fill, no padding.</p>
+          <div className="mt-4 grid grid-cols-2 border-y border-line sm:grid-cols-4">
+            <StatTile to="/app/styleguide" value={2} label="Meetings" />
+            <StatTile to="/app/styleguide" value={30} label="To review" />
+            <StatTile to="/app/styleguide" value={10} label="Follow-ups" chip={{ text: '4 late', tone: 'bad' }} />
+            <StatTile to="/app/styleguide" value={5} label="Behind" tone="bad" />
+          </div>
+        </Section>
 
-      <Block title="AI">
-        <Row>
-          <AiTag />
-          <AiTag source={{ kind: 'claude', model: 'model name' }} />
-          <AiTag>AI brief</AiTag>
-          <AiTag source={{ kind: 'placeholder', reason: 'The server has no API key.' }} />
-        </Row>
-        <PlaceholderNote source={{ kind: 'placeholder', reason: 'The server has no API key.' }} />
-        <AiErrorNote message="The AI did not answer in time. Try again." />
-        <Row>
-          <Button
-            variant="primary"
-            disabled={ai.busy}
-            onClick={() => {
-              setDraft(false)
-              setReview('pending')
-              void ai.run(async () => {
-                await new Promise((done) => setTimeout(done, 1800))
-                setDraft(true)
-              })
-            }}
-          >
-            Show a draft arriving
-          </Button>
-          <span className="text-[13px] text-muted">Nothing is sent to the AI: this waits, then shows a sample.</span>
-        </Row>
-        {ai.busy && <Thinking />}
-        {draft && !ai.busy && (
-          <Card tone="accent" className="flex flex-col gap-3 p-5">
-            <CardHeader title="Recap for Kevin" action={<AiTag />} />
-            <p className="text-sm leading-relaxed">Sample text standing in for a draft. The panel fades in and the spark turns once; a draft that was already here when the page opened does neither.</p>
-            <Row>
-              <Button variant="primary" disabled={review === 'approved'} onClick={() => setReview('approved')}>
+        <Section title="Line">
+          <div className="flex flex-col gap-8">
+            <Group className="gap-x-8">
+              {DOTS.map((d) => (
+                <span key={d.kind} className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center">
+                    <Dot kind={d.kind} />
+                  </span>
+                  <span>
+                    <code className="text-label block text-heading">{d.kind}</code>
+                    <span className="text-caption block text-muted">{d.use}</span>
+                  </span>
+                </span>
+              ))}
+            </Group>
+            <div className="grid gap-8 lg:grid-cols-2">
+              <div>
+                <Label>With times: a schedule</Label>
+                <Line times entries={schedule} label="Sample schedule" />
+              </div>
+              <div>
+                <Label>Without: a thread, each message on Paper</Label>
+                <Line entries={thread} label="Sample thread" indent={(e) => e.key === 'r'} />
+              </div>
+            </div>
+            <div>
+              <Label>Horizontal: the application year</Label>
+              <HorizontalLine
+                className="mt-4"
+                label="Sample application year"
+                points={[
+                  { key: 'p1', at: 0.12, kind: 'past', hint: 'Early deadline' },
+                  { key: 'now', at: 0.42, kind: 'now', hint: 'Today' },
+                  { key: 'p2', at: 0.46, kind: 'next', hint: 'UC application · Kevin, Emily' },
+                  { key: 'p3', at: 0.55, kind: 'later', hint: 'Regular decision' },
+                  { key: 'p4', at: 0.58, kind: 'later', hint: 'Regular decision' },
+                ]}
+                labels={[
+                  { at: 0, text: 'Aug' },
+                  { at: 0.42, text: 'Dec' },
+                  { at: 1, text: 'May' },
+                ]}
+              />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Paper">
+          <div className="grid gap-8 lg:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label>Plain</Label>
+              <Paper>Thank you for meeting on Saturday. My notes are on Kevin’s page.</Paper>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>Recipient line and the spark: an AI draft</Label>
+              <Paper ai to="To Zhang Wei · WeChat · Simplified Chinese" lang="zh-Hans">
+                张先生您好，Kevin 的 CSS Profile 还需要 2025 年的报税表，方便的话请在本周内上传。
+              </Paper>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>Sample text, not from the AI: the spark is amber</Label>
+              <Paper ai={{ kind: 'placeholder', reason: 'The server has no API key.' }} to="To Kevin Zhang · Text · English">
+                Hi Kevin, a reminder that PIQ 3 and 4 are due.
+              </Paper>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>Both languages in one Paper</Label>
+              <Paper ai to="To Chen Chih-hao · Email">
+                <p className="text-caption mb-1 text-muted">Traditional Chinese</p>
+                <p lang="zh-Hant">陳先生您好，附上 Emily 本週的進度。</p>
+                <hr className="my-4 border-line" />
+                <p className="text-caption mb-1 text-muted">English</p>
+                <p>Dear Mr. Chen, here is Emily’s progress this week.</p>
+              </Paper>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>Being edited</Label>
+              <div className="paper max-w-[680px]">
+                <textarea aria-label="Draft" rows={4} className={paperEditClass} value={draft} onChange={(e) => setDraft(e.target.value)} />
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Group>
+                <Label>Arriving: lines fade in 40ms apart</Label>
+                <Button variant="text" onClick={() => setArriving((n) => n + 1)}>
+                  Play
+                </Button>
+              </Group>
+              <Paper key={arriving} ai arriving={arriving > 0}>
+                {draft}
+              </Paper>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Buttons" count="Three kinds">
+          <div className="flex flex-col gap-4">
+            <Group>
+              <Button variant="primary">Primary</Button>
+              <Button>Quiet</Button>
+              <Button variant="text">Text</Button>
+              <Button variant="danger">Discard</Button>
+            </Group>
+            <Group>
+              <Button variant="primary" keys={`${MOD_KEY}↵`}>
                 Approve
               </Button>
-              <ReviewTag review={review} />
-            </Row>
-          </Card>
-        )}
-        <Thinking inline label="Sorting…" />
-      </Block>
-
-      <Block title="Cards, lists and empty states" plain>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="p-5">
-            <CardHeader title="Card" count={3} sub="Radius 12, a line border, no shadow." />
-          </Card>
-          <Card tone="accent" className="p-5">
-            <CardHeader title="AI panel" sub="On accent-soft." />
-          </Card>
-          <Card tone="bad" className="p-5">
-            <CardHeader title="Problem" sub="On bad-tint." />
-          </Card>
-        </div>
-        <Card>
-          <CardHeader className="px-5 py-4" title="A list" count={2} />
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-surface-2 text-left text-xs text-muted">
-                <th className="px-5 py-3 font-semibold">Student</th>
-                <th className="px-3 py-3 font-semibold">Next deadline</th>
-                <th className="px-3 py-3 text-right font-semibold">Tasks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                ['Kevin Zhang', 'Nov 30', '1/5'],
-                ['Sophia Martinez', 'Dec 12', '11/14'],
-              ].map(([name, date, tasks]) => (
-                <tr key={name} className="border-t border-line transition-colors hover:bg-surface-2">
-                  <td className="px-5 py-3 font-semibold text-heading">{name}</td>
-                  <td className="px-3 py-3">{date}</td>
-                  <td className="px-3 py-3 text-right">{tasks}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-        <Card>
-          <Empty title="Nothing here yet. The action that fills the list sits underneath.">
-            <Button variant="primary">Add the first one</Button>
-          </Empty>
-        </Card>
-        <Card>
-          <Empty icon={FolderOpen} title="An empty state can name its own icon." />
-        </Card>
-      </Block>
-
-      <Block title="Notes, disclosures and loading">
-        <Note>Neutral note.</Note>
-        <Note tone="accent">Accent note.</Note>
-        <Note tone="warn">Warning note.</Note>
-        <Note tone="bad">Error note.</Note>
-        <Disclosure label="Disclosure" count={3}>
-          <p className="text-sm text-ink-soft">What was closed. It cannot be reached until it is open.</p>
-        </Disclosure>
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-6 w-40" />
-          <Skeleton className="h-16 w-full" />
-        </div>
-        <p className="text-[13px] text-muted">A skeleton has the size of what will arrive, so nothing moves when it does.</p>
-      </Block>
-
-      <Block title="Things that float">
-        <Row>
-          <Button onClick={() => setModal(true)}>Open a modal</Button>
-          <Button onClick={() => toast('Saved. This is a toast.')}>Show a toast</Button>
-          <Button
-            variant="danger"
-            onClick={async () => {
-              const yes = await confirm({ title: 'Delete file', body: 'Delete “Sample transcript”? The file is removed for good.', action: 'Delete file' })
-              toast(yes ? 'You said yes. Nothing was deleted: this is a sample.' : 'Cancelled.')
-            }}
-          >
-            Ask before deleting
-          </Button>
-          <Button
-            variant="danger"
-            onClick={async () => {
-              const yes = await confirm({ title: 'Reset demo', body: 'This sample asks for a typed word.', action: 'Reset demo', word: 'RESET', wrongWord: 'Nothing was changed. Type RESET exactly to confirm.' })
-              toast(yes ? 'The word was right. Nothing was changed: this is a sample.' : 'Cancelled.')
-            }}
-          >
-            Ask for a typed word
-          </Button>
-        </Row>
-        <p className="text-[13px] text-muted">A confirm dialog names the action on its button, and Cancel has the focus.</p>
-      </Block>
-
-      <Motion />
-
-      <Block title="Account screens">
-        <p className="max-w-2xl text-sm text-ink-soft">
-          Sign in, Start a firm, the join page and the “no firm yet” screen are one card under the logo (<code>Splash</code>), with one filled button. A password field shows and hides, names the rule before it is broken, and
-          tells a password manager whether it is a current or a new password.
-        </p>
-        <div className="grid max-w-md gap-3">
-          <Field label="Choose a password" hint={PASSWORD_HINT}>
-            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
-          </Field>
-          <CheckRow checked={tick} onChange={setTick}>
-            {STUDENT_AGE.text}
-          </CheckRow>
-          <CheckRow checked={tick} onChange={setTick}>
-            {GUARDIAN_CONSENT.text('Kevin')}
-          </CheckRow>
-        </div>
-      </Block>
-
-      <Block title="Sign-ins and invitations">
-        <p className="max-w-2xl text-sm text-ink-soft">
-          A student’s sign-in has four states, each a pill with its own actions. An invitation’s link is shown once, in the tinted box, with Copy as the one filled button and a line saying Platinum does not send it. Destructive actions
-          (Remove, Revoke, Leave firm) are outlined in red and ask first with <code>ConfirmDialog</code>.
-        </p>
-        <Row>
-          {SIGN_IN_SAMPLES.map((s) => (
-            <SignInPill key={s.studentId} signIn={s} />
-          ))}
-        </Row>
-        <div className="max-w-md">
-          <InvitationLink made={{ id: 'sample', email: 'kevin.zhang@students.example', expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), secret: 'A'.repeat(43) }} />
-        </div>
-      </Block>
-
-      <Block title="Landing page">
-        <p className="max-w-2xl text-sm text-ink-soft">
-          The page at <code>/</code> has its own stylesheet (<code>src/landing/landing.css</code>, every class prefixed <code>lp-</code>) and uses the same tokens as everything here, so it follows the theme without its own colours. It
-          adds two faces that are not downloaded: the reader’s own serif for one accent line, and the system’s handwriting face for the page of notes. Its motion is scroll position written into custom properties; only transform
-          and opacity move, and reduced motion shows every end state. Nothing from it is used in the workspace.
-        </p>
-      </Block>
-
-      {modal && (
-        <Modal title="A modal" onClose={() => setModal(false)}>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              setModal(false)
-            }}
-          >
-            <Field label="Name" hint="Radius 16, the larger shadow, and a close button with a label for screen readers.">
-              <input className={inputClass} data-autofocus defaultValue="Kevin Zhang" />
-            </Field>
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => setModal(false)}>Cancel</Button>
-              <Button type="submit" variant="primary">
-                Save
+              <Button keys="E">Edit</Button>
+              <Button variant="primary" busy>
+                Saving
               </Button>
+              <Button
+                busy={busy}
+                onClick={() => {
+                  setBusy(true)
+                  setTimeout(() => setBusy(false), 1500)
+                }}
+              >
+                Press for busy
+              </Button>
+              <Button variant="primary" disabled>
+                Disabled
+              </Button>
+              <Button disabled>Disabled</Button>
+              <Button variant="text" disabled>
+                Disabled
+              </Button>
+              <Button aria-label="Remind" className="w-10 px-0!">
+                <Bell size={16} strokeWidth={1.75} aria-hidden />
+              </Button>
+            </Group>
+            <Label>One Primary to a view. Press scales to 0.97. Busy keeps the label and shows a ring after 200ms. Destructive actions are Text in red.</Label>
+          </div>
+        </Section>
+
+        <Section title="Status and kind">
+          <div className="flex flex-col gap-4">
+            <Group className="gap-x-8">
+              {STATUSES.map((s) => (
+                <Status key={s} status={s} />
+              ))}
+              <StateDot tone="good">Connected</StateDot>
+              <StateDot tone="neutral">Off</StateDot>
+              <StateDot tone="warn">Reconnect</StateDot>
+            </Group>
+            <Group className="gap-x-6">
+              {(Object.keys(KIND) as Kind[]).map((k) => (
+                <span key={k} className="flex items-center gap-2">
+                  <KindIcon kind={k} />
+                  <span aria-hidden className="text-caption text-muted">
+                    {KIND[k].name}
+                  </span>
+                </span>
+              ))}
+            </Group>
+            <Group className="gap-x-8">
+              <Late>10 days late</Late>
+              <ReviewTag review="approved" />
+              <ReviewTag review="dismissed" />
+              <span className="flex items-center gap-2">
+                <CheckCircle done={done} label="Sample task" onToggle={() => setDone(!done)} />
+                <CheckCircle done={false} late label="Late task" />
+              </span>
+              <span className="flex items-center gap-2">
+                <ProgressRing done={5} total={15} />
+                <span className="nums text-caption text-muted">5/15</span>
+              </span>
+              <ProgressBar label="Sample progress" done={3} total={8} className="w-40" />
+            </Group>
+          </div>
+        </Section>
+
+        <Section title="Tabs and filters">
+          <div className="flex flex-col gap-4">
+            <Tabs tabs={TABS} param="sg" label="Sample tabs" counts="always" />
+            <Label>Showing “{tab}”. The underline slides. The count on the selected tab is the one filled pill in the product.</Label>
+            <FilterChips
+              label="Sample filters"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All', count: 24 },
+                { value: 'drafts', label: 'Drafts', count: 6 },
+                { value: 'scheduled', label: 'Scheduled', count: 10 },
+              ]}
+            />
+            <Group>
+              <SegmentedControl
+                label="What to draft"
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: 'all', label: 'Everything' },
+                  { value: 'tasks', label: 'Tasks only' },
+                ]}
+              />
+              <select aria-label="Sample text menu" className={textSelectClass} defaultValue="student">
+                <option value="student">By student</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+            </Group>
+          </div>
+        </Section>
+
+        <Section title="Row">
+          <ul role="listbox" aria-label="Sample rows">
+            {PEOPLE.slice(0, 4).map((p, i) => (
+              <li key={p.id} role="option" aria-selected={selected === p.id} tabIndex={0} onClick={() => setSelected(p.id)} onKeyDown={(e) => e.key === 'Enter' && setSelected(p.id)} className="row flex min-h-16 cursor-pointer items-center gap-3 border-b border-line">
+                <Portrait name={p.name} id={p.id} size={40} />
+                <span className="min-w-0 flex-1">
+                  <span className="text-row block">{p.name}</span>
+                  <span className="text-caption block text-muted">{i === 0 ? 'Dad · 10 days late' : 'You · due Dec 6'}</span>
+                </span>
+                <Status status={STATUSES[i]} />
+                <Button>Remind</Button>
+              </li>
+            ))}
+          </ul>
+          <Label>Hover fills 12px past the text on both sides. Selected adds a 2px navy rule at the left. Actions are always visible.</Label>
+        </Section>
+
+        <Section title="Inputs">
+          <div className="grid max-w-[600px] gap-4">
+            <Field label="Name" hint="Signs your messages.">
+              <input className={inputClass} defaultValue="Sarah Lindqvist" />
+            </Field>
+            <Field label="Disabled">
+              <input className={inputClass} disabled defaultValue="Cannot be changed" />
+            </Field>
+            <Field label="Notes">
+              <textarea className={textareaClass} rows={3} placeholder="Notes" />
+            </Field>
+            <label className="relative block">
+              <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input type="search" aria-label="Search" placeholder="Search" className={searchClass} />
+            </label>
+            <CheckRow checked={checked} onChange={setChecked} hint="Takes effect at once.">
+              Sort files automatically
+            </CheckRow>
+          </div>
+        </Section>
+
+        <Section title="Menu, modal, toast, help">
+          <Group>
+            <Button {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)}>
+              Menu
+            </Button>
+            <Button onClick={() => setModal('plain')}>Modal</Button>
+            <Button onClick={() => setModal('wide')}>Wide modal</Button>
+            <Button onClick={() => toast('Saved.')}>Toast</Button>
+            <Button onClick={() => void confirm({ title: 'Delete file', body: 'Delete “transcript-fall.pdf”? This cannot be undone.', action: 'Delete file' })}>Confirm</Button>
+            <Help>
+              <p>Explanations of how a page works live behind this.</p>
+              <p>The page itself keeps a title and at most one sentence.</p>
+            </Help>
+          </Group>
+          {menu && <Menu label="Sample menu" items={items} at={menu} onClose={() => setMenu(undefined)} header="Alder & Vine" />}
+          {modal && (
+            <Modal title="Log a meeting" wide={modal === 'wide'} onClose={() => setModal(undefined)}>
+              <div className="flex flex-col gap-4">
+                <Field label="Notes">
+                  <textarea data-autofocus className={textareaClass} rows={4} placeholder="Notes" />
+                </Field>
+                <p className="text-caption text-muted">Nothing is sent until you approve.</p>
+                <div className="flex justify-end gap-2">
+                  <Button onClick={() => setModal(undefined)}>Cancel</Button>
+                  <Button variant="primary" onClick={() => setModal(undefined)}>
+                    Log
+                  </Button>
+                </div>
+              </div>
+            </Modal>
+          )}
+        </Section>
+
+        <Section title="Empty, loading, error">
+          <div className="grid gap-8 lg:grid-cols-3">
+            <div>
+              <Label>Empty</Label>
+              <Empty title="No students yet.">
+                <Button>Add student</Button>
+              </Empty>
             </div>
-          </form>
-        </Modal>
-      )}
+            <div>
+              <Label>Loading, shown after 200ms</Label>
+              <SkeletonRows rows={3} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>Error</Label>
+              <ErrorLine onRetry={() => toast('Trying again')}>Your calendar could not be loaded.</ErrorLine>
+            </div>
+          </div>
+          <Disclosure label="Done" count={3} className="mt-4">
+            <p className="text-body">What a disclosure holds.</p>
+          </Disclosure>
+          <Group className="mt-2">
+            <Button {...reveal.button}>{reveal.open ? 'Close' : 'Open'}</Button>
+          </Group>
+          <Reveal open={reveal.open} id={reveal.id}>
+            <p className="text-body py-2">A section that opens by height in 200ms and closes in 120ms.</p>
+          </Reveal>
+        </Section>
+
+        <Section title="The spark">
+          <div className="flex flex-col gap-4">
+            <Group className="gap-x-8">
+              <span className="flex items-center gap-2">
+                <Spark size={24} />
+                <span className="text-caption text-muted">Still</span>
+              </span>
+              <span key={`t${sparkRun}`} className="flex items-center gap-2">
+                <Spark size={24} motion="turn" />
+                <span className="text-caption text-muted">Turn: a draft arrived</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <Spark size={24} motion="work" />
+                <span className="text-caption text-muted">Work: the assistant is working</span>
+              </span>
+              <span key={`d${sparkRun}`} className="flex items-center gap-2" style={{ ['--spark-draw' as string]: '600ms' }}>
+                <Spark size={24} motion="draw" />
+                <span className="text-caption text-muted">Draw: approved, or all clear</span>
+              </span>
+              <Button variant="text" onClick={() => setSparkRun((n) => n + 1)}>
+                Play
+              </Button>
+            </Group>
+            <Thinking label="Reading Kevin’s tasks…" />
+            <Group className="gap-x-8">
+              <span className="flex items-center gap-2">
+                <img src={LOGO_SPARK.src} width={64} height={64} alt="" className="rounded-control" />
+                <span className="text-caption text-muted">The logo’s star</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="flex h-16 w-16 items-center justify-center rounded-control bg-primary">
+                  {/* The glyph fills its box; the logo's crop leaves room around the star. This is the same star at the crop's scale. */}
+                  <Spark size={64} className="-translate-x-[1.7%] -translate-y-[2.6%] scale-[0.86] text-on-primary" />
+                </span>
+                <span className="text-caption text-muted">Inline, drawn</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <span data-spark-overlay className="relative block h-16 w-16">
+                  <img src={LOGO_SPARK.src} width={64} height={64} alt="" className="rounded-control" />
+                  <Spark size={64} className="absolute inset-0 -translate-x-[1.7%] -translate-y-[2.6%] scale-[0.86] text-bad opacity-60" />
+                </span>
+                <span className="text-caption text-muted">One over the other, to compare the tracing</span>
+              </span>
+            </Group>
+            <Group>
+              <span className="flex items-center gap-2 text-heading">
+                <HoldRing key={hold.from} {...hold} />
+                <span className="text-caption text-muted">The 10 second hold: the line closed into a ring</span>
+              </span>
+              <Button variant="text" onClick={() => setHold(span())}>
+                Play
+              </Button>
+            </Group>
+          </div>
+        </Section>
+
+        <Section title="Motion">
+          <div className="overflow-x-auto">
+            <table className="text-caption w-full min-w-[640px] text-left">
+              <thead>
+                <tr className="text-muted">
+                  {['Where', 'Trigger', 'What moves', 'Timing'].map((h) => (
+                    <th key={h} scope="col" className="border-b border-line py-2 pr-4 font-normal">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {MOTION.map(([where, trigger, what, timing]) => (
+                  <tr key={where}>
+                    <th scope="row" className="text-label border-b border-line py-2 pr-4 text-heading">
+                      {where}
+                    </th>
+                    <td className="border-b border-line py-2 pr-4 text-muted">{trigger}</td>
+                    <td className="border-b border-line py-2 pr-4 text-ink">{what}</td>
+                    <td className="nums whitespace-nowrap border-b border-line py-2 text-muted">{timing}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Label>Only transform, opacity, stroke-dashoffset and clip-path move. Nothing loops but the spark while the assistant works. With reduced motion, nothing moves.</Label>
+        </Section>
+      </div>
     </>
   )
 }

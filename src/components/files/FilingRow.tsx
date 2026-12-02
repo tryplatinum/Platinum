@@ -33,7 +33,7 @@ export function StudentPicker({ value, onChange, disabled, label = 'Student' }: 
   useEffect(() => setText(labelOf(value)), [value]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <label className="min-w-0 flex-1 basis-52">
-      <span className="mb-1 block text-xs font-semibold text-muted">{label}</span>
+      <span className="text-label mb-1 block text-heading">{label}</span>
       <input
         className={cx(inputBase, 'w-full')}
         list={listId}
@@ -129,31 +129,31 @@ export function FilingRow({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Pill className="rounded-md">{fileKind(doc)}</Pill>
+        <Pill>{fileKind(doc)}</Pill>
         <span className="min-w-0 break-all text-sm font-semibold">{doc.originalFilename ?? doc.name}</span>
-        {doc.sizeBytes !== undefined && <span className="text-[13px] text-muted">{formatBytes(doc.sizeBytes)}</span>}
+        {doc.sizeBytes !== undefined && <span className="text-caption text-muted">{formatBytes(doc.sizeBytes)}</span>}
         {onOpen && (
-          <button type="button" className="tap-link text-[13px] font-semibold text-accent underline" aria-label={`Open ${doc.originalFilename ?? doc.name}`} onClick={onOpen}>
+          <button type="button" className="tap-link text-caption font-semibold text-accent underline" aria-label={`Open ${doc.originalFilename ?? doc.name}`} onClick={onOpen}>
             Open
           </button>
         )}
         {doc.source === 'google_drive' &&
           (doc.driveUrl ? (
-            <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link text-[13px] font-medium text-ink-soft underline">
+            <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link text-caption font-medium text-ink-soft underline">
               From Google Drive
             </a>
           ) : (
-            <span className="text-[13px] text-muted">From Google Drive</span>
+            <span className="text-caption text-muted">From Google Drive</span>
           ))}
       </div>
 
       {line && suggestion ? (
-        <div className="motion-fade flex flex-wrap items-center justify-between gap-3 rounded-control border border-accent-line bg-accent-soft px-3 py-2">
+        <div className="motion-fade flex flex-wrap items-center justify-between gap-3 ">
           <p className="min-w-0 flex-1 basis-64 text-sm">
             <span className="font-semibold">{line}</span>
-            {suggestion.reason && <span className="block text-[13px] text-ink-soft">{suggestion.reason}</span>}
-            {!suggestion.sure && <span className="block text-[13px] text-warn">The AI was not sure about this one.</span>}
-            {!doc.studentId && !studentId && <span className="block text-[13px] text-muted">Choose a student below first: the AI never picks one.</span>}
+            {suggestion.reason && <span className="block text-caption text-muted">{suggestion.reason}</span>}
+            {!suggestion.sure && <span className="block text-caption text-warn">The AI was not sure about this one.</span>}
+            {!doc.studentId && !studentId && <span className="block text-caption text-muted">Choose a student below first: the AI never picks one.</span>}
           </p>
           <Button variant={primary ? 'primary' : 'secondary'} data-action="approve" busy={busy === 'suggestion'} disabled={Boolean(busy) || !(doc.studentId || studentId)} onClick={() => void file({ typeId: suggestion.typeId, title: suggestion.title, studentId: doc.studentId || studentId }, 'suggestion')}>
             Yes, put it there
@@ -162,7 +162,7 @@ export function FilingRow({
       ) : suggesting ? (
         <Thinking inline label="The AI is reading it. You do not have to wait: choose below and save." />
       ) : (
-        <p className="text-[13px] text-muted">{data.firm.sortFilesAutomatically ? 'No suggestion for this file. Choose where it goes.' : '“Sort files automatically” is off, so there is no suggestion. Choose where it goes.'}</p>
+        <p className="text-caption text-muted">{data.firm.sortFilesAutomatically ? 'No suggestion for this file. Choose where it goes.' : '“Sort files automatically” is off, so there is no suggestion. Choose where it goes.'}</p>
       )}
 
       <div className="flex flex-wrap items-end gap-3">
@@ -175,7 +175,7 @@ export function FilingRow({
           }}
         />
         <label>
-          <span className="mb-1 block text-xs font-semibold text-muted">Folder</span>
+          <span className="text-label mb-1 block text-heading">Folder</span>
           <select
             className={cx(inputBase, 'max-w-full')}
             value={folder?.id ?? ''}
@@ -194,7 +194,7 @@ export function FilingRow({
           </select>
         </label>
         <label className="min-w-0 flex-[2] basis-52">
-          <span className="mb-1 block text-xs font-semibold text-muted">Title</span>
+          <span className="text-label mb-1 block text-heading">Title</span>
           <input
             className={cx(inputBase, 'w-full')}
             value={title}
@@ -215,12 +215,12 @@ export function FilingRow({
       </div>
 
       {again && (
-        <p className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
+        <p className="text-caption text-warn">
           This student already has the same file: “{fileTitle(again)}”. Save to keep both, or Delete to skip this one.
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-[13px] text-bad">
+        <p role="alert" className="text-body text-bad">
           {error}
         </p>
       )}

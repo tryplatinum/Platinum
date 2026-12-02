@@ -10,7 +10,8 @@ import { useEffect, useMemo, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { PHONE_NOTICE, jobsCsv, secondsBetween, type JobStatus, type PhoneStatus } from '../../../shared/phoneGateway'
 import { callPhone, phoneReason } from '../../services/phone'
-import { Button, Card, Field, Pill, SectionLabel, inputClass, useConfirm, useToast, type Tone } from '../ui'
+import { SettingRow } from '../settings'
+import { Button, Field, Section, SectionLabel, StateDot, cx, inputBase, inputClass, useConfirm, useToast, type Tone } from '../ui'
 
 const JOB_LABEL: Record<JobStatus, string> = {
   pending: 'Waiting for your phone',
@@ -37,8 +38,9 @@ function QrCode({ value }: { value: string }) {
   }, [value])
   return (
     <svg viewBox={`0 0 ${size} ${size}`} className="h-48 w-48 rounded-lg" role="img" aria-label="QR code that opens the setup page on your phone" shapeRendering="crispEdges">
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
+      {/* Black on white in both themes, so a phone camera can read it. */}
+      <rect width={size} height={size} fill="white" />
+      <path d={path} fill="black" />
     </svg>
   )
 }
@@ -72,7 +74,13 @@ export function YourPhone() {
     }
   }, [])
 
-  if (!status?.available) return null
+  // Said once, as a caption: the server has no phone gateway.
+  if (!status?.available)
+    return (
+      <Section title="Phone">
+        <p className="text-caption text-muted">Texting from a phone is not set up on this server.</p>
+      </Section>
+    )
 
   /** Runs one action and shows the phone as the server now has it. */
   const run = async (work: () => Promise<PhoneStatus>, done?: string) => {
@@ -112,142 +120,133 @@ export function YourPhone() {
   const canConnect = gmail.connected && gmail.allowed
 
   return (
-    <Card className="motion-fade flex flex-col gap-3 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold">Your phone</h2>
-          {device ? (
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-semibold">{device.label}</span>
-              <Pill tone={STATE_TONE[device.state]}>{device.stateLabel}</Pill>
-            </p>
-          ) : (
-            <p className="mt-1 text-sm text-ink-soft">No phone connected. Texts you approve are sent by hand with “Open in Messages”.</p>
+    <Section title="Phone">
+      <div className="motion-fade border-t border-line">
+        <SettingRow
+          label={device ? device.label : 'iPhone'}
+          state={device ? <StateDot tone={STATE_TONE[device.state]}>{device.stateLabel}</StateDot> : <StateDot tone="neutral">Not connected</StateDot>}
+          caption={!status.on ? 'Texting from a phone is off on this server.' : device ? (device.state === 'stopped' ? 'Three texts got no answer. Send a test.' : `Wakes by email to ${device.wakeEmail}.`) : 'Texts you approve are sent by hand.'}
+          tone={device?.state === 'stopped' ? 'warn' : undefined}
+        >
+          {!device && !connecting && (
+            <Button variant="primary" disabled={busy} onClick={() => setConnecting(true)}>
+              Connect an iPhone
+            </Button>
           )}
-        </div>
-        {!device && !connecting && (
-          <Button variant="primary" disabled={busy} onClick={() => setConnecting(true)}>
-            Connect an iPhone
-          </Button>
+          {device && (
+            <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>
+              Revoke this phone
+            </Button>
+          )}
+        </SettingRow>
+
+        {connecting && !device && (
+          <form
+            className="flex flex-col gap-4 border-b border-line py-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void connect()
+            }}
+          >
+            <Field label="Name">
+              <input className={inputClass} required maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
+            </Field>
+            <p className={cx('text-caption', gmail.connected && gmail.allowed ? 'text-muted' : 'text-warn')}>
+              {gmail.connected ? (
+                <>
+                  Wake emails go to <span className="break-all">{gmail.address}</span>. Add it to Mail on the phone.
+                  {!gmail.allowed && ' That address is not on the allowed list.'}
+                </>
+              ) : (
+                'Turn on Gmail under Google first.'
+              )}
+            </p>
+            {!status.noticeShown && (
+              <p role="note" className="text-caption text-warn">
+                {PHONE_NOTICE}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button disabled={busy} onClick={() => setConnecting(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" busy={busy} disabled={!canConnect || !label.trim()}>
+                Connect
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {setup && setupUrl && (
+          <div className="flex flex-col gap-4 border-b border-line py-4">
+            <p className="text-row">Scan with the iPhone’s camera, then type the code</p>
+            <div className="flex flex-wrap items-start gap-6">
+              <QrCode value={setupUrl} />
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
+                <code className="nums text-section block break-all tracking-widest">{setup.code}</code>
+                <p className="text-caption text-muted">Works once. Expires in 10 minutes.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(setup.code)
+                      toast('Code copied.')
+                    }}
+                  >
+                    Copy code
+                  </Button>
+                  <Button variant="text" onClick={() => setSetup(undefined)}>
+                    Hide the code
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {device && (
+          <>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void run(() => callPhone('number', { phone: number }), 'Number saved.')
+              }}
+            >
+              <SettingRow label={<label htmlFor="settings-own-number">Your number</label>} caption={device.lastSeenAt ? `Last used ${new Date(device.lastSeenAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : 'For the test. Not used yet.'}>
+                <input id="settings-own-number" className={cx(inputBase, 'w-44 max-w-full')} type="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 000 0000" />
+                <Button type="submit" disabled={busy || number.trim() === (device.ownPhone ?? '')}>
+                  Save number
+                </Button>
+              </SettingRow>
+            </form>
+            <div className="flex flex-wrap gap-2 border-b border-line py-3">
+              <Button disabled={busy || !status.on || !device.ownPhone} onClick={() => void run(() => callPhone('test'), 'Test queued. Your phone should text you within a minute.')}>
+                Send a test to my own number
+              </Button>
+              <Button disabled={busy || !status.on} onClick={() => void run(() => callPhone('wake'), 'Wake email sent.')}>
+                Wake my phone
+              </Button>
+              <Button disabled={busy} onClick={() => void run(() => callPhone('status'))}>
+                Refresh
+              </Button>
+            </div>
+          </>
         )}
       </div>
 
-      {!status.on && (
-        <p className="rounded-lg bg-surface-2 px-3 py-2 text-[13px] text-ink-soft">
-          Texting from your phone is switched off on this server. You can connect a phone now, but nothing is sent through it until it is switched on.
-        </p>
-      )}
-
-      {connecting && !device && (
-        <form
-          className="flex flex-col gap-3 rounded-lg border border-line p-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void connect()
-          }}
-        >
-          <Field label="A name for this phone">
-            <input className={inputClass} required maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
-          </Field>
-          {gmail.connected ? (
-            <p className="text-[13px] text-ink-soft">
-              Wake emails will go to <span className="break-all font-semibold">{gmail.address}</span>. This Gmail account must be added to Apple’s Mail app on the phone.
-              {!gmail.allowed && ' That address is not on the allowed list yet, so the phone cannot be connected.'}
-            </p>
-          ) : (
-            <p className="text-[13px] text-ink-soft">Connect Gmail first: turn on sending from Gmail in the Google account section above. Platinum wakes your phone with an email from your own Gmail to itself.</p>
-          )}
-          {!status.noticeShown && (
-            <p role="note" className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-              {PHONE_NOTICE}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button disabled={busy} onClick={() => setConnecting(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" busy={busy} disabled={!canConnect || !label.trim()}>
-              Connect
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {setup && setupUrl && (
-        <div className="flex flex-col gap-3 rounded-lg border border-accent-line bg-accent-soft p-3">
-          <p className="text-sm font-semibold text-heading">Scan this with your iPhone’s camera, then type this code</p>
-          <div className="flex flex-wrap items-start gap-4">
-            <QrCode value={setupUrl} />
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <p className="text-[13px] text-ink-soft">The page has no key in the address. Type this code there. It works once and expires in 10 minutes.</p>
-              <code className="block break-all rounded-lg bg-surface px-3 py-2 text-lg tracking-widest">{setup.code}</code>
-              <Button
-                className="self-start"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(setup.code)
-                  toast('Code copied.')
-                }}
-              >
-                Copy code
-              </Button>
-            </div>
-          </div>
-          <Button className="self-start" variant="quiet" onClick={() => setSetup(undefined)}>
-            Hide the code
-          </Button>
-        </div>
-      )}
-
-      {device && (
-        <>
-          <p className="text-[13px] text-ink-soft">
-            Wake emails go to <span className="break-all font-semibold">{device.wakeEmail}</span>.{' '}
-            {device.lastSeenAt ? `Last used ${new Date(device.lastSeenAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : 'Not used yet.'}
-            {device.state === 'stopped' && ' Three texts in a row got no answer, so new texts go to “Open in Messages” until a test succeeds.'}
-          </p>
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void run(() => callPhone('number', { phone: number }), 'Number saved.')
-            }}
-          >
-            <Field label="Your own number, for the test" className="min-w-0 flex-1 basis-56">
-              <input className={inputClass} type="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 000 0000" />
-            </Field>
-            <Button type="submit" disabled={busy || number.trim() === (device.ownPhone ?? '')}>
-              Save number
-            </Button>
-          </form>
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={busy || !status.on || !device.ownPhone} onClick={() => void run(() => callPhone('test'), 'Test queued. Your phone should text you within a minute.')}>
-              Send a test to my own number
-            </Button>
-            <Button disabled={busy || !status.on} onClick={() => void run(() => callPhone('wake'), 'Wake email sent.')}>
-              Wake my phone
-            </Button>
-            <Button disabled={busy} onClick={() => void run(() => callPhone('status'))}>
-              Refresh
-            </Button>
-            <Button disabled={busy} onClick={() => void disconnect()}>
-              Revoke this phone
-            </Button>
-          </div>
-        </>
-      )}
-
       {error && (
-        <p role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-[13px] text-bad">
+        <p role="alert" className="text-body mt-4 text-bad">
           {error}
         </p>
       )}
 
       {status.jobs.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <div className="mt-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <SectionLabel>Recent texts through your phone</SectionLabel>
+            <SectionLabel>
+              <span title="“To phone”: from the text being made to your phone taking it. “To report”: from then until your phone said how it went.">Recent texts</span>
+            </SectionLabel>
             <Button
-              variant="quiet"
+              variant="text"
               onClick={() => {
                 void navigator.clipboard?.writeText(jobsCsv(status.jobs))
                 toast('Copied as CSV.')
@@ -257,10 +256,10 @@ export function YourPhone() {
             </Button>
           </div>
           {/* One list at every width: the labels sit with the numbers, so nothing is off the side of a phone. */}
-          <ul className="text-[13px]">
+          <ul className="text-caption border-t border-line">
             {status.jobs.map((job) => (
-              <li key={job.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 border-t border-line py-2 first:border-t-0">
-                <span className="nums w-24 font-semibold">{job.to}</span>
+              <li key={job.id} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-2">
+                <span className="nums w-24 text-heading">{job.to}</span>
                 <span className="min-w-36 flex-1">{JOB_LABEL[job.status]}</span>
                 <span className="nums text-muted">{new Date(job.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}</span>
                 <span className="nums text-muted">To phone {seconds(secondsBetween(job.createdAt, job.claimedAt))}</span>
@@ -268,9 +267,8 @@ export function YourPhone() {
               </li>
             ))}
           </ul>
-          <p className="text-[13px] text-muted">“To phone” is the time from the text being made to your phone taking it. “To report” is from then until your phone said how it went.</p>
         </div>
       )}
-    </Card>
+    </Section>
   )
 }

@@ -72,9 +72,9 @@
   --color-bad-line: #ecc4c4;
   --color-bad-tint: #fdf6f6;
   /* slipping, check these, placeholder */
-  --color-warn: #986319;
+  --color-warn: #956118; /* a shade under the brand amber, so it reads at 4.5:1 on a selected row too */
   --color-warn-soft: #fff3dc;
-  --color-warn-bar: #986319;
+  --color-warn-bar: #956118;
   /* on track, done, approved */
   --color-good: #28765d;
   --color-good-soft: #e6f3ec;
@@ -526,31 +526,6 @@ table {
   &:has(input:disabled) {
     cursor: default;
   }
-}
-
-/* The student's own page is read on a phone: body 16, secondary 14. The
-   counselor screens stay at 14 and 13. Inside this scope the two small sizes
-   used for body and secondary text step up; nothing else changes. */
-.student-scale {
-  font-size: 16px;
-  line-height: 1.5;
-}
-.student-scale .text-sm {
-  font-size: 16px;
-  line-height: 1.5;
-}
-.student-scale .text-\[13px\] {
-  font-size: 14px;
-  line-height: 1.45;
-}
-/* Card titles and task titles stay a step above the body. */
-.student-scale .text-\[15px\] {
-  font-size: 17px;
-  line-height: 1.4;
-}
-/* Buttons and inputs are at least 48px tall for thumbs. */
-.student-scale .min-h-11 {
-  min-height: 48px;
 }
 
 input[type='checkbox'],

@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { COUNSELORS_CAN_SEE, INVITE_SECRET, STUDENT_AGE, STUDENT_SEES, type InvitationPreview } from '../../shared/account'
-import { Splash } from '../components/RequireFirm'
+import { SPLASH_PAGE, Splash } from '../components/RequireFirm'
 import { Button, CheckRow, Field, Note, SegmentedControl, Skeleton, inputClass, usePageTitle } from '../components/ui'
 import { AccountFailure, acceptInvitation, previewInvitation } from '../services/account'
 import { homeOf, pendingFirm, reenter, signIn, signOut, signUp } from '../store/session'
@@ -33,8 +33,8 @@ function Box({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => heading.current?.focus(), [title])
   return (
     <Splash>
-      <div className="motion-page flex w-full flex-col gap-3 rounded-card border border-line bg-surface p-6 text-left">
-        <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold focus:outline-none">
+      <div className={SPLASH_PAGE}>
+        <h1 ref={heading} tabIndex={-1} className="text-title focus:outline-none">
           {title}
         </h1>
         {children}
@@ -47,7 +47,7 @@ function Box({ title, children }: { title: string; children: ReactNode }) {
 function StudentNotice({ firmName }: { firmName: string }) {
   const list = 'mt-1 list-disc space-y-0.5 pl-5'
   return (
-    <div className="flex flex-col gap-3 rounded-control bg-canvas px-3 py-3 text-[13px] leading-relaxed text-ink-soft">
+    <div className="text-caption flex flex-col gap-3 text-muted">
       <p>
         <span className="font-semibold text-ink">What this account holds.</span> Your email address and a password. Nothing else is asked for.
       </p>
@@ -178,17 +178,17 @@ export default function Join() {
   // Accepted, and the session now knows what kind of account this is.
   if (stage === 'done') {
     const home = homeOf(account)
-    return home && home !== '/start' ? <Navigate to={home} replace /> : <Splash><p role="status" className="text-sm text-muted">Setting things up…</p></Splash>
+    return home && home !== '/start' ? <Navigate to={home} replace /> : <Splash><p role="status" className="text-body text-muted">Setting things up…</p></Splash>
   }
 
   // Who is signed in is not known yet: the form would ask a signed-in person to sign in.
   if (stage === 'loading' || account.status === 'loading') {
     return (
       <Splash>
-        <div role="status" aria-label="Opening your invitation…" className="flex w-full flex-col gap-3 rounded-card border border-line bg-surface p-6">
-          <Skeleton className="h-6 w-2/3" />
+        <div role="status" aria-label="Opening your invitation…" className={SPLASH_PAGE}>
+          <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       </Splash>
     )
@@ -198,7 +198,7 @@ export default function Join() {
   if (stage === 'none') {
     return (
       <Box title="Open your invitation link again">
-        <p className="text-sm leading-relaxed text-ink-soft">This page needs the link you were sent, and it does not keep it after a reload. Open the link again from the message it came in. If you already finished setting up, sign in.</p>
+        <p className="text-body">This page does not keep the link after a reload. Open it again from the message it came in.</p>
         <Link to="/signin" className={LINK_CLASS}>
           Go to sign in
         </Link>
@@ -209,7 +209,7 @@ export default function Join() {
   if (stage === 'dead') {
     return (
       <Box title="This invitation link does not work">
-        <p className="text-sm leading-relaxed text-ink-soft">It may have expired, been replaced by a newer one, or been used already. Ask the person who sent it for a new link. If you already finished setting up, sign in.</p>
+        <p className="text-body">It expired, was replaced, or was used. Ask for a new one.</p>
         <Link to="/signin" className={LINK_CLASS}>
           Go to sign in
         </Link>
@@ -220,7 +220,7 @@ export default function Join() {
   if (stage === 'offline' || !preview) {
     return (
       <Box title="Could not open your invitation">
-        <p className="text-sm leading-relaxed text-ink-soft">There may be no connection right now. Your link is still good.</p>
+        <p className="text-body">There may be no connection. Your link is still good.</p>
         <div>
           <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
             Try again
@@ -233,10 +233,10 @@ export default function Join() {
   if (stage === 'confirm') {
     return (
       <Box title="Confirm your email first">
-        <p className="text-sm leading-relaxed text-ink-soft">
-          We sent a confirmation email to the address you gave. Open the link in it, then <span className="font-semibold text-ink">open your invitation link again</span> to finish. The invitation keeps working until it expires.
+        <p className="text-body">
+          Open the link in the email we sent, then <span className="font-semibold text-heading">open your invitation link again</span>.
         </p>
-        <p className="text-[13px] text-muted">No email after a few minutes? The address may already have a sign-in: go back and choose “I have a sign-in”. Or check it is the address the invitation was sent to.</p>
+        <p className="text-caption text-muted">No email? The address may already have a sign-in.</p>
         <div>
           <Button
             onClick={() => {
@@ -255,24 +255,24 @@ export default function Join() {
   const what = student ? `A sign-in for ${preview.studentFirstName ?? 'you'}` : `Join ${preview.firmName}`
   const intro = student ? (
     <>
-      {preview.firmName} has invited <span className="font-semibold text-ink">{preview.studentFirstName}</span> to make a sign-in for their own page.
+      {preview.firmName} has invited <span className="font-semibold text-heading">{preview.studentFirstName}</span> to make a sign-in for their own page.
     </>
   ) : (
     <>
-      You have been invited to join <span className="font-semibold text-ink">{preview.firmName}</span> as a counselor.
+      You have been invited to join <span className="font-semibold text-heading">{preview.firmName}</span> as a counselor.
     </>
   )
   const invited = (
-    <p className="text-[13px] text-muted">
-      The invitation was sent to <span className="font-semibold text-ink-soft">{preview.email}</span>.
+    <p className="text-caption text-muted">
+      Sent to <span className="text-ink">{preview.email}</span>.
     </p>
   )
 
   if (refusal === 'wrong_email' && signedIn) {
     return (
       <Box title="This invitation is for another address">
-        <p className="text-sm leading-relaxed text-ink-soft">
-          You are signed in as <span className="break-all font-semibold text-ink">{account.email}</span>. The invitation was sent to {preview.email}. Sign out, then sign in or make a password with that address.
+        <p className="text-body">
+          You are signed in as <span className="break-all font-semibold text-heading">{account.email}</span>. The invitation was sent to {preview.email}. Sign out and use that address.
         </p>
         <div>
           <Button
@@ -294,8 +294,8 @@ export default function Join() {
   if (signedIn && (refusal === 'already_member' || account.status !== 'needs_firm')) {
     return (
       <Box title="This sign-in is already in use">
-        <p className="text-sm leading-relaxed text-ink-soft">
-          You are signed in as <span className="break-all font-semibold text-ink">{account.email}</span>, which already {account.status === 'student' ? 'is a student’s sign-in' : 'belongs to a firm'}. A sign-in is one or the other. To use this invitation, sign out and use the address it was sent to.
+        <p className="text-body">
+          You are signed in as <span className="break-all font-semibold text-heading">{account.email}</span>, which already {account.status === 'student' ? 'is a student’s sign-in' : 'belongs to a firm'}. Sign out and use the address the invitation was sent to.
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <Button
@@ -316,10 +316,10 @@ export default function Join() {
 
   return (
     <Splash>
-      <form className="motion-page flex w-full flex-col gap-4 rounded-card border border-line bg-surface p-6 text-left" onSubmit={submit}>
+      <form className={SPLASH_PAGE} onSubmit={submit}>
         <JoinTitle title={what} />
         <div className="flex flex-col gap-1">
-          <p className="text-sm leading-relaxed text-ink-soft">{intro}</p>
+          <p className="text-body">{intro}</p>
           {invited}
         </div>
 
@@ -327,7 +327,7 @@ export default function Join() {
 
         {signedIn ? (
           <Note>
-            Signed in as <span className="break-all font-semibold text-ink">{account.email}</span>.
+            Signed in as <span className="break-all text-ink">{account.email}</span>.
           </Note>
         ) : (
           <>
@@ -343,7 +343,7 @@ export default function Join() {
                 { value: 'existing', label: 'I have a sign-in' },
               ]}
             />
-            <Field label="Your email" hint="Use the address the invitation was sent to.">
+            <Field label="Your email" hint="The address the invitation was sent to.">
               <input className={inputClass} type="email" name="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} />
             </Field>
             <Field label={mode === 'new' ? 'Choose a password' : 'Password'} hint={mode === 'new' ? PASSWORD_HINT : undefined}>
@@ -353,7 +353,7 @@ export default function Join() {
         )}
 
         {!student && (
-          <Field label="Your name" hint="Used to sign messages and to record who approved each draft.">
+          <Field label="Your name" hint="Signs your messages.">
             <input className={inputClass} name="name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </Field>
         )}
@@ -367,7 +367,7 @@ export default function Join() {
         <Button type="submit" variant="primary" busy={busy}>
           {busy ? 'One moment…' : student ? 'Continue' : `Join ${preview.firmName}`}
         </Button>
-        <p className="text-[13px] leading-relaxed text-muted">{student ? 'You can delete this sign-in yourself at any time, from your Account page.' : 'You will be a counselor in this firm. An owner can change that later.'}</p>
+        <p className="text-caption text-muted">{student ? 'You can delete this sign-in from your Account page.' : 'You join as a counselor.'}</p>
       </form>
     </Splash>
   )
@@ -375,5 +375,5 @@ export default function Join() {
 
 function JoinTitle({ title }: { title: string }) {
   usePageTitle(title)
-  return <h1 className="text-lg font-semibold">{title}</h1>
+  return <h1 className="text-title">{title}</h1>
 }

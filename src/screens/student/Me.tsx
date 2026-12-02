@@ -17,9 +17,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { COUNSELORS_CAN_SEE } from '../../../shared/account'
-import { Logo } from '../../components/Logo'
 import { Splash } from '../../components/RequireFirm'
-import { Button, Card, Field, Note, Skeleton, cx, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { StudentColumn } from '../../components/StudentColumn'
+import { Button, Field, Note, Section, Skeleton, SkeletonRows, cx, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
 import { homeOf, leaveLinkForMyPage, refreshStudentAccount, setPassword, signOut } from '../../store/session'
 import type { Student } from '../../types'
@@ -27,26 +27,28 @@ import { PASSWORD_HINT, PasswordInput, checkPassword } from '../counselor/SignIn
 import { useStore } from '../../store/store'
 
 function Column({ children }: { children: ReactNode }) {
-  return <main className="student-scale mx-auto flex min-h-full max-w-md flex-col gap-4 px-4 py-6">{children}</main>
+  return <StudentColumn>{children}</StudentColumn>
 }
+
+const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
 
 /** A counselor turned the sign-in off. Said plainly, with the way out. */
 function TurnedOff({ email }: { email: string }) {
   usePageTitle('Sign-in turned off')
   return (
     <Column>
-      <Card className="flex flex-col gap-3 p-5">
-        <h1 className="text-lg font-semibold">This sign-in has been turned off</h1>
-        <p className="text-sm leading-relaxed text-ink-soft">Your counselor turned it off, so your page does not open with it right now. Ask them about it. If they sent you a link to your page, that still works.</p>
-        <p className="break-all text-[13px] text-muted">Signed in as {email}</p>
+      <div className="flex flex-col gap-4">
+        <h1 className="text-title">This sign-in has been turned off</h1>
+        <p className="text-body">Your counselor turned it off. A link they sent you still opens your page.</p>
+        <p className="text-caption break-all text-muted">Signed in as {email}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <Button onClick={() => void signOut()}>Sign out</Button>
           {/* Changing the password and deleting the sign-in do not depend on the page being open. */}
-          <Link to="/me/account" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">
+          <Link to="/me/account" className={TEXT_LINK}>
             Your account
           </Link>
         </div>
-      </Card>
+      </div>
     </Column>
   )
 }
@@ -71,7 +73,7 @@ export function StudentAccountLayout() {
   if (account.status === 'loading') {
     return (
       <Splash>
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-body text-muted">
           Loading your page…
         </p>
       </Splash>
@@ -79,12 +81,12 @@ export function StudentAccountLayout() {
   }
   if (account.status === 'signed_out') return <Navigate to="/signin" replace />
   // A member's home is the workspace; someone with no firm is asked what they came for.
-  if (account.status !== 'student') return account.status === 'error' ? <Splash><p className="text-sm text-ink-soft">{account.message}</p></Splash> : <Navigate to={homeOf(account)!} replace />
+  if (account.status !== 'student') return account.status === 'error' ? <Splash><p className="text-body text-bad">{account.message}</p></Splash> : <Navigate to={homeOf(account)!} replace />
   // The Account page needs only the sign-in, so it opens even when the student's page does not.
   if ((account.off || load === 'error') && onAccount) {
     return (
       <Column>
-        <Link to="/me" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">
+        <Link to="/me" className={cx(TEXT_LINK, 'self-start')}>
           Back
         </Link>
         <Outlet context={undefined} />
@@ -96,19 +98,17 @@ export function StudentAccountLayout() {
   if (load === 'error') {
     return (
       <Column>
-        <Card className="flex flex-col gap-3 p-5">
-          <h1 className="text-lg font-semibold">Your page could not be loaded</h1>
-          <p className="text-sm text-ink-soft">{loadError ?? 'Something went wrong.'}</p>
-          <div className="flex gap-2">
-            <Button variant="primary" onClick={() => void refreshStudentAccount(true)}>
-              Try again
-            </Button>
+        <div className="flex flex-col gap-4">
+          <h1 className="text-title">Your page could not be loaded</h1>
+          <p className="text-body text-bad">{loadError ?? 'Something went wrong.'}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => void refreshStudentAccount(true)}>Try again</Button>
             <Button onClick={() => void signOut()}>Sign out</Button>
-            <Link to="/me/account" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">
+            <Link to="/me/account" className={TEXT_LINK}>
               Your account
             </Link>
           </div>
-        </Card>
+        </div>
       </Column>
     )
   }
@@ -116,20 +116,17 @@ export function StudentAccountLayout() {
   return (
     <Column>
       {/* Names the firm and the student, and holds the only two places there are. No counselor navigation. */}
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line pb-3">
-        <p className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-muted">
-          <Logo variant="symbol" width={32} decorative />
-          <span className="min-w-0">
-            <span className="block truncate">{firmName}</span>
-            {student && <span className="block font-semibold text-ink">{student.firstName}</span>}
-          </span>
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="text-caption min-w-0 truncate text-muted">
+          {firmName}
+          {student && ` · ${student.firstName}`}
         </p>
-        <nav aria-label="Your pages" className="flex gap-1">
+        <nav aria-label="Your pages" className="flex gap-6">
           {[
             { to: '/me', label: 'Home', end: true },
             { to: '/me/account', label: 'Account', end: false },
           ].map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cx('flex min-h-11 items-center rounded-control px-3 text-sm font-semibold', isActive ? 'bg-accent-soft-2 text-accent-hover' : 'text-accent hover:bg-accent-soft')}>
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cx('text-label control inline-flex items-center', isActive ? 'text-heading underline decoration-primary decoration-2 underline-offset-8' : 'text-muted hover:text-heading')}>
               {item.label}
             </NavLink>
           ))}
@@ -138,10 +135,9 @@ export function StudentAccountLayout() {
       {load === 'ready' && student ? (
         <Outlet context={student} />
       ) : (
-        <div role="status" aria-label="Loading…" className="flex flex-col gap-4">
-          <Skeleton className="h-16 w-2/3" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-64 w-full" />
+        <div role="status" aria-label="Loading…" className="flex flex-col gap-8">
+          <Skeleton className="h-8 w-2/3" />
+          <SkeletonRows rows={4} portrait={false} />
         </div>
       )}
     </Column>
@@ -200,21 +196,19 @@ export function StudentAccount() {
 
   return (
     <>
-      <h1 tabIndex={-1} className="text-2xl font-semibold focus:outline-none">
+      <h1 tabIndex={-1} className="text-title focus:outline-none">
         Your account
       </h1>
 
-      <Card className="flex flex-col gap-1 p-4">
-        <h2 className="text-[15px] font-semibold">Sign-in</h2>
-        <p className="break-all text-sm text-ink-soft">{email}</p>
-        <p className="text-[13px] text-muted">
+      <Section title="Sign-in">
+        <p className="text-body break-all">{email}</p>
+        <p className="text-caption text-muted">
           {student ? `${student.firstName} at ${firmName}. ` : ''}Your email address and a password are all this account holds.
         </p>
-      </Card>
+      </Section>
 
-      <Card className="p-4">
-        <form className="flex flex-col gap-3" onSubmit={change}>
-          <h2 className="text-[15px] font-semibold">Change password</h2>
+      <Section title="Change password">
+        <form className="flex flex-col gap-4" onSubmit={change}>
           {/* For a password manager: which account the new password belongs to. */}
           <input type="email" name="email" autoComplete="username" value={email} readOnly hidden />
           <Field label="New password" hint={PASSWORD_HINT}>
@@ -232,30 +226,26 @@ export function StudentAccount() {
             </Button>
           </div>
         </form>
-      </Card>
+      </Section>
 
-      <Card className="flex flex-col gap-2 p-4">
-        <h2 className="text-[15px] font-semibold">What your counselors can see</h2>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-ink-soft">
+      <Section title="What your counselors can see">
+        <ul className="text-body list-disc space-y-1 pl-5">
           {COUNSELORS_CAN_SEE.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
-        <p className="text-[13px] text-muted">They cannot see your password. Nothing here tracks you: this page has no analytics and no advertising.</p>
-      </Card>
+        <p className="text-caption mt-2 text-muted">They cannot see your password. Nothing here tracks you: this page has no analytics and no advertising.</p>
+      </Section>
 
-      <Card className="flex flex-col gap-3 p-4">
-        <div>
+      <Section title="Leave">
+        <div className="flex flex-col items-start gap-4">
           <Button onClick={() => void signOut()}>Sign out</Button>
-        </div>
-        <div className="border-t border-line pt-3">
-          <h2 className="text-[15px] font-semibold">Delete my sign-in</h2>
-          <p className="mt-0.5 text-sm text-ink-soft">Removes your email address and password. {firmName} keeps its record of you, and your counselor can still send you a link to your page.</p>
-          <Button variant="danger" className="mt-3" onClick={() => void remove()}>
+          <p className="text-caption text-muted">Deleting removes your email and password. {firmName} keeps its record of you.</p>
+          <Button variant="danger" onClick={() => void remove()}>
             Delete my sign-in
           </Button>
         </div>
-      </Card>
+      </Section>
     </>
   )
 }

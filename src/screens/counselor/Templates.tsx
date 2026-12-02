@@ -1,5 +1,6 @@
-// Templates: the one place the firm's reusable material is managed. A list
-// with a kind filter, and New, Edit, Duplicate and Archive. Using a template
+// Templates: the one place the firm's reusable material is managed. Rows
+// grouped by kind, each group with its own "New template", and Edit, Duplicate
+// and Archive on every row. Using a template
 // happens where the counselor already is (a student's tasks, the Students
 // table, a message box, Essays), never from this page.
 
@@ -7,7 +8,7 @@ import { useState } from 'react'
 import { TEMPLATE_KINDS, TEMPLATE_KIND_LABEL, TEMPLATE_KIND_PURPOSE, type TemplateKind } from '../../../shared/templates'
 import { MotionList } from '../../components/motion'
 import { TemplateEditor, summaryOf } from '../../components/templates'
-import { Button, Card, CheckRow, Empty, FilterChips, PageHeader, Pill, usePageTitle, useToast } from '../../components/ui'
+import { Button, CheckRow, Empty, FilterChips, KindIcon, PageHeader, Section, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { useData, useStore } from '../../store/store'
 import type { Template } from '../../types'
 
@@ -16,6 +17,7 @@ type Filter = 'all' | TemplateKind
 export default function Templates() {
   const data = useData()
   const toast = useToast()
+  const confirm = useConfirm()
   const { duplicateTemplate, archiveTemplate } = useStore.getState()
   const [filter, setFilter] = useState<Filter>('all')
   const [showArchived, setShowArchived] = useState(false)
@@ -28,23 +30,13 @@ export default function Templates() {
   const shown = (showArchived ? all : live).filter((t) => filter === 'all' || t.kind === filter)
   const usedBy = (t: Template) => data.tasks.filter((x) => x.templateId === t.id).length
 
+  const kinds = TEMPLATE_KINDS.filter((k) => filter === 'all' || filter === k)
+
   return (
     <>
-      <PageHeader
-        title="Templates"
-        sub="Task plans, messages and handouts you make once and use on many students. You use one from a student’s tasks, the Students table, a message box or Essays."
-        actions={
-          <>
-            {TEMPLATE_KINDS.map((k, i) => (
-              <Button key={k} variant={i === 0 && live.length === 0 ? 'primary' : 'secondary'} onClick={() => setEditing({ kind: k })}>
-                New {TEMPLATE_KIND_LABEL[k].toLowerCase()}
-              </Button>
-            ))}
-          </>
-        }
-      />
+      <PageHeader title="Templates" />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <FilterChips
           label="Kind of template"
           value={filter}
@@ -58,59 +50,76 @@ export default function Templates() {
         )}
       </div>
 
-      <Card>
-        {shown.length === 0 ? (
-          <Empty title={filter === 'all' ? 'No templates yet. A template is something you make once and use on many students: a list of tasks with dates, a message with blanks, or a worksheet.' : `No ${TEMPLATE_KIND_LABEL[filter].toLowerCase()} templates yet. ${TEMPLATE_KIND_PURPOSE[filter]}`}>
-            <Button onClick={() => setEditing({ kind: filter === 'all' ? 'task_plan' : filter })}>New {TEMPLATE_KIND_LABEL[filter === 'all' ? 'task_plan' : filter].toLowerCase()}</Button>
-          </Empty>
-        ) : (
-          <MotionList label="Templates" itemClassName="border-t border-line first:border-t-0">
-            {shown.map((t) => (
-              <div key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
-                <div className="min-w-[12rem] flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Pill>{TEMPLATE_KIND_LABEL[t.kind]}</Pill>
-                    <span className="text-sm font-semibold text-heading">{t.name}</span>
-                    {t.archived && <Pill tone="warn">Archived</Pill>}
-                  </div>
-                  <p className="mt-0.5 text-[13px] text-muted">
-                    {summaryOf(t)}
-                    {usedBy(t) > 0 && ` · ${usedBy(t)} ${usedBy(t) === 1 ? 'task' : 'tasks'} made from it`}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {!t.archived && (
-                    <Button onClick={() => setEditing({ template: t, kind: t.kind })} aria-label={`Edit ${t.name}`}>
-                      Edit
-                    </Button>
-                  )}
-                  <Button
-                    variant="quiet"
-                    aria-label={`Duplicate ${t.name}`}
-                    onClick={() => {
-                      duplicateTemplate(t.id)
-                      toast(`Made a copy of “${t.name}”.`)
-                    }}
-                  >
-                    Duplicate
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    aria-label={`${t.archived ? 'Bring back' : 'Archive'} ${t.name}`}
-                    onClick={() => {
-                      archiveTemplate(t.id, !t.archived)
-                      toast(t.archived ? `“${t.name}” is back in the list.` : `Archived “${t.name}”. What was made from it is unchanged.`)
-                    }}
-                  >
-                    {t.archived ? 'Bring back' : 'Archive'}
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </MotionList>
-        )}
-      </Card>
-      <p className="text-[13px] text-muted">Archive is not delete: tasks and drafts already made from a template keep working, and an archived template can be brought back.</p>
+      {all.length === 0 && <Empty title="No templates yet." />}
+
+      <div className="flex flex-col gap-12">
+        {kinds.map((k) => {
+          const rows = shown.filter((t) => t.kind === k)
+          return (
+            <Section
+              key={k}
+              title={`${TEMPLATE_KIND_LABEL[k]}s`}
+              count={rows.length || undefined}
+              action={
+                <Button variant="text" aria-label={`New ${TEMPLATE_KIND_LABEL[k].toLowerCase()}`} onClick={() => setEditing({ kind: k })}>
+                  New template
+                </Button>
+              }
+            >
+              {rows.length === 0 ? (
+                <p className="text-caption text-muted">{TEMPLATE_KIND_PURPOSE[k]}</p>
+              ) : (
+                <MotionList label={`${TEMPLATE_KIND_LABEL[k]}s`} className="border-t border-line" itemClassName="border-b border-line">
+                  {rows.map((t) => (
+                    <div key={t.id} className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                      <KindIcon kind={k === 'task_plan' ? 'task' : k === 'message' ? 'weekly' : 'template'} name={TEMPLATE_KIND_LABEL[k]} />
+                      <div className="min-w-[12rem] flex-1">
+                        <p className="text-row">
+                          {t.name}
+                          {t.archived && <span className="text-caption ml-2 text-muted">Archived</span>}
+                        </p>
+                        <p className="text-caption text-muted">
+                          {summaryOf(t)}
+                          {usedBy(t) > 0 && ` · ${usedBy(t)} ${usedBy(t) === 1 ? 'task' : 'tasks'} made`}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3">
+                        {!t.archived && (
+                          <Button variant="text" onClick={() => setEditing({ template: t, kind: t.kind })} aria-label={`Edit ${t.name}`}>
+                            Edit
+                          </Button>
+                        )}
+                        <Button
+                          variant="text"
+                          aria-label={`Duplicate ${t.name}`}
+                          onClick={() => {
+                            duplicateTemplate(t.id)
+                            toast(`Made a copy of “${t.name}”.`)
+                          }}
+                        >
+                          Duplicate
+                        </Button>
+                        <Button
+                          variant="text"
+                          aria-label={`${t.archived ? 'Bring back' : 'Archive'} ${t.name}`}
+                          onClick={async () => {
+                            // What archiving does is said here, where it is decided, and nowhere else.
+                            if (!t.archived && !(await confirm({ title: `Archive “${t.name}”`, body: 'Archive is not delete: tasks and drafts already made from a template keep working, and an archived template can be brought back.', action: 'Archive' }))) return
+                            archiveTemplate(t.id, !t.archived)
+                            toast(t.archived ? `“${t.name}” is back in the list.` : `Archived “${t.name}”.`)
+                          }}
+                        >
+                          {t.archived ? 'Bring back' : 'Archive'}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </MotionList>
+              )}
+            </Section>
+          )
+        })}
+      </div>
 
       {editing && <TemplateEditor key={editing.template?.id ?? editing.kind} template={editing.template} kind={editing.kind} onClose={() => setEditing(undefined)} />}
     </>

@@ -346,7 +346,7 @@ export function HoldRing({ from, until, size = 20, className }: { from: string; 
         <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="3" stroke="currentColor" pathLength={100} className="motion-hold-ring" style={{ '--left': Math.min(1, left / total), animationDuration: `${left}ms` } as CSSProperties} />
       </svg>
       <svg viewBox="0 0 24 24" width={size * 0.45} height={size * 0.45} fill="currentColor">
-        <path d="M14.3 0.6C13.8 7.2 15.2 10.6 22.8 11.7C15.2 12.7 11.5 14.6 10 22.4C10.5 15.6 9.4 12.7 1 11.7C9.2 10.8 12.5 8 14.3 0.6Z" />
+        <path d="M14.8 0.3C14.4 12.1 14.5 9.9 23.4 12.2C13.3 13.5 13.2 15.2 10.1 23.7C10.3 12.3 10.5 14.4 0.6 12C10.3 10.7 11.4 10.4 14.8 0.3Z" />
       </svg>
     </span>
   )
@@ -368,7 +368,7 @@ export function useGo(): (to: To, options?: NavigateOptions & { from?: Element |
   const navigate = useNavigate()
   return (to, options) => {
     const { from, ...rest } = options ?? {}
-    const doc = document as Document & { startViewTransition?: (update: () => Promise<void> | void) => { finished: Promise<void>; skipTransition: () => void } }
+    const doc = document as Document & { startViewTransition?: (update: () => Promise<void> | void) => { finished: Promise<void>; ready?: Promise<void>; skipTransition: () => void } }
     if (!doc.startViewTransition || reducedMotion()) {
       void navigate(to, rest)
       return
@@ -392,6 +392,8 @@ export function useGo(): (to: To, options?: NavigateOptions & { from?: Element |
           requestAnimationFrame(() => requestAnimationFrame(() => done()))
         }),
     )
+    // Ending it early rejects `ready`: that is expected, and not an error.
+    void transition.ready?.catch(() => undefined)
     const skip = () => transition.skipTransition()
     window.addEventListener('keydown', skip, { once: true, capture: true })
     window.addEventListener('pointerdown', skip, { once: true, capture: true })

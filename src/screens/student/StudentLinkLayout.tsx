@@ -15,7 +15,8 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { STUDENT_TOKEN } from '../../../shared/student'
-import { Card, Skeleton } from '../../components/ui'
+import { StudentColumn } from '../../components/StudentColumn'
+import { Skeleton, SkeletonRows } from '../../components/ui'
 import { StudentPageError } from '../../services/studentLink'
 import { openStudentLink } from '../../store/session'
 import { useStore } from '../../store/store'
@@ -106,21 +107,20 @@ export function StudentLinkLayout() {
   }, [token])
 
   return (
-    <main className="student-scale mx-auto flex min-h-full max-w-md flex-col gap-4 px-4 py-6">
+    <StudentColumn>
       {error ? (
-        <Card className="p-5">
-          <h1 className="text-lg font-semibold">This page is not available</h1>
-          <p className="mt-1 text-sm text-ink-soft">{error}</p>
-        </Card>
+        <div>
+          <h1 className="text-title">This page is not available</h1>
+          <p className="text-body mt-2 text-bad">{error}</p>
+        </div>
       ) : ready && student ? (
         <Outlet context={student} />
       ) : (
-        <div role="status" aria-label="Loading…" className="flex flex-col gap-4">
-          <Skeleton className="h-16 w-2/3" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-64 w-full" />
+        <div role="status" aria-label="Loading…" className="flex flex-col gap-8">
+          <Skeleton className="h-8 w-2/3" />
+          <SkeletonRows rows={4} portrait={false} />
         </div>
       )}
-    </main>
+    </StudentColumn>
   )
 }

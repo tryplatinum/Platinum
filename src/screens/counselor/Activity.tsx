@@ -1,14 +1,15 @@
-// Activity log for the firm: newest first, filterable, with Load more beyond
-// the 300 rows kept in memory.
+// Activity log for the firm: one line for each day, newest first, filterable,
+// with Load more beyond the 300 rows kept in memory.
 
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Card, CardHeader, Empty, PageHeader, inputBase, usePageTitle } from '../../components/ui'
+import { Line, type LineEntry } from '../../components/Line'
+import { Button, Empty, PageHeader, Section, textSelectClass, usePageTitle } from '../../components/ui'
 import { loadOlderActivity } from '../../data/repo'
-import { formatTimestamp } from '../../lib/dates'
+import { formatDateLong, toISODate, type ISODate } from '../../lib/dates'
 import { activeStudents, findStudent, fullName } from '../../lib/derive'
 import { useData, useStore } from '../../store/store'
-import type { ActivityEvent, Actor, ID } from '../../types'
+import type { ActivityEvent, Actor, AppData, ID } from '../../types'
 
 const PAGE = 50
 
@@ -98,38 +99,46 @@ export default function Activity() {
     }
   }
 
+  // One line for each day, newest day first.
+  const days: { day: string; events: ActivityEvent[] }[] = []
+  for (const e of visible) {
+    // The day as the counselor's clock has it, not the server's.
+    const day = toISODate(new Date(e.at))
+    if (days.at(-1)?.day === day) days.at(-1)!.events.push(e)
+    else days.push({ day, events: [e] })
+  }
+  const filtering = Boolean(studentId) || action !== 'all'
+
   return (
     <>
-      <PageHeader title="Activity" sub="What the firm has done, newest first." />
-      <Card>
-        <CardHeader
-          size="section"
-          className="border-b border-line px-5 py-4"
-          title="Log"
-          count={filtered.length}
-          action={
-            <>
-              <select aria-label="Filter by student" className={inputBase} value={studentId} onChange={(e) => { setStudentId(e.target.value); setShown(PAGE); setExhausted(false) }}>
-                <option value="">All students</option>
-                {activeStudents(data).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {fullName(s)}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="Filter by action" className={inputBase} value={action} onChange={(e) => { setAction(e.target.value as ActionFilter); setShown(PAGE) }}>
-                {ACTION_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </>
-          }
-        />
+      <PageHeader title="Activity" />
+      <Section
+        label="Log"
+        className="max-w-[680px]"
+      >
+        <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <select aria-label="Filter by student" className={textSelectClass} value={studentId} onChange={(e) => { setStudentId(e.target.value); setShown(PAGE); setExhausted(false) }}>
+            <option value="">All students</option>
+            {activeStudents(data).map((s) => (
+              <option key={s.id} value={s.id}>
+                {fullName(s)}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Filter by action" className={textSelectClass} value={action} onChange={(e) => { setAction(e.target.value as ActionFilter); setShown(PAGE) }}>
+            {ACTION_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <span className="nums text-caption text-muted" role="status">
+            {filtered.length}
+          </span>
+        </div>
         {visible.length === 0 ? (
-          <Empty title={studentId || action !== 'all' ? 'No activity matches these filters.' : 'Nothing has happened yet. Approvals, sends and edits appear here.'}>
-            {(studentId || action !== 'all') && (
+          <Empty title={filtering ? 'Nothing matches.' : 'Nothing has happened yet.'}>
+            {filtering && (
               <Button
                 onClick={() => {
                   setStudentId('')
@@ -142,48 +151,53 @@ export default function Activity() {
             )}
           </Empty>
         ) : (
-          <ul>
-            {visible.map((e) => (
-              <ActivityRow key={e.id} event={e} counselorName={data.firm.counselorName} />
+          <div className="flex flex-col gap-6">
+            {days.map((d) => (
+              <div key={d.day}>
+                <h2 className="text-caption font-sans text-muted">{formatDateLong(d.day as ISODate)}</h2>
+                <Line label={formatDateLong(d.day as ISODate)} entries={d.events.map((e) => entryOf(e, data, data.firm.counselorName))} />
+              </div>
             ))}
-          </ul>
+          </div>
         )}
         {(canShowMoreInMemory || (!exhausted && firmId)) && visible.length > 0 && (
-          <div className="border-t border-line px-5 py-3">
+          <div className="mt-6">
             <Button onClick={() => void loadMore()} busy={busy}>
-              {busy ? 'Loading…' : 'Load more'}
+              Load more
             </Button>
             {failed && (
-              <p role="alert" className="mt-2 text-[13px] text-bad">
-                Older activity could not be loaded. Please try again.
+              <p role="alert" className="text-body mt-2 text-bad">
+                Older activity could not be loaded.
               </p>
             )}
           </div>
         )}
-      </Card>
+      </Section>
     </>
   )
 }
 
-function ActivityRow({ event, counselorName }: { event: ActivityEvent; counselorName: string }) {
-  const student = findStudent(useData(), event.studentId as ID)
-  return (
-    <li className="flex flex-col gap-0.5 border-t border-line px-5 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm leading-relaxed">
-          <span className="font-semibold">{whoDidIt(event.actor, counselorName)}</span>
-          {student && (
-            <>
-              {' · '}
-              <Link to={`/app/students/${student.id}`} className="tap-link font-medium text-accent hover:underline">
-                {fullName(student)}
-              </Link>
-            </>
-          )}
-          <span className="text-ink-soft"> · {event.text}</span>
-        </p>
-      </div>
-      <span className="shrink-0 text-[13px] text-muted">{formatTimestamp(event.at)}</span>
-    </li>
-  )
+/** One thing that happened: what, then who and when. */
+function entryOf(event: ActivityEvent, data: AppData, counselorName: string): LineEntry {
+  const student = findStudent(data, event.studentId as ID)
+  return {
+    key: event.id,
+    kind: 'past',
+    title: <span className="text-body font-normal text-ink">{event.text}</span>,
+    caption: (
+      <>
+        {whoDidIt(event.actor, counselorName)}
+        {student && (
+          <>
+            {' · '}
+            <Link to={`/app/students/${student.id}`} className="text-accent hover:underline">
+              {fullName(student)}
+            </Link>
+          </>
+        )}
+        {' · '}
+        <span className="nums">{new Date(event.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
+      </>
+    ),
+  }
 }

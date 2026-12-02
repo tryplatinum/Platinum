@@ -4,11 +4,10 @@
 // the names of the files added in this visit. The link can never list, open or
 // download anything, so that list lives only in this page's memory.
 
-import { Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { FILE_ACCEPT, FILE_TYPES_LABEL } from '../../../shared/files'
 import { useFileDrop } from '../../components/files/useFileDrop'
-import { Button, Card, ProgressBar, cx } from '../../components/ui'
+import { Button, ProgressBar, Section, cx } from '../../components/ui'
 import { studentLinkUpload } from '../../services/files'
 import { useStore } from '../../store/store'
 
@@ -51,25 +50,23 @@ export function AddFile({ counselorName }: { counselorName: string }) {
   const added = items.filter((i) => i.stage === 'added')
 
   return (
-    <Card className="flex flex-col gap-3 p-4">
-      <h2 className="text-[15px] font-semibold">Add a file</h2>
+    <Section title="Add a file">
       {!own ? (
         // The counselor's preview of this page: there is no link to upload through.
-        <p className="text-sm text-muted">On their own link, the student can drop, pick or photograph a file here. It is sorted into their folders for you.</p>
+        <p className="text-caption text-muted">Students add files here from their own link.</p>
       ) : (
-        <>
-          <div {...drop.handlers} className={cx('flex flex-col items-center gap-2 rounded-control border-2 border-dashed px-3 py-4 text-center', drop.over ? 'border-accent bg-accent-soft' : 'border-line-strong bg-surface-2')}>
-            <Upload size={20} strokeWidth={1.75} className="text-muted" aria-hidden />
-            <p className="text-sm text-ink-soft">A transcript, a score report, a form: anything {counselorName} asked for.</p>
-            <div className="flex w-full flex-col gap-2">
-              <Button variant="primary" className="w-full" onClick={() => pick.current?.click()}>
+        <div className="flex flex-col gap-4">
+          {/* The whole block takes a dropped file. It is tinted only while one is over it. */}
+          <div {...drop.handlers} className={cx('-mx-3 flex flex-col gap-3 rounded-control p-3', drop.over && 'bg-accent-soft')}>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={() => pick.current?.click()}>
                 Choose a file
               </Button>
-              <Button className="w-full" onClick={() => camera.current?.click()}>
-                Take a photo
-              </Button>
+              <Button onClick={() => camera.current?.click()}>Take a photo</Button>
             </div>
-            <p className="text-xs text-muted">{FILE_TYPES_LABEL}. Up to 25 MB.</p>
+            <p className="text-caption text-muted">
+              Anything {counselorName} asked for. {FILE_TYPES_LABEL}. Up to 25 MB.
+            </p>
             <input
               ref={pick}
               type="file"
@@ -100,20 +97,18 @@ export function AddFile({ counselorName }: { counselorName: string }) {
             .filter((i) => i.stage !== 'added')
             .map((item) => (
               <div key={item.key} className="flex flex-col gap-1">
-                <span className="break-all text-sm font-medium">{item.file.name}</span>
+                <span className="text-row break-all">{item.file.name}</span>
                 {item.stage === 'sending' ? (
                   <>
                     <ProgressBar label={`Sending ${item.file.name}`} done={item.progress} />
-                    <span className="text-[13px] text-muted">{item.progress >= 1 ? 'Almost done…' : `Sending… ${Math.round(item.progress * 100)}%`}</span>
+                    <span className="text-caption text-muted">{item.progress >= 1 ? 'Almost done…' : `Sending… ${Math.round(item.progress * 100)}%`}</span>
                   </>
                 ) : (
-                  <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-bad-line bg-bad-tint px-3 py-2">
-                    <p className="min-w-0 flex-1 text-[13px] text-bad">
-                      <strong>Not added.</strong> {item.error}
-                    </p>
+                  <div role="alert" className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-body min-w-0 flex-1 text-bad">Not added. {item.error}</p>
                     <div className="flex gap-2">
                       <Button onClick={() => void send(item.key, item.file)}>Try again</Button>
-                      <Button variant="quiet" onClick={() => setItems((all) => all.filter((i) => i.key !== item.key))}>
+                      <Button variant="text" onClick={() => setItems((all) => all.filter((i) => i.key !== item.key))}>
                         Remove
                       </Button>
                     </div>
@@ -123,12 +118,12 @@ export function AddFile({ counselorName }: { counselorName: string }) {
             ))}
 
           {added.length > 0 && (
-            <div role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">
-              <p className="font-semibold">
+            <div role="status" className="text-body text-good">
+              <p>
                 {added.length === 1 ? 'Added. ' : `${added.length} files added. `}
                 {counselorName} has {added.length === 1 ? 'it' : 'them'} now.
               </p>
-              <ul className="mt-1 list-disc pl-5 text-[13px]">
+              <ul className="text-caption mt-1 list-disc pl-5">
                 {added.map((i) => (
                   <li key={i.key} className="break-all">
                     {i.name}
@@ -137,8 +132,8 @@ export function AddFile({ counselorName }: { counselorName: string }) {
               </ul>
             </div>
           )}
-        </>
+        </div>
       )}
-    </Card>
+    </Section>
   )
 }

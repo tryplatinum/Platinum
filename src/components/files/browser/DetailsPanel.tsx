@@ -21,7 +21,7 @@ export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; gone
   const line = (label: string, value: React.ReactNode) =>
     value ? (
       <div className="flex flex-col gap-0.5">
-        <dt className="text-xs font-semibold text-muted">{label}</dt>
+        <dt className="text-caption text-muted">{label}</dt>
         <dd className="min-w-0 break-words text-sm">{value}</dd>
       </div>
     ) : null
@@ -29,7 +29,7 @@ export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; gone
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h3 className="break-words text-base font-semibold text-heading">{fileTitle(doc)}</h3>
+        <h3 className="break-words text-section">{fileTitle(doc)}</h3>
         <div className="flex flex-wrap gap-1.5 empty:hidden">
           {isNewFile(doc) && <Pill tone="accent">New</Pill>}
           {needsCheck(doc) && <Pill tone="warn">Check this</Pill>}

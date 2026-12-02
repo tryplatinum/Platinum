@@ -56,7 +56,7 @@ export function Line({ entries, times = false, label, className, rowClassName, i
         const last = i === entries.length - 1
         return (
           <li key={e.key} title={e.hint} className={join('flex min-h-12 items-stretch', rowClassName)}>
-            {times && <span className="nums text-caption w-16 shrink-0 pt-[15px] text-muted">{e.when}</span>}
+            {times && <span className="nums text-caption w-16 shrink-0 whitespace-nowrap pt-[15px] text-muted">{e.when}</span>}
             {/* The gutter: the thread behind, the dot on it. The dot's centre is 24px from the top of every row. */}
             <span aria-hidden className="relative flex w-6 shrink-0 justify-center">
               {entries.length > 1 && (

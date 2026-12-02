@@ -32,7 +32,7 @@ export function Logo({ variant = 'full', width, decorative, className }: { varia
 }
 
 /** The logo's four-point star, traced from `LOGO_SPARK`: the upright leans a little to the right, as it does there. */
-export const SPARK_PATH = 'M14.3 0.6C13.8 7.2 15.2 10.6 22.8 11.7C15.2 12.7 11.5 14.6 10 22.4C10.5 15.6 9.4 12.7 1 11.7C9.2 10.8 12.5 8 14.3 0.6Z'
+export const SPARK_PATH = 'M14.8 0.3C14.4 12.1 14.5 9.9 23.4 12.2C13.3 13.5 13.2 15.2 10.1 23.7C10.3 12.3 10.5 14.4 0.6 12C10.3 10.7 11.4 10.4 14.8 0.3Z'
 
 /**
  * The four-point star from the logo, drawn inline in the colour of the text

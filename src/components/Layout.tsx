@@ -28,7 +28,8 @@ import { Logo, Spark } from './Logo'
 import { Count, MOD_KEY, focusPage, useGo, useIsLaptop, useMarker } from './motion'
 import { Peek } from './Peek'
 import { Portrait } from './Portrait'
-import { Button, cx, usePageTitle, useConfirm, useToast } from './ui'
+import { StudentColumn } from './StudentColumn'
+import { Button, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -433,31 +434,27 @@ export function StudentLayout() {
   if (!student) return <Navigate to="/app" replace />
 
   return (
-    <div className="min-h-full">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-sidebar px-4 py-1.5 text-sidebar-ink">
-        <label className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
-          <span className="shrink-0">Student view</span>
-          <select
-            aria-label="Which student"
-            className="min-h-11 min-w-0 rounded-control border border-line-strong bg-surface px-2 text-sm text-ink"
-            value={student.id}
-            onChange={(e) => navigate(`/student/${e.target.value}`)}
-          >
-            {activeStudents(data).map((s) => (
-              <option key={s.id} value={s.id}>
-                {fullName(s)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Link to={`/app/students/${student.id}`} className="flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-accent hover:bg-accent-soft">
-          <ArrowLeft {...ICON} />
-          Back to counselor view
-        </Link>
-      </div>
-      <main className="student-scale mx-auto flex min-h-[calc(100dvh-56px)] max-w-md flex-col gap-4 px-4 py-6">
-        <Outlet context={student} />
-      </main>
-    </div>
+    <StudentColumn
+      bar={
+        <div data-preview-bar className="text-caption flex flex-wrap items-center justify-between gap-x-4 px-5 pb-2 text-muted sm:px-2">
+          <label className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0">Student view</span>
+            <select aria-label="Which student" className={cx(textSelectClass, 'min-w-0')} value={student.id} onChange={(e) => navigate(`/student/${e.target.value}`)}>
+              {activeStudents(data).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {fullName(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Link to={`/app/students/${student.id}`} className="text-label inline-flex min-h-8 items-center gap-2 text-accent hover:underline pointer-coarse:min-h-11">
+            <ArrowLeft {...ICON} />
+            Counselor view
+          </Link>
+        </div>
+      }
+    >
+      <Outlet context={student} />
+    </StudentColumn>
   )
 }

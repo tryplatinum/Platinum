@@ -147,7 +147,8 @@ export function usePageTitle(name: string): void {
 export function PageHeader({ title, above, sub, pill, actions, help, beside }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode; help?: ReactNode; /** On the title's row, after it: tabs at laptop width. */ beside?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-      <div className="min-w-0">
+      {/* On a phone the title has its row to itself, clear of the search icon at the top right. */}
+      <div className="min-w-0 max-lg:w-full max-lg:pr-12">
         {above && <p className="text-caption mb-1 text-muted">{above}</p>}
         <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
           {/* Focus lands here when the page changes, so a screen reader says where it is. */}
@@ -821,9 +822,9 @@ export function FilterChips<T extends string>({ options, value, onChange, label 
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11', value === o.value ? 'text-heading underline decoration-primary decoration-2 underline-offset-8' : 'text-muted hover:text-heading')}
+          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
         >
-          {o.label}
+          <span className={value === o.value ? 'underline decoration-primary decoration-2 underline-offset-8' : undefined}>{o.label}</span>
           {o.count !== undefined && <span className="nums text-caption text-muted">{o.count}</span>}
         </button>
       ))}

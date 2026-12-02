@@ -61,7 +61,7 @@ export function TemplatePicker({ kinds, title = 'From a template', only, onPick,
               <button type="button" data-autofocus={i === 0 || undefined} onClick={() => onPick(t)} className="flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-control px-2 py-2 text-left hover:bg-surface-2">
                 <Pill>{TEMPLATE_KIND_LABEL[t.kind]}</Pill>
                 <span className="text-sm font-semibold text-heading">{t.name}</span>
-                <span className="basis-full text-[13px] text-muted">{summaryOf(t)}</span>
+                <span className="basis-full text-caption text-muted">{summaryOf(t)}</span>
               </button>
             </li>
           ))}
@@ -198,7 +198,7 @@ function ApplyPlan({ template, students, onClose }: { template: Template; studen
           ))
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-[13px] text-muted">{needsDate && !anchor ? '' : total}</span>
+          <span className="mr-auto text-caption text-muted">{needsDate && !anchor ? '' : total}</span>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={!ready} onClick={() => void add()}>
             Add {plural(rows.length, 'task')}
@@ -283,17 +283,17 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
             <li key={m.student.id} className="rounded-control bg-canvas p-3">
               {m.draft ? (
                 <>
-                  <p className="text-[13px] text-muted">
+                  <p className="text-caption text-muted">
                     <span className="font-semibold text-ink">{fullName(m.student)}</span> · To {m.draft.toName} · {CHANNEL_LABEL[m.draft.channel]}
                     {m.draft.language !== 'en' && ` · ${LANGUAGE_LABEL[m.draft.language]}`}
                   </p>
-                  {m.draft.subject && <p className="mt-1 text-[13px] font-semibold">Subject: {m.draft.subject}</p>}
+                  {m.draft.subject && <p className="mt-1 text-caption font-semibold">Subject: {m.draft.subject}</p>}
                   <p lang={m.draft.language} className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
                     {m.draft.body}
                   </p>
-                  {m.draft.untranslated && <p className="mt-1 text-[13px] font-medium text-warn">No {LANGUAGE_LABEL[m.student.parents.find((p) => p.id === m.draft?.parentId)?.language ?? 'en']} version in this template: this is the English text.</p>}
+                  {m.draft.untranslated && <p className="mt-1 text-caption font-medium text-warn">No {LANGUAGE_LABEL[m.student.parents.find((p) => p.id === m.draft?.parentId)?.language ?? 'en']} version in this template: this is the English text.</p>}
                   {m.problems.map((p) => (
-                    <p key={p} role="alert" className="mt-1 text-[13px] font-semibold text-bad">
+                    <p key={p} role="alert" className="mt-1 text-caption font-semibold text-bad">
                       {p} The draft cannot be approved until it is filled in.
                     </p>
                   ))}
@@ -307,7 +307,7 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
           ))}
         </ul>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {blocked > 0 && <span className="mr-auto text-[13px] text-muted">{plural(blocked, 'draft')} will need a blank filled in before it can be approved.</span>}
+          {blocked > 0 && <span className="mr-auto text-caption text-muted">{plural(blocked, 'draft')} will need a blank filled in before it can be approved.</span>}
           <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="primary"
@@ -360,7 +360,7 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
           save()
         }}
       >
-        <p className="text-[13px] text-muted">{TEMPLATE_KIND_PURPOSE[kind]}</p>
+        <p className="text-caption text-muted">{TEMPLATE_KIND_PURPOSE[kind]}</p>
         <Field label="Name">
           <input data-autofocus className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
         </Field>
@@ -368,7 +368,7 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
         {kind === 'message' && <MessageFields value={content as MessageContent} onChange={setContent} />}
         {kind === 'handout' && <HandoutFields value={content as HandoutContent} onChange={setContent} />}
         {error && (
-          <p role="alert" className="text-[13px] font-semibold text-bad">
+          <p role="alert" className="text-caption font-semibold text-bad">
             {error}
           </p>
         )}
@@ -418,7 +418,7 @@ function PlanFields({ value, onChange }: { value: TaskPlanContent; onChange: (v:
             <Field label="Note for the task, if any">
               <input className={inputClass} value={t.note ?? ''} onChange={(e) => set(i, { note: e.target.value || undefined })} maxLength={1000} />
             </Field>
-            <p className="text-xs text-muted">Due {offsetWords(t.due, value.dateLabel?.trim() || undefined)}.</p>
+            <p className="text-caption text-muted">Due {offsetWords(t.due, value.dateLabel?.trim() || undefined)}.</p>
           </li>
         ))}
       </ul>
@@ -483,9 +483,9 @@ function MessageFields({ value, onChange }: { value: MessageContent; onChange: (
       <Field label={`Message in ${LANGUAGE_LABEL[lang]}`} hint={value.to === 'parent' ? 'A parent gets the version in their language. Where there is none, the draft uses the English one and says so.' : undefined}>
         <textarea lang={lang} className={textareaClass} rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
-      <p className="text-xs text-muted">Blanks are filled in by Platinum from each student’s record when the template is used. A blank it cannot fill is shown on the draft and blocks approval.</p>
+      <p className="text-caption text-muted">Blanks are filled in by Platinum from each student’s record when the template is used. A blank it cannot fill is shown on the draft and blocks approval.</p>
       {unknown.length > 0 && (
-        <p role="alert" className="text-[13px] font-semibold text-bad">
+        <p role="alert" className="text-caption font-semibold text-bad">
           {unknown.map((u) => `{{${u}}}`).join(', ')} {unknown.length === 1 ? 'is' : 'are'} not on the list of blanks. Use “Add a blank”.
         </p>
       )}
