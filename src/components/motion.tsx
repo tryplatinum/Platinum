@@ -20,6 +20,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { flushSync } from 'react-dom'
+import { useNavigate, type NavigateOptions, type To } from 'react-router-dom'
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
 
@@ -325,4 +327,81 @@ export function TimeLeft({ from, until, className }: { from: string; until: stri
       <span className="motion-time-left" style={{ '--left': Math.min(1, left / total), animationDuration: `${left}ms` } as CSSProperties} />
     </span>
   )
+}
+
+/**
+ * The hold before a message goes, as the line closed into a ring: it empties
+ * over the time that is left, around the spark. Decorative: the seconds are
+ * beside it in words.
+ */
+export function HoldRing({ from, until, size = 20, className }: { from: string; until: string; size?: number; className?: string }) {
+  const [start] = useState(() => Date.now())
+  const end = Date.parse(until)
+  const total = Math.max(1, end - Date.parse(from))
+  const left = Math.max(0, end - start)
+  return (
+    <span key={`${from}${until}`} aria-hidden data-hold-ring className={join('relative inline-flex shrink-0 items-center justify-center', className)} style={{ width: size, height: size }}>
+      <svg viewBox="0 0 36 36" width={size} height={size} className="absolute inset-0 -rotate-90">
+        <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="3" stroke="currentColor" opacity="0.25" />
+        <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="3" stroke="currentColor" pathLength={100} className="motion-hold-ring" style={{ '--left': Math.min(1, left / total), animationDuration: `${left}ms` } as CSSProperties} />
+      </svg>
+      <svg viewBox="0 0 24 24" width={size * 0.45} height={size * 0.45} fill="currentColor">
+        <path d="M14.3 0.6C13.8 7.2 15.2 10.6 22.8 11.7C15.2 12.7 11.5 14.6 10 22.4C10.5 15.6 9.4 12.7 1 11.7C9.2 10.8 12.5 8 14.3 0.6Z" />
+      </svg>
+    </span>
+  )
+}
+
+// ── From one page to the next ───────────────────────────────────────────────
+
+/** Mac keyboards say ⌘; the others say Ctrl. */
+export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
+
+/**
+ * `navigate`, shown as one page giving way to the next: the Page's content
+ * cross-fades and rises while the frame and the sidebar stay still. Give it
+ * the row that was pressed (`from`) and that row's portrait and name travel to
+ * the student page's header. Where the browser cannot, or the person asked for
+ * less motion, it is a plain navigation. The next key or press ends it at once.
+ */
+export function useGo(): (to: To, options?: NavigateOptions & { from?: Element | null }) => void {
+  const navigate = useNavigate()
+  return (to, options) => {
+    const { from, ...rest } = options ?? {}
+    const doc = document as Document & { startViewTransition?: (update: () => Promise<void> | void) => { finished: Promise<void>; skipTransition: () => void } }
+    if (!doc.startViewTransition || reducedMotion()) {
+      void navigate(to, rest)
+      return
+    }
+    const shared: HTMLElement[] = []
+    const share = (selector: string, name: string) => {
+      const el = from?.querySelector<HTMLElement>(selector)
+      if (!el) return
+      el.style.viewTransitionName = name
+      shared.push(el)
+    }
+    share('[data-portrait]', 'portrait')
+    share('[data-student-name]', 'student-name')
+    const root = document.documentElement
+    root.dataset.vt = ''
+    const transition = doc.startViewTransition(
+      () =>
+        new Promise<void>((done) => {
+          flushSync(() => void navigate(to, rest))
+          // The router commits inside a React transition: give it a frame to land.
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))
+        }),
+    )
+    const skip = () => transition.skipTransition()
+    window.addEventListener('keydown', skip, { once: true, capture: true })
+    window.addEventListener('pointerdown', skip, { once: true, capture: true })
+    void transition.finished
+      .catch(() => undefined)
+      .finally(() => {
+        delete root.dataset.vt
+        shared.forEach((el) => (el.style.viewTransitionName = ''))
+        window.removeEventListener('keydown', skip, { capture: true })
+        window.removeEventListener('pointerdown', skip, { capture: true })
+      })
+  }
 }

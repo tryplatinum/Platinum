@@ -5,7 +5,7 @@
 // with rounded corners: the artwork is never recoloured for the dark. Width and
 // height are always set, so nothing shifts when the image loads.
 
-import { LOGO_FULL, LOGO_SPARK, LOGO_SYMBOL, PRODUCT_NAME } from '../brand'
+import { LOGO_FULL, LOGO_SYMBOL, PRODUCT_NAME } from '../brand'
 
 // ui.tsx uses the spark, so this file does not import from it.
 const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ')
@@ -31,19 +31,41 @@ export function Logo({ variant = 'full', width, decorative, className }: { varia
   )
 }
 
+/** The logo's four-point star, traced from `LOGO_SPARK`: the upright leans a little to the right, as it does there. */
+export const SPARK_PATH = 'M14.3 0.6C13.8 7.2 15.2 10.6 22.8 11.7C15.2 12.7 11.5 14.6 10 22.4C10.5 15.6 9.4 12.7 1 11.7C9.2 10.8 12.5 8 14.3 0.6Z'
+
 /**
- * The four-point star from the logo, shown beside anything the AI wrote and
- * while it is working. Always decorative: the words next to it carry the meaning.
+ * The four-point star from the logo, drawn inline in the colour of the text
+ * around it. It marks what the AI wrote and what has been approved, and is the
+ * only thing that moves by itself: `turn` once when a draft arrives, `work`
+ * while the assistant is working, `draw` when something is approved or a list
+ * is cleared. Always decorative: a word or a title beside it carries the meaning.
  */
-export function Spark({ size = 14, motion, className }: { size?: number; motion?: 'turn' | 'pulse'; className?: string }) {
-  return (
-    <img
-      src={LOGO_SPARK.src}
+export function Spark({ size = 14, motion, className, title }: { size?: number; motion?: 'turn' | 'pulse' | 'work' | 'draw'; className?: string; title?: string }) {
+  const mark = (
+    <svg
+      viewBox="0 0 24 24"
       width={size}
       height={size}
-      alt=""
+      fill="currentColor"
       aria-hidden
-      className={join('inline-block shrink-0 rounded-full', motion === 'turn' && 'motion-spark-turn', motion === 'pulse' && 'motion-spark-pulse', className)}
-    />
+      data-spark
+      className={join(
+        'inline-block shrink-0 text-primary',
+        motion === 'turn' && 'motion-spark-turn',
+        (motion === 'pulse' || motion === 'work') && 'motion-spark-work',
+        motion === 'draw' && 'motion-spark-draw',
+        className,
+      )}
+    >
+      <path pathLength={1} d={SPARK_PATH} />
+    </svg>
+  )
+  if (!title) return mark
+  return (
+    <span title={title} className="inline-flex shrink-0">
+      {mark}
+      <span className="sr-only">{title}</span>
+    </span>
   )
 }

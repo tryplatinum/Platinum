@@ -293,7 +293,7 @@ function AssistantCard() {
             Assistant
           </span>
         }
-        action={<Button onClick={openAssistant}>Open Assistant</Button>}
+        action={<Button onClick={() => openAssistant()}>Open Assistant</Button>}
       />
       <div className="border-t border-line px-4 py-3 text-sm sm:px-5">
         {drafts === 0 && briefs === 0 ? (

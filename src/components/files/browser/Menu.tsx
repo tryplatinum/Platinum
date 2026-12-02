@@ -3,7 +3,7 @@
 // Escape and a click elsewhere close it and give focus back to what opened it.
 
 import { Check } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../../ui'
 
@@ -23,7 +23,7 @@ export interface MenuItem {
   divide?: boolean
 }
 
-export function Menu({ items, at, label, onClose }: { items: MenuItem[]; /** Where to open: under a button's box, or at a point. */ at: { x: number; y: number; right?: number }; label: string; onClose: () => void }) {
+export function Menu({ items, at, label, onClose, header }: { items: MenuItem[]; /** Where to open: under a button's box, or at a point. `bottom` opens it upward from that line. */ at: { x: number; y: number; right?: number; bottom?: number }; label: string; onClose: () => void; /** Lines above the items that cannot be chosen: whose menu it is. */ header?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const opener = useRef(document.activeElement as HTMLElement | null)
 
@@ -34,7 +34,7 @@ export function Menu({ items, at, label, onClose }: { items: MenuItem[]; /** Whe
     const { width, height } = el.getBoundingClientRect()
     const left = at.right !== undefined ? at.right - width : at.x
     el.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`
-    el.style.top = `${Math.max(8, Math.min(at.y, window.innerHeight - height - 8))}px`
+    el.style.top = `${Math.max(8, Math.min(at.bottom !== undefined ? at.bottom - height : at.y, window.innerHeight - height - 8))}px`
     ;(el.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]') ?? el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'))?.focus()
   }, [at])
 
@@ -67,7 +67,7 @@ export function Menu({ items, at, label, onClose }: { items: MenuItem[]; /** Whe
       ref={ref}
       role="menu"
       aria-label={label}
-      className="motion-fade fixed z-50 max-h-[calc(100dvh-1rem)] min-w-52 max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-control border border-line-strong bg-surface py-1 shadow-float"
+      className="float motion-menu fixed z-[60] max-h-[calc(100dvh-1rem)] min-w-52 max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain p-2"
       style={{ left: at.x, top: at.y }}
       onKeyDown={(e) => {
         if (e.key === 'Escape' || e.key === 'Tab') {
@@ -82,19 +82,21 @@ export function Menu({ items, at, label, onClose }: { items: MenuItem[]; /** Whe
         move(to)
       }}
     >
+      {header && <div className="text-caption px-3 pb-2 pt-1 text-muted">{header}</div>}
       {items.map((item, i) => {
         const body = (
           <>
             {item.icon && <span className="shrink-0 text-muted">{item.icon}</span>}
             <span className="min-w-0 flex-1">
               <span className="block">{item.label}</span>
-              {item.hint && <span className="block text-xs font-normal text-muted">{item.hint}</span>}
+              {item.hint && <span className="text-caption block text-muted">{item.hint}</span>}
             </span>
             {item.current && <Check size={16} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />}
           </>
         )
-        const look = cx('flex min-h-11 w-full items-center gap-3 px-3 py-1.5 text-left text-sm font-medium focus:bg-accent-soft focus:outline-none', item.divide && 'mt-1 border-t border-line pt-2', item.disabled ? 'cursor-not-allowed text-muted' : item.danger ? 'text-bad hover:bg-bad-tint' : 'text-ink hover:bg-surface-2')
-        return item.href && !item.disabled ? (
+        const look = cx('text-label flex min-h-9 w-full items-center gap-3 rounded-control px-3 py-1 text-left focus:bg-surface-2 focus:outline-none pointer-coarse:min-h-11', item.disabled ? 'cursor-not-allowed text-muted' : item.danger ? 'text-bad hover:bg-surface-2' : 'text-ink hover:bg-surface-2')
+        const rule = item.divide && i > 0 ? <div key={`rule:${i}`} role="separator" className="mx-3 my-1 h-px bg-line" /> : null
+        const row = item.href && !item.disabled ? (
           <a key={`${i}:${item.label}`} role="menuitem" tabIndex={-1} href={item.href} target="_blank" rel="noreferrer" className={look} onClick={onClose}>
             {body}
           </a>
@@ -116,6 +118,7 @@ export function Menu({ items, at, label, onClose }: { items: MenuItem[]; /** Whe
             {body}
           </button>
         )
+        return rule ? [rule, row] : row
       })}
     </div>,
     document.body,
@@ -127,3 +130,25 @@ export const under = (el: Element): { x: number; y: number; right: number } => {
   const box = el.getBoundingClientRect()
   return { x: box.left, y: box.bottom + 4, right: box.right }
 }
+
+/** Where a menu opens above the button that was pressed: for a button at the bottom of the window. */
+export const above = (el: Element): { x: number; y: number; bottom: number } => {
+  const box = el.getBoundingClientRect()
+  return { x: box.left, y: box.top, bottom: box.top - 4 }
+}
+
+/**
+ * What a button needs to open a menu the moment the mouse goes down, and from
+ * the keyboard on Enter or Space: `<button {...opensMenu(open)}>`.
+ */
+export const opensMenu = (open: (el: HTMLElement) => void) => ({
+  'aria-haspopup': 'menu' as const,
+  onMouseDown: (e: MouseEvent<HTMLElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.focus()
+    open(e.currentTarget)
+  },
+  // A press from the keyboard arrives as a click with no mouse behind it.
+  onClick: (e: MouseEvent<HTMLElement>) => e.detail === 0 && open(e.currentTarget),
+})

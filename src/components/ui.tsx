@@ -1,11 +1,14 @@
-// Shared UI pieces. Screens compose these instead of styling from scratch; the
-// README's "Design system" section has the rules. Sizes: page title 28, section
-// title 18, card title 16 (all Manrope 600), body 14, secondary 13, labels 12.
-// Every click target is at least 44px high. Status is always shown with words,
-// never by colour alone. /app/styleguide renders everything here in each state.
+// Shared UI pieces. Screens compose these instead of styling from scratch.
+// "The Page and the Line": content sits on one white Page with no cards on it;
+// sections are a heading and space, lists are rows between hairlines, and the
+// only bordered box is Paper, which holds words written to a family. Text is
+// one of ten roles (text-title, text-section, text-row, text-body, text-label,
+// text-caption, text-lede, text-letter, text-numeral, text-display in
+// index.css). Controls are 40px high, 44 under a finger. Status is a dot and a
+// word, never colour alone. /app/styleguide renders everything in each state.
 
 import { ATTENTION_RULE } from '../../shared/attention'
-import { ChevronRight, Inbox, LoaderCircle, Send, X, type LucideIcon } from 'lucide-react'
+import { Bell, CalendarClock, Check, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onNotify, type Notice } from '../lib/notify'
 import { messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
@@ -22,6 +25,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -32,7 +36,7 @@ import type { StudentStatus, TaskProgress } from '../lib/derive'
 import type { AiSource, Approval, OwnerType, Review } from '../types'
 import { PRODUCT_NAME } from '../brand'
 import { Spark } from './Logo'
-import { Count, Reveal, TimeLeft, focusNear, ghostOf, reducedMotion, useMarker, useMediaQuery, useReveal } from './motion'
+import { HoldRing, Reveal, focusNear, ghostOf, reducedMotion, useMarker, useMediaQuery, useReveal } from './motion'
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ')
@@ -40,30 +44,20 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 
 // ── Layout ──────────────────────────────────────────────────────────────────
 
-/** A bordered panel. No shadow: shadows are for things that float. `accent` is the AI panel. */
-export function Card({ children, className, tone }: { children: ReactNode; className?: string; tone?: 'accent' | 'bad' }) {
-  const arrived = useAiArrival() && tone === 'accent'
-  return (
-    <section
-      className={cx(
-        'rounded-card border',
-        arrived && 'motion-fade',
-        tone === 'accent' ? 'border-accent-line bg-accent-soft' : tone === 'bad' ? 'border-bad-line bg-bad-tint' : 'border-line bg-surface',
-        className,
-      )}
-    >
-      {children}
-    </section>
-  )
+/**
+ * Only for use inside a Float (a modal, a popover). No page renders a Card:
+ * pages use <Section>. It has no border and no fill of its own.
+ */
+export function Card({ children, className }: { children: ReactNode; className?: string; tone?: 'accent' | 'bad' }) {
+  return <section className={className}>{children}</section>
 }
 
-/** Title row for a card or a section: title (18 or 16px), optional count, optional right side. */
+/** A heading with an optional count and one link or control at the far right. `Section` wraps this with its content. */
 export function CardHeader({
   title,
   count,
   sub,
   action,
-  size = 'card',
   className,
 }: {
   title: ReactNode
@@ -74,18 +68,69 @@ export function CardHeader({
   className?: string
 }) {
   return (
-    <div className={cx('flex flex-wrap items-center justify-between gap-3', className)}>
+    <div className={cx('flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1', className)}>
       <div className="min-w-0">
-        <h2 className={size === 'section' ? 'text-lg font-semibold' : 'text-base font-semibold'}>
+        <h2 className="text-section">
           {title}
-          {count !== undefined && <span className="nums ml-1.5 font-sans font-medium text-ink-soft">· {count}</span>}
+          {count !== undefined && <span className="nums text-caption ml-2 text-muted">{count}</span>}
         </h2>
-        {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
+        {sub && <p className="text-caption text-muted">{sub}</p>}
       </div>
       {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
     </div>
   )
 }
+
+/**
+ * A part of a page: a heading, an optional count after it, at most one text
+ * link or small control at the far right, then the content 16px below. No
+ * border, no background, no padding. Sections on a page are 48px apart.
+ */
+export function Section({ title, count, action, children, className, id, label }: { title?: ReactNode; count?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; id?: string; /** Names the section when it has no heading. */ label?: string }) {
+  return (
+    <section id={id} aria-label={label} className={cx('min-w-0', className)}>
+      {title !== undefined && <CardHeader title={title} count={count} action={action} className="mb-4" />}
+      {children}
+    </section>
+  )
+}
+
+/** The link at the far right of a section heading: "All", "Calendar". */
+export function SectionLink({ className, ...rest }: LinkProps) {
+  return <Link {...rest} className={cx('text-label inline-flex min-h-8 items-center text-accent hover:underline', className)} />
+}
+
+/**
+ * Words written to a family, in Newsreader on the Paper surface. `to` is the
+ * recipient line ("To Zhang Wei · WeChat · Simplified Chinese"). `ai` puts the
+ * spark at the top right: it stands for "AI draft" and "Draft to approve".
+ * Chinese falls to the system's serif.
+ */
+export function Paper({ to, ai, children, className, lang, arriving }: { to?: ReactNode; ai?: boolean | AiSource; children: ReactNode; className?: string; lang?: string; /** The text fades in by line: a draft that has just been asked for on this screen. */ arriving?: boolean }) {
+  const sample = typeof ai === 'object' && ai.kind === 'placeholder'
+  return (
+    <div data-paper className={cx('paper relative max-w-[680px]', className)}>
+      {(to || ai) && (
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <p className="text-caption min-w-0 text-muted">{to}</p>
+          {ai && <Spark size={12} motion={arriving ? 'turn' : undefined} className={cx('mt-[3px]', sample && 'text-warn')} title={sample ? 'Sample text, not from the AI' : 'Drafted by the assistant'} />}
+        </div>
+      )}
+      <div lang={lang} className="text-letter whitespace-pre-wrap break-words">
+        {arriving && typeof children === 'string'
+          ? children.split('\n').map((line, i) => (
+              <span key={i} className="motion-line-in block min-h-7" style={{ '--i': i } as CSSProperties}>
+                {line}
+              </span>
+            ))
+          : children}
+      </div>
+    </div>
+  )
+}
+
+/** A Paper's body while it is being edited: the same type, no border, a 2px accent rule at the left. */
+export const paperEditClass = 'text-letter block w-full resize-y border-0 border-l-2 border-accent bg-transparent pl-4 text-ink focus:outline-none'
 
 /** Names the browser tab: "Inbox · Platinum". */
 export function usePageTitle(name: string): void {
@@ -94,60 +139,61 @@ export function usePageTitle(name: string): void {
   }, [name])
 }
 
-export function PageHeader({ title, above, sub, pill, actions }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode }) {
+/**
+ * A page's top: an optional breadcrumb, the title, at most one sentence, and
+ * the page's buttons at the right with its one Primary. `help` is the text
+ * that explains how the page works, kept behind a "?".
+ */
+export function PageHeader({ title, above, sub, pill, actions, help, beside }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode; help?: ReactNode; /** On the title's row, after it: tabs at laptop width. */ beside?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="min-w-0">
-        {above && <p className="mb-1 text-[13px] text-muted">{above}</p>}
-        <div className="flex flex-wrap items-center gap-3">
+        {above && <p className="text-caption mb-1 text-muted">{above}</p>}
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
           {/* Focus lands here when the page changes, so a screen reader says where it is. */}
-          <h1 tabIndex={-1} className="text-[28px] font-semibold leading-tight tracking-tight focus:outline-none">
+          <h1 tabIndex={-1} className="text-title focus:outline-none">
             {title}
           </h1>
           {pill}
+          {beside}
         </div>
-        {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
+        {sub && <p className="text-lede mt-2 text-muted">{sub}</p>}
       </div>
-      {actions && <div className="flex w-full min-w-0 flex-wrap gap-2 sm:w-auto">{actions}</div>}
+      {(actions || help) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {actions}
+          {help && <Help>{help}</Help>}
+        </div>
+      )}
     </header>
   )
 }
 
 /**
- * One number a counselor reads at a glance, and the way to what it counts.
- * It is tinted only when the number calls for it: `warn` or `bad`.
+ * One number a counselor reads at a glance, and the way to what it counts: a
+ * numeral and a word on one baseline, no box. A row of these sits between two
+ * hairlines. `note` is a second, smaller number: "4 late".
  */
-export function StatTile({ to, value, label, tone, chip }: { to: string; value: number; label: string; tone?: 'warn' | 'bad'; /** A second, smaller number that qualifies the first: "3 overdue". */ chip?: { text: string; tone: Tone } }) {
+export function StatTile({ to, value, label, tone, chip }: { to: string; value: number; label: string; tone?: 'warn' | 'bad'; chip?: { text: string; tone: Tone } }) {
   return (
-    <Link
-      to={to}
-      data-press
-      aria-label={`${value} ${label}${chip ? `, ${chip.text}` : ''}`}
-      className={cx(
-        'flex min-h-11 min-w-0 flex-col gap-1 rounded-card border px-3 py-3 transition-colors sm:px-4',
-        tone === 'bad' ? 'border-bad-line bg-bad-tint hover:bg-bad-soft' : tone === 'warn' ? 'border-line bg-warn-soft' : 'border-line bg-surface hover:bg-surface-2',
-      )}
-    >
-      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <span className={cx('nums font-display text-[28px] font-semibold leading-none', tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-heading')}>{value}</span>
-        {chip && <Pill tone={chip.tone}>{chip.text}</Pill>}
-      </span>
-      <span className="text-[13px] leading-snug text-ink-soft">{label}</span>
+    <Link to={to} data-press aria-label={`${value} ${label}${chip ? `, ${chip.text}` : ''}`} className="group flex min-h-16 min-w-0 items-baseline gap-2 py-4">
+      <span className={cx('text-numeral', tone === 'bad' && value > 0 && 'text-bad')}>{value}</span>
+      <span className="text-label text-muted group-hover:text-heading">{label}</span>
+      {chip && <span className={cx('nums text-caption whitespace-nowrap', TONE[chip.tone])}>{chip.text}</span>}
     </Link>
   )
 }
 
-/** Small caps-style label: 12px semibold, muted. */
+/** A quiet label over a group: caption, muted, sentence case. Never uppercase. */
 export function SectionLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('text-xs font-semibold uppercase tracking-wide text-muted', className)}>{children}</div>
+  return <div className={cx('text-caption text-muted', className)}>{children}</div>
 }
 
-/** An empty list, with the action that fills it. */
-export function Empty({ title, children, icon: Icon = Inbox }: { title: ReactNode; children?: ReactNode; icon?: LucideIcon }) {
+/** An empty list: one sentence, left aligned at the top of the section, and at most one quiet button. No icon. */
+export function Empty({ title, children }: { title: ReactNode; children?: ReactNode; icon?: LucideIcon }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
-      <Icon size={20} strokeWidth={1.75} className="text-muted" aria-hidden />
-      <p className="text-sm text-muted">{title}</p>
+    <div data-empty className="flex flex-col items-start gap-4 py-2">
+      <p className="text-lede text-muted">{title}</p>
       {children}
     </div>
   )
@@ -155,42 +201,127 @@ export function Empty({ title, children, icon: Icon = Inbox }: { title: ReactNod
 
 /** A quiet shape where content is on its way. Give it the size of what will arrive, so nothing moves. */
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden className={cx('motion-skeleton block rounded-control bg-chip', className)} />
+  return <span aria-hidden className={cx('motion-skeleton block rounded-control bg-surface-2', className)} />
 }
 
-/** A short notice inside a card or above a list. */
-export function Note({ tone = 'neutral', role, className, children }: { tone?: 'neutral' | 'accent' | 'warn' | 'bad'; role?: 'alert' | 'status' | 'note'; className?: string; children: ReactNode }) {
-  const look = {
-    neutral: 'bg-canvas text-ink-soft',
-    accent: 'border border-accent-line bg-accent-soft text-ink-soft',
-    warn: 'bg-warn-soft text-warn',
-    bad: 'border border-bad-line bg-bad-tint text-bad',
-  }[tone]
+/** Rows on their way, shaped like the rows that will arrive: a portrait and two bars. Shown only after 200ms, so a fast load shows nothing. */
+export function SkeletonRows({ rows = 4, portrait = true }: { rows?: number; portrait?: boolean }) {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setShow(true), 200)
+    return () => clearTimeout(timer)
+  }, [])
   return (
-    <div role={role} className={cx('rounded-control px-3 py-2 text-[13px]', look, className)}>
+    <div role="status" aria-label="Loading" className={cx('flex flex-col', !show && 'invisible')}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex min-h-16 items-center gap-3 border-b border-line">
+          {portrait && <Skeleton className="h-7 w-7 rounded-full" />}
+          <div className="flex flex-1 flex-col gap-2">
+            <Skeleton className="h-3.5 w-2/5" />
+            <Skeleton className="h-3 w-3/5" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** A load that failed: one sentence saying what failed, and a way to try again. Red text on the page, no box. */
+export function ErrorLine({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3">
+      <p className="text-body text-bad">{children}</p>
+      {onRetry && <Button onClick={onRetry}>Try again</Button>}
+    </div>
+  )
+}
+
+/** One line that says something about what is beside it. No box: the tone colours the text. */
+export function Note({ tone = 'neutral', role, className, children }: { tone?: 'neutral' | 'accent' | 'warn' | 'bad'; role?: 'alert' | 'status' | 'note'; className?: string; children: ReactNode }) {
+  const look = { neutral: 'text-muted', accent: 'text-muted', warn: 'text-warn', bad: 'text-bad' }[tone]
+  return (
+    <div role={role} className={cx('text-caption', look, className)}>
       {children}
+    </div>
+  )
+}
+
+/**
+ * The "?" at the far right of a page title. It holds what explains how the
+ * page works, so the page itself stays short. Opens a popover; Escape and a
+ * press elsewhere close it.
+ */
+export function Help({ children, label = 'How this page works' }: { children: ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const id = useId()
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      box.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', away, true)
+      document.removeEventListener('keydown', key)
+    }
+  }, [open])
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-label={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
+        <CircleHelp size={16} strokeWidth={1.75} aria-hidden />
+      </button>
+      {open && (
+        <div id={id} role="note" data-help className="float motion-rise text-body absolute right-0 top-full z-30 mt-2 flex w-[min(360px,calc(100vw-2.5rem))] flex-col gap-3 p-6 text-ink">
+          {children}
+        </div>
+      )}
     </div>
   )
 }
 
 // ── Buttons and form controls ───────────────────────────────────────────────
 
-type Variant = 'primary' | 'secondary' | 'remind' | 'quiet' | 'danger'
+/**
+ * Three kinds of button and no more. Primary: the one filled button of a view.
+ * Quiet: a soft fill, for everything else that is a button. Text: a link-like
+ * action. The older names still work: `secondary` and `remind` are Quiet,
+ * `danger` is Text in red.
+ */
+type Variant = 'primary' | 'quiet' | 'text' | 'secondary' | 'remind' | 'danger'
 
-const BUTTON_BASE = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-4 text-sm font-semibold transition-[color,background-color,border-color,opacity,transform] disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+const BUTTON_BASE = 'text-label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control transition-[color,background-color,opacity,transform] disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45'
+const SOLID = 'control px-4'
+const TEXT = 'min-h-8 px-1 pointer-coarse:min-h-11'
+const QUIET = `${SOLID} bg-surface-2 text-heading hover:bg-line`
 const BUTTON_VARIANT: Record<Variant, string> = {
-  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
-  secondary: 'border border-line-strong bg-surface text-heading hover:bg-surface-2',
-  remind: 'border border-accent bg-surface text-accent hover:bg-accent-soft',
-  quiet: 'text-accent hover:bg-accent-soft',
-  danger: 'border border-bad bg-surface text-bad hover:bg-bad-tint',
+  primary: `${SOLID} bg-primary font-semibold text-on-primary hover:bg-primary-hover`,
+  quiet: QUIET,
+  secondary: QUIET,
+  remind: QUIET,
+  text: `${TEXT} text-accent hover:underline`,
+  danger: `${TEXT} text-bad hover:underline`,
+}
+
+/** A key printed on a button: "Approve ⌘↵". Read by sight only; the button's `aria-keyshortcuts` says it to a screen reader. */
+export function KeyHint({ children }: { children: ReactNode }) {
+  return (
+    <span aria-hidden className="text-caption opacity-70">
+      {children}
+    </span>
+  )
 }
 
 /**
- * `busy` is for a button waiting on the server: it turns a small ring beside
- * the label and cannot be pressed again. The button keeps its place and focus.
+ * `busy` is for a button waiting on the server: the label stays, a small ring
+ * appears before it after 200ms, and it cannot be pressed again. The button
+ * keeps its place and focus. `keys` prints a key hint after the label.
  */
-export function Button({ variant = 'secondary', className, busy, disabled, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; ref?: Ref<HTMLButtonElement> }) {
+export function Button({ variant = 'quiet', className, busy, disabled, children, keys, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; keys?: string; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type="button"
@@ -202,8 +333,9 @@ export function Button({ variant = 'secondary', className, busy, disabled, child
       onClick={busy ? (e) => e.preventDefault() : rest.onClick}
       className={cx(BUTTON_BASE, BUTTON_VARIANT[variant], className)}
     >
-      {busy && <LoaderCircle size={16} strokeWidth={1.75} className="motion-spin shrink-0" aria-hidden />}
+      {busy && <LoaderCircle size={14} strokeWidth={1.75} className="motion-spin motion-busy shrink-0" aria-hidden />}
       {children}
+      {keys && <KeyHint>{keys}</KeyHint>}
     </button>
   )
 }
@@ -212,31 +344,37 @@ export function Button({ variant = 'secondary', className, busy, disabled, child
 export function SendLabel({ children }: { children: ReactNode }) {
   return (
     <>
-      <Send size={20} strokeWidth={1.75} className="shrink-0" aria-hidden />
+      <Send size={16} strokeWidth={1.75} className="shrink-0" aria-hidden />
       <span>{children}</span>
     </>
   )
 }
 
 /** A link that looks like a button. */
-export function LinkButton({ variant = 'secondary', className, ...rest }: LinkProps & { variant?: Variant }) {
+export function LinkButton({ variant = 'quiet', className, ...rest }: LinkProps & { variant?: Variant }) {
   return <Link {...rest} data-press className={cx(BUTTON_BASE, BUTTON_VARIANT[variant], className)} />
 }
 
-/** Input styling without a width. Focus shows a 2px accent ring and the border changes with it. */
+/** Input styling without a width: 40px, a 1px edge, 15px text. Focus is a 2px accent ring drawn as a shadow, so nothing jumps. */
 export const inputBase =
-  'min-h-11 rounded-control border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent disabled:bg-surface-2'
+  'control rounded-control border border-line-strong bg-surface px-3 text-[15px] text-ink placeholder:text-faint focus:border-accent focus:shadow-[0_0_0_1px_var(--color-accent)] focus:outline-none disabled:bg-surface-2'
 /** Full-width input. */
 export const inputClass = `${inputBase} w-full`
 /** Textareas need vertical padding that a fixed-height input does not. */
-export const textareaClass = `${inputClass} py-2.5 leading-relaxed`
+export const textareaClass = `${inputClass} py-2 leading-6`
+/** A search field: no border, a soft fill. Put a 16px search icon inside it at the left. */
+export const searchClass =
+  'control w-full rounded-control border-0 bg-surface-2 pl-9 pr-3 text-[15px] text-ink placeholder:text-faint focus:shadow-[0_0_0_2px_var(--color-accent)] focus:outline-none'
+/** A choice that reads as text with a small arrow: "All students", "By student". For a native select. */
+export const textSelectClass = 'text-label control cursor-pointer rounded-control border-0 bg-transparent pr-1 text-heading hover:text-accent focus:outline-none focus-visible:shadow-[0_0_0_2px_var(--color-accent)]'
 
+/** A label above a field. A hint under it is for the few places where eight words prevent a mistake. */
 export function Field({ label, children, hint, className }: { label: string; children: ReactNode; hint?: string; className?: string }) {
   return (
     <label className={cx('block', className)}>
-      <span className="mb-1 block text-xs font-semibold text-muted">{label}</span>
+      <span className="text-label mb-1 block text-heading">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+      {hint && <span className="text-caption mt-1 block text-muted">{hint}</span>}
     </label>
   )
 }
@@ -258,11 +396,11 @@ export function CheckRow({
   className?: string
 }) {
   return (
-    <label className={cx('check-row text-sm', className)}>
+    <label className={cx('check-row text-body', className)}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="min-w-0">
         {children}
-        {hint && <span className="block text-[13px] text-muted">{hint}</span>}
+        {hint && <span className="text-caption block text-muted">{hint}</span>}
       </span>
     </label>
   )
@@ -273,7 +411,7 @@ export function Disclosure({ label, children, start = false, className, count }:
   const reveal = useReveal(start)
   return (
     <div className={className}>
-      <button type="button" {...reveal.button} className="flex min-h-11 items-center gap-1.5 rounded-control text-[13px] font-semibold text-accent">
+      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading">
         <ChevronRight size={16} strokeWidth={1.75} className="motion-chevron shrink-0" aria-hidden />
         {label}
         {count !== undefined && ` · ${count}`}
@@ -295,11 +433,11 @@ export function PhoneFold({ label, count, children }: { label: string; count?: n
   if (wide) return <>{children}</>
   return (
     <div className="min-w-0">
-      <button type="button" {...reveal.button} className="flex min-h-11 w-full items-center gap-1.5 rounded-card border border-line bg-surface px-4 py-2 text-left text-base font-semibold text-heading">
+      <button type="button" {...reveal.button} className="text-section flex min-h-11 w-full items-center gap-1 text-left">
         <ChevronRight size={20} strokeWidth={1.75} className="motion-chevron shrink-0 text-muted" aria-hidden />
         <span className="font-display">
           {reveal.open ? `Hide ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
-          {!reveal.open && count !== undefined && <span className="nums font-sans font-medium text-ink-soft"> · {count}</span>}
+          {!reveal.open && count !== undefined && <span className="nums text-caption ml-2 text-muted">{count}</span>}
         </span>
       </button>
       <Reveal open={reveal.open} id={reveal.id}>
@@ -313,86 +451,133 @@ export function PhoneFold({ label, count, children }: { label: string; count?: n
 
 export type Tone = 'good' | 'warn' | 'bad' | 'neutral' | 'accent'
 
+/** A tone colours text. Nothing is filled. */
 const TONE: Record<Tone, string> = {
-  good: 'bg-good-soft text-good',
-  warn: 'bg-warn-soft text-warn',
-  bad: 'bg-bad-soft text-bad',
-  neutral: 'bg-chip text-ink-soft',
-  accent: 'bg-accent-soft-2 text-accent-hover',
+  good: 'text-good',
+  warn: 'text-warn',
+  bad: 'text-bad',
+  neutral: 'text-muted',
+  accent: 'text-accent',
 }
 
+/** A short word about something, as caption text in its tone. It was a filled pill once; nothing is filled now. */
 export function Pill({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
-  return <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONE[tone], className)}>{children}</span>
+  return <span className={cx('text-caption inline-flex items-center gap-1 whitespace-nowrap', TONE[tone], className)}>{children}</span>
 }
 
-export const STATUS_LABEL: Record<StudentStatus, string> = { behind: 'Behind', slipping: 'Slipping', on_track: 'On track', new: 'Just onboarded' }
-export const STATUS_TONE: Record<StudentStatus, Tone> = { behind: 'bad', slipping: 'warn', on_track: 'good', new: 'neutral' }
+export const STATUS_LABEL: Record<StudentStatus, string> = { behind: 'Behind', slipping: 'Slipping', on_track: 'On track', new: 'New' }
+export const STATUS_TONE: Record<StudentStatus, Tone> = { behind: 'bad', slipping: 'warn', on_track: 'good', new: 'accent' }
+/** The dot's colour for each status. */
+export const STATUS_DOT: Record<StudentStatus, string> = { behind: 'bg-bad', slipping: 'bg-warn', on_track: 'bg-good', new: 'bg-accent' }
 const STATUS_BAR: Record<StudentStatus, string> = { behind: 'bg-bad-bar', slipping: 'bg-warn-bar', on_track: 'bg-good-bar', new: 'bg-accent' }
-const STATUS_TEXT: Record<StudentStatus, string> = { behind: 'text-bad', slipping: 'text-warn', on_track: 'text-good', new: 'text-ink-soft' }
 
-/** How a student is doing. The status itself comes from lib/derive.ts. */
-export function StatusPill({ status }: { status: StudentStatus }) {
-  // The rule behind the tag, in the words shared/attention.ts builds from its own numbers.
+/** How a student is doing: an 8px dot and a word. Only "Behind" is in colour. The status itself comes from lib/derive.ts. */
+export function Status({ status, className }: { status: StudentStatus; className?: string }) {
+  // The rule behind the word, in the words shared/attention.ts builds from its own numbers.
   return (
-    <span title={ATTENTION_RULE[status]} aria-description={ATTENTION_RULE[status]} className="inline-flex">
-      <Pill tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Pill>
+    <span data-status={status} title={ATTENTION_RULE[status]} aria-description={ATTENTION_RULE[status]} className={cx('text-caption inline-flex items-center gap-2 whitespace-nowrap', status === 'behind' ? 'text-bad' : 'text-muted', className)}>
+      <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', STATUS_DOT[status])} />
+      {STATUS_LABEL[status]}
+    </span>
+  )
+}
+/** The older name for <Status>. */
+export const StatusPill = Status
+
+/** Any state as a dot and a word: "Connected", "Off". */
+export function StateDot({ tone, children }: { tone: Tone; children: ReactNode }) {
+  const dot = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', neutral: 'bg-line-strong', accent: 'bg-accent' }[tone]
+  return (
+    <span className={cx('text-caption inline-flex items-center gap-2 whitespace-nowrap', tone === 'bad' ? 'text-bad' : 'text-muted')}>
+      <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', dot)} />
+      {children}
     </span>
   )
 }
 
-const OWNER_TONE: Record<OwnerType, Tone> = { student: 'neutral', parent: 'warn', counselor: 'accent' }
-
-/** Who owns a task. Pass the label from derive.ownerLabel(). */
-export function OwnerChip({ owner, label }: { owner: OwnerType; label: string }) {
-  return <Pill tone={OWNER_TONE[owner]}>{label}</Pill>
+/** What kind of thing a row is, as a 16px icon. The name is read out and shown as a tooltip. */
+export type Kind = 'reminder' | 'report' | 'notes' | 'task' | 'reply' | 'weekly' | 'file' | 'college' | 'template' | 'times'
+export const KIND: Record<Kind, { icon: LucideIcon; name: string }> = {
+  reminder: { icon: Bell, name: 'Reminder' },
+  report: { icon: FileText, name: 'Parent report' },
+  notes: { icon: NotebookPen, name: 'Meeting notes' },
+  task: { icon: CircleCheck, name: 'Task' },
+  reply: { icon: CornerUpLeft, name: 'Reply' },
+  weekly: { icon: MessageSquare, name: 'Weekly text' },
+  file: { icon: Paperclip, name: 'File' },
+  college: { icon: GraduationCap, name: 'College' },
+  template: { icon: LayoutTemplate, name: 'Template' },
+  times: { icon: CalendarClock, name: 'Meeting times' },
+}
+export function KindIcon({ kind, name, className }: { kind: Kind; /** Said in place of the kind's own name: "Recap". */ name?: string; className?: string }) {
+  const { icon: Icon, name: own } = KIND[kind]
+  return (
+    <span title={name ?? own} data-kind={kind} className={cx('inline-flex shrink-0 text-muted', className)}>
+      <Icon size={16} strokeWidth={1.75} aria-hidden />
+      <span className="sr-only">{name ?? own}</span>
+    </span>
+  )
 }
 
-/** Marks AI-written content and says where it came from. Placeholders are never passed off as AI output. */
+/** How late something is, in red words: "10 days late". */
+export function Late({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={cx('nums text-caption whitespace-nowrap text-bad', className)}>{children}</span>
+}
+
+/** Who owns a task, in words. Pass the label from derive.ownerLabel(). */
+export function OwnerChip({ label }: { owner: OwnerType; label: string }) {
+  return <span className="text-caption whitespace-nowrap text-muted">{label}</span>
+}
+
+/** Marks AI-written content: the spark, with where it came from as its tooltip. Sample text is never passed off as AI output: its spark is amber and says so. */
 export function AiTag({ source, children }: { source?: AiSource; children?: ReactNode }) {
+  const arrived = useAiArrival()
   if (source?.kind === 'placeholder') {
     return (
-      <span title={source.reason}>
-        <Pill tone="warn">Placeholder draft · not from the AI</Pill>
+      <span title={source.reason} className="text-caption inline-flex items-center gap-1 whitespace-nowrap text-warn">
+        <Spark size={12} className="text-warn" />
+        Sample
       </span>
     )
   }
   return (
-    <Pill tone="accent" className="pl-1">
-      <AiSpark />
-      {children ?? (source ? `AI draft · ${source.model}` : 'AI draft')}
-    </Pill>
+    <span className="text-caption inline-flex items-center gap-1 whitespace-nowrap text-muted">
+      <Spark size={12} motion={arrived ? 'turn' : undefined} title={source ? `Drafted by the assistant · ${source.model}` : 'Drafted by the assistant'} />
+      {children}
+    </span>
   )
 }
 
-/** The spark beside an AI tag. It turns once when the draft has just arrived, and is still otherwise. */
-function AiSpark() {
-  return <Spark size={14} motion={useAiArrival() ? 'turn' : undefined} />
-}
-
-/** One line explaining a placeholder, for the top of a draft. */
+/** One caption that says a draft is sample text. Said once, never as a banner. */
 export function PlaceholderNote({ source }: { source?: AiSource }) {
   if (source?.kind !== 'placeholder') return null
   return (
-    <p className="rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
-      <strong>This is a placeholder, not AI output.</strong> {source.reason} Sample text is shown so the screen can be used.
+    <p title={source.reason} className="text-caption text-warn">
+      Sample text, not from the AI.
     </p>
   )
 }
 
-/** The review state of an AI draft. */
+/** The review state of an AI draft: a green check and "Approved", or "Discarded". Something still waiting says nothing: its Approve button does. */
 export function ReviewTag({ review, approvedLabel = 'Approved' }: { review: Review; approvedLabel?: string }) {
   // Fades in when a draft is approved while it is on screen, not for drafts approved earlier.
   const first = useRef(review)
-  if (review === 'approved') return <Pill tone="good" className={first.current !== 'approved' ? 'motion-fade' : undefined}>{approvedLabel}</Pill>
-  if (review === 'dismissed') return <Pill tone="neutral">Discarded</Pill>
-  return <Pill tone="accent">Needs approval</Pill>
+  if (review === 'approved')
+    return (
+      <span className={cx('text-caption inline-flex items-center gap-1 whitespace-nowrap text-good', first.current !== 'approved' && 'motion-fade')}>
+        <Check size={16} strokeWidth={2} aria-hidden />
+        {approvedLabel}
+      </span>
+    )
+  if (review === 'dismissed') return <span className="text-caption whitespace-nowrap text-muted">Discarded</span>
+  return null
 }
 
 /** "Approved by Sarah Lindqvist, Nov 22, 3:14 PM". */
 export function ApprovalStamp({ approval }: { approval?: Approval }) {
   if (!approval) return null
   return (
-    <span className="text-xs text-muted">
+    <span className="text-caption text-muted">
       Approved by {approval.by}, {formatTimestamp(approval.at)}
     </span>
   )
@@ -402,35 +587,34 @@ export function ApprovalStamp({ approval }: { approval?: Approval }) {
 export function AiErrorNote({ message }: { message?: string }) {
   if (!message) return null
   return (
-    <div role="alert" className="rounded-lg border border-bad-line bg-bad-tint px-3 py-2 text-[13px] text-bad">
-      <strong>No draft was produced.</strong> {message}
-    </div>
+    <p role="alert" className="text-body text-bad">
+      No draft was produced. {message}
+    </p>
   )
 }
 
 // ── Dates, progress, check marks ────────────────────────────────────────────
 
-/** A calendar-style chip: month over day. The easiest thing to read in a row. */
+/** A date as two words, month then day: the easiest thing to read in a row. No fill. */
 export function DateChip({ date, tone = 'neutral' }: { date: ISODate; tone?: Tone }) {
   const d = parseISODate(date)
   return (
-    <div className={cx('nums min-w-[60px] shrink-0 rounded-control px-2 py-1.5 text-center', TONE[tone])}>
-      <div className="text-xs font-semibold uppercase">{d.toLocaleDateString('en-US', { month: 'short' })}</div>
-      <div className="text-xl font-semibold leading-none">{d.getDate()}</div>
+    <div className={cx('nums text-caption w-14 shrink-0', tone === 'neutral' ? 'text-muted' : TONE[tone])}>
+      {d.toLocaleDateString('en-US', { month: 'short' })} {d.getDate()}
     </div>
   )
 }
 
 /** The moving part of a progress bar. `value` is 0 to 1. */
 function Fill({ value, className }: { value: number; className: string }) {
-  return <div className={cx('motion-progress h-2 w-full', className)} style={{ transform: `scaleX(${Math.min(1, Math.max(0, value))})` }} />
+  return <div className={cx('motion-progress motion-bar-draw h-1 w-full', className)} style={{ transform: `scaleX(${Math.min(1, Math.max(0, value))})` }} />
 }
 
 /** How far something that takes a while has got. `done` of `total`, or 0 to 1 when `total` is left out. */
 export function ProgressBar({ label, done, total = 1, className }: { label: string; done: number; total?: number; className?: string }) {
   const value = total ? done / total : 0
   return (
-    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} className={cx('h-2 overflow-hidden rounded-full bg-track', className)}>
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} className={cx('h-1 overflow-hidden rounded-full bg-track', className)}>
       <Fill value={value} className="bg-accent" />
     </div>
   )
@@ -438,22 +622,33 @@ export function ProgressBar({ label, done, total = 1, className }: { label: stri
 
 function Bar({ progress, status }: { progress: TaskProgress; status: StudentStatus }) {
   return (
-    <div role="img" aria-label={`${progress.done} of ${progress.total} tasks done`} className="h-2 overflow-hidden rounded-full bg-track">
+    <div role="img" aria-label={`${progress.done} of ${progress.total} tasks done`} className="h-1 overflow-hidden rounded-full bg-track">
       <Fill value={progress.total ? progress.done / progress.total : 0} className={STATUS_BAR[status]} />
     </div>
   )
 }
 
-/** "1/5 tasks" and a short status above a bar coloured by the student's status. */
-export function ProgressWithCount({ progress, status, text, long = false }: { progress: TaskProgress; status: StudentStatus; text: string; long?: boolean }) {
+/** "3 of 8 done" as one caption, and a 4px bar under it coloured by the student's status. */
+export function ProgressWithCount({ progress, status, text, long = false }: { progress: TaskProgress; status: StudentStatus; text?: string; long?: boolean }) {
   return (
     <div>
-      <div className="nums mb-1.5 flex justify-between gap-2 text-[13px] font-semibold">
-        <span>{long ? `${progress.done} of ${progress.total} done` : `${progress.done}/${progress.total} tasks`}</span>
-        <span className={STATUS_TEXT[status]}>{text}</span>
+      <div className="nums text-caption mb-2 flex justify-between gap-2 text-muted">
+        <span>{long ? `${progress.done} of ${progress.total} done` : `${progress.done}/${progress.total}`}</span>
+        {text && <span className={status === 'behind' ? 'text-bad' : undefined}>{text}</span>}
       </div>
       <Bar progress={progress} status={status} />
     </div>
+  )
+}
+
+/** Progress as a small ring: "5/15" beside it is the caller's. Draws once. */
+export function ProgressRing({ done, total, size = 28, className }: { done: number; total: number; size?: number; className?: string }) {
+  const share = total ? Math.min(1, done / total) : 0
+  return (
+    <svg role="img" aria-label={`${done} of ${total} done`} viewBox="0 0 36 36" width={size} height={size} className={cx('shrink-0 -rotate-90', className)}>
+      <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="3.5" className="stroke-track" />
+      {share > 0 && <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="3.5" strokeLinecap="round" pathLength={100} strokeDasharray={`${share * 100} 100`} className="motion-ring stroke-primary" />}
+    </svg>
   )
 }
 
@@ -560,8 +755,9 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: {
     }
   }, [current, tabs.length])
   return (
-    <div ref={list} role="tablist" aria-label={label} className={cx('relative flex gap-1 overflow-x-auto border-b border-line', more.left && 'mask-l-from-[calc(100%-2.5rem)]', more.right && 'mask-r-from-[calc(100%-2.5rem)]')} onKeyDown={(e) => arrowNav(e, tabs.map((t) => t.key), current, select)}>
-      {marker && <span aria-hidden className="motion-marker absolute bottom-0 left-0 h-0.5 w-px bg-accent" style={{ transform: `translateX(${marker.x}px) scaleX(${marker.width})` }} />}
+    <div ref={list} role="tablist" aria-label={label} className={cx('relative flex gap-6 overflow-x-auto', more.left && 'mask-l-from-[calc(100%-2.5rem)]', more.right && 'mask-r-from-[calc(100%-2.5rem)]')} onKeyDown={(e) => arrowNav(e, tabs.map((t) => t.key), current, select)}>
+      {/* One underline that slides between the tabs. */}
+      {marker && <span aria-hidden className="motion-marker absolute bottom-0 left-0 h-0.5 w-px bg-primary" style={{ transform: `translateX(${marker.x}px) scaleX(${marker.width})` }} />}
       {tabs.map((t) => (
         <button
           key={t.key}
@@ -571,14 +767,13 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: {
           aria-selected={current === t.key}
           tabIndex={current === t.key ? 0 : -1}
           onClick={() => select(t.key)}
-          className={cx(
-            'min-h-11 shrink-0 whitespace-nowrap px-3 text-sm',
-            current === t.key ? 'font-semibold text-accent' : counts === 'always' && t.count ? 'font-medium text-ink-soft hover:text-heading' : 'font-medium text-muted hover:text-heading',
-          )}
+          className={cx('text-label control inline-flex shrink-0 items-center gap-2 whitespace-nowrap', current === t.key ? 'text-heading' : 'text-muted hover:text-heading')}
         >
           {t.label}
-          {t.count !== undefined && t.count > 0 && <Count value={t.count} className="ml-1.5 inline-block rounded-full bg-accent-soft-2 px-1.5 text-xs font-semibold text-accent-hover" />}
-          {counts === 'always' && t.count === 0 && <span className="nums ml-1.5 text-xs font-medium">0</span>}
+          {/* The one filled pill in the product: the count on the selected tab. Elsewhere a count is caption text. */}
+          {t.count !== undefined && (t.count > 0 || counts === 'always') && (
+            <span className={cx('nums text-caption', current === t.key && t.count > 0 ? 'rounded-full bg-accent-soft-2 px-2 text-accent-hover' : 'text-muted')}>{t.count}</span>
+          )}
         </button>
       ))}
     </div>
@@ -597,7 +792,7 @@ export function TabPanel({ tab, label, children }: { tab: string; label: string;
 /** A small set of exclusive choices. Arrow keys move between them. */
 export function SegmentedControl<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-control border border-line-strong bg-surface p-0.5" onKeyDown={(e) => arrowNav(e, options.map((o) => o.value), value, onChange)}>
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-control bg-surface-2 p-1" onKeyDown={(e) => arrowNav(e, options.map((o) => o.value), value, onChange)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -607,7 +802,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
           aria-checked={value === o.value}
           tabIndex={value === o.value ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className={cx('min-h-11 rounded-md px-3 text-[13px] font-semibold', value === o.value ? 'bg-accent-soft-2 text-heading' : 'text-ink-soft hover:bg-surface-2')}
+          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-9', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted hover:text-heading')}
         >
           {o.label}
         </button>
@@ -616,23 +811,20 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
   )
 }
 
-/** Filter chips with counts. One is always selected. */
+/** A row of text filters with caption counts. One is always selected: it is in the heading colour and underlined. */
 export function FilterChips<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    <div role="group" aria-label={label} className="flex flex-wrap gap-x-4">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx(
-            'nums min-h-11 rounded-control border px-3 text-[13px] font-semibold',
-            value === o.value ? 'border-accent bg-accent-soft-2 text-accent-hover' : 'border-line-strong bg-surface text-ink-soft hover:bg-surface-2',
-          )}
+          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11', value === o.value ? 'text-heading underline decoration-primary decoration-2 underline-offset-8' : 'text-muted hover:text-heading')}
         >
           {o.label}
-          {o.count !== undefined && ` · ${o.count}`}
+          {o.count !== undefined && <span className="nums text-caption text-muted">{o.count}</span>}
         </button>
       ))}
     </div>
@@ -646,7 +838,8 @@ const ToastContext = createContext<(message: string) => void>(() => {})
 /** Call with a message to confirm what just happened. */
 export const useToast = () => useContext(ToastContext)
 
-const TOAST = 'pointer-events-auto flex max-w-md items-center gap-3 rounded-control bg-primary px-4 py-3 text-sm font-medium text-on-primary shadow-float'
+const TOAST = 'text-label pointer-events-auto flex min-h-11 max-w-md items-center gap-3 rounded-full bg-primary py-2 pl-5 pr-3 text-on-primary shadow-float'
+const TOAST_ACTION = 'text-label min-h-8 shrink-0 rounded-full px-3 font-semibold text-on-primary underline underline-offset-4 pointer-coarse:min-h-11'
 
 function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; sendAfter: string; onClose: () => void }) {
   const [now, setNow] = useState(Date.now())
@@ -676,15 +869,13 @@ function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; send
   const label = messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
     <>
-      <span className="flex flex-col gap-1">
-        <span className="nums">{label}</span>
-        {open && <TimeLeft from={opened} until={sendAfter} className="opacity-60" />}
-      </span>
+      {open && <HoldRing from={opened} until={sendAfter} />}
+      <span className="nums">{label}</span>
       {open && (
         <button
           type="button"
           disabled={busy}
-          className="min-h-11 rounded-control bg-surface px-3 font-semibold text-ink"
+          className={TOAST_ACTION}
           onClick={() => {
             setBusy(true)
             void useStore
@@ -717,7 +908,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (message: string) => {
       const id = Date.now() + Math.random()
       setToasts((t) => [...t, { id, kind: 'text', message }])
-      setTimeout(() => close(id), 6000)
+      setTimeout(() => close(id), 5000)
     },
     [close],
   )
@@ -738,7 +929,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       <ConfirmProvider>{children}</ConfirmProvider>
-      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)]">
+      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)] max-lg:bottom-[76px]">
         {toasts.map((t) => (
           <div key={t.id} inert={t.leaving} className={cx(TOAST, t.leaving ? 'motion-toast-out' : 'motion-toast')}>
             {t.kind === 'text' ? (
@@ -828,17 +1019,17 @@ export function Modal({ title, onClose, children, wide, typed, describedBy }: { 
       onClick={(e) => e.target === ref.current && !typed && onClose()}
       aria-labelledby={titleId}
       aria-describedby={describedBy}
-      className={cx('m-auto w-[calc(100%-2rem)] rounded-modal border border-line bg-surface p-0 text-ink shadow-float', wide ? 'max-w-2xl' : 'max-w-lg')}
+      className={cx('float m-auto w-[calc(100%-2rem)] p-0 text-ink', wide ? 'max-w-[720px]' : 'max-w-[520px]')}
     >
-      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-        <h2 id={titleId} className="min-w-0 text-lg font-semibold">
+      <div className="flex items-center justify-between gap-3 px-6 pt-5">
+        <h2 id={titleId} className="text-section min-w-0">
           {title}
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
-          <X size={20} strokeWidth={1.75} aria-hidden />
+        <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
+          <X size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-6 pt-4">{children}</div>
     </dialog>
   )
 }
@@ -871,7 +1062,7 @@ export function ConfirmDialog({ title, body, action, word, wrongWord, onAnswer }
           if (ready) onAnswer(true)
         }}
       >
-        <p id={bodyId} className="text-sm leading-relaxed text-ink-soft">
+        <p id={bodyId} className="text-body text-ink">
           {body}
         </p>
         {word && (
@@ -894,7 +1085,7 @@ export function ConfirmDialog({ title, body, action, word, wrongWord, onAnswer }
           </Field>
         )}
         {wrong && !ready && (
-          <p role="alert" className="text-[13px] text-bad">
+          <p role="alert" className="text-caption text-bad">
             {wrongWord}
           </p>
         )}
@@ -902,7 +1093,7 @@ export function ConfirmDialog({ title, body, action, word, wrongWord, onAnswer }
           <Button data-autofocus onClick={() => onAnswer(false)}>
             Cancel
           </Button>
-          <Button type="submit" variant="danger" disabled={!ready}>
+          <Button type="submit" variant="primary" disabled={!ready}>
             {action}
           </Button>
         </div>
@@ -966,8 +1157,8 @@ export function Thinking({ label = 'AI is drafting…', inline }: { label?: stri
     [],
   )
   return (
-    <div role="status" className={cx('flex items-center gap-2 font-medium text-accent', inline ? 'text-[13px]' : 'py-3 text-sm')}>
-      <Spark size={inline ? 14 : 16} motion="pulse" />
+    <div role="status" className={cx('text-caption flex items-center gap-2 text-muted', !inline && 'py-3')}>
+      <Spark size={inline ? 12 : 16} motion="work" />
       {label}
     </div>
   )

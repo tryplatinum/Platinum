@@ -154,8 +154,12 @@ function withoutRetry(messages: Bubble[], text: string): Bubble[] {
 
 const OPEN_EVENT = 'platinum:open-assistant'
 
-/** Opens the panel from a page (Today's Assistant card). The panel itself lives in the layout. */
-export const openAssistant = () => window.dispatchEvent(new Event(OPEN_EVENT))
+/**
+ * Opens the panel from anywhere (Today's Assistant row, the command bar). The
+ * panel itself lives in the layout. With `text`, the words are placed in its
+ * input and the input is focused. Nothing is sent.
+ */
+export const openAssistant = (text?: string) => window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: typeof text === 'string' ? { text } : undefined }))
 
 /** Open or closed, plus Cmd+J / Ctrl+J. Cmd+K is reserved for the command bar. */
 export function useAgentPanel() {
