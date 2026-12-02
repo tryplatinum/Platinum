@@ -1,5 +1,14 @@
 # Build log
 
+## "The assistant could not reach Claude" on a long thread (same branch)
+
+**Confirmed in the Vercel log** of `/api/agent`: Anthropic answered 400, "messages.80: `tool_use` ids were found without `tool_result` blocks immediately after".
+
+- **Cause.** `loadHistory` in `server/agent/run.ts` read a thread's *oldest* 80 rows. Once a thread passed 80 rows the assistant never saw anything newer, and when the 80th row was a tool call whose result was the 81st, every later turn in that thread was refused. The general thread of the live firm reached that.
+- **Fix.** The newest 80 rows are read, and `wellFormedHistory` makes whatever was stored acceptable: it starts at something the counselor said, a tool call without its result loses the call, a result without its call is dropped. No stored row is changed and no migration is needed.
+- Checks: `typecheck`, `lint`, `test:assistant` (6 new checks). Not run against the model.
+- Seen and not fixed: after a deploy, a tab opened before it fails on Approve with "Failed to fetch dynamically imported module …/meetings-….js", because `approveAgentProposal` loads `src/lib/meetings` with a dynamic import and the old file is gone. Reloading the page clears it.
+
 ## Meetings that never showed as on the calendar (branch `claude/project-thread-ymq8xl`, from `main` at `81257a0`)
 
 **Confirmed on the live site**, by pressing Retry on a meeting and reading both answers: `/api/google` `calendar_put` answered 200 with an event id (Google made the event), then `apply_changes` answered 400, code `2201B`, "invalid regular expression: invalid repetition count(s)".
