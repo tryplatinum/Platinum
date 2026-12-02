@@ -1,5 +1,16 @@
 # Build log
 
+## The assistant kept to the preferred channel (branch `claude/project-thread-ymq8xl`, from `main` at `90709af`)
+
+William, on the live site: a student who prefers email was drafted a text by the assistant, and approving it failed ("Connect Gmail in settings so Platinum can wake your phone").
+
+- **Cause.** `propose_message` never read a student's `preferred_channel` (only a parent's `channel`), and `pickSendable` fell back to any channel that could send. On the live firm Google was connected for Drive only ("Sending from Gmail is off"), so email could not send, a phone was connected, and the draft became a text. That text then failed, because the phone is woken through Gmail.
+- **Fix** (`server/agent/channels.ts`, `server/agent/tools.ts`). The student's preferred channel is read. When someone prefers email or text and that channel cannot send, the tool refuses and says why, so the assistant tells the counselor instead of drafting on another channel; a channel the counselor asks for by name still wins. A preference for WeChat or LINE (never sendable) still falls back as before. Text through the phone counts as sendable only when Gmail is connected too.
+- `src/lib/derive.ts`: the Inbox rows for a meeting recap and essay feedback showed "Text" whatever the student preferred; the send itself already used the preferred channel. The label now matches.
+- Weekly texts are still always texts, on purpose.
+- Checks: `typecheck`, `lint`, `test:notes` (6 new assistant checks), `test:outbox` pass. Not run against a model or the live database.
+- Read on the live site, nothing pressed: the redirect address in code is `/api/google` on the site's own address unless `GOOGLE_REDIRECT_URI` is set (`server/google/config.ts`). The connected phone's wake address is a different Google address from the one now connected; not looked into.
+
 ## Google site verification file (branch `claude/project-thread-lebemi`, from `main` at `853db67`)
 
 `public/googlea3e212f4457003eb.html` is Google Search Console's HTML-file proof that we own the deployed site, needed for Google OAuth brand verification. It must stay byte-for-byte as Google issued it (53 bytes, no trailing newline), and it must stay in the repo after verifying, because Google re-checks it. Vercel serves files in the build output before it applies the rewrite to `index.html` in `vercel.json`, so no routing change was needed. `npm ci` fails on `main` because `package-lock.json` is out of step with `package.json` (the `@typescript/native` platform packages); this branch does not touch that.

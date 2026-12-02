@@ -747,8 +747,9 @@ async function proposeMessage(ctx: AgentContext, input: Record<string, unknown>)
     preferred = parent.channel
     person = { email: parent.email, phone: parent.phone, lineId: parent.line_id }
   } else {
-    const { data: student } = await ctx.user.from('students').select('email, phone').eq('id', studentId).maybeSingle()
+    const { data: student } = await ctx.user.from('students').select('email, phone, preferred_channel').eq('id', studentId).maybeSingle()
     person = { email: student?.email ?? null, phone: student?.phone ?? null, lineId: null }
+    preferred = student?.preferred_channel ?? undefined
     toName = ctx.studentName ?? 'Student'
   }
 

@@ -21,6 +21,7 @@ import { CALENDAR_SCOPE } from '../shared/calendar.js'
 import { google } from '../server/google/config.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
 import { encryptToken } from '../server/google/secrets.js'
+import { channelsFor, pickSendable } from '../server/agent/channels.js'
 import { formatAnswer } from '../server/agent/format.js'
 import { pageLine } from '../server/agent/page.js'
 import { cutOffInToolCall } from '../server/agent/run.js'
@@ -406,6 +407,23 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('a message to the same person about a task with a reminder already waiting is refused, and says it is there', /already waiting in the Inbox/.test(refused ?? '') && proposals().length === n, refused ?? 'it was drafted')
   const prompt = agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: { name: 'Emily Chen', gradYear: 2027 } })
   check('the assistant is told to check what is pending before it drafts about a task', /list_pending_review/.test(prompt) && /do not draft another/i.test(prompt))
+}
+
+// ── The channel a draft is made for ─────────────────────────────────────────
+{
+  const both = { email: 'student@example.com', phone: '+15555550100' }
+  const on = { ok: true, why: 'on' }
+  const noGmail = { ok: false, why: 'Gmail is not connected' }
+  const pick = (caps: Parameters<typeof channelsFor>[1], preferred?: string, requested?: string) => pickSendable(channelsFor(both, caps), preferred, requested)
+  const channel = (r: ReturnType<typeof pick>) => ('channel' in r ? r.channel : undefined)
+  const why = (r: ReturnType<typeof pick>) => ('error' in r ? r.error : '')
+  check('someone who prefers text is drafted a text, though email can send too', channel(pick({ email: on, text: on }, 'text')) === 'text')
+  check('someone who prefers email is drafted an email', channel(pick({ email: on, text: on }, 'email')) === 'email')
+  const blocked = pick({ email: noGmail, text: on }, 'email')
+  check('someone who prefers email is never moved to text because Gmail is not connected', channel(blocked) === undefined && /prefers email/.test(why(blocked)) && /Gmail is not connected/.test(why(blocked)), text(blocked))
+  check('…unless the counselor asks for a text', channel(pick({ email: noGmail, text: on }, 'email', 'text')) === 'text')
+  check('someone who prefers WeChat, which Platinum cannot send on, still gets a channel that can send', channel(pick({ email: on, text: on }, 'wechat')) === 'email')
+  check('someone with no preference gets the first channel that can send', channel(pick({ email: noGmail, text: on })) === 'text')
 }
 
 // ── Where the counselor is ──────────────────────────────────────────────────

@@ -397,7 +397,8 @@ export function essayApproval(data: AppData, d: StudentDocument): ApprovalItem {
     preview: d.feedback?.overall ?? '',
     isSend: true,
     toName: findStudent(data, d.studentId)?.firstName,
-    channel: 'text',
+    // What reviewEssayFeedback in the store sends on.
+    channel: findStudent(data, d.studentId)?.preferredChannel ?? 'text',
     language: 'en',
     sortAt: d.feedback?.generatedOn ?? d.addedOn,
     docId: d.id,
@@ -540,7 +541,8 @@ export function meetingApprovals(data: AppData, m: Meeting): ApprovalItem[] {
       preview: m.recap.summary,
       isSend: true,
       toName: findStudent(data, m.studentId)?.firstName,
-      channel: 'text',
+      // What reviewRecap in the store sends on.
+      channel: findStudent(data, m.studentId)?.preferredChannel ?? 'text',
       language: 'en',
       sortAt,
       meetingId: m.id,
