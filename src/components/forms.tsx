@@ -12,28 +12,31 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { draftMeeting, type DraftMode } from '../services/workflows'
 import { useData, useStore } from '../store/store'
 import type { Channel, ID, Language, Meeting, Parent } from '../types'
-import { AiErrorNote, Button, CheckRow, Field, Modal, SegmentedControl, Thinking, inputClass, textareaClass, useAi, useConfirm, useToast } from './ui'
+import { AiErrorNote, Button, CheckRow, Field, Modal, ModalFooter, SegmentedControl, Thinking, inputClass, textareaClass, useAi, useConfirm, useToast } from './ui'
 
 const CHANNELS = Object.entries(CHANNEL_LABEL) as [Channel, string][]
 const LANGUAGES = Object.entries(LANGUAGE_LABEL) as [Language, string][]
 
-function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy }: { onClose: () => void; submit: string; onDelete?: () => void; deleteLabel?: string; disabled?: boolean; busy?: boolean }) {
+/** The footer row of a form's dialog: a line above, the one-line note (and a way to delete) at the left, then Cancel and the filled action at the bottom right. */
+function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy, note }: { onClose: () => void; submit: string; onDelete?: () => void; deleteLabel?: string; disabled?: boolean; busy?: boolean; note?: string }) {
+  const left =
+    onDelete || note ? (
+      <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {onDelete && (
+          <Button variant="danger" onClick={onDelete}>
+            {deleteLabel}
+          </Button>
+        )}
+        {note}
+      </span>
+    ) : undefined
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 pt-4">
-      {onDelete ? (
-        <Button variant="danger" onClick={onDelete}>
-          {deleteLabel}
-        </Button>
-      ) : (
-        <span />
-      )}
-      <div className="flex gap-2">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={disabled} busy={busy}>
-          {submit}
-        </Button>
-      </div>
-    </div>
+    <ModalFooter note={left} className="mt-2">
+      <Button onClick={onClose}>Cancel</Button>
+      <Button type="submit" variant="primary" disabled={disabled} busy={busy}>
+        {submit}
+      </Button>
+    </ModalFooter>
   )
 }
 
@@ -272,8 +275,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               <input className={inputClass} value={f.location} onChange={(e) => set({ location: e.target.value })} />
             </Field>
           </div>
-          <p className="text-caption text-muted">No invitation is sent.</p>
           <FormActions
+            note="No invitation is sent."
             onClose={onClose}
             submit={meeting ? 'Save' : 'Schedule'}
             deleteLabel="Cancel this meeting"
@@ -468,8 +471,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
             </p>
           )}
           {busy && <Thinking label="Reading the notes…" />}
-          <p className="text-caption text-muted">Nothing is sent until you approve.</p>
-          <FormActions onClose={onClose} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
+          <FormActions note="Nothing is sent until you approve." onClose={onClose} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
         </form>
       )}
     </Modal>
