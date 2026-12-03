@@ -14,7 +14,7 @@ import { previewStudentLink } from '../../../shared/dispatch'
 import { UNDO_SECONDS } from '../../../shared/outbox'
 import { HAND_SENT_NOTE, NOT_CONFIRMED, canSendByHand } from '../../../shared/phoneGateway'
 import { useApprovalSends } from '../../lib/approvalSends'
-import { KIND_LABEL, answeredByHand } from '../../lib/conversations'
+import { answeredByHand, kindLabelOf } from '../../lib/conversations'
 import { formatTimestamp } from '../../lib/dates'
 import { canDeliver, messageStatusLabel } from '../../lib/delivery'
 import { findStudent } from '../../lib/derive'
@@ -127,11 +127,11 @@ export function SentBubble({ message: m, marked, dated }: { message: OutboxMessa
     <div data-message={m.id} data-status={m.status} className="flex flex-col items-start gap-2">
       <div
         tabIndex={0}
-        aria-label={`${KIND_LABEL[m.kind]} by ${CHANNEL_LABEL[m.channel]}, ${full}. ${messageStatusLabel(m, now)}.`}
+        aria-label={`${kindLabelOf(m)} by ${CHANNEL_LABEL[m.channel]}, ${full}. ${messageStatusLabel(m, now)}.`}
         title={full}
         className={cx('w-full max-w-[680px] rounded-card transition-shadow', marked && 'shadow-[0_0_0_3px_var(--color-accent-soft-2)]', cancelled && 'opacity-60')}
       >
-        <Paper to={[KIND_LABEL[m.kind], CHANNEL_LABEL[m.channel], m.language !== 'en' && LANGUAGE_LABEL[m.language]].filter(Boolean).join(' · ')} lang={m.language}>
+        <Paper to={[kindLabelOf(m), CHANNEL_LABEL[m.channel], m.language !== 'en' && LANGUAGE_LABEL[m.language]].filter(Boolean).join(' · ')} lang={m.language}>
           {previewStudentLink(m.body)}
           {english && m.bodyEn && (
             <span lang="en" className="mt-4 block border-t border-paper-edge pt-4">

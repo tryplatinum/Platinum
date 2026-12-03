@@ -39,7 +39,7 @@ export async function callGoogle<T>(action: string, body: Record<string, unknown
     const fresh = await accessToken(true)
     if (fresh) res = await post(fresh, payload, timeoutMs)
   }
-  if (!res.headers.get('content-type')?.includes('application/json')) throw new GoogleFailure('Google Drive is not available on this deployment.', 'not_available', 404)
+  if (!res.headers.get('content-type')?.includes('application/json')) throw new GoogleFailure('The server did not answer as expected. Please try again.', 'not_available', 404)
   const reply = (await res.json()) as Reply<T>
   if (!reply.ok) {
     // Google ended the connection: every screen switches to "Reconnect Google".

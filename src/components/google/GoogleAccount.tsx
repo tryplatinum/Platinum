@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { GoogleFailure, callGoogle, loadGoogleStatus, startGoogleConnect, takeGoogleStatus, useGoogleStatus } from '../../services/google'
 import type { GoogleStatus } from '../../../shared/google'
 import { SettingRow } from '../settings'
-import { Button, ErrorLine, Facts, Section, StateDot, useConfirm } from '../ui'
+import { Button, ErrorLine, Section, StateDot, useConfirm } from '../ui'
 
 const reasonOf = (error: unknown) => (error instanceof GoogleFailure ? error.message : 'Something went wrong. Please try again.')
 
@@ -23,11 +23,9 @@ export function GoogleAccount() {
   useEffect(() => {
     void loadGoogleStatus(true)
   }, [])
-  // Said once, as a caption: the server has no Google settings.
-  if (!status?.available)
-    return (
-      <Section title="Google">{status && <Facts facts={[{ label: 'Google', value: 'Google is not set up on this server.' }]} />}</Section>
-    )
+  // The server has no Google settings: nothing to show. Settings does not list
+  // the section then, so this is only the moment before it knows.
+  if (!status?.available) return null
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true)

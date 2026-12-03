@@ -47,27 +47,59 @@ export const REPEAT_AFTER_DAYS = 3
 export type ReminderKind = 'upcoming' | 'late' | 'escalation'
 type Kind = ReminderKind
 
-/** The fixed wording for a reminder to a parent. Also the placeholder when the AI is unavailable. */
+const HAS_CHINESE = /[\u3400-\u9fff\uf900-\ufaff]/
+
+const ZH_CATEGORY: Record<'zh-Hans' | 'zh-Hant', Record<Task['category'], string>> = {
+  'zh-Hans': { essay: '文书', application: '申请', testing: '考试', recommendation: '推荐信', financial: '学费与助学金', planning: '升学规划' },
+  'zh-Hant': { essay: '文書', application: '申請', testing: '考試', recommendation: '推薦信', financial: '學費與助學金', planning: '升學規劃' },
+}
+
+/**
+ * How an English reminder greets a parent: never the full name. A parent with
+ * a name in Chinese is "Mr. Chen" or "Ms. Chen", the same person the Chinese
+ * text calls 陳先生 (their romanised name puts the family name first).
+ * Anyone else is greeted by first name. With no name at all it is "Hello,".
+ */
+export function parentHello(p: Parent): string {
+  const parts = p.name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'Hello,'
+  if (p.localName) return `Hello ${p.relationship === 'Father' ? 'Mr.' : 'Ms.'} ${parts[0]},`
+  return `Hello ${parts[0]},`
+}
+
+/**
+ * The fixed wording for a reminder to a parent. Also the placeholder when the AI is unavailable.
+ *
+ * In Chinese a task whose title is in English is not quoted as if it were
+ * Chinese: the sentence says what kind of task it is, and the title follows in
+ * brackets so the parent can match it to what their child sees. A title
+ * already in Chinese is quoted as before. A parent with no Chinese name is
+ * greeted with 您好 alone, not their romanised full name.
+ */
 export function parentText(kind: Kind, lang: Language, p: Parent, s: Student, t: Task, late: number): string {
   const title = t.title
+  const inChinese = HAS_CHINESE.test(title)
   if (lang === 'zh-Hans') {
-    const hi = `${zhGreeting(p)}您好，`
+    const hi = p.localName ? `${zhGreeting(p)}您好，` : '您好，'
     const name = zhGiven(s)
-    if (kind === 'upcoming') return `${hi}提醒您：${name}的升学事项「${title}」将于${formatDateZh(t.dueDate)}到期，麻烦您留意一下。谢谢！`
-    if (kind === 'late') return `${hi}「${title}」原定${formatDateZh(t.dueDate)}完成，目前已逾期${late}天。这一项需要您这边协助，方便的话请尽快处理，有困难可以随时告诉我。`
-    return `${hi}跟您说一下：${name}的「${title}」已经逾期${late}天了。我这边会直接跟进，也麻烦您在家提醒一下。谢谢！`
+    const cat = ZH_CATEGORY['zh-Hans'][t.category] ?? '升学'
+    if (kind === 'upcoming') return inChinese ? `${hi}提醒您：${name}的升学事项「${title}」将于${formatDateZh(t.dueDate)}到期，麻烦您留意一下。谢谢！` : `${hi}提醒您：${name}有一项${cat}方面的事项将于${formatDateZh(t.dueDate)}到期（${title}），麻烦您留意一下。谢谢！`
+    if (kind === 'late') return inChinese ? `${hi}「${title}」原定${formatDateZh(t.dueDate)}完成，目前已逾期${late}天。这一项需要您这边协助，方便的话请尽快处理，有困难可以随时告诉我。` : `${hi}有一项需要您协助的${cat}事项（${title}）原定${formatDateZh(t.dueDate)}完成，目前已逾期${late}天。方便的话请尽快处理，有困难可以随时告诉我。`
+    return inChinese ? `${hi}跟您说一下：${name}的「${title}」已经逾期${late}天了。我这边会直接跟进，也麻烦您在家提醒一下。谢谢！` : `${hi}跟您说一下：${name}有一项${cat}事项（${title}）已经逾期${late}天了。我这边会直接跟进，也麻烦您在家提醒一下。谢谢！`
   }
   if (lang === 'zh-Hant') {
-    const hi = `${zhGreeting(p)}您好，`
+    const hi = p.localName ? `${zhGreeting(p)}您好，` : '您好，'
     const name = zhGiven(s)
-    if (kind === 'upcoming') return `${hi}提醒您：${name}的升學事項「${title}」將於${formatDateZh(t.dueDate)}到期，再麻煩您留意。謝謝！`
-    if (kind === 'late') return `${hi}「${title}」原訂${formatDateZh(t.dueDate)}完成，目前已逾期${late}天。這一項需要您這邊協助，方便的話請盡快處理，有任何困難歡迎隨時告訴我。`
-    return `${hi}跟您說一聲：${name}的「${title}」已經逾期${late}天了。我這邊會直接跟進，也麻煩您在家提醒一下。謝謝！`
+    const cat = ZH_CATEGORY['zh-Hant'][t.category] ?? '升學'
+    if (kind === 'upcoming') return inChinese ? `${hi}提醒您：${name}的升學事項「${title}」將於${formatDateZh(t.dueDate)}到期，再麻煩您留意。謝謝！` : `${hi}提醒您：${name}有一項${cat}方面的事項將於${formatDateZh(t.dueDate)}到期（${title}），再麻煩您留意。謝謝！`
+    if (kind === 'late') return inChinese ? `${hi}「${title}」原訂${formatDateZh(t.dueDate)}完成，目前已逾期${late}天。這一項需要您這邊協助，方便的話請盡快處理，有任何困難歡迎隨時告訴我。` : `${hi}有一項需要您協助的${cat}事項（${title}）原訂${formatDateZh(t.dueDate)}完成，目前已逾期${late}天。方便的話請盡快處理，有任何困難歡迎隨時告訴我。`
+    return inChinese ? `${hi}跟您說一聲：${name}的「${title}」已經逾期${late}天了。我這邊會直接跟進，也麻煩您在家提醒一下。謝謝！` : `${hi}跟您說一聲：${name}有一項${cat}事項（${title}）已經逾期${late}天了。我這邊會直接跟進，也麻煩您在家提醒一下。謝謝！`
   }
+  const hello = parentHello(p)
   const days = `${late} ${late === 1 ? 'day' : 'days'}`
-  if (kind === 'upcoming') return `Hello ${p.name}, a reminder: “${title}” for ${s.firstName} is due ${formatDate(t.dueDate)}. Thank you!`
-  if (kind === 'late') return `Hello ${p.name}, “${title}” was due ${formatDate(t.dueDate)} and is now ${days} late. This one needs your help. Please take care of it when you can, and tell me if anything is in the way.`
-  return `Hello ${p.name}, a heads-up: ${s.firstName}’s task “${title}” is ${days} overdue. I am following up directly, and a nudge at home would help. Thank you!`
+  if (kind === 'upcoming') return `${hello} a reminder: “${title}” for ${s.firstName} is due ${formatDate(t.dueDate)}. Thank you!`
+  if (kind === 'late') return `${hello} “${title}” was due ${formatDate(t.dueDate)} and is now ${days} late. This one needs your help. Please take care of it when you can, and tell me if anything is in the way.`
+  return `${hello} a heads-up: ${s.firstName}’s task “${title}” is ${days} overdue. I am following up directly, and a nudge at home would help. Thank you!`
 }
 
 /** The fixed wording for a reminder to a student. */

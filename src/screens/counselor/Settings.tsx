@@ -11,6 +11,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { FolderSettings } from '../../components/files/FolderSettings'
 import { GoogleAccount } from '../../components/google/GoogleAccount'
 import { YourPhone } from '../../components/phone/YourPhone'
+import { useGoogleStatus } from '../../services/google'
+import { usePhoneOffered } from '../../services/phone'
 import { SettingRow } from '../../components/settings'
 import { Button, Facts, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { WEEKDAYS } from '../../lib/derive'
@@ -38,7 +40,15 @@ export default function Settings() {
   const [params, setParams] = useSearchParams()
   usePageTitle('Settings')
   const asked = params.get('section') ?? FROM_HASH[hash.slice(1)]
-  const section: SectionKey = SECTIONS.some((s) => s.key === asked) ? (asked as SectionKey) : 'you'
+  // A section the server has off is not listed, and its address opens "You".
+  // Until the server has answered, neither is listed.
+  const googleStatus = useGoogleStatus()
+  const phoneOffered = usePhoneOffered()
+  const google = googleStatus?.available === true
+  const phone = phoneOffered === true
+  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : true))
+  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined)
+  const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'
   // An older link's #id becomes the address of the section it meant.
   useEffect(() => {
     if (!params.get('section') && FROM_HASH[hash.slice(1)]) setParams({ section: FROM_HASH[hash.slice(1)] }, { replace: true })
@@ -60,7 +70,7 @@ export default function Settings() {
       />
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-12">
         <nav aria-label="Settings sections" className="flex shrink-0 gap-x-4 overflow-x-auto lg:w-[200px] lg:flex-col lg:overflow-visible">
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <Link
               key={s.key}
               to={`?section=${s.key}`}

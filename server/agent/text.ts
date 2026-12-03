@@ -38,16 +38,37 @@ export function draftTooLong(body: string, channel: string): string | null {
 
 const COUNSELOR_INTRO = /(?:(?:i['’]m|i am)\b[^.!?。！？]*\bcounselor\b|升学顾问|升學顧問)/i
 
-/** Drop an opening that introduces the writer as the student's counselor. */
+// One sentence with the space after it, or the unpunctuated end of a paragraph.
+const SENTENCE = /[^.!?。！？]*[.!?。！？]+\s*|[^.!?。！？]+$/g
+
+const TITLE = /\b(?:Mr|Mrs|Ms|Dr|Prof)\.\s*$/
+
+/**
+ * Drop an opening that introduces the writer as the student's counselor. The
+ * rest is kept as written: the space between sentences and the blank lines
+ * between paragraphs are the writer's own.
+ */
 export function withoutCounselorIntro(body: string): string {
-  const paragraphs = body.trim().split(/\n+/)
-  const cleaned = paragraphs
-    .map((paragraph) => {
-      const sentences = paragraph.split(/(?<=[.!?。！？])\s*/)
-      return sentences.filter((sentence, index) => index > 1 || !COUNSELOR_INTRO.test(sentence)).join('').trim()
-    })
-    .filter(Boolean)
-  return cleaned.join('\n')
+  // Odd entries are the line breaks between paragraphs, kept as they were.
+  const pieces = body.trim().split(/(\n+)/)
+  let out = ''
+  let gap = ''
+  for (let i = 0; i < pieces.length; i += 2) {
+    const sentences: string[] = []
+    for (const part of pieces[i]!.match(SENTENCE) ?? []) {
+      // "Mrs. Chen" is one sentence: a title's period does not end it.
+      if (sentences.length > 0 && TITLE.test(sentences[sentences.length - 1]!)) sentences[sentences.length - 1] += part
+      else sentences.push(part)
+    }
+    const kept = sentences.filter((sentence, index) => index > 1 || !COUNSELOR_INTRO.test(sentence)).join('').trim()
+    if (kept) {
+      out += (out ? gap : '') + kept
+      gap = pieces[i + 1] ?? ''
+    } else if (out && (pieces[i + 1]?.length ?? 0) > gap.length) {
+      gap = pieces[i + 1]!
+    }
+  }
+  return out
 }
 
 function peelTrailing(text: string, token: string): string {

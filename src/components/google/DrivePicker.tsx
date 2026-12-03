@@ -30,6 +30,9 @@ export const DRIVE_FILES_LINE = 'You choose the files. Platinum can open only th
 /** What a linked folder can and cannot bring in, under the permission Platinum asks for. The card and the folder picker say the same. */
 export const DRIVE_FOLDER_LINE = 'Platinum can only see files in a linked folder that you also picked, or that Platinum created. It does not read the rest of the folder, and it never changes Drive.'
 const PICKER_KEY = (import.meta.env.VITE_GOOGLE_PICKER_KEY as string | undefined)?.trim()
+
+/** False when this build has no Picker: nothing that opens it is offered. */
+export const PICKER_READY = Boolean(PICKER_KEY)
 const APP_ID = (import.meta.env.VITE_GOOGLE_APP_ID as string | undefined)?.trim()
 
 type PickerBuilder = {
@@ -92,7 +95,7 @@ function loadPicker(): Promise<void> {
  * gives the words).
  */
 export async function openPicker(mode: 'files' | 'folder', title: string): Promise<PickedDoc[]> {
-  if (!PICKER_KEY) throw new PickerFailure('Google Picker is not set up on this server.')
+  if (!PICKER_KEY) throw new PickerFailure('Choosing from Google Drive is not available right now.')
   const { token } = await callGoogle<{ token: string }>('picker')
   await loadPicker()
   const google = pickerApi()

@@ -24,6 +24,7 @@ import { translateProposal } from '../services/agentClient'
 import { ProposalNotDecided, useData, useStore } from '../store/store'
 import { formatDate } from '../lib/dates'
 import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, ProfileChange, ProfilePatch } from '../types'
+import { SidesNote } from './Bilingual'
 import { approvalKind } from './InboxLine'
 import { HoldRing, MOD_KEY, focusPage, useLeaving } from './motion'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyNote, weeklyTextLength, weeklyTextTooLong } from './WeeklyTextSend'
@@ -34,7 +35,6 @@ const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ?
 /** Tall enough to read the whole message while editing it. */
 const rowsFor = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.length / 60) + text.split('\n').length - 1))
 
-const TwoSides = () => <p className="text-caption text-muted">Change both sides to match.</p>
 
 /** Words written to someone: these are read, and edited, on Paper. Everything else is a change to the record. */
 const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']>(['notes', 'parent_update', 'recap', 'report', 'essay', 'weekly_text', 'weekly_parent', 'reminder', 'agent_message', 'agent_parent_update', 'template_message'])
@@ -816,7 +816,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
         <Field label={draft.bodyLocal === undefined ? 'Message' : 'English, for your records'}>
           <textarea className={paperEditClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
         </Field>
-        {draft.bodyLocal !== undefined && <TwoSides />}
+        {draft.bodyLocal !== undefined && <SidesNote language={item.language ?? 'en'} local={draft.bodyLocal} en={draft.bodyEn} recipient={item.toName} />}
       </EditBox>
     )
   }
@@ -872,7 +872,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
         <Field label={report.bodyLocal === undefined ? 'Message' : 'English, for your records'}>
           <textarea className={paperEditClass} rows={rowsFor(report.bodyEn)} value={report.bodyEn} onChange={(e) => store.updateReport(report.id, { bodyEn: e.target.value })} />
         </Field>
-        {report.bodyLocal !== undefined && <TwoSides />}
+        {report.bodyLocal !== undefined && <SidesNote language={item.language ?? 'en'} local={report.bodyLocal} en={report.bodyEn} recipient={item.toName} />}
       </EditBox>
     )
   }
@@ -946,6 +946,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
             <textarea className={paperEditClass} rows={rowsFor(copy.bodyEn)} value={copy.bodyEn} onChange={(e) => store.updateWeeklyParentCopy(text.id, { bodyEn: e.target.value })} />
           </Field>
         )}
+        {copy.bodyEn !== undefined && <SidesNote language={copy.language} local={copy.body} en={copy.bodyEn} recipient={item.toName} />}
       </EditBox>
     )
   }
@@ -983,6 +984,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
               <textarea className={paperEditClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value })} />
             </Field>
           )}
+          {typeof payload.bodyEn === 'string' && <SidesNote language={item.language ?? 'en'} local={String(payload.body ?? '')} en={payload.bodyEn} recipient={item.toName} />}
         </EditBox>
       )
     }

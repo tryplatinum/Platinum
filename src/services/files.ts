@@ -53,7 +53,7 @@ export async function callDocuments<T>(action: string, body: Record<string, unkn
     const fresh = await accessToken(true)
     if (fresh) res = await post(fresh, payload, timeoutMs)
   }
-  if (!res.headers.get('content-type')?.includes('application/json')) throw new FileFailure('Files are not available on this deployment: it has no server functions.', 404)
+  if (!res.headers.get('content-type')?.includes('application/json')) throw new FileFailure('The server did not answer as expected. Please try again.', 404)
   const reply = (await res.json()) as Reply<T>
   if (!reply.ok) throw new FileFailure(reply.message, res.status)
   return reply.data

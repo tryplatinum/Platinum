@@ -29,6 +29,21 @@ export const KIND_LABEL: Record<OutboxKind, string> = {
   weekly_text: 'Weekly text',
 }
 
+/** The note the store puts on a message the counselor typed ("Write a message"). */
+export const TYPED_NOTE = 'Written by you'
+
+/**
+ * What a message is called on screen. The stored kinds have no "message": one
+ * the assistant drafted is stored as a reminder with no task and no rule
+ * behind it, and one the counselor typed carries its own note. Both are a
+ * plain "Message". A reminder about a task keeps the reminder's name.
+ */
+export function kindLabelOf(m: Pick<OutboxMessage, 'kind' | 'taskId' | 'dedupeKey' | 'note'>): string {
+  if (m.note === TYPED_NOTE) return 'Message'
+  if (m.kind === 'reminder_upcoming' && !m.taskId && !m.dedupeKey) return 'Message'
+  return KIND_LABEL[m.kind]
+}
+
 /** Something that has not been sent. A conversation shows these after everything that was. */
 export type WaitingItem =
   /** A draft in the Inbox that would be sent to this person. */

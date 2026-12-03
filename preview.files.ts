@@ -14,7 +14,7 @@
 //   picker=fail                           Google's Picker fails to load
 // The Picker also needs VITE_GOOGLE_PICKER_KEY, as the real one does: start the
 // preview with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive an import.
-// Without it the app shows its own "not set up on this server" message.
+// Without it nothing that opens the Picker is offered.
 //
 // A file named with "broken" in it fails to upload, so Retry can be seen.
 

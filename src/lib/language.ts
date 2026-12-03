@@ -32,3 +32,15 @@ export function zhGreeting(parent: Parent): string {
 export function zhGiven(student: Student): string {
   return student.localName ? student.localName.slice(1) : student.firstName
 }
+
+/**
+ * Which side of a two-language message has been left behind in this edit:
+ * the one that was not changed while the other was. Undefined when neither
+ * or both were changed. Spaces at the ends do not count as a change.
+ */
+export function staleSide(start: { local: string; en: string }, now: { local: string; en: string }): 'local' | 'en' | undefined {
+  const localChanged = now.local.trim() !== start.local.trim()
+  const enChanged = now.en.trim() !== start.en.trim()
+  if (localChanged === enChanged) return undefined
+  return localChanged ? 'en' : 'local'
+}

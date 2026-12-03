@@ -563,5 +563,28 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   await pg.close()
 }
 
+// ── A drafted message keeps its own spacing ─────────────────────────────────
+{
+  const { signMessage, withoutCounselorIntro } = await import('../server/agent/text.js')
+  const two = 'Please remember your medicine today. Take care of yourself.'
+  check('two sentences keep the space between them', withoutCounselorIntro(two) === two, withoutCounselorIntro(two))
+  const paragraphs = 'Hi Mrs. Chen,\n\nKevin finished his third draft. The next one is due Friday.\n\nThank you!'
+  check('two paragraphs keep their blank line and their spaces', withoutCounselorIntro(paragraphs) === paragraphs, JSON.stringify(withoutCounselorIntro(paragraphs)))
+  const single = 'First line. Still first.\nSecond line? Yes.'
+  check('a single line break stays a single line break', withoutCounselorIntro(single) === single)
+  const chinese = '陈妈妈您好！Kevin 的第三稿已经完成。下一稿周五交，请提醒他。\n\n谢谢您。'
+  check('Chinese punctuation: nothing added and nothing lost', withoutCounselorIntro(chinese) === chinese, withoutCounselorIntro(chinese))
+  const mixed = '您好。The draft is done. 请查看！Thanks.'
+  check('Chinese and English sentences in one line keep their spacing', withoutCounselorIntro(mixed) === mixed, withoutCounselorIntro(mixed))
+  check('an intro is removed and the rest keeps its spacing', withoutCounselorIntro("Hi Mrs. Chen, I'm Kevin's college counselor. His draft is due Friday. Please remind him.") === 'His draft is due Friday. Please remind him.', withoutCounselorIntro("Hi Mrs. Chen, I'm Kevin's college counselor. His draft is due Friday. Please remind him."))
+  check('an intro after a greeting is removed', withoutCounselorIntro('Hello! I am the college counselor for Kevin. His draft is due Friday. Please remind him.') === 'Hello! His draft is due Friday. Please remind him.')
+  check('a Chinese intro is removed', withoutCounselorIntro('您好，我是Kevin的升学顾问。请提醒他交第三稿。谢谢。') === '请提醒他交第三稿。谢谢。')
+  check('an intro that is a whole paragraph leaves one blank line, not two', withoutCounselorIntro("Hello.\n\nI'm Kevin's counselor.\n\nHis draft is due Friday. Please remind him.") === 'Hello.\n\nHis draft is due Friday. Please remind him.')
+  check('a decimal and an abbreviation are left alone', withoutCounselorIntro('His GPA is 3.85 now. Dr. Park agrees.') === 'His GPA is 3.85 now. Dr. Park agrees.')
+  const signed = signMessage(two, 'Ana Reyes', 'North Star')
+  check('the signed message keeps the space and gets its signature', signed === `${two}\n\nAna Reyes\nNorth Star`, JSON.stringify(signed))
+  check('no sentence in a signed message runs into the next', !/[a-z][.!?][A-Z]/.test(signMessage(paragraphs, 'Ana Reyes', 'North Star')))
+}
+
 console.log(failed === 0 ? `\nAll ${count} assistant checks passed.` : `\n${failed} of ${count} assistant checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

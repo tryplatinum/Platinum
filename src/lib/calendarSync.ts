@@ -13,6 +13,7 @@ import { calendarReady, callGoogle, googleStatusNow, loadGoogleStatus, useGoogle
 import { useStore } from '../store/store'
 import type { ID, Meeting } from '../types'
 import { notify } from './notify'
+import { oneAtATime } from './oneAtATime'
 
 /**
  * Whether the calendar can be used, asking the server first when no screen has
@@ -26,8 +27,14 @@ async function calendarOn(): Promise<boolean> {
   return calendarReady(googleStatusNow())
 }
 
-/** Makes or updates the event for a meeting. Resolves when the answer is on the meeting; never rejects. */
-export async function syncMeetingToCalendar(meetingId: ID): Promise<void> {
+/**
+ * Makes or updates the event for a meeting. Resolves when the answer is on the
+ * meeting; never rejects. One request at a time for each meeting: Retry
+ * pressed twice, or from two places on the screen, asks the server once.
+ */
+export const syncMeetingToCalendar: (meetingId: ID) => Promise<void> = oneAtATime(putMeetingOnCalendar)
+
+async function putMeetingOnCalendar(meetingId: ID): Promise<void> {
   if (!(await calendarOn())) return
   const store = useStore.getState()
   // The server reads the meeting from the database, so it has to be there first.

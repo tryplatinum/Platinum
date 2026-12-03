@@ -364,7 +364,10 @@ function fakeCalendar(at: URL, method: string, raw: string | undefined): Respons
     }
     const from = (at.searchParams.get('timeMin') ?? '').slice(0, 10)
     const to = (at.searchParams.get('timeMax') ?? '9999').slice(0, 10)
-    const items = [...events.values()].filter((e) => (e.status === 'confirmed' || at.searchParams.get('showDeleted') === 'true') && e.start.slice(0, 10) >= from && e.start.slice(0, 10) <= to).sort((a, b) => a.start.localeCompare(b.start))
+    // "privateExtendedProperty=name=value": only events carrying that private mark.
+    const mark = at.searchParams.get('privateExtendedProperty')?.split('=')
+    const marked = (e: FakeEvent) => !mark || (mark.length === 2 && e.private?.[mark[0]!] === mark[1])
+    const items = [...events.values()].filter((e) => marked(e) && (e.status === 'confirmed' || at.searchParams.get('showDeleted') === 'true') && e.start.slice(0, 10) >= from && e.start.slice(0, 10) <= to).sort((a, b) => a.start.localeCompare(b.start))
     return json({ timeZone: FAKE_CALENDAR_ZONE, items: items.slice(0, Number(at.searchParams.get('maxResults') ?? 250)).map(shown) })
   }
   if (method === 'GET' && id) {
