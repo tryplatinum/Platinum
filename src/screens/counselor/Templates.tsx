@@ -4,8 +4,10 @@
 // happens where the counselor already is (a student's tasks, the Students
 // table, a message box, Essays), never from this page.
 
+import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { TEMPLATE_KINDS, TEMPLATE_KIND_LABEL, TEMPLATE_KIND_PURPOSE, type TemplateKind } from '../../../shared/templates'
+import { Menu, opensMenu, under } from '../../components/files/browser/Menu'
 import { MotionList } from '../../components/motion'
 import { TemplateEditor, summaryOf } from '../../components/templates'
 import { Button, CheckRow, Empty, FilterChips, KindIcon, PageHeader, Section, useConfirm, usePageTitle, useToast } from '../../components/ui'
@@ -22,6 +24,7 @@ export default function Templates() {
   const [filter, setFilter] = useState<Filter>('all')
   const [showArchived, setShowArchived] = useState(false)
   const [editing, setEditing] = useState<{ template?: Template; kind: TemplateKind }>()
+  const [menu, setMenu] = useState<ReturnType<typeof under>>()
   usePageTitle('Templates')
 
   const all = data.templates ?? []
@@ -34,8 +37,17 @@ export default function Templates() {
 
   return (
     <>
-      <PageHeader title="Templates" />
-
+      <PageHeader
+        title="Templates"
+        rule
+        actions={
+          // The one filled button: it asks which kind, then opens the editor.
+          <Button variant="primary" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)}>
+            New template
+            <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+          </Button>
+        }
+        below={
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <FilterChips
           label="Kind of template"
@@ -49,6 +61,9 @@ export default function Templates() {
           </CheckRow>
         )}
       </div>
+        }
+      />
+      {menu && <Menu label="New template" at={menu} onClose={() => setMenu(undefined)} items={TEMPLATE_KINDS.map((k) => ({ label: TEMPLATE_KIND_LABEL[k], onChoose: () => setEditing({ kind: k }) }))} />}
 
       {all.length === 0 && <Empty title="No templates yet." />}
 
@@ -67,9 +82,9 @@ export default function Templates() {
               }
             >
               {rows.length === 0 ? (
-                <p className="text-caption text-muted">{TEMPLATE_KIND_PURPOSE[k]}</p>
+                <p className="text-caption flex min-h-10 items-center border-b border-line text-muted">{TEMPLATE_KIND_PURPOSE[k]}</p>
               ) : (
-                <MotionList label={`${TEMPLATE_KIND_LABEL[k]}s`} className="border-t border-line" itemClassName="border-b border-line">
+                <MotionList label={`${TEMPLATE_KIND_LABEL[k]}s`} itemClassName="border-b border-line">
                   {rows.map((t) => (
                     <div key={t.id} className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 py-2">
                       <KindIcon kind={k === 'task_plan' ? 'task' : k === 'message' ? 'weekly' : 'template'} name={TEMPLATE_KIND_LABEL[k]} />

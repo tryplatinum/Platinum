@@ -19,22 +19,22 @@ import { ApprovalCard } from '../../components/ApprovalCard'
 import { Menu, opensMenu, under } from '../../components/files/browser/Menu'
 import { chooseFiles } from '../../components/files/Tray'
 import { LogMeetingModal, MeetingFormModal, StudentFormModal } from '../../components/forms'
-import { lateWords, rowKind } from '../../components/InboxLine'
+import { lateWords } from '../../components/InboxLine'
 import { Spark } from '../../components/Logo'
 import { MOD_KEY, MotionList, Reveal, useIsLaptop } from '../../components/motion'
 import { OnTheirWay } from '../../components/OnTheirWay'
-import { usePeekList } from '../../components/Peek'
+import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
-import { FollowUpsCard } from '../../components/today/FollowUps'
+import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { QuickFind } from '../../components/today/QuickFind'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Empty, KindIcon, Late, LinkButton, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Columns, Empty, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
-import { assistantReady, caseload, classYears, followUpCounts, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
+import { assistantReady, caseload, classYears, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
 import { useData, useStore } from '../../store/store'
 import type { ID } from '../../types'
 
@@ -54,7 +54,8 @@ export default function Today() {
   const meetings = meetingsForToday(data)
   const season = useMemo(() => seasonLine(data), [data])
   const chase = useMemo(() => followUps(data, all), [data, all])
-  const owed = followUpCounts(data)
+  // The tile counts what the list under it shows: students waiting on someone, and how many of those are late.
+  const lateRows = chase.filter((row) => row.daysLate > 0).length
   usePageTitle('Today')
   // J and K in the peek move through the students in the order Follow-ups lists them.
   usePeekList(chase.map((row) => row.student.id))
@@ -72,33 +73,41 @@ export default function Today() {
 
   return (
     <>
-      <header className="flex flex-col gap-x-8 gap-y-4 min-[1180px]:flex-row min-[1180px]:items-end min-[1180px]:justify-between">
-        <div className="min-w-0">
-          <p className="text-caption mb-1 text-muted max-lg:pr-12">{formatDateLong(todayISO())}</p>
+      <header data-page-header>
+        <p className="text-caption mb-1 text-muted max-lg:pr-12">{formatDateLong(todayISO())}</p>
+        {/* One row: the greeting, then the search field and the buttons on its baseline, the filled one last. It wraps under the greeting when there is no room. */}
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-4">
           {/* Focus lands here when the page changes, so a screen reader says where it is. */}
-          <h1 tabIndex={-1} className="text-display focus:outline-none">
+          <h1 tabIndex={-1} className="text-display min-w-0 focus:outline-none">
             {greeting()}
             {name && `, ${name}`}
           </h1>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 min-[1180px]:items-end">
-          {!none && <QuickFind className="w-full min-[1180px]:w-80" />}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={none} onClick={() => setOpen({ kind: 'log' })} aria-label="Log a meeting">
-              Log meeting
-            </Button>
-            <Button disabled={none} onClick={() => setOpen({ kind: 'schedule' })} aria-label="Schedule a meeting">
-              Schedule
-            </Button>
-            <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
+          <div data-page-actions className={cx('flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-lg:basis-full max-lg:justify-start', !none && 'lg:min-w-[37rem]')}>
+            {!none && <QuickFind className="min-w-40 flex-1 max-lg:basis-full lg:max-w-80" />}
             <Button onClick={() => chooseFiles()} aria-label="Upload files">
               Upload
             </Button>
+            {none ? (
+              // With nobody to meet, the one thing to do is add the first student.
+              <Button variant="primary" onClick={() => setOpen({ kind: 'student' })}>
+                Add student
+              </Button>
+            ) : (
+              <>
+                <Button onClick={() => setOpen({ kind: 'student' })}>Add student</Button>
+                <Button onClick={() => setOpen({ kind: 'schedule' })} aria-label="Schedule a meeting">
+                  Schedule
+                </Button>
+                <Button variant="primary" onClick={() => setOpen({ kind: 'log' })} aria-label="Log a meeting">
+                  Log meeting
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
-      {laptop && <SeasonLine season={season} />}
+      <SeasonLine season={season} />
 
       {none ? (
         <NewFirm />
@@ -107,21 +116,26 @@ export default function Today() {
           <div data-number-row className="grid grid-cols-2 gap-x-6 border-y border-line max-lg:[&_a]:flex-wrap max-lg:[&_a]:gap-y-0 lg:grid-cols-4">
             <StatTile to="/app/meetings" value={today} label="Meetings" />
             <StatTile to="/app" value={waiting} label="To review" />
-            <StatTile to="/app/students?sort=waiting" value={owed.open} label="Follow-ups" chip={owed.overdue > 0 ? { text: `${owed.overdue} late`, tone: 'bad' } : undefined} />
+            <StatTile to={ALL_FOLLOW_UPS} value={chase.length} label="Follow-ups" chip={lateRows > 0 ? { text: `${lateRows} late`, tone: 'bad' } : undefined} />
             <StatTile to="/app/students?view=attention" value={slipping.length} label="Behind" tone="bad" />
           </div>
           {laptop ? (
-            <div className="mt-4 grid grid-cols-[minmax(0,600px)_minmax(0,304px)] items-start gap-16">
-              <div className="flex min-w-0 flex-col gap-12">
-                {follow}
-                {review}
-              </div>
-              <div className="flex min-w-0 flex-col gap-12">
-                {schedule}
-                {load}
-                {assistant}
-              </div>
-            </div>
+            <Columns
+              className="mt-4"
+              main={
+                <div className="flex min-w-0 flex-col gap-12">
+                  {follow}
+                  {review}
+                </div>
+              }
+              side={
+                <div className="flex min-w-0 flex-col gap-12">
+                  {schedule}
+                  {load}
+                  {assistant}
+                </div>
+              }
+            />
           ) : (
             <div className="mt-4 flex flex-col gap-12">
               {schedule}
@@ -158,40 +172,73 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
   const [open, setOpen] = useState<string>()
   const shown = waitingSpread(inbox.approvals, SHOWN).map((item) => approvalRow(data, item))
   return (
-    <Section title="To review" action={<SectionLink to="/app" aria-label="All to review">All</SectionLink>}>
+    <Section
+      title="To review"
+      action={
+        <>
+          {waiting > 0 && <SectionLink to={shown[0] ? `/app?item=${encodeURIComponent(shown[0].key)}` : '/app'}>Start review</SectionLink>}
+          <SectionLink to="/app" aria-label="All to review">
+            All
+          </SectionLink>
+        </>
+      }
+    >
       <OnTheirWay />
-      {waiting === 0 && <Empty title="All clear." />}
-      <MotionList className="border-t border-line" itemClassName="border-b border-line" label="The oldest drafts, one for each student">
+      {waiting === 0 && <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">All clear.</p>}
+      {/* Straight under the heading its rule is the first row's top line. */}
+      <MotionList className="border-t border-line [[data-heading-row]+&]:-mt-4 [[data-heading-row]+&]:border-t-0" itemClassName="border-b border-line" label="The oldest drafts, one for each student">
         {shown.map((row) => (
           <WaitingRow key={row.key} row={row} open={open === row.key} onToggle={() => setOpen(open === row.key ? undefined : row.key)} />
         ))}
       </MotionList>
-      {waiting > 0 && (
-        <LinkButton to={shown[0] ? `/app?item=${encodeURIComponent(shown[0].key)}` : '/app'} className="mt-4">
-          Start review
-        </LinkButton>
-      )}
     </Section>
   )
 }
 
-/** One line: who it is about, what it is and who it goes to, how late. It opens in place to the whole draft, where it is read, edited and approved. */
+/** "Weekly text", "Parent report to Chen Chih-hao": the kind, and who it goes to when that is not the student. */
+function whatItIs(row: InboxRow, studentNames: string): string {
+  const kind = row.pill.replace(/ (to parent|for student)$/, '')
+  const to = row.item?.toName
+  return to && !studentNames.toLowerCase().includes(to.toLowerCase()) ? `${kind} to ${to}` : kind
+}
+
+/**
+ * One line: who it is about, what it is in a few words, how late, and Review.
+ * Review opens it in place to the whole draft, where it is read, edited and
+ * approved. The name opens the student beside the page, as in Follow-ups.
+ */
 function WaitingRow({ row, open, onToggle }: { row: InboxRow; open: boolean; onToggle: () => void }) {
   const id = useId()
+  const peek = usePeek()
   const student = findStudent(useData(), row.studentId ?? '')
   if (!row.item) return null
   const name = student ? fullName(student) : ''
+  const what = whatItIs(row, student ? `${name} ${student.localName ?? ''}` : '')
   return (
     <div>
-      <button type="button" aria-expanded={open} aria-controls={id} aria-label={row.label} onClick={onToggle} className="row flex min-h-14 w-full items-center gap-3 text-left">
-        {student && <Portrait name={name} id={student.id} size={28} />}
-        <span className="text-row min-w-0 truncate">{name}</span>
-        <span className="text-caption flex min-w-0 flex-1 items-center gap-2 text-muted">
-          <KindIcon kind={rowKind(row)} name={row.pill} />
-          <span className="truncate">{row.item.toName}</span>
+      <div className="row flex min-h-14 items-center gap-3">
+        {student ? (
+          <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${what}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
+            <Portrait name={name} id={student.id} size={28} />
+            <span className="flex min-w-0 flex-col">
+              <span data-student-name className="text-row truncate">
+                {name}
+              </span>
+              {/* On a phone what it is sits under the name, so neither is cut short. */}
+              <span className="text-caption truncate text-muted sm:hidden">{what}</span>
+            </span>
+          </button>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <span className="text-caption flex min-w-0 shrink items-baseline gap-1 text-muted">
+          <span className={cx('truncate', student && 'max-sm:hidden')}>{what}</span>
+          {row.daysLate !== undefined && <Late className="shrink-0 whitespace-nowrap sm:before:mr-1 sm:before:text-muted sm:before:content-['·']">{lateWords(row.daysLate)}</Late>}
         </span>
-        {row.daysLate !== undefined && <Late className="shrink-0">{lateWords(row.daysLate).replace(' late', '')}</Late>}
-      </button>
+        <Button className="w-20" aria-expanded={open} aria-controls={id} aria-label={`Review: ${row.label}`} onClick={onToggle}>
+          Review
+        </Button>
+      </div>
       <Reveal open={open} id={id}>
         <ApprovalCard item={row.item} hideKind className="pb-4 pt-1" />
       </Reveal>
@@ -230,13 +277,13 @@ function Caseload({ all }: { all: StudentSummary[] }) {
         ) : undefined
       }
     >
-      <div className="flex items-center gap-6">
+      <div className="-mt-4 flex items-center gap-6">
         {/* Drawn again when the class year changes, as a new picture. */}
         <StatusRing key={year ?? 'all'} parts={parts} total={total} className="w-24 shrink-0" />
         <ul className="min-w-0 flex-1">
           {parts.map((p) => (
-            <li key={p.status}>
-              <Link to={studentsLink(p.status, year)} aria-label={`${p.count} ${STATUS_LABEL[p.status]}`} className="row text-caption flex min-h-8 items-center gap-2 text-muted pointer-coarse:min-h-11">
+            <li key={p.status} className="border-b border-line">
+              <Link to={studentsLink(p.status, year)} aria-label={`${p.count} ${STATUS_LABEL[p.status]}`} className="row text-caption flex min-h-10 items-center gap-2 text-muted pointer-coarse:min-h-11">
                 <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', STATUS_DOT[p.status])} />
                 <span className={cx('flex-1', p.status === 'behind' && 'text-bad')}>{STATUS_LABEL[p.status]}</span>
                 <span className="nums text-heading">{p.count}</span>
@@ -256,7 +303,16 @@ function Assistant() {
   const data = useData()
   const { drafts } = assistantReady(data)
   return (
-    <Section label="Assistant">
+    <Section
+      title="Assistant"
+      action={
+        drafts > 0 ? (
+          <SectionLink to="/app">
+            <span className="nums">{drafts}</span>&nbsp;{drafts === 1 ? 'draft' : 'drafts'} waiting
+          </SectionLink>
+        ) : undefined
+      }
+    >
       <button type="button" onClick={() => openAssistant()} aria-keyshortcuts="Meta+J Control+J" className="text-label control flex w-full items-center gap-2 rounded-control bg-surface-2 px-3 text-left text-muted hover:text-heading">
         <Spark size={16} />
         <span className="flex-1">Ask the assistant</span>
@@ -264,11 +320,6 @@ function Assistant() {
           {MOD_KEY}J
         </span>
       </button>
-      {drafts > 0 && (
-        <Link to="/app" className="tap-link text-caption mt-2 text-accent hover:underline">
-          <span className="nums">{drafts}</span>&nbsp;{drafts === 1 ? 'draft' : 'drafts'} waiting
-        </Link>
-      )}
     </Section>
   )
 }

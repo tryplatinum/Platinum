@@ -3,7 +3,7 @@
 // of six pairs, picked by a hash of the id, so the same student is always the
 // same colour on every screen.
 
-/** The sizes a portrait comes in: command bar and group headings 24, rows 28, the roster 40, the peek 48, a page header 64. */
+/** The sizes a portrait comes in: command bar and group headings 24, rows 28, the roster 40, the peek 48, a page header 64. Every size shows two initials. */
 export type PortraitSize = 24 | 28 | 40 | 48 | 64
 
 /** 1 to 6, the same for the same id every time. */
@@ -37,10 +37,10 @@ export function Portrait({ name, id, size = 28, decorative = true, shared, class
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : name}
       className={`portrait inline-flex shrink-0 select-none items-center justify-center ${className ?? ''}`}
-      // 13px is the smallest text there is: the two smallest portraits hold it there, and the smallest shows one letter.
-      style={{ width: size, height: size, fontSize: Math.max(13, Math.round(size * 0.4)), lineHeight: 1, viewTransitionName: shared ? 'portrait' : undefined }}
+      // Initials are a monogram, not text to read: 11px at 24, so two letters fit the leaf.
+      style={{ width: size, height: size, fontSize: size < 28 ? 11 : Math.max(13, Math.round(size * 0.4)), lineHeight: 1, letterSpacing: size < 28 ? '-0.02em' : undefined, viewTransitionName: shared ? 'portrait' : undefined }}
     >
-      {size < 28 ? [...initials(name)][0] : initials(name)}
+      {initials(name)}
     </span>
   )
 }

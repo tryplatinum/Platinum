@@ -68,7 +68,8 @@ export function CardHeader({
   className?: string
 }) {
   return (
-    <div className={cx('flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1', className)}>
+    // The rule: every section heading sits on a line, 12px under its text. The count and the link share its baseline.
+    <div data-heading-row className={cx('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pb-3', className)}>
       <div className="min-w-0">
         <h2 className="text-section">
           {title}
@@ -76,22 +77,157 @@ export function CardHeader({
         </h2>
         {sub && <p className="text-caption text-muted">{sub}</p>}
       </div>
-      {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="text-label -my-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">{action}</div>}
     </div>
   )
 }
 
 /**
- * A part of a page: a heading, an optional count after it, at most one text
- * link or small control at the far right, then the content 16px below. No
- * border, no background, no padding. Sections on a page are 48px apart.
+ * A part of a page: a heading on a 1px line, an optional count after it, text
+ * links at the far right on the same baseline, then the content 16px below.
+ * No box, no background, no padding. Sections on a page are 48px apart.
+ * `footer` is a row under the content with a line above it: a form's Save.
  */
-export function Section({ title, count, action, children, className, id, label }: { title?: ReactNode; count?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; id?: string; /** Names the section when it has no heading. */ label?: string }) {
+export function Section({ title, count, sub, action, footer, children, className, id, label }: { title?: ReactNode; count?: ReactNode; sub?: ReactNode; action?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string; id?: string; /** Names the section when it has no heading. */ label?: string }) {
   return (
     <section id={id} aria-label={label} className={cx('min-w-0', className)}>
-      {title !== undefined && <CardHeader title={title} count={count} action={action} className="mb-4" />}
+      {title !== undefined && <CardHeader title={title} count={count} sub={sub} action={action} className="mb-4" />}
       {children}
+      {footer && <SectionFooter>{footer}</SectionFooter>}
     </section>
+  )
+}
+
+/** The row under a form section: a line above, the section's Save at the right. Render it only once something changed. */
+export function SectionFooter({ note, children, className }: { note?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div data-section-footer className={cx('mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3', className)}>
+      {note && <p className="text-caption mr-auto min-w-0 text-muted">{note}</p>}
+      {children}
+    </div>
+  )
+}
+
+/**
+ * A heading on the rule for a part of a page that is not a `Section`: the same
+ * line, at `h3` when it sits under a section's own heading.
+ */
+export function RuledHeading({ children, count, action, level = 2, className, id }: { children: ReactNode; count?: ReactNode; action?: ReactNode; level?: 2 | 3; className?: string; id?: string }) {
+  const H = level === 2 ? 'h2' : 'h3'
+  return (
+    <div data-heading-row className={cx('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pb-3', className)}>
+      <H id={id} className={cx('min-w-0', level === 2 ? 'text-section' : 'text-row font-semibold text-heading')}>
+        {children}
+        {count !== undefined && <span className="nums text-caption ml-2 font-normal text-muted">{count}</span>}
+      </H>
+      {action && <div className="text-label -my-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">{action}</div>}
+    </div>
+  )
+}
+
+export interface Fact {
+  label: ReactNode
+  value: ReactNode
+  /** Leaves the row out when there is nothing to say. */
+  hide?: boolean
+}
+
+/**
+ * Facts about one thing, as a definition list: one row per fact, the label at
+ * the left in muted caption, the value after it, a 1px line under every row,
+ * each row at least 40px. `line` sets them side by side on one ruled row with
+ * a dot between ("Met Tue, Dec 1 · Next Sat, Dec 5"), the last one truncating.
+ */
+export function Facts({ facts, line, className, labelWidth = 'w-28' }: { facts: Fact[]; line?: boolean; className?: string; /** A width class for the label column. */ labelWidth?: string }) {
+  const shown = facts.filter((f) => !f.hide)
+  if (shown.length === 0) return null
+  if (line)
+    return (
+      <dl data-facts="line" className={cx('flex min-h-10 min-w-0 items-baseline gap-x-2 overflow-hidden border-b border-line py-2', className)}>
+        {shown.map((f, i) => (
+          <div key={i} className={cx('flex items-baseline gap-x-1.5', i === shown.length - 1 ? 'min-w-0' : 'shrink-0')}>
+            {i > 0 && (
+              <span aria-hidden className="mr-0.5 text-muted">
+                ·
+              </span>
+            )}
+            {f.label && <dt className="text-caption shrink-0 text-muted">{f.label}</dt>}
+            <dd className={cx('text-row text-ink', i === shown.length - 1 && 'truncate')}>{f.value}</dd>
+          </div>
+        ))}
+      </dl>
+    )
+  return (
+    <dl data-facts className={cx('min-w-0', className)}>
+      {shown.map((f, i) => (
+        <div key={i} className="flex min-h-10 items-baseline gap-x-4 border-b border-line py-2">
+          <dt className={cx('text-caption shrink-0 text-muted', labelWidth)}>{f.label}</dt>
+          <dd className="text-row min-w-0 flex-1 break-words text-ink">{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/**
+ * A page of two columns: the main one, a 1px line, the side one. The line is
+ * as tall as the shorter column and has 32px either side. The side column's
+ * right edge is the Page content's right edge. Where the content is under
+ * 700px wide the columns stack and there is no line.
+ */
+export function Columns({ main, side, sideWidth = 320, className }: { main: ReactNode; side: ReactNode; sideWidth?: number; className?: string }) {
+  const a = useRef<HTMLDivElement>(null)
+  const b = useRef<HTMLDivElement>(null)
+  const rule = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const fit = () => {
+      if (!a.current || !b.current || !rule.current) return
+      rule.current.style.height = `${Math.min(a.current.offsetHeight, b.current.offsetHeight)}px`
+    }
+    fit()
+    if (typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(fit)
+    if (a.current) watch.observe(a.current)
+    if (b.current) watch.observe(b.current)
+    return () => watch.disconnect()
+  }, [])
+  return (
+    // Measured against its own width, not the window's: beside the peek or the assistant the Page is narrower, and the columns stack.
+    <div data-columns className={cx('@container', className)}>
+      <div className="grid items-start gap-y-12 @[700px]:gap-x-8 @[700px]:[grid-template-columns:minmax(0,1fr)_1px_var(--side)]" style={{ '--side': `${sideWidth}px` } as CSSProperties}>
+        <div ref={a} className="min-w-0">
+          {main}
+        </div>
+        <div ref={rule} data-column-rule aria-hidden className="hidden w-px bg-line @[700px]:block" />
+        <div ref={b} className="min-w-0">
+          {side}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The one bar where a decision is made: stuck to the bottom of its pane, a
+ * line above it. The filled action first, then quiet Edit, then text Discard
+ * or Skip. `note` is why the usual way is not open ("Send by hand in
+ * WeChat."), inside the bar at its left.
+ */
+export function DecisionBar({ note, children, className, label = 'Decide' }: { note?: ReactNode; children: ReactNode; className?: string; label?: string }) {
+  return (
+    <div data-decision-bar role="group" aria-label={label} className={cx('sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface py-3 max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))]', className)}>
+      {note && <div className="text-caption min-w-0 basis-full text-muted sm:mr-auto sm:basis-auto">{note}</div>}
+      {children}
+    </div>
+  )
+}
+
+/** A button that is only an icon. It always has a name: said to a screen reader and shown as a tooltip. */
+export function IconButton({ label, children, className, tone, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'title'> & { label: string; tone?: 'bad'; ref?: Ref<HTMLButtonElement> }) {
+  return (
+    <button type="button" {...rest} aria-label={label} title={label} className={cx('control flex w-10 shrink-0 items-center justify-center rounded-control hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-45', tone === 'bad' ? 'text-bad' : 'text-muted hover:text-heading', className)}>
+      {children}
+    </button>
   )
 }
 
@@ -144,28 +280,34 @@ export function usePageTitle(name: string): void {
  * the page's buttons at the right with its one Primary. `help` is the text
  * that explains how the page works, kept behind a "?".
  */
-export function PageHeader({ title, above, sub, pill, actions, help, beside }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode; help?: ReactNode; /** On the title's row, after it: tabs at laptop width. */ beside?: ReactNode }) {
+export function PageHeader({ title, above, sub, pill, actions, help, beside, below, rule }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode; help?: ReactNode; /** On the title's row, after it: tabs at laptop width. */ beside?: ReactNode; /** Under the title, inside the header block: tabs or a toolbar. They sit on the header's line. */ below?: ReactNode; /** A 1px line under the header block: for a page with tabs or a toolbar under its title. */ rule?: boolean }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-      {/* On a phone the title has its row to itself, clear of the search icon at the top right. */}
-      <div className="min-w-0 max-lg:w-full max-lg:pr-12">
-        {above && <p className="text-caption mb-1 text-muted">{above}</p>}
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
-          {/* Focus lands here when the page changes, so a screen reader says where it is. */}
-          <h1 tabIndex={-1} className="text-title focus:outline-none">
-            {title}
-          </h1>
-          {pill}
-          {beside}
-        </div>
-        {sub && <p className="text-lede mt-2 text-muted">{sub}</p>}
+    // The buttons share the title's baseline. On a phone the title has its row, then the sentence, then the buttons.
+    <header data-page-header className={cx('grid grid-cols-1 items-baseline gap-x-6 lg:grid-cols-[minmax(0,1fr)_auto]', rule && (below ? 'border-b border-line' : 'border-b border-line pb-4'))}>
+      {above && <p className="text-caption col-span-full mb-1 text-muted">{above}</p>}
+      {/* Clear of the search icon at the top right of a phone. */}
+      <div className={cx('flex min-w-0 flex-wrap items-baseline gap-x-8 gap-y-2', actions ? 'max-lg:pr-12' : help ? 'max-lg:pr-10' : 'max-lg:pr-12')}>
+        {/* Focus lands here when the page changes, so a screen reader says where it is. */}
+        <h1 tabIndex={-1} className="text-title min-w-0 focus:outline-none">
+          {title}
+        </h1>
+        {pill}
+        {beside}
+        {/* With no buttons the "?" stays on the title's row, never on a row of its own. */}
+        {help && !actions && (
+          <div className="ml-auto self-center lg:hidden">
+            <Help>{help}</Help>
+          </div>
+        )}
       </div>
       {(actions || help) && (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div data-page-actions className={cx('flex min-w-0 flex-wrap items-center gap-2 max-lg:order-3 max-lg:mt-4 lg:justify-end', !actions && 'max-lg:hidden')}>
           {actions}
           {help && <Help>{help}</Help>}
         </div>
       )}
+      {sub && <p className="text-lede col-span-full mt-2 text-muted max-lg:order-2">{sub}</p>}
+      {below && <div data-page-below className="col-span-full mt-4 min-w-0 max-lg:order-4">{below}</div>}
     </header>
   )
 }
@@ -1032,6 +1174,20 @@ export function Modal({ title, onClose, children, wide, typed, describedBy }: { 
       </div>
       <div className="p-6 pt-4">{children}</div>
     </dialog>
+  )
+}
+
+/**
+ * The last row of a dialog: a line above, the one-line note at the left
+ * ("Nothing is sent until you approve."), then Cancel and the filled action at
+ * the bottom right.
+ */
+export function ModalFooter({ note, children, className }: { note?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div data-modal-footer className={cx('-mx-6 -mb-6 mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4', className)}>
+      {note && <p className="text-caption mr-auto min-w-0 text-muted">{note}</p>}
+      {children}
+    </div>
   )
 }
 

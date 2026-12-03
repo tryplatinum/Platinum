@@ -13,8 +13,7 @@ export default function Documents() {
   usePageTitle('Documents')
   return (
     <>
-      <PageHeader title="Documents" />
-      <FileBrowser />
+      <FileBrowser header={({ actions, toolbar }) => <PageHeader title="Documents" rule actions={actions} below={toolbar} />} />
     </>
   )
 }

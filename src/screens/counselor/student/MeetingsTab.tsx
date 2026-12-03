@@ -4,12 +4,12 @@
 
 import { useState } from 'react'
 import { LogMeetingModal, MeetingFormModal } from '../../../components/forms'
-import { BriefCard } from '../../../components/meeting/BriefCard'
+import { BriefCard, NoMeeting } from '../../../components/meeting/BriefCard'
 import { MeetingReport, meetingHeading } from '../../../components/meeting/MeetingReport'
 import { MeetingReview } from '../../../components/meeting/MeetingReview'
 import { removeMeeting } from '../../../lib/meetings'
 import { Line } from '../../../components/Line'
-import { Button, Empty, Section, useConfirm } from '../../../components/ui'
+import { Button, Columns, Empty, Section, useConfirm } from '../../../components/ui'
 import { formatDate, formatDateLong, formatTime } from '../../../lib/dates'
 import { meetingBuckets, meetingOneLine, pendingInMeeting, taskProgress, tasksFromMeeting } from '../../../lib/derive'
 import { useData } from '../../../store/store'
@@ -26,15 +26,18 @@ export default function MeetingsTab({ student }: { student: Student }) {
   const reviewing = recent && (pendingInMeeting(recent) > 0 || (needsDrafting && recent.transcript))
 
   const shown = showAll ? past : past.slice(0, 4)
-  return (
-    <div className="grid grid-cols-1 items-start gap-12 xl:grid-cols-[minmax(0,600px)_304px] xl:gap-16">
+  const main = (
       <div className="flex min-w-0 flex-col gap-12">
         {recent ? (
-          <Section title={meetingHeading(recent)}>
-            <p className="text-caption -mt-3 mb-4 text-muted">
-              {recent.durationMin} min{recent.location && ` · ${recent.location}`}
-              {recent.ai?.notesApproval && ` · notes approved by ${recent.ai.notesApproval.by}, ${formatDate(recent.ai.notesApproval.at.slice(0, 10))}`}
-            </p>
+          <Section
+            title={meetingHeading(recent)}
+            count={
+              <>
+                {recent.durationMin} min{recent.location && ` · ${recent.location}`}
+                {recent.ai?.notesApproval && ` · notes approved by ${recent.ai.notesApproval.by}, ${formatDate(recent.ai.notesApproval.at.slice(0, 10))}`}
+              </>
+            }
+          >
             {reviewing ? <MeetingReview meeting={recent} student={student} /> : <MeetingReport meeting={recent} student={student} />}
           </Section>
         ) : (
@@ -51,7 +54,17 @@ export default function MeetingsTab({ student }: { student: Student }) {
         )}
 
         {past.length > 0 && (
-          <Section title="Past meetings" count={past.length}>
+          <Section
+            title="Past meetings"
+            count={past.length}
+            action={
+              past.length > 4 && (
+                <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                  {showAll ? 'Fewer' : `All (${past.length})`}
+                </button>
+              )
+            }
+          >
             <Line
               times
               label="Past meetings"
@@ -90,35 +103,25 @@ export default function MeetingsTab({ student }: { student: Student }) {
                 }
               })}
             />
-            {past.length > 4 && (
-              <Button variant="text" onClick={() => setShowAll(!showAll)}>
-                {showAll ? 'Show fewer' : `Show ${past.length - 4} older`}
-              </Button>
-            )}
           </Section>
         )}
       </div>
-
+  )
+  const side = (
       <div className="flex min-w-0 flex-col gap-12">
-        {upcoming ? (
-          <BriefCard meeting={upcoming} student={student} />
-        ) : (
-          <Section title="Next meeting">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-body text-muted">No meeting scheduled.</p>
-              <Button onClick={() => setModal('schedule')}>Schedule</Button>
-            </div>
-          </Section>
-        )}
+        {upcoming ? <BriefCard meeting={upcoming} student={student} /> : <NoMeeting onSchedule={() => setModal('schedule')} />}
         {later.length > 0 && (
           <Section title="Also scheduled">
             <Line label="Also scheduled" entries={later.map((m) => ({ key: m.id, kind: 'later' as const, title: m.title, caption: `${formatDateLong(m.date)} · ${formatTime(m.time)}` }))} />
           </Section>
         )}
       </div>
-
+  )
+  return (
+    <>
+      <Columns main={main} side={side} />
       {modal === 'log' && <LogMeetingModal studentId={student.id} onClose={() => setModal(undefined)} />}
       {modal === 'schedule' && <MeetingFormModal studentId={student.id} onClose={() => setModal(undefined)} />}
-    </div>
+    </>
   )
 }

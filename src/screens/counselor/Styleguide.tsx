@@ -12,6 +12,11 @@ import { Spark } from '../../components/Logo'
 import { HoldRing, MOD_KEY, Reveal, useReveal } from '../../components/motion'
 import { Portrait, type PortraitSize } from '../../components/Portrait'
 import {
+  Columns,
+  DecisionBar,
+  Facts,
+  ModalFooter,
+  RuledHeading,
   Button,
   CheckCircle,
   CheckRow,
@@ -322,13 +327,106 @@ export default function Styleguide() {
         </Section>
 
         <Section title="Section" count={3} action={<SectionLink to="/app/styleguide">See all</SectionLink>}>
-          <p className="text-body">A heading, an optional count, at most one link at the far right, then content. No border, no fill, no padding.</p>
+          <p className="text-body">A heading on a line, an optional count, text links at the far right on the same baseline, then content 16px below. No box, no fill, no padding.</p>
           <div className="mt-4 grid grid-cols-2 border-y border-line sm:grid-cols-4">
             <StatTile to="/app/styleguide" value={2} label="Meetings" />
             <StatTile to="/app/styleguide" value={30} label="To review" />
             <StatTile to="/app/styleguide" value={10} label="Follow-ups" chip={{ text: '4 late', tone: 'bad' }} />
             <StatTile to="/app/styleguide" value={5} label="Behind" tone="bad" />
           </div>
+        </Section>
+
+        <Section title="Heading rule">
+          <div className="flex flex-col gap-6">
+            <Label>Every section heading sits on a 1px line: 12px under the text, 16px above the content. A heading under another is the same line at a smaller size.</Label>
+            <RuledHeading count={5} action={<SectionLink to="/app/styleguide">Add</SectionLink>}>
+              Tasks
+            </RuledHeading>
+            <RuledHeading level={3} count={2}>
+              Parent updates
+            </RuledHeading>
+            <Label>A form section: fields in two columns, and Save on a footer row with a line above it, shown once something changed.</Label>
+            <Section
+              title="Academic profile"
+              footer={
+                <>
+                  <Button>Cancel</Button>
+                  <Button variant="primary">Save</Button>
+                </>
+              }
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="GPA">
+                  <input className={inputClass} defaultValue="3.94" />
+                </Field>
+                <Field label="SAT">
+                  <input className={inputClass} defaultValue="1540" />
+                </Field>
+              </div>
+            </Section>
+          </div>
+        </Section>
+
+        <Section title="Facts">
+          <div className="grid gap-8 lg:grid-cols-2">
+            <div>
+              <Label>One row per fact, the label at the left, a line under every row, 40px a row.</Label>
+              <Facts
+                className="mt-3"
+                facts={[
+                  { label: 'When', value: 'Thu, Dec 10 · 3:00 PM' },
+                  { label: 'About', value: 'RD supplements review' },
+                  { label: 'Length and place', value: '45 min · Zoom' },
+                  { label: 'Due next', value: 'UC application, in 6 days' },
+                ]}
+              />
+            </div>
+            <div>
+              <Label>In one line, the last fact truncating.</Label>
+              <Facts
+                line
+                className="mt-3"
+                facts={[
+                  { label: 'Met', value: 'Tue, Dec 1' },
+                  { label: 'Next', value: 'Sat, Dec 5, 4:30 PM' },
+                  { label: '', value: 'Early decision results and the regular decision list' },
+                ]}
+              />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Two columns">
+          <Label>A 1px line between the main and the side column, as tall as the shorter one, 32px either side. The side column ends at the content's right edge.</Label>
+          <Columns
+            className="mt-4"
+            main={
+              <Section title="Follow-ups" count={6} action={<SectionLink to="/app/styleguide">All</SectionLink>}>
+                <ul>
+                  {['Kevin Zhang', 'Mia Lin', 'Daniel Kim'].map((name) => (
+                    <li key={name} className="text-row flex min-h-12 items-center justify-between border-b border-line">
+                      {name}
+                      <Button>Remind</Button>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            }
+            side={
+              <Section title="Schedule" action={<SectionLink to="/app/styleguide">Calendar</SectionLink>}>
+                <p className="text-row text-muted">Nothing today.</p>
+              </Section>
+            }
+          />
+        </Section>
+
+        <Section title="Decision bar">
+          <Label>One bar, stuck to the bottom of its pane, a line above. Filled action, quiet Edit, text Discard. Why the usual way is closed goes inside it.</Label>
+          <DecisionBar className="!static mt-3" note="Send by hand in WeChat.">
+            <Button variant="primary">Approve</Button>
+            <Button>Edit</Button>
+            <Button variant="text">Discard</Button>
+          </DecisionBar>
         </Section>
 
         <Section title="Line">
@@ -594,14 +692,13 @@ export default function Styleguide() {
                 <Field label="Notes">
                   <textarea data-autofocus className={textareaClass} rows={4} placeholder="Notes" />
                 </Field>
-                <p className="text-caption text-muted">Nothing is sent until you approve.</p>
-                <div className="flex justify-end gap-2">
-                  <Button onClick={() => setModal(undefined)}>Cancel</Button>
-                  <Button variant="primary" onClick={() => setModal(undefined)}>
-                    Log
-                  </Button>
-                </div>
               </div>
+              <ModalFooter note="Nothing is sent until you approve.">
+                <Button onClick={() => setModal(undefined)}>Cancel</Button>
+                <Button variant="primary" onClick={() => setModal(undefined)}>
+                  Log
+                </Button>
+              </ModalFooter>
             </Modal>
           )}
         </Section>

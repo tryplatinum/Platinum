@@ -76,10 +76,8 @@ export function WeeklyTextSend({ draft, student, text, children, primary, keys }
 }
 
 /** What the buttons do, or why there are none. */
+export const weeklyNote = (student: Student): string => (student.phone?.trim() ? 'Copy or Open in Messages marks it sent.' : `${student.firstName} has no phone number.`)
+
 export function WeeklyTextSendNote({ student }: { student: Student }) {
-  return (
-    <p className="text-caption text-muted">
-      {student.phone?.trim() ? 'Copy or Open in Messages marks it sent.' : `${student.firstName} has no phone number.`}
-    </p>
-  )
+  return <p className="text-caption text-muted">{weeklyNote(student)}</p>
 }

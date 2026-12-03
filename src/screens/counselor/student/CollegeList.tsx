@@ -166,12 +166,12 @@ export function CollegeList({ student }: { student: Student }) {
         )
       ) : (
         <>
-          <MotionList>
+          <MotionList className={adding ? undefined : '-mt-4'}>
             {colleges.map((c) => (
               <CollegeRows key={c.id} college={c} directory={directory} suggestion={c.directoryUnitid === undefined ? suggested(c.name) : undefined} />
             ))}
           </MotionList>
-          {anyLinked && <DirectorySourceNote className="pt-3" />}
+          {anyLinked && <DirectorySourceNote className="flex min-h-10 items-center border-b border-line py-2" />}
         </>
       )}
     </Section>
@@ -197,10 +197,12 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
   }
 
   const [open, setOpen] = useState(false)
+  const [figures, setFigures] = useState(false)
   const pending = collegeIsPending(c)
   const near = pending && c.deadline !== undefined && daysFromToday(c.deadline) <= 10
   const more =
     c.directoryUnitid !== undefined ? (
+      !(open || figures) ? null : (
       <div className="flex flex-col gap-2">
         {linked ? (
           <CollegeFigures college={linked} />
@@ -226,6 +228,7 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
           </Button>
         </p>
       </div>
+      )
     ) : finding !== undefined ? (
       <div className="flex flex-wrap items-start gap-2">
         <CollegePicker className="min-w-0 flex-1 basis-64" label={`Find ${c.name} in the directory`} autoFocus value={finding} onChange={setFinding} onPick={link} />
@@ -251,16 +254,12 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
           </Button>
         </span>
       </div>
-    ) : (
-      <Button variant="text" className="self-start" aria-label={`Find ${c.name} in the directory`} onClick={() => setFinding(c.name)}>
-        Find in the directory
-      </Button>
-    )
+    ) : null
 
   return (
     <div className="border-b border-line" data-college={c.id}>
-      <div className="flex min-h-14 items-center gap-3 py-1">
-        <div className="min-w-0 flex-1">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 py-1">
+        <div className="min-w-[9rem] flex-1">
           <p className="text-row truncate">{c.name}</p>
           <p className="text-caption truncate text-muted">
             {c.plan ?? 'No plan'} · <span className={cx('nums', near && 'text-bad')}>{c.deadline ? `${formatDate(c.deadline)}${pending ? `, ${dueText(c.deadline)}` : ''}` : 'no deadline'}</span>
@@ -273,11 +272,31 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
             </option>
           ))}
         </select>
-        <Button variant="text" className="shrink-0" aria-expanded={open} aria-label={`${open ? 'Close' : 'Edit'} ${c.name}`} onClick={() => setOpen(!open)}>
+        {/* The row's actions, always there: the main one quiet, then a text link, the one that removes last and red. */}
+        <Button className="shrink-0" aria-expanded={open} aria-label={`${open ? 'Close' : 'Edit'} ${c.name}`} onClick={() => setOpen(!open)}>
           {open ? 'Close' : 'Edit'}
         </Button>
+        {c.directoryUnitid !== undefined ? (
+          <Button variant="text" className="shrink-0" aria-expanded={figures} aria-label={`${figures ? 'Hide' : 'Show'} the directory’s figures for ${c.name}`} onClick={() => setFigures(!figures)}>
+            Figures
+          </Button>
+        ) : (
+          <Button variant="text" className="shrink-0" aria-expanded={finding !== undefined} aria-label={`Find ${c.name} in the directory`} onClick={() => setFinding(finding === undefined ? c.name : undefined)}>
+            Find in the directory
+          </Button>
+        )}
+        <Button
+          variant="danger"
+          className="shrink-0"
+          aria-label={`Remove ${c.name}`}
+          onClick={async () => {
+            if (await confirm({ title: 'Remove college', body: `Remove ${c.name} from the list?`, action: 'Remove college' })) removeCollege(c.id)
+          }}
+        >
+          Remove
+        </Button>
       </div>
-      {(open || finding !== undefined || offer) && (
+      {(open || figures || finding !== undefined || offer) && (
         <div className="motion-rise flex flex-col gap-3 pb-4">
           {open && (
             <>
@@ -296,19 +315,10 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
                   <SectionLabel className="mb-1">Deadline</SectionLabel>
                   <DeadlineInput label={`Deadline for ${c.name}`} value={c.deadline} onCommit={(next) => updateCollege(c.id, { deadline: next })} />
                 </label>
-                <Button
-                  variant="danger"
-                  aria-label={`Remove ${c.name}`}
-                  onClick={async () => {
-                    if (await confirm({ title: 'Remove college', body: `Remove ${c.name} from the list?`, action: 'Remove college' })) removeCollege(c.id)
-                  }}
-                >
-                  Remove
-                </Button>
               </div>
             </>
           )}
-          {(open || finding !== undefined || offer) && more}
+          {more}
         </div>
       )}
     </div>

@@ -10,8 +10,7 @@ import { useEffect, useMemo, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { PHONE_NOTICE, jobsCsv, secondsBetween, type JobStatus, type PhoneStatus } from '../../../shared/phoneGateway'
 import { callPhone, phoneReason } from '../../services/phone'
-import { SettingRow } from '../settings'
-import { Button, Field, Section, SectionLabel, StateDot, cx, inputBase, inputClass, useConfirm, useToast, type Tone } from '../ui'
+import { Button, Facts, Field, RuledHeading, Section, SectionFooter, StateDot, cx, inputBase, inputClass, useConfirm, useToast, type Fact, type Tone } from '../ui'
 
 const JOB_LABEL: Record<JobStatus, string> = {
   pending: 'Waiting for your phone',
@@ -78,7 +77,7 @@ export function YourPhone() {
   if (!status?.available)
     return (
       <Section title="Phone">
-        <p className="text-caption text-muted">Texting from a phone is not set up on this server.</p>
+        <Facts facts={[{ label: 'iPhone', value: 'Texting from a phone is not set up on this server.' }]} />
       </Section>
     )
 
@@ -119,15 +118,17 @@ export function YourPhone() {
   const setupUrl = setup ? `${window.location.origin}/phone-setup` : undefined
   const canConnect = gmail.connected && gmail.allowed
 
-  return (
-    <Section title="Phone">
-      <div className="motion-fade border-t border-line">
-        <SettingRow
-          label={device ? device.label : 'iPhone'}
-          state={device ? <StateDot tone={STATE_TONE[device.state]}>{device.stateLabel}</StateDot> : <StateDot tone="neutral">Not connected</StateDot>}
-          caption={!status.on ? 'Texting from a phone is off on this server.' : device ? (device.state === 'stopped' ? 'Three texts got no answer. Send a test.' : `Wakes by email to ${device.wakeEmail}.`) : 'Texts you approve are sent by hand.'}
-          tone={device?.state === 'stopped' ? 'warn' : undefined}
-        >
+  const split = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-2'
+  // Every fact about the phone is a row: what it is, how it wakes, the number the test goes to, when it was last used.
+  const facts: Fact[] = [
+    {
+      label: 'iPhone',
+      value: (
+        <span className={split}>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-3">
+            {device && <span className="min-w-0 break-words">{device.label}</span>}
+            {device ? <StateDot tone={STATE_TONE[device.state]}>{device.stateLabel}</StateDot> : <StateDot tone="neutral">Not connected</StateDot>}
+          </span>
           {!device && !connecting && (
             <Button variant="primary" disabled={busy} onClick={() => setConnecting(true)}>
               Connect an iPhone
@@ -138,7 +139,41 @@ export function YourPhone() {
               Revoke this phone
             </Button>
           )}
-        </SettingRow>
+        </span>
+      ),
+    },
+    { label: 'Texting', value: <span className="text-warn">Texting from a phone is off on this server.</span>, hide: status.on },
+    { label: 'Texts', value: 'Texts you approve are sent by hand.', hide: !status.on || Boolean(device) },
+    { label: 'Needs a test', value: <span className="text-warn">Three texts got no answer.</span>, hide: !status.on || device?.state !== 'stopped' },
+    { label: 'Wakes by', value: <span className="break-all">Email to {device?.wakeEmail}</span>, hide: !device },
+    {
+      label: <label htmlFor="settings-own-number">Your number</label>,
+      hide: !device,
+      value: (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void run(() => callPhone('number', { phone: number }), 'Number saved.')
+          }}
+        >
+          <input id="settings-own-number" className={cx(inputBase, 'w-44 max-w-full')} type="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 000 0000" />
+          {/* Shown only once the number changed. */}
+          {number.trim() !== (device?.ownPhone ?? '') && (
+            <Button type="submit" disabled={busy}>
+              Save number
+            </Button>
+          )}
+        </form>
+      ),
+    },
+    { label: 'Last used', hide: !device, value: device?.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not used yet.' },
+  ]
+
+  return (
+    <Section title="Phone">
+      <div className="motion-fade">
+        <Facts labelWidth="w-28 self-center" facts={facts} />
 
         {connecting && !device && (
           <form
@@ -166,14 +201,14 @@ export function YourPhone() {
                 {PHONE_NOTICE}
               </p>
             )}
-            <div className="flex justify-end gap-2">
+            <SectionFooter className="mt-0">
               <Button disabled={busy} onClick={() => setConnecting(false)}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" busy={busy} disabled={!canConnect || !label.trim()}>
                 Connect
               </Button>
-            </div>
+            </SectionFooter>
           </form>
         )}
 
@@ -184,7 +219,7 @@ export function YourPhone() {
               <QrCode value={setupUrl} />
               <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
                 <code className="nums text-section block break-all tracking-widest">{setup.code}</code>
-                <p className="text-caption text-muted">Works once. Expires in 10 minutes.</p>
+                <p className="text-caption text-muted">Works once and expires in 10 minutes.</p>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     onClick={() => {
@@ -204,32 +239,17 @@ export function YourPhone() {
         )}
 
         {device && (
-          <>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                void run(() => callPhone('number', { phone: number }), 'Number saved.')
-              }}
-            >
-              <SettingRow label={<label htmlFor="settings-own-number">Your number</label>} caption={device.lastSeenAt ? `Last used ${new Date(device.lastSeenAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : 'For the test. Not used yet.'}>
-                <input id="settings-own-number" className={cx(inputBase, 'w-44 max-w-full')} type="tel" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+1 555 000 0000" />
-                <Button type="submit" disabled={busy || number.trim() === (device.ownPhone ?? '')}>
-                  Save number
-                </Button>
-              </SettingRow>
-            </form>
-            <div className="flex flex-wrap gap-2 border-b border-line py-3">
-              <Button disabled={busy || !status.on || !device.ownPhone} onClick={() => void run(() => callPhone('test'), 'Test queued. Your phone should text you within a minute.')}>
-                Send a test to my own number
-              </Button>
-              <Button disabled={busy || !status.on} onClick={() => void run(() => callPhone('wake'), 'Wake email sent.')}>
-                Wake my phone
-              </Button>
-              <Button disabled={busy} onClick={() => void run(() => callPhone('status'))}>
-                Refresh
-              </Button>
-            </div>
-          </>
+          <div className="flex flex-wrap gap-2 border-b border-line py-3">
+            <Button disabled={busy || !status.on || !device.ownPhone} onClick={() => void run(() => callPhone('test'), 'Test queued. Your phone should text you within a minute.')}>
+              Send a test to my own number
+            </Button>
+            <Button disabled={busy || !status.on} onClick={() => void run(() => callPhone('wake'), 'Wake email sent.')}>
+              Wake my phone
+            </Button>
+            <Button variant="text" disabled={busy} onClick={() => void run(() => callPhone('status'))}>
+              Refresh
+            </Button>
+          </div>
         )}
       </div>
 
@@ -241,22 +261,25 @@ export function YourPhone() {
 
       {status.jobs.length > 0 && (
         <div className="mt-8">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <SectionLabel>
-              <span title="“To phone”: from the text being made to your phone taking it. “To report”: from then until your phone said how it went.">Recent texts</span>
-            </SectionLabel>
-            <Button
-              variant="text"
-              onClick={() => {
-                void navigator.clipboard?.writeText(jobsCsv(status.jobs))
-                toast('Copied as CSV.')
-              }}
-            >
-              Copy as CSV
-            </Button>
-          </div>
+          <RuledHeading
+            level={3}
+            count={status.jobs.length}
+            action={
+              <Button
+                variant="text"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(jobsCsv(status.jobs))
+                  toast('Copied as CSV.')
+                }}
+              >
+                Copy as CSV
+              </Button>
+            }
+          >
+            <span title="“To phone”: from the text being made to your phone taking it. “To report”: from then until your phone said how it went.">Recent texts</span>
+          </RuledHeading>
           {/* One list at every width: the labels sit with the numbers, so nothing is off the side of a phone. */}
-          <ul className="text-caption border-t border-line">
+          <ul className="text-caption">
             {status.jobs.map((job) => (
               <li key={job.id} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-2">
                 <span className="nums w-24 text-heading">{job.to}</span>

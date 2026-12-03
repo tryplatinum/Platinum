@@ -13,10 +13,10 @@
 import { X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { CONTROLS, CONTROL_LABEL, REGIONS, yearOf, type CollegeSummary } from '../../../shared/colleges'
-import { CollegeFigures, CollegePicker, DirectorySourceNote, FiguresLoading, collegePlace } from '../../components/colleges'
+import { CONTROLS, CONTROL_LABEL, REGIONS, SCORECARD_SOURCE, yearOf, type CollegeSummary } from '../../../shared/colleges'
+import { CollegeFigures, CollegePicker, FiguresLoading, collegePlace } from '../../components/colleges'
 import { MotionList } from '../../components/motion'
-import { AiTag, Button, CheckRow, Disclosure, LinkButton, PageHeader, Pill, Section, SectionLabel, Thinking, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { AiTag, Button, CheckRow, DecisionBar, Disclosure, Facts, LinkButton, PageHeader, Pill, Section, Thinking, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { BAND_RULES, FITS, MAX_PER_BAND, SIZES, SIZE_BANDS, formatRate } from '../../lib/collegeBands'
 import { STOCK_REASON, defaultPreferences, draftItems, draftRun, matchMajors, normalMix, normalizePreferences, openListDraft, regeneratePreferences, searchPrograms } from '../../lib/collegeListDraft'
 import { formatTimestamp } from '../../lib/dates'
@@ -100,7 +100,7 @@ function Chip({ children, onRemove, label }: { children: ReactNode; onRemove: ()
   return (
     <span className="text-caption inline-flex items-center gap-1">
       {children}
-      <button type="button" aria-label={label} className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading" onClick={onRemove}>
+      <button type="button" aria-label={label} title={label} className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading" onClick={onRemove}>
         <X size={16} strokeWidth={1.75} aria-hidden />
       </button>
     </span>
@@ -179,14 +179,23 @@ function PreferencesForm({ student, initial, replaces, onDone, onCancel }: { stu
   }
 
   return (
-    <Section title="What to look for">
+    <Section
+      title="What to look for"
+      footer={
+        busy ? (
+          <Thinking label="Drafting. This can take a minute…" />
+        ) : (
+          <>
+            {replaces && <p className="text-caption mr-auto min-w-0 text-warn">This replaces the draft. Bands you changed by hand are set again.</p>}
+            {onCancel && <Button onClick={onCancel}>Cancel</Button>}
+            <Button variant="primary" disabled={!ready} onClick={submit}>
+              {replaces ? 'Regenerate the draft' : 'Draft a list'}
+            </Button>
+          </>
+        )
+      }
+    >
       <div className="flex flex-col gap-6">
-      {replaces && (
-        <p className="text-caption text-warn">
-          This replaces the draft. Bands you changed by hand are set again.
-        </p>
-      )}
-
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Group label="Intended majors" hint="Separate with commas.">
           <input className={cx(inputBase, 'w-full')} aria-label="Intended majors" value={majorsText} onChange={(e) => setMajorsText(e.target.value)} placeholder="Majors" />
@@ -278,6 +287,7 @@ function PreferencesForm({ student, initial, replaces, onDone, onCancel }: { stu
           </div>
         </Group>
 
+        <div className="flex flex-col gap-1.5">
         <Group label="Net price ceiling" hint="Dollars a year, as the college reports it.">
           <input className={cx(inputBase, 'w-40')} aria-label="Net price ceiling in dollars" inputMode="numeric" value={priceText} onChange={(e) => setPriceText(e.target.value.replace(/[$,\s]/g, ''))} placeholder="None" />
           {badPrice && (
@@ -285,10 +295,12 @@ function PreferencesForm({ student, initial, replaces, onDone, onCancel }: { stu
               Enter a whole number of dollars, or leave it empty.
             </p>
           )}
-          <CheckRow checked={prefs.includeOpenAdmission} onChange={(on) => set({ includeOpenAdmission: on })}>
-            Include open-admission colleges
-          </CheckRow>
         </Group>
+
+        <CheckRow checked={prefs.includeOpenAdmission} onChange={(on) => set({ includeOpenAdmission: on })}>
+          Include open-admission colleges
+        </CheckRow>
+        </div>
 
         <Group label="How many in each band" hint={`Up to ${MAX_PER_BAND} each.`}>
           <div className="flex flex-wrap gap-4">
@@ -313,23 +325,16 @@ function PreferencesForm({ student, initial, replaces, onDone, onCancel }: { stu
         <CollegeRefs label="Exclude" value={prefs.exclude} other={prefs.mustInclude} onChange={(exclude) => set({ exclude })} hint="Never in the draft." />
       </div>
 
-      <div className="flex flex-col gap-3 border-t border-line pt-4">
-        {error && (
-          <div role="alert" className="text-caption text-bad">
-            No draft was made. {error}
-          </div>
-        )}
-        {busy ? (
-          <Thinking label="Drafting. This can take a minute…" />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={!ready} onClick={submit}>
-              {replaces ? 'Regenerate the draft' : 'Draft a list'}
-            </Button>
-            {onCancel && <Button onClick={onCancel}>Cancel</Button>}
-          </div>
-        )}
-      </div>
+      {error && (
+        <div role="alert" className="text-caption text-bad">
+          No draft was made. {error}
+        </div>
+      )}
+      {!busy && !ready && badStates.length === 0 && !badPrice && (
+        <p role="status" className="text-caption text-muted">
+          Ask for at least one college in a band, or name one that must be included.
+        </p>
+      )}
       </div>
     </Section>
   )
@@ -393,47 +398,59 @@ function Review({ student, draft, items, directory, onRegenerate }: { student: S
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <p className="text-body">Bands are a starting point from public data{years.length ? ` for the class that entered in ${years.join(' or ')}` : ''}, not a prediction.</p>
-        <Disclosure label="How the bands are worked out">
-        <p className="text-body max-w-prose text-muted">
-          What the bands use: each college’s admit rate{dated(years)} and the 25th and 75th percentiles of its enrolled students’ SAT and ACT scores{dated(testYears)}, both from the U.S. Department of Education
-          College Scorecard, set against {student.firstName}’s best test score on file. GPA is not used, because the directory has no GPA figures for colleges.
-        </p>
-        <p className="text-caption mt-2 max-w-prose text-muted">
-          Each band is set by a fixed rule in our code, never by the AI: an admit rate under {formatRate(BAND_RULES.reachAdmitRateBelow)} is a Reach; a best test score at or above the college’s 75th percentile with an admit rate of{' '}
-          {formatRate(BAND_RULES.likelyAdmitRateAtLeast)} or more is Likely; a score below the 25th percentile is a Reach; anything else is a Target. “Limited data” marks a band
-          that rests on the admit rate alone. The admit rate is the college’s own published figure for everyone who applied.
-        </p>
-        </Disclosure>
-      </div>
-
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {byModel ? <AiTag source={draft.source} /> : <Pill tone="warn">Not chosen by the AI</Pill>}
-          <span className="text-caption text-muted">
-            Drafted {formatTimestamp(run?.at ?? draft.createdAt)}
-            {run?.matched !== undefined && ` · ${run.matched.toLocaleString('en-US')} colleges passed your filters${run.considered !== undefined && run.considered < run.matched ? `, ${run.considered} were considered` : ''}`}
-          </span>
-        </div>
-        {!byModel && (
-          <p className="text-caption text-warn">
-            The AI step did not run. {run?.kind === 'placeholder' ? run.reason : ''} Keep the ones you want, or regenerate.
-          </p>
-        )}
-        {byModel && ((run?.rejectedReasons ?? 0) > 0 || (run?.filled ?? 0) > 0) && (
-          <p className="text-caption text-muted">
-            {(run?.rejectedReasons ?? 0) > 0 && `${run?.rejectedReasons} of the AI’s reasons stated a figure and ${run?.rejectedReasons === 1 ? 'was' : 'were'} thrown away. `}
-            {(run?.filled ?? 0) > 0 && `${run?.filled} ${run?.filled === 1 ? 'college was' : 'colleges were'} added by our code to fill a band, marked “${STOCK_REASON}”.`}
-          </p>
-        )}
-        {draft.note && (
-          <div>
-            <SectionLabel className="mb-1">Note</SectionLabel>
-            <p className="text-body max-w-prose text-muted">{draft.note}</p>
-          </div>
-        )}
-      </div>
+      <Section title="This draft" action={byModel ? <AiTag source={draft.source} /> : <Pill tone="warn">Not chosen by the AI</Pill>}>
+        <Facts
+          className="-mt-4"
+          facts={[
+            {
+              label: 'Drafted',
+              value: (
+                <>
+                  {formatTimestamp(run?.at ?? draft.createdAt)}
+                  {run?.matched !== undefined && ` · ${run.matched.toLocaleString('en-US')} colleges passed your filters${run.considered !== undefined && run.considered < run.matched ? `, ${run.considered} were considered` : ''}`}
+                </>
+              ),
+            },
+            {
+              label: 'Bands',
+              value: (
+                <>
+                  A starting point from public data{years.length ? ` for the class that entered in ${years.join(' or ')}` : ''}, not a prediction.
+                  <Disclosure label="How the bands are worked out">
+                    <p className="text-body max-w-prose text-muted">
+                      What the bands use: each college’s admit rate{dated(years)} and the 25th and 75th percentiles of its enrolled students’ SAT and ACT scores{dated(testYears)}, both from the U.S. Department of Education College Scorecard, set against {student.firstName}’s best test score on file. GPA is not used, because the directory has no GPA figures for colleges.
+                    </p>
+                    <p className="text-caption mt-2 max-w-prose text-muted">
+                      Each band is set by a fixed rule in our code, never by the AI: an admit rate under {formatRate(BAND_RULES.reachAdmitRateBelow)} is a Reach; a best test score at or above the college’s 75th percentile with an admit rate of {formatRate(BAND_RULES.likelyAdmitRateAtLeast)} or more is Likely; a score below the 25th percentile is a Reach; anything else is a Target. “Limited data” marks a band that rests on the admit rate alone. The admit rate is the college’s own published figure for everyone who applied.
+                    </p>
+                  </Disclosure>
+                </>
+              ),
+            },
+            {
+              label: 'AI step',
+              hide: byModel,
+              value: (
+                <span className="text-warn">
+                  Did not run. {run?.kind === 'placeholder' ? run.reason : ''} Keep the ones you want, or regenerate.
+                </span>
+              ),
+            },
+            {
+              label: 'Changed by our code',
+              hide: !(byModel && ((run?.rejectedReasons ?? 0) > 0 || (run?.filled ?? 0) > 0)),
+              value: (
+                <>
+                  {(run?.rejectedReasons ?? 0) > 0 && `${run?.rejectedReasons} of the AI’s reasons stated a figure and ${run?.rejectedReasons === 1 ? 'was' : 'were'} thrown away. `}
+                  {(run?.filled ?? 0) > 0 && `${run?.filled} ${run?.filled === 1 ? 'college was' : 'colleges were'} added by our code to fill a band, marked “${STOCK_REASON}”.`}
+                </>
+              ),
+            },
+            { label: 'Note', hide: !draft.note, value: draft.note },
+            { label: 'Source', value: `${SCORECARD_SOURCE}. A dash means the college did not report that figure.` },
+          ]}
+        />
+      </Section>
 
       {FITS.map((fit) => {
         const rows = kept.filter((i) => i.fit === fit)
@@ -442,8 +459,8 @@ function Review({ student, draft, items, directory, onRegenerate }: { student: S
         const drafted = items.filter((i) => (i.fitBasis.ruleFit ?? i.fit) === fit && i.fitBasis.addedBy !== 'counselor').length
         return (
           <Section key={fit} title={fit} count={byModel && drafted < asked ? `${rows.length} of the ${asked} asked for` : rows.length}>
-            {rows.length === 0 && <p className="text-body text-muted">None.</p>}
-            <MotionList itemClassName="border-b border-line">
+            {rows.length === 0 && <p className="text-body -mt-4 flex min-h-12 items-center border-b border-line text-muted">None.</p>}
+            <MotionList className="-mt-4" itemClassName="border-b border-line">
               {rows.map((item) => (
                 <DraftItemRow key={item.id} item={item} directory={directory} />
               ))}
@@ -454,7 +471,7 @@ function Review({ student, draft, items, directory, onRegenerate }: { student: S
 
       {out.length > 0 && (
         <Section title={byModel ? 'Removed' : 'Candidates'} count={out.length}>
-          <ul>
+          <ul className="-mt-4">
             {out.map((item) => (
               <li key={item.id} className="text-body flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-line py-1">
                 <span className="min-w-0">
@@ -477,34 +494,30 @@ function Review({ student, draft, items, directory, onRegenerate }: { student: S
         {busy === 'college' && <Thinking inline label="Setting its band…" />}
       </Section>
 
-      <div className="flex flex-col gap-3">
-        {error && (
-          <div role="alert" className="text-caption text-bad">
-            {error}
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" busy={busy === 'add'} disabled={kept.length === 0 || busy !== undefined} onClick={addToList}>
-            {busy === 'add' ? 'Adding…' : `Add ${kept.length} to list`}
-          </Button>
-          <Button disabled={busy !== undefined} onClick={onRegenerate}>
-            Regenerate
-          </Button>
-          <Button
-            variant="text"
-            className="text-muted"
-            disabled={busy !== undefined}
-            onClick={async () => {
-              if (!(await confirm({ title: 'Discard draft', body: 'Discard this draft? Nothing is added to the list.', action: 'Discard draft' }))) return
-              discardListDraft(draft.id)
-              toast('The draft was discarded. Nothing was added to the list.')
-            }}
-          >
-            Discard draft
-          </Button>
+      {error && (
+        <div role="alert" className="text-caption text-bad">
+          {error}
         </div>
-        <DirectorySourceNote />
-      </div>
+      )}
+      <DecisionBar label="Decide on this draft" note={kept.length === 0 ? 'Keep at least one college to add.' : undefined}>
+        <Button variant="primary" busy={busy === 'add'} disabled={kept.length === 0 || busy !== undefined} onClick={addToList}>
+          {busy === 'add' ? 'Adding…' : `Add ${kept.length} to list`}
+        </Button>
+        <Button disabled={busy !== undefined} onClick={onRegenerate}>
+          Regenerate
+        </Button>
+        <Button
+          variant="text"
+          disabled={busy !== undefined}
+          onClick={async () => {
+            if (!(await confirm({ title: 'Discard draft', body: 'Discard this draft? Nothing is added to the list.', action: 'Discard draft' }))) return
+            discardListDraft(draft.id)
+            toast('The draft was discarded. Nothing was added to the list.')
+          }}
+        >
+          Discard draft
+        </Button>
+      </DecisionBar>
     </>
   )
 }
@@ -516,7 +529,7 @@ function DraftItemRow({ item, directory }: { item: CollegeListDraftItem; directo
   const basis = item.fitBasis
   const byCounselor = basis.addedBy === 'counselor'
   return (
-    <div className="flex flex-col gap-2 px-5 py-4">
+    <div className="flex flex-col gap-2 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-row">
@@ -537,7 +550,7 @@ function DraftItemRow({ item, directory }: { item: CollegeListDraftItem; directo
               <option key={fit}>{fit}</option>
             ))}
           </select>
-          <Button variant="text" className="text-muted" aria-label={`Remove ${name} from the draft`} onClick={() => keepDraftItem(item.id, false)}>
+          <Button variant="danger" aria-label={`Remove ${name} from the draft`} onClick={() => keepDraftItem(item.id, false)}>
             Remove
           </Button>
         </div>

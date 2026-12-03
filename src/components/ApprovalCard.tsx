@@ -26,8 +26,8 @@ import { formatDate } from '../lib/dates'
 import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, ProfileChange, ProfilePatch } from '../types'
 import { approvalKind } from './InboxLine'
 import { HoldRing, MOD_KEY, focusPage, useLeaving } from './motion'
-import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from './WeeklyTextSend'
-import { Button, Field, KindIcon, Modal, Paper, SendLabel, cx, inputBase, inputClass, paperEditClass, textareaClass, useToast } from './ui'
+import { WeeklyTextSend, WeeklyTextSendNote, weeklyNote, weeklyTextLength, weeklyTextTooLong } from './WeeklyTextSend'
+import { Button, DecisionBar, Field, KindIcon, Modal, ModalFooter, Paper, SendLabel, cx, inputBase, inputClass, paperEditClass, textareaClass, useToast } from './ui'
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
 
@@ -63,6 +63,7 @@ export function ApprovalCard({
   bar,
   keys: printKeys = false,
   onDecide,
+  startEditing = false,
 }: {
   item: ApprovalItem
   /** Told how the draft was decided, in the same press, for a screen that shows it somewhere else as it leaves. */
@@ -81,11 +82,13 @@ export function ApprovalCard({
   children?: ReactNode
   actions?: ReactNode
   note?: ReactNode
+  /** Opens with its editor showing: for a row that was sent here by its own Edit. */
+  startEditing?: boolean
 }) {
   const data = useData()
   const toast = useToast()
   const leaving = useLeaving()
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const [discarding, setDiscarding] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const [settled, setSettled] = useState<'approved' | 'discarded' | 'skipped'>()
@@ -198,20 +201,22 @@ export function ApprovalCard({
   const keys = printKeys ? { approve: primary ? `${MOD_KEY}↵` : undefined, edit: 'E' } : undefined
 
   /** One line each, in amber or red, kept beside the buttons so they are read before anything is approved. */
-  const warnings = !leaving && (
+  const tooLong = Boolean(weekly && weeklyTextTooLong(weekly.body))
+  const warned = !leaving && Boolean((byHand && item.channel) || item.problem || item.caution || tooLong || error)
+  const warnings = warned && (
     <>
-      {byHand && item.channel && <p className="text-caption text-warn">Send by hand in {CHANNEL_LABEL[item.channel]}.</p>}
+      {byHand && item.channel && <span className="text-caption block text-warn">Send by hand in {CHANNEL_LABEL[item.channel]}.</span>}
       {item.problem && (
-        <p role="alert" className="text-caption text-bad">
+        <span role="alert" className="text-caption block text-bad">
           {item.problem} It cannot be approved until then.
-        </p>
+        </span>
       )}
-      {item.caution && <p className="text-caption text-warn">{item.caution}</p>}
-      {weekly && weeklyTextTooLong(weekly.body) && <p className="text-caption text-bad">Too long for one text.</p>}
+      {item.caution && <span className="text-caption block text-warn">{item.caution}</span>}
+      {tooLong && <span className="text-caption block text-bad">Too long for one text.</span>}
       {error && (
-        <p role="alert" className="text-caption text-bad">
+        <span role="alert" className="text-caption block text-bad">
           {error}
-        </p>
+        </span>
       )}
     </>
   )
@@ -335,7 +340,7 @@ export function ApprovalCard({
   )
 
   return (
-    <div ref={root} className={cx('flex flex-col', bar ? 'min-h-full' : 'gap-3', compact && 'w-full', className)} data-settled={leaving ? settled : undefined}>
+    <div ref={root} className={cx('flex flex-col', bar ? 'min-h-full flex-1' : 'gap-3', compact && 'w-full', className)} data-settled={leaving ? settled : undefined}>
       <div className={cx('flex min-w-0 flex-col gap-3', bar && 'pb-6')} data-stamp={onPaper ? 'paper' : 'plain'}>
         {(!hideKind || (showStudent && student)) && !bar && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -360,20 +365,31 @@ export function ApprovalCard({
         {(item.kind === 'agent_message' || item.kind === 'agent_parent_update') && item.language && item.language !== 'en' && item.proposalId && english === undefined && <ShowInEnglish proposalId={item.proposalId} />}
         {item.rationale && item.kind.startsWith('agent_') && <p className="text-caption text-muted">Why: {item.rationale}</p>}
         {item.sourcesLine && <p className="text-caption text-muted">Sources: {item.sourcesLine}</p>}
-        {weekly && student && !leaving && <WeeklyTextSendNote student={student} />}
-        {note && !leaving && <p className="text-caption text-muted">{note}</p>}
+        {weekly && student && !leaving && !bar && <WeeklyTextSendNote student={student} />}
+        {note && !leaving && !bar && <p className="text-caption text-muted">{note}</p>}
       </div>
 
       {bar ? (
-        <div className="sticky bottom-0 z-10 mt-auto flex flex-col gap-1 bg-surface max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))]">
-          {warnings}
-          <div data-action-bar className="flex min-h-16 flex-wrap items-center gap-2 border-t border-line py-2">
+        // One bar, a line above it. What stands in the way of the usual send is inside it, not on a line over it.
+        <DecisionBar
+          label="Decide this draft"
+          note={
+            warned || (!leaving && (note || (weekly && student))) ? (
+              <>
+                {warnings}
+                {!leaving && weekly && student && <span className="block">{weeklyNote(student)}</span>}
+                {!leaving && note && <span className="block">{note}</span>}
+              </>
+            ) : undefined
+          }
+        >
+          <div data-action-bar className="contents">
             {buttons}
           </div>
-        </div>
+        </DecisionBar>
       ) : (
         <>
-          {warnings}
+          {warned && <p className="flex flex-col">{warnings}</p>}
           <div className="flex min-h-10 flex-wrap items-center gap-2">{buttons}</div>
         </>
       )}
@@ -381,28 +397,26 @@ export function ApprovalCard({
       {discarding && (
         <Modal title={weekly ? 'Skip this week’s text?' : 'Discard this draft?'} onClose={() => setDiscarding(false)}>
           <p className="text-body">{weekly ? 'It will not be sent this week. You can take it back under “Done this week”.' : 'It leaves the Inbox and will not be sent or saved.'}</p>
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <ModalFooter>
             <Button data-autofocus onClick={() => setDiscarding(false)}>
               Keep it
             </Button>
             <Button variant="danger" onClick={onDiscard}>
               {weekly ? 'Skip this week' : 'Discard'}
             </Button>
-          </div>
+          </ModalFooter>
         </Modal>
       )}
       {skipping && (
         <Modal title="Skip this reminder?" onClose={() => setSkipping(false)}>
           <p className="text-body">It leaves the Inbox. You can undo from the toast.</p>
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
-            <Button variant="text" className="text-muted" onClick={() => setSkipping(false)}>
-              Cancel
-            </Button>
+          <ModalFooter>
+            <Button onClick={() => setSkipping(false)}>Cancel</Button>
             <Button onClick={() => void onSkip('until_on')}>Skip until turned on</Button>
             <Button variant="primary" onClick={() => void onSkip('once')}>
               Skip this time
             </Button>
-          </div>
+          </ModalFooter>
         </Modal>
       )}
     </div>
@@ -537,14 +551,14 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
             {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. Each message keeps its own ${UNDO_SECONDS}-second Undo.` : '. No messages will be queued.'}
             {left > 0 && ` ${leftLine}`}
           </p>
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <ModalFooter>
             <Button data-autofocus onClick={() => setConfirming(false)}>
               Cancel
             </Button>
             <Button variant="primary" onClick={() => void approveAll()}>
               {sends > 0 ? <SendLabel>Approve and send {approvable.length}</SendLabel> : `Approve ${approvable.length}`}
             </Button>
-          </div>
+          </ModalFooter>
         </Modal>
       )}
     </>

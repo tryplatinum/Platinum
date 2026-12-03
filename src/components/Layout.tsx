@@ -173,7 +173,7 @@ export function CounselorLayout() {
           <div className="mt-6 flex flex-col gap-2">
             <button type="button" data-search-row onClick={openCommandBar} aria-keyshortcuts="Meta+K Control+K" className="text-label flex h-10 w-full items-center gap-2 rounded-control bg-surface-2 px-3 text-left text-muted hover:text-heading">
               <Search {...ICON} className="shrink-0" />
-              <span className="flex-1">Search</span>
+              <span className="flex-1 truncate">Search or do…</span>
               <span aria-hidden className="text-caption">
                 {MOD_KEY}K
               </span>
@@ -234,7 +234,7 @@ export function CounselorLayout() {
         id="main"
         tabIndex={-1}
         inert={covered}
-        className="page relative min-w-0 flex-1 px-5 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
+        className="page relative min-w-0 flex-1 px-5 pb-[calc(132px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
       >
         {!laptop && (
           <button type="button" aria-label="Search" onClick={openCommandBar} className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-control text-muted">
@@ -261,11 +261,12 @@ export function CounselorLayout() {
 
       {!laptop && (
         <>
-          <button type="button" data-new aria-label="New" {...opensMenu((el) => setMenu({ kind: 'new', at: above(el) }))} inert={covered} className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-float">
+          <button type="button" data-new data-new-round aria-label="New" {...opensMenu((el) => setMenu({ kind: 'new', at: above(el) }))} inert={covered} className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-float">
             <Plus {...NAV_ICON} />
           </button>
           <nav aria-label="Main" data-bottom-bar inert={covered} className="fixed inset-x-0 bottom-0 z-20 flex h-[calc(56px+env(safe-area-inset-bottom))] items-start border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
-            {[places[0], places[1], places[2], places[4]].map((p) => {
+            {/* Meetings is where a counselor logs from, so it has the place in the bar. Messages is first under More. */}
+            {[places[0], places[1], places[2], places[3]].map((p) => {
               const active = isAt(location.pathname, p)
               return (
                 <Link key={p.to} to={p.to} aria-current={active ? 'page' : undefined} className={cx('text-caption relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5', active ? 'text-heading' : 'text-muted')}>
@@ -285,7 +286,7 @@ export function CounselorLayout() {
           </nav>
           {sheet && (
             <Sheet label="More" onClose={() => setSheet(false)}>
-              {[places[3], places[5], ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
+              {[places[4], places[5], ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
                 <Link key={p.to} to={p.to} className="text-label flex min-h-12 items-center gap-3 px-2 text-heading" onClick={() => setSheet(false)}>
                   <p.icon {...NAV_ICON} className="text-muted" />
                   {p.label}

@@ -7,7 +7,7 @@ import { Lock } from 'lucide-react'
 import { fileTitle, folderById, folderOf, openFolders } from '../../../lib/files'
 import { useData } from '../../../store/store'
 import type { DocumentType, ID, StudentDocument } from '../../../types'
-import { Button, Modal } from '../../ui'
+import { ModalFooter, Button, Modal } from '../../ui'
 
 export function MoveDialog({ docs, onChoose, onClose }: { docs: StudentDocument[]; onChoose: (typeId: ID) => void; onClose: () => void }) {
   const data = useData()
@@ -50,13 +50,12 @@ export function MoveDialog({ docs, onChoose, onClose }: { docs: StudentDocument[
           {suggested.length > 0 && <p className="px-3 text-caption text-muted">All folders</p>}
           <ul>{others.map(row)}</ul>
         </div>
-        <p className="px-3 text-caption text-muted">Each file stays with its student. Only the firm’s owner can open files in a folder marked “owner only”.</p>
-        <div className="flex justify-end">
-          <Button data-autofocus onClick={onClose}>
-            Cancel
-          </Button>
-        </div>
       </div>
+      <ModalFooter note="Each file stays with its student. Only the firm’s owner can open “owner only” folders.">
+        <Button data-autofocus onClick={onClose}>
+          Cancel
+        </Button>
+      </ModalFooter>
     </Modal>
   )
 }

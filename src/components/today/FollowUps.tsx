@@ -11,7 +11,7 @@ import type { FollowUp } from '../../lib/today'
 import { usePeek } from '../Peek'
 import { Portrait } from '../Portrait'
 import { ReminderComposer } from '../ReminderComposer'
-import { Button, Empty, LinkButton, Section, SectionLink, cx } from '../ui'
+import { Button, LinkButton, Section, SectionLink, cx } from '../ui'
 
 /** As many as fit beside the schedule. The rest are on Students. */
 const SHOWN = 6
@@ -21,11 +21,12 @@ export const ALL_FOLLOW_UPS = '/app/students?sort=waiting'
 export function FollowUpsCard({ rows }: { rows: FollowUp[] }) {
   const [reminding, setReminding] = useState<string>()
   return (
-    <Section title="Follow-ups" action={rows.length > 0 ? <SectionLink to={ALL_FOLLOW_UPS} aria-label="All follow-ups">All</SectionLink> : undefined}>
+    <Section title="Follow-ups" count={rows.length > 0 ? rows.length : undefined} action={rows.length > 0 ? <SectionLink to={ALL_FOLLOW_UPS} aria-label="All follow-ups">All</SectionLink> : undefined}>
       {rows.length === 0 ? (
-        <Empty title="Nobody is waiting." />
+        <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">Nobody is waiting.</p>
       ) : (
-        <ul className="border-t border-line">
+        // The heading's rule is the first row's top line; the last row keeps its own.
+        <ul className="-mt-4">
           {rows.slice(0, SHOWN).map((row) => (
             <FollowUpRow key={row.student.id} row={row} open={reminding === row.student.id} onToggle={() => setReminding(reminding === row.student.id ? undefined : row.student.id)} />
           ))}

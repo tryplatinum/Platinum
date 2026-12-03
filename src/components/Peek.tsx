@@ -5,7 +5,7 @@
 
 import { ChevronDown, ChevronUp, Maximize2, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { comingUp, lateOrDue, shortOwner } from '../lib/comingUp'
 import { formatDateLong, formatTime, todayISO } from '../lib/dates'
 import { daysLate, findStudent, fullName, isOpen, nextMeeting, ownerLabel, sortByUrgency, summarize, tasksFor } from '../lib/derive'
@@ -17,7 +17,7 @@ import { Line } from './Line'
 import { reducedMotion, useGo, useIsLaptop } from './motion'
 import { Portrait } from './Portrait'
 import { ReminderComposer, reminderRecipient } from './ReminderComposer'
-import { AiErrorNote, Button, LinkButton, Section, Status, Thinking, cx, useAi } from './ui'
+import { AiErrorNote, Button, Facts, LinkButton, Section, Status, Thinking, cx, useAi } from './ui'
 
 // ── The list behind ─────────────────────────────────────────────────────────
 // The page that opened the peek says which students it is showing, in order,
@@ -238,35 +238,42 @@ function PeekPage({ studentId, leaving }: { studentId: ID; leaving: boolean }) {
           </div>
         </div>
 
-        <Section title="Next meeting">
-          {meeting ? (
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-row">
-                  {formatDateLong(meeting.date)} · {formatTime(meeting.time)}
-                </p>
-                <p className="text-caption text-muted">{meeting.title}</p>
-                {busy && <Thinking inline label="Preparing…" />}
-                {meeting.brief?.headline && !busy && <p className="text-body mt-2">{meeting.brief.headline}</p>}
-                <AiErrorNote message={error} />
-              </div>
-              <Button className="shrink-0" busy={busy} onClick={() => run(() => prepareBrief(meeting.id))}>
-                Prepare brief
-              </Button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-body text-muted">No meeting scheduled.</p>
-              <Button className="shrink-0" onClick={() => setModal('schedule')}>
+        <Section
+          title="Next meeting"
+          action={
+            !meeting && (
+              <Button variant="text" onClick={() => setModal('schedule')}>
                 Schedule
               </Button>
-            </div>
+            )
+          }
+        >
+          {meeting ? (
+            <>
+              <Facts
+                labelWidth="w-20"
+                facts={[
+                  { label: 'When', value: `${formatDateLong(meeting.date)} · ${formatTime(meeting.time)}` },
+                  { label: 'About', value: meeting.title },
+                  { label: 'Brief', value: meeting.brief?.headline, hide: !meeting.brief?.headline || busy },
+                ]}
+              />
+              {busy && <Thinking inline label="Preparing…" />}
+              <AiErrorNote message={error} />
+              <div className="mt-3">
+                <Button busy={busy} onClick={() => run(() => prepareBrief(meeting.id))}>
+                  Prepare brief
+                </Button>
+              </div>
+            </>
+          ) : (
+            <p className="text-row text-muted">No meeting scheduled.</p>
           )}
         </Section>
 
         <Section title="Waiting on">
           {waiting.length === 0 ? (
-            <p className="text-body text-muted">Nothing open.</p>
+            <p className="text-row text-muted">Nothing open.</p>
           ) : (
             <ul>
               {waiting.map((t) => {
@@ -274,7 +281,7 @@ function PeekPage({ studentId, leaving }: { studentId: ID; leaving: boolean }) {
                 const canRemind = Boolean(reminderRecipient(student, t))
                 const open = reminding === t.id
                 return (
-                  <li key={t.id} className="border-b border-line last:border-b-0">
+                  <li key={t.id} className="border-b border-line">
                     <div className="flex min-h-12 items-center gap-3 py-1">
                       <div className="min-w-0 flex-1">
                         <p className="text-label truncate text-heading" title={t.title}>
@@ -304,9 +311,14 @@ function PeekPage({ studentId, leaving }: { studentId: ID; leaving: boolean }) {
 
         {summary.pendingApprovalCount > 0 && (
           <Section title="To review">
-            <Link to={`/app?student=${student.id}`} className="text-label text-accent hover:underline">
-              {summary.pendingApprovalCount} {summary.pendingApprovalCount === 1 ? 'draft' : 'drafts'}
-            </Link>
+            <div className="flex min-h-12 items-center justify-between gap-3 border-b border-line">
+              <p className="text-row">
+                {summary.pendingApprovalCount} {summary.pendingApprovalCount === 1 ? 'draft' : 'drafts'}
+              </p>
+              <LinkButton to={`/app?student=${student.id}`} aria-label={`Review ${student.firstName}’s drafts`}>
+                Review
+              </LinkButton>
+            </div>
           </Section>
         )}
 

@@ -145,8 +145,8 @@
 
    Surfaces step up from midnight (page) to navy (cards) so a card still reads
    as a card without a shadow. Filled buttons turn porcelain with midnight text.
-   The logo keeps its porcelain background, so in the dark it shows as a small
-   light tile; it is never recoloured. */
+   The logo has a second file for the dark: no background, the ink in
+   porcelain (see scripts/build-brand-assets.ts). */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
@@ -1081,6 +1081,37 @@ dialog[open]::backdrop {
   /* A bar or a ring that empties is movement and nothing else: the seconds are in words beside it. */
   .motion-time-left-track,
   .motion-hold-ring {
+    display: none;
+  }
+}
+
+/* ── The logo in each theme ──────────────────────────────────────────────────
+   Two files are in the page and one is shown. */
+.logo-on-dark {
+  display: none;
+}
+:root[data-theme='dark'] .logo-on-light {
+  display: none;
+}
+:root[data-theme='dark'] .logo-on-dark {
+  display: block;
+}
+
+/* ── Beside, not over ────────────────────────────────────────────────────────
+   Where there is room (1440px and wider) the peek and the assistant sit beside
+   the Page: the Page gives up their 480px and its 12px gap, so its header
+   buttons are never under them. */
+@media (min-width: 1440px) {
+  body:has([data-peek]) #main,
+  body:has(#agent-panel[data-open='true']) #main {
+    margin-right: 504px;
+    padding-inline: 2rem;
+  }
+}
+
+/* A phone's round New button gives way to a decision bar: the bar's buttons are the ones that matter there. */
+@media (max-width: 1023px) {
+  body:has([data-decision-bar]) [data-new-round] {
     display: none;
   }
 }

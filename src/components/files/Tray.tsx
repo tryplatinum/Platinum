@@ -218,10 +218,10 @@ export function UploadTray() {
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-heading" role="status">
           {title}
         </h2>
-        <Button variant="quiet" className="min-w-11 justify-center px-2" aria-expanded={!collapsed} aria-label={collapsed ? 'Show the files being added' : 'Hide the files being added'} onClick={() => useTray.setState({ collapsed: !collapsed })}>
+        <Button variant="quiet" className="min-w-11 justify-center px-2" aria-expanded={!collapsed} aria-label={collapsed ? 'Show the files being added' : 'Hide the files being added'} title={collapsed ? 'Show the files being added' : 'Hide the files being added'} onClick={() => useTray.setState({ collapsed: !collapsed })}>
           {collapsed ? <ChevronUp size={20} strokeWidth={1.75} aria-hidden /> : <ChevronDown size={20} strokeWidth={1.75} aria-hidden />}
         </Button>
-        <Button variant="quiet" className="min-w-11 justify-center px-2" aria-label="Close the tray" onClick={close}>
+        <Button variant="quiet" className="min-w-11 justify-center px-2" aria-label="Close the tray" title="Close the tray" onClick={close}>
           <X size={20} strokeWidth={1.75} aria-hidden />
         </Button>
       </header>

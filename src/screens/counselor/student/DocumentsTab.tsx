@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileBrowser } from '../../../components/files/browser/FileBrowser'
 import { ReminderComposer } from '../../../components/ReminderComposer'
-import { Button, Section } from '../../../components/ui'
+import { Button, Facts, Section } from '../../../components/ui'
 import { lateOrDue, shortOwner } from '../../../lib/comingUp'
 import { daysLate, missingRequestedDocuments, ownerLabel } from '../../../lib/derive'
 import { useData } from '../../../store/store'
@@ -25,7 +25,7 @@ export default function DocumentsTab({ student }: { student: Student }) {
     <div className="flex flex-col gap-12">
       {missing.length > 0 && (
         <Section title="Requested, not received" count={missing.length}>
-          <ul>
+          <ul className="-mt-4">
             {missing.map((t) => {
               const late = daysLate(t)
               return (
@@ -57,13 +57,19 @@ export default function DocumentsTab({ student }: { student: Student }) {
 
       <FileBrowser student={student} />
 
-      <p className="text-caption text-muted">
-        Essay drafts are in{' '}
-        <Link to="?tab=essays" className="tap-link text-accent underline">
-          Essays
-        </Link>
-        .
-      </p>
+      <Facts
+        className="border-t border-line"
+        facts={[
+          {
+            label: 'Essay drafts',
+            value: (
+              <Link to="?tab=essays" className="tap-link text-accent hover:underline">
+                In Essays
+              </Link>
+            ),
+          },
+        ]}
+      />
     </div>
   )
 }

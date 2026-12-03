@@ -1,5 +1,46 @@
 # Build log
 
+## Structure, lines and placement fix (branch `structure-fix`, from `main` at `64ae062`)
+
+Front end only. Nothing changed under `api/`, `server/`, `shared/`, `supabase/`, `src/store/` or `src/services/`; no migration; no new dependency. It fixes what an audit of the redesign found: headings and facts with nothing to anchor them, Meetings as a wall of text, and buttons for the same job in different places. Before and after pictures of the 26 routes and the numbers are in `docs/redesign/structure-fix/`.
+
+**The rules now in the shared components** (`src/components/ui.tsx`, shown in `/app/styleguide`)
+- **Every section heading sits on a line.** `Section` (through `CardHeader`) and `RuledHeading` (for a heading that is not a `Section`, `level={3}` under another) put the heading, its count and its text links on one baseline over a 1px `--color-line`, 12px under the text, 16px above the content. A list under a heading starts straight under the rule and its last row keeps its bottom line.
+- **`Facts`** is the definition list for loose facts: label left, value after it, a line under each 40px row; `line` sets them side by side on one row.
+- **`Columns`** is a page of two columns with a 1px line as tall as the shorter one. It measures its own width (a container query at 700px), not the window's, because the Page gets narrower beside the peek and the assistant.
+- **`PageHeader`** takes `rule` (a line under the header block) and `below` (tabs or a toolbar that sit on that line), and keeps the buttons on the title's baseline. With no buttons the "?" stays on the title's row on a phone.
+- **Where actions go:** page actions top right with the one filled button last and "?" after it; section actions as text links on the heading row; row actions at the far right (quiet button, text links, destructive last in `text-bad`); `DecisionBar` for a decision (stuck to the bottom, a line above, the reason at its left); `ModalFooter` for a dialog (note at the left, Cancel, then the filled action); `SectionFooter` or `Section footer` for a form's Save, shown only once something changed. `IconButton` gives an icon-only button its name and tooltip.
+
+**Pages**
+- **Meetings** (`Meetings.tsx`, `MeetingReview.tsx`): a three-row header (who, `Facts` in a line, the review bar with the page's one filled button), then an accordion of six ruled parts. The first unapproved part is open; approving one closes it and opens the next. J/K move, Enter opens, Cmd/Ctrl+Enter approves the open part. A part that sends (Parent updates, Recap) cannot be approved from its closed row: its button reads "Review". "Approve and send the rest" now asks first and shows every message that will go in full (on `main` it did not ask). Parent updates open in the parent's language; English and Both are one press away. `?tab=calendar` opens the Calendar (`?view=calendar` is rewritten to it). `ApprovalCard` takes `startEditing`: on `main` Edit did nothing inside the Meetings review, because the card ignores its editor when it is given `children`.
+- **Today**: `Columns`; search on the buttons' row; the Follow-ups number counts students waiting on someone, the same as the list; To review rows are student, what it is, `Review`. An empty firm shows `Upload` and a filled `Add student` only.
+- **The season line** (`components/today/SeasonLine.tsx`, `Line.tsx`): each deadline dot is a named button, reached by Tab and the arrow keys; hover or focus grows it and shows a label; a press opens a popover (a bottom sheet on a phone) of that day's deadlines, each row opening the student's peek, with "See these students" to `/app/students?ids=a,b,c` (a new filter on the roster, with "Showing n students" and `Show all`). Dots closer than 12 real pixels merge. It now shows on phones.
+- **Inbox**: tabs on the header's line; one `DecisionBar` in the reading pane with warnings inside it; rows lead with the kind, then the recipient; tick boxes always visible.
+- **Students**: Sort and Search on the title's row; ticking rows keeps everything in place and adds a "2 selected" bar; the action column is 88px; "Next deadline" is red only when late or within 3 days.
+- **Student page**: "Next meeting" (`BriefCard`) is `Facts`; the tab row sits on the header's line; "To review (n)" is a quiet button; college rows show status, `Edit`, `Find in the directory` or `Figures`, and `Remove` at all times (after the redesign they were under "Edit"); Profile and List draft are form sections with a Save footer.
+- **Messages and Activity**: five filters on one row with the kind filter behind an icon in the search field; queue counts inside the Paper; Activity is one line per entry on the `Line`.
+- **Documents, Templates, Firm, Settings**: `Upload` is Documents' filled button (`FileBrowser` takes a `header` render prop); Templates has one filled `New template` with a menu; "To file" rows have Save and Delete on the fields' row; Settings Phone and Data are `Facts`; one sentence a row.
+
+**Shell** (`Layout.tsx`, `AgentPanel.tsx`, `index.css`)
+- The assistant is remembered in `sessionStorage` (this tab only) and is never open at launch below 1024px. The old `localStorage` value is removed on the first toggle.
+- At 1440px and wider the Page gives up 504px beside the assistant or the peek (`body:has(...) #main` in `index.css`), so neither covers the page's buttons.
+- Phone: the bar is Today, Inbox, Students, Meetings, More, with Messages first under More. `main` has 132px of bottom padding so the round New button never covers the last row, and the button is hidden while a `[data-decision-bar]` is in the page.
+- Dark: `Logo` renders two files and CSS shows one. `logo-light-240.webp` and `logo-light-480.webp` are made by `npm run build:brand` from the master's own pixels (how dark a pixel is becomes how opaque it is, in porcelain). This is the one place the logo is not "only cropped and resized".
+- `Portrait` shows two initials at every size (11px at 24px).
+
+**Choices made without asking** (the full list is in the pull request)
+- The files for Documents, Templates, Firm and Settings were changed in one pass, so their Part 3, 4 and 5 changes are in the Part 1 pages commit. A last commit, "Joining the parts", holds the fixes made when the parts were put together.
+- Today's "late" beside Follow-ups counts late students (5), not late tasks (12), so it agrees with the list.
+- Today's page search placeholder is cut short ("Find a stu…") at 1440px beside a long greeting; it is whole on wider screens and phones.
+- Meetings keeps `Log meeting` in the page header and in the right pane's first row, as the prompt describes both.
+- The student page went from 425 to 464 words: every college row now shows its three actions.
+- In a Messages thread and the queue the decision bars are not stuck to the bottom, because several sit on one page.
+- The decision bar's main action is filled only where it is the page's one filled button (the Inbox). In Meetings and on the parent report it is quiet.
+
+**Not seen in the preview:** the assistant's replies (no agent backend there), a connected phone in Settings, `&google=off` and `&google=reconnect` after this change, the student link modal, the List draft review screen, and most of the student page's tabs in dark and at 375px beyond the screenshots. Reduced motion was exercised on the season line only.
+
+**Checks:** `typecheck`, `lint` and `test:notes` pass (149 screen checks unchanged, contrast 112 pairs). No model, no live database, no deploy.
+
 ## "The Page and the Line": the redesign (branch `page-and-line`, from `main` at `c5fd7c3`)
 
 Front end only. Nothing changed under `api/`, `server/`, `shared/`, `supabase/`, `src/services/`, `src/store/`, `src/lib/calendarSync.ts` or `src/lib/approvalSends.ts`, and there is no migration. One new dependency: `@fontsource-variable/newsreader`. Before and after pictures and the measurements are in `docs/redesign/` (start at `docs/redesign/README.md`).

@@ -91,6 +91,9 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
               Refresh
             </Button>
           )}
+          <Button variant="text" onClick={actions.onSchedule} aria-label="Schedule a meeting">
+            Schedule
+          </Button>
           <SectionLink to="/app/meetings?view=calendar">Calendar</SectionLink>
         </>
       }
@@ -101,12 +104,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
         </p>
       )}
       {entries.length === 0 ? (
-        <p className="text-body flex flex-wrap items-center gap-x-3 text-muted">
-          Nothing today.
-          <Button variant="text" onClick={actions.onSchedule}>
-            Schedule
-          </Button>
-        </p>
+        <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">Nothing today.</p>
       ) : (
         <Line times label="Today’s schedule" entries={lines} />
       )}

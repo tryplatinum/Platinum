@@ -19,8 +19,8 @@ import { Portrait } from './Portrait'
 import { ReminderComposer } from './ReminderComposer'
 import { Button, LinkButton, ProgressRing, Status, cx } from './ui'
 
-/** Deadlines this close are shown in the alert colour. */
-const NEAR_DAYS = 10
+/** A deadline is red only when it is late or this close; otherwise it is ink. */
+const NEAR_DAYS = 3
 
 /** Ticking students, for doing one thing to several of them. */
 export interface Selection {
@@ -49,6 +49,9 @@ export const SORT_WORDS: Record<StudentSortKey, [asc: string, desc: string]> = {
 /** The columns, and the widths they keep: the tick box, the student, then four facts and the button. */
 const GRID = 'grid grid-cols-[40px_minmax(0,1fr)_minmax(0,168px)_88px_128px_88px_88px] items-center gap-x-3'
 
+/** The action column on a phone: the same width whichever button it holds, the button at its left edge. */
+const ACT = 'flex w-[88px] shrink-0 justify-start'
+
 export function StudentTable({ rows, select, sort }: { rows: StudentSummary[]; select?: Selection; sort?: Sorting }) {
   const box = useRef<HTMLDivElement>(null)
   const wide = useRoomFor(box, 760)
@@ -59,7 +62,7 @@ export function StudentTable({ rows, select, sort }: { rows: StudentSummary[]; s
 function Tick({ s, select }: { s: StudentSummary; select: Selection }) {
   return (
     <label className="control flex w-10 shrink-0 cursor-pointer items-center justify-center rounded-control" onClick={(e) => e.stopPropagation()}>
-      <input type="checkbox" className="h-5 w-5" checked={select.ids.has(s.student.id)} onChange={() => select.toggle(s.student.id)} aria-label={`Select ${fullName(s.student)}`} />
+      <input type="checkbox" className="h-5 w-5 opacity-60 checked:opacity-100" checked={select.ids.has(s.student.id)} onChange={() => select.toggle(s.student.id)} aria-label={`Select ${fullName(s.student)}`} />
     </label>
   )
 }
@@ -82,7 +85,7 @@ function Deadline({ s }: { s: StudentSummary }) {
   const d = s.nextDeadline
   if (!d) return <span className="text-caption text-muted">None</span>
   return (
-    <span className={cx('nums text-caption whitespace-nowrap', daysFromToday(d.date) <= NEAR_DAYS ? 'text-bad' : 'text-muted')} title={`${d.label}, ${dueText(d.date)}`}>
+    <span className={cx('nums text-caption whitespace-nowrap', daysFromToday(d.date) <= NEAR_DAYS ? 'text-bad' : 'text-ink')} title={`${d.label}, ${dueText(d.date)}`}>
       {formatDate(d.date)}
       <span className="sr-only">, {d.label}</span>
     </span>
@@ -224,7 +227,8 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
               <span role="cell">
                 <Status status={s.status} />
               </span>
-              <span role="cell" className="flex justify-end">
+              {/* A fixed column with the button at its left edge, so Remind and Open line up. */}
+              <span role="cell" className="flex justify-start">
                 <Act s={s} open={open} onToggle={() => setReminding(open ? undefined : id)} />
               </span>
             </div>
@@ -265,7 +269,9 @@ function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection 
                   <Waiting s={s} />
                 </span>
               </Link>
-              <Act s={s} open={open} onToggle={() => setReminding(open ? undefined : id)} />
+              <span className={ACT}>
+                <Act s={s} open={open} onToggle={() => setReminding(open ? undefined : id)} />
+              </span>
             </div>
             {open && s.waitingOn && (
               <div className="motion-rise pb-4">

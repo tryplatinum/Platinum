@@ -17,7 +17,7 @@ import { calendarReady, useGoogleStatus } from '../../services/google'
 import { useData, useStore } from '../../store/store'
 import type { Meeting } from '../../types'
 import { Dot } from '../Line'
-import { Button, Field, Modal, cx, inputClass, useConfirm, useToast } from '../ui'
+import { Button, Field, Modal, ModalFooter, cx, inputClass, useConfirm, useToast } from '../ui'
 
 /** Google events that are not already a Platinum meeting: neither tied to one, nor made by Platinum for one that still exists. */
 export function looseEvents(events: CalendarEvent[], meetings: Meeting[]): CalendarEvent[] {
@@ -103,12 +103,12 @@ function LinkEventModal({ event, onClose }: { event: CalendarEvent; onClose: () 
         <Field label="About">
           <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
         </Field>
-        <div className="flex flex-wrap justify-end gap-2">
+        <ModalFooter className="mt-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!studentId}>
             Link
           </Button>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   )

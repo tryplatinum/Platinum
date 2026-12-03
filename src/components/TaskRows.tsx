@@ -70,22 +70,33 @@ export function TaskItem({ task, student, viewer }: { task: Task; student: Stude
       <div className="flex min-h-14 items-center gap-3 py-1">
         <CheckCircle done={false} late={late} label={task.title} onToggle={toggle} />
         <div className="min-w-0 flex-1">
-          <button type="button" className="text-row block w-full text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {/* On a phone the title keeps to two lines, and the date goes under it with the owner. */}
+          <button type="button" className="text-row block w-full text-left max-sm:line-clamp-2" title={task.title} onClick={() => setOpen(!open)} aria-expanded={open}>
             {task.title}
           </button>
           {viewer === 'student' ? (
-            <button type="button" className="text-caption text-accent hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
-              Add file
-            </button>
+            <p className="text-caption flex flex-wrap items-center gap-x-1.5">
+              <button type="button" className="text-accent hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
+                Add file
+              </button>
+              <span className="sm:hidden">
+                <span aria-hidden className="text-muted">· </span>
+                <Due task={task} />
+              </span>
+            </p>
           ) : (
-            facts.length > 0 && (
-              <p className="text-caption truncate text-muted" title={facts.join(' · ')}>
-                {facts.slice(0, 2).join(' · ')}
-              </p>
-            )
+            <p className={cx('text-caption truncate text-muted', facts.length === 0 && 'sm:hidden')} title={facts.join(' · ') || undefined}>
+              {facts.slice(0, 2).join(' · ')}
+              <span className="sm:hidden">
+                {facts.length > 0 && ' · '}
+                <Due task={task} />
+              </span>
+            </p>
           )}
         </div>
-        <Due task={task} />
+        <span className="max-sm:hidden">
+          <Due task={task} />
+        </span>
         {viewer === 'counselor' && reminderRecipient(student, task) && (
           <button type="button" className={ICON_BUTTON} title="Remind" onClick={() => setReminding(!reminding)} aria-expanded={reminding} aria-label={`Remind about ${task.title}`}>
             <Bell size={16} strokeWidth={1.75} aria-hidden />

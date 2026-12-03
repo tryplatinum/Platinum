@@ -24,7 +24,8 @@ import { useStore } from '../../store/store'
 import { ApprovalCard } from '../ApprovalCard'
 import { Line, type DotKind, type LineEntry } from '../Line'
 import { usePeek } from '../Peek'
-import { Button, KindIcon, Modal, Paper, cx, useToast, type Kind } from '../ui'
+import { Button, DecisionBar, KindIcon, Modal, ModalFooter, Paper, cx, useToast, type Kind } from '../ui'
+import { ROW_BAR } from './WeeklyTextRow'
 import { useGoogleStatusQuietly } from '../../services/google'
 import { ReplyBubble } from './ReplyBubble'
 import { SentBubble } from './SentBubble'
@@ -122,17 +123,18 @@ export function Thread({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-col gap-1 pb-4">
-        {onBack && (
-          <Button variant="text" className="self-start" onClick={onBack}>
-            <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
-            Back
-          </Button>
-        )}
+      {onBack && (
+        <Button variant="text" className="mb-1 shrink-0 self-start" onClick={onBack}>
+          <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
+          Back
+        </Button>
+      )}
+      {/* The name on its line; who they are and where an answer arrives share its baseline. */}
+      <header data-heading-row className="mb-4 flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line pb-3">
         <h2 ref={heading} tabIndex={-1} className="text-section focus:outline-none">
           {c.name}
         </h2>
-        <p className="text-caption flex flex-wrap items-center gap-x-2 text-muted">
+        <p className="text-caption flex flex-wrap items-baseline gap-x-2 text-muted">
           <span>{[channel && CHANNEL_LABEL[channel], language && LANGUAGE_LABEL[language]].filter(Boolean).join(' · ')}</span>
           {c.student && (
             <>
@@ -143,6 +145,9 @@ export function Thread({
               </button>
             </>
           )}
+          {/* Where an answer will arrive: on the heading's row, not a line by itself under the thread. */}
+          <span aria-hidden>·</span>
+          <span>{repliesOn || c.replies.length > 0 ? 'Email replies show here.' : 'Replies go to your email.'}</span>
         </p>
       </header>
 
@@ -150,7 +155,6 @@ export function Thread({
         {entries.length === 0 && c.waiting.length === 0 && <p className="text-lede text-muted">Nothing sent yet.</p>}
         {/* Beside the list there is room for the date column. In one column the date is in each entry's caption. */}
         <Line entries={line} times={scrolls} label={`Messages with ${c.name}`} indent={(e) => scrolls && replyKeys.has(e.key)} />
-        <p className={cx('text-caption pb-4 text-muted', scrolls ? 'pl-[100px]' : 'pl-9')}>{repliesOn || c.replies.length > 0 ? 'Email replies show here.' : 'Replies go to your email.'}</p>
       </div>
     </div>
   )
@@ -247,18 +251,18 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
           </span>
         )}
       </Paper>
-      {!deliverable && <p className="text-caption text-warn">{notConnectedLine(m.channel)}</p>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {/* One bar under the text. Why it cannot go the usual way is inside it, not on a line above. */}
+      <DecisionBar label="This reminder" className={ROW_BAR} note={deliverable ? undefined : <span className="text-warn">{notConnectedLine(m.channel)}</span>}>
         {deliverable ? <Button onClick={sendNow}>Send now</Button> : <Button onClick={copy}>Copy for {CHANNEL_LABEL[m.channel]}</Button>}
-        <Button variant="text" onClick={() => setSkipping(true)}>
-          Skip
-        </Button>
         {m.bodyEn && (
           <Button variant="text" aria-expanded={english} onClick={() => setEnglish(!english)}>
             {english ? 'Hide English' : 'Show English'}
           </Button>
         )}
-      </div>
+        <Button variant="text" onClick={() => setSkipping(true)}>
+          Skip
+        </Button>
+      </DecisionBar>
       {error && (
         <p role="alert" className="text-caption text-bad">
           {error}
@@ -267,7 +271,7 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
       {skipping && (
         <Modal title="Skip this reminder?" onClose={() => setSkipping(false)}>
           <p className="text-body">It will not be sent. You can undo from the toast.</p>
-          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <ModalFooter>
             <Button variant="text" onClick={() => setSkipping(false)}>
               Cancel
             </Button>
@@ -275,7 +279,7 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
             <Button variant="primary" onClick={() => void skip('once')}>
               Skip this time
             </Button>
-          </div>
+          </ModalFooter>
         </Modal>
       )}
     </div>

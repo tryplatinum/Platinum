@@ -9,7 +9,7 @@ import { fullName } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { useData, useStore } from '../../store/store'
 import type { ID } from '../../types'
-import { Button, Field, Modal, inputClass, textareaClass, useToast } from '../ui'
+import { Button, Field, Modal, ModalFooter, inputClass, textareaClass, useToast } from '../ui'
 
 /** `onMade` is given the conversation the draft is now waiting in. */
 export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; onClose: () => void; onMade?: (conversationId: string) => void }) {
@@ -82,15 +82,13 @@ export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; o
         <Field label="Message">
           <textarea data-autofocus required rows={6} lang={language} className={`${textareaClass} font-paper text-[17px] leading-7`} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
-        <p className="text-caption text-muted">
-          {[CHANNEL_LABEL[channel], parent && language !== 'en' && `${LANGUAGE_LABEL[language]}, sent as written`].filter(Boolean).join(' · ')}. Nothing is sent until you approve.
-        </p>
-        <div className="flex flex-wrap justify-end gap-2">
+        {/* The filled button is muted only while there is nothing to save, and says why. */}
+        <ModalFooter className="!mt-2" note={`${[CHANNEL_LABEL[channel], parent && language !== 'en' && `${LANGUAGE_LABEL[language]}, sent as written`].filter(Boolean).join(' · ')}. Nothing is sent until you approve.`}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!student || !body.trim()}>
+          <Button type="submit" variant="primary" disabled={!student || !body.trim()} title={body.trim() ? undefined : 'Write the message first.'}>
             Save draft
           </Button>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   )

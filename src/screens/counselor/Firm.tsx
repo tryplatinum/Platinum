@@ -13,13 +13,15 @@ import { useSearchParams } from 'react-router-dom'
 import { removalWords, type FirmMember, type FirmOverview, type NewInvitation, type PendingInvitation, type StudentSignIn } from '../../../shared/account'
 import { InvitationLink, SignInActions, SignInPill, signInDetail } from '../../components/account/StudentSignIn'
 import { Portrait } from '../../components/Portrait'
-import { Button, ErrorLine, Field, FilterChips, Modal, Note, PageHeader, Section, SkeletonRows, cx, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { Button, ErrorLine, Field, FilterChips, Modal, ModalFooter, Note, PageHeader, Section, SkeletonRows, cx, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { AccountFailure, inviteCounselor, leaveFirm, loadFirm, newInvitationLink, removalSummary, removeMember, revokeInvitation, setMemberRole } from '../../services/account'
 import { reenter } from '../../store/session'
 import { useData } from '../../store/store'
 
 const ROW = 'flex min-h-16 flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'
+/** A list with nothing in it is still a ruled row, never a loose line. */
+const EMPTY_ROW = 'text-caption flex min-h-10 items-center border-b border-line text-muted'
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : 'That did not work. Try again.')
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -137,13 +139,13 @@ function Team({ members, firmName, reload }: { members: FirmMember[]; firmName: 
     })
 
   return (
-    <Section id="firm-team" title="Team" count={members.length} className="scroll-mt-20">
+    <Section id="firm-team" title="Team" count={members.length} sub={owners === 1 ? 'You are the only owner, so you cannot step down or leave.' : undefined} className="scroll-mt-20">
       {stuck && (
         <Note tone="warn" role="alert" className="mb-3">
           {stuck} Make a counselor an owner first.
         </Note>
       )}
-      <ul className="border-t border-line">
+      <ul>
         {members.map((m) => (
           <li key={m.userId} className={ROW}>
             <div className="flex min-w-0 items-center gap-3">
@@ -182,7 +184,6 @@ function Team({ members, firmName, reload }: { members: FirmMember[]; firmName: 
           </li>
         ))}
       </ul>
-      {owners === 1 && <p className="text-caption mt-3 text-muted">You are the only owner, so you cannot step down or leave.</p>}
     </Section>
   )
 }
@@ -249,9 +250,9 @@ function Invitations({ invitations, reload, inviting, onInvited }: { invitations
   return (
     <Section id="firm-invitations" title="Invitations" count={invitations.length || undefined} className="scroll-mt-20">
       {invitations.length === 0 ? (
-        <p className="text-caption text-muted">None waiting.</p>
+        <p className={EMPTY_ROW}>None waiting.</p>
       ) : (
-        <ul className="border-t border-line">
+        <ul>
           {invitations.map((i) => (
             <li key={i.id} className={ROW}>
               <div className="min-w-0">
@@ -300,24 +301,24 @@ function Invitations({ invitations, reload, inviting, onInvited }: { invitations
                 )}
               </Note>
             )}
-            <div className="flex justify-end gap-2">
+            <ModalFooter className="mt-2">
               <Button onClick={onInvited}>Cancel</Button>
               <Button type="submit" variant="primary" busy={busy === 'new'}>
                 Make invitation link
               </Button>
-            </div>
+            </ModalFooter>
           </form>
         </Modal>
       )}
 
       {fresh && (
         <Modal title="Invitation link" typed onClose={() => setFresh(undefined)}>
-          <div className="flex flex-col gap-4">
-            <InvitationLink made={fresh} />
-            <div className="flex justify-end">
-              <Button onClick={() => setFresh(undefined)}>Done</Button>
-            </div>
-          </div>
+          <InvitationLink made={fresh} />
+          <ModalFooter>
+            <Button variant="primary" onClick={() => setFresh(undefined)}>
+              Done
+            </Button>
+          </ModalFooter>
         </Modal>
       )}
     </Section>
@@ -349,9 +350,9 @@ function StudentSignIns({ students, onChange }: { students: StudentSignIn[]; onC
         />
       </div>
       {shown.length === 0 ? (
-        <p className="text-caption text-muted">{students.length === 0 ? 'No students yet.' : 'No student matches.'}</p>
+        <p className={EMPTY_ROW}>{students.length === 0 ? 'No students yet.' : 'No student matches.'}</p>
       ) : (
-        <ul className="border-t border-line">
+        <ul>
           {shown.map((s) => (
             <li key={s.studentId} className={ROW}>
               <div className="flex min-w-0 items-center gap-3">

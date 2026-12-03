@@ -1,12 +1,13 @@
-// One thing waiting, as a row of two lines: an icon for what it is, who it
-// goes to with how late it is at the right, then one line of the message.
+// One thing waiting, as a row of two lines: an icon and the words for what it
+// is ("Reminder"), then who it goes to, with how late it is at the right;
+// under them one line of the message.
 // Nothing is approved from this short form: the Inbox opens the whole draft
 // from it.
 
 import type { ApprovalKind } from '../lib/derive'
 import type { InboxRow } from '../lib/inbox'
 import { useLeaving } from './motion'
-import { KindIcon, Late, cx, type Kind } from './ui'
+import { KIND, Late, cx, type Kind } from './ui'
 
 const APPROVAL_ICON: Record<ApprovalKind, Kind> = {
   notes: 'notes',
@@ -42,14 +43,29 @@ export const lateWords = (days: number) => `${days} ${days === 1 ? 'day' : 'days
 
 export function InboxLine({ row, student, className, outcome }: { row: InboxRow; /** A name to put first, where no heading above gives it. */ student?: string; className?: string; /** How it was decided, shown while the row leaves: "Approved". */ outcome?: string }) {
   const leaving = useLeaving()
-  const who = [student, row.who].filter(Boolean).join(' · ') || row.pill
+  // The kind first, the recipient second: three rows to one parent under one student no longer read the same.
+  const who = [student, row.who].filter(Boolean).join(' · ')
+  const kind = rowKind(row)
+  const Icon = KIND[kind].icon
   return (
     <span className={cx('flex min-w-0 items-start gap-3', leaving && 'opacity-60', className)}>
-      <KindIcon kind={rowKind(row)} name={row.pill} className="mt-px" />
+      {/* The words beside it say what it is, so the icon is for the eye only. */}
+      <span data-kind={kind} className="mt-px inline-flex shrink-0 text-muted">
+        <Icon size={16} strokeWidth={1.75} aria-hidden />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2">
-          {/* The recipient gives way first. How late it is stays whole, at the right edge. */}
-          {leaving && outcome ? <span className={cx('text-caption', outcome === 'Approved' || outcome === 'Copied' ? 'text-good' : 'text-muted')}>{outcome}</span> : <span className="text-caption min-w-0 truncate text-muted">{who}</span>}
+          {leaving && outcome ? (
+            <span className={cx('text-caption', outcome === 'Approved' || outcome === 'Copied' ? 'text-good' : 'text-muted')}>{outcome}</span>
+          ) : (
+            <>
+              <span data-row-kind className="text-caption shrink-0 font-medium text-heading">
+                {row.pill}
+              </span>
+              {/* The recipient gives way first. How late it is stays whole, at the right edge. */}
+              {who && <span className="text-caption min-w-0 truncate text-muted">{who}</span>}
+            </>
+          )}
           {row.daysLate !== undefined && <Late className="ml-auto shrink-0">{lateWords(row.daysLate)}</Late>}
         </span>
         <span lang={row.item?.language} className="text-body truncate text-ink">

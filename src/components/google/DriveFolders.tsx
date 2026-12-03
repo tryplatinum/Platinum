@@ -141,13 +141,13 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
 
   return (
     <section>
-      <CardHeader className="mb-3" title={<span title={`Files in a linked folder are imported for ${student.firstName} and kept in sync. ${DRIVE_FOLDER_LINE}`}>Linked Drive folders</span>} count={linked.folders.length} />
+      <CardHeader className="mb-4" title={<span title={`Files in a linked folder are imported for ${student.firstName} and kept in sync. ${DRIVE_FOLDER_LINE}`}>Linked Drive folders</span>} count={linked.folders.length} />
       {linked.error && (
         <p role="alert" className="text-body mb-3 text-bad">
           {linked.error}
         </p>
       )}
-      <ul className="border-t border-line">
+      <ul>
         {linked.folders.map((folder) => {
           const busy = linked.syncing(folder.id)
           const working = busy || folder.status === 'syncing'

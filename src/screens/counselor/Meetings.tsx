@@ -6,16 +6,16 @@
 import { GoogleChangeNote, GoogleEventRow, looseEvents } from '../../components/google/CalendarBits'
 import { useCalendarEvents } from '../../lib/calendarSync'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { LogMeetingModal, MeetingFormModal } from '../../components/forms'
 import { Dot, Line, type LineEntry } from '../../components/Line'
 import { BriefCard } from '../../components/meeting/BriefCard'
 import { MeetingReport } from '../../components/meeting/MeetingReport'
-import { MeetingReview } from '../../components/meeting/MeetingReview'
-import { useIsLaptop } from '../../components/motion'
+import { MeetingReview, UndraftedMeeting } from '../../components/meeting/MeetingReview'
+import { MOD_KEY, useIsLaptop } from '../../components/motion'
 import { Portrait } from '../../components/Portrait'
-import { Button, Empty, LinkButton, PageHeader, Section, SectionLink, Status, TabPanel, Tabs, cx, searchClass, usePageTitle, useTab, type TabItem } from '../../components/ui'
+import { Button, Empty, Facts, LinkButton, PageHeader, Section, SectionLink, Status, TabPanel, Tabs, cx, searchClass, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { addDays, daysFromToday, formatDate, formatTime, parseISODate, toISODate, todayISO } from '../../lib/dates'
 import { fullName, meetingBuckets, pendingInMeeting, summarizeAll, type StudentSummary } from '../../lib/derive'
 import { reminderQueue } from '../../lib/reminders'
@@ -34,32 +34,48 @@ const when = (m: Meeting) => `${dayShort(m.date)} · ${formatTime(m.time)}`
 
 export default function Meetings() {
   const data = useData()
-  const view = useTab(VIEWS, 'view')
   usePageTitle('Meetings')
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  // The older address, `?view=calendar`, still opens the Calendar: it is rewritten as `?tab=calendar`.
+  const old = params.get('view')
+  useEffect(() => {
+    if (!old) return
+    const next = new URLSearchParams(params)
+    next.delete('view')
+    if (old === 'calendar' && !next.get('tab')) next.set('tab', 'calendar')
+    setParams(next, { replace: true })
+  }, [old, params, setParams])
+  const tab = useTab(VIEWS)
+  const view = old === 'calendar' && !params.get('tab') ? 'calendar' : tab
   const [modal, setModal] = useState<{ kind: 'schedule' | 'log'; studentId?: ID } | undefined>(params.get('log') ? { kind: 'log' } : undefined)
   const summaries = summarizeAll(data)
+  const laptop = useIsLaptop()
+  // One filled button on the page. While a review is open it is the review's "Approve and send the rest", so Schedule is quiet.
+  const shown = view === 'students' ? chosen(summaries, params.get('student'), laptop) : undefined
+  const reviewing = Boolean(shown?.lastMeeting && pendingInMeeting(shown.lastMeeting) > 0)
 
   return (
     <>
       <PageHeader
         title="Meetings"
-        beside={<Tabs tabs={VIEWS} param="view" label="Meetings view" />}
+        rule
+        beside={<Tabs tabs={VIEWS} label="Meetings view" />}
         actions={
-          <>
-            <Button onClick={() => setModal({ kind: 'log' })} disabled={summaries.length === 0}>
-              Log meeting
-            </Button>
-            <Button variant="primary" onClick={() => setModal({ kind: 'schedule' })} disabled={summaries.length === 0}>
-              Schedule
-            </Button>
-          </>
+          summaries.length > 0 && (
+            <>
+              <Button onClick={() => setModal({ kind: 'log' })}>Log meeting</Button>
+              <Button variant={reviewing ? 'quiet' : 'primary'} onClick={() => setModal({ kind: 'schedule' })}>
+                Schedule
+              </Button>
+            </>
+          )
         }
         help={
           <>
             <p>Log a meeting with your notes and the assistant drafts the notes, tasks, parent update and recap. Each waits for your approval. Nothing reaches a student or a family before that.</p>
             <p>Approved notes are the meeting’s record and are never sent.</p>
             <p>Things to remember are used once in a text to the student, never in anything a parent reads. One with a date is kept until it has happened; one without is dropped at the next meeting.</p>
+            <p>In a review, J and K move between the parts, Enter opens one, and {MOD_KEY}↵ approves the open part.</p>
             <p>
               Reminders follow the firm’s rules in{' '}
               <Link to="/app/settings#reminder-rules" className="text-accent hover:underline">
@@ -99,16 +115,20 @@ function groupOf(s: StudentSummary): Group {
   return daysFromToday(s.nextMeeting.date) <= THIS_WEEK_DAYS ? 'This week' : 'Later'
 }
 
+/** The student whose meetings are on the right: the one asked for, or on a laptop the first in the list. */
+function chosen(summaries: StudentSummary[], asked: string | null, laptop: boolean): StudentSummary | undefined {
+  const sorted = [...summaries].sort((a, b) => (a.nextMeeting?.date ?? '9999').localeCompare(b.nextMeeting?.date ?? '9999'))
+  return summaries.find((s) => s.student.id === asked) ?? (laptop ? GROUPS.flatMap((g) => sorted.filter((s) => groupOf(s) === g))[0] : undefined)
+}
+
 function ByStudent({ summaries, onModal }: { summaries: StudentSummary[]; onModal: (m: { kind: 'schedule' | 'log'; studentId?: ID }) => void }) {
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const sorted = [...summaries].sort((a, b) => (a.nextMeeting?.date ?? '9999').localeCompare(b.nextMeeting?.date ?? '9999'))
   const shown = sorted.filter((s) => fullName(s.student).toLowerCase().includes(query.trim().toLowerCase()))
-  const firstByGroup = GROUPS.flatMap((g) => sorted.filter((s) => groupOf(s) === g))[0]
-  const asked = summaries.find((s) => s.student.id === params.get('student'))
   const laptop = useIsLaptop()
   // On a laptop the list and one student are side by side, so one is always chosen.
-  const selected = asked ?? (laptop ? firstByGroup : undefined)
+  const selected = chosen(summaries, params.get('student'), laptop)
   // On anything narrower the list gives way to the chosen student, and comes back when asked for.
   const [changing, setChanging] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
@@ -162,7 +182,7 @@ function ByStudent({ summaries, onModal }: { summaries: StudentSummary[]; onModa
               if (rows.length === 0) return null
               return (
                 <div key={g}>
-                  <div className="text-caption pb-1 text-muted">{g}</div>
+                  <div className="text-caption border-b border-line pb-2 text-muted">{g}</div>
                   {rows.map((s) => {
                     const active = selected?.student.id === s.student.id
                     return (
@@ -201,6 +221,7 @@ function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; on
   const { upcoming, recent, past } = meetingBuckets(data, student.id)
   const reviewing = recent && pendingInMeeting(recent) > 0
   const reminders = reminderQueue(data).filter((r) => r.studentId === student.id)
+  const [allPast, setAllPast] = useState(false)
   // The last meeting has its own section above; the line is the ones before it.
   const earlier: LineEntry[] = past.map((m) => ({
     key: m.id,
@@ -210,50 +231,58 @@ function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; on
     caption: [`${m.durationMin} min`, m.location, pendingInMeeting(m) > 0 && 'to review'].filter(Boolean).join(' · '),
   }))
 
+  // Row 1: who. Row 2: when, as facts on one line. Each sits on a line.
+  const head = (redraft?: ReactNode) => (
+    <>
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-line pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <Portrait name={fullName(student)} id={student.id} size={28} />
+          <h2 className="text-section min-w-0">
+            <Link to={`/app/students/${student.id}`} className="hover:underline">
+              {fullName(student)}
+            </Link>
+          </h2>
+          <Status status={summary.status} />
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={() => onModal({ kind: 'log', studentId: student.id })} aria-label={`Log a meeting with ${fullName(student)}`}>
+            Log meeting
+          </Button>
+          {!upcoming && (
+            <Button variant="text" onClick={() => onModal({ kind: 'schedule', studentId: student.id })} aria-label={`Schedule a meeting with ${fullName(student)}`}>
+              Schedule
+            </Button>
+          )}
+          {redraft}
+        </div>
+      </div>
+      <Facts
+        line
+        className="nums"
+        facts={[
+          { label: recent ? 'Met' : '', value: recent ? dayShort(recent.date) : 'No meetings yet' },
+          { label: upcoming ? 'Next' : '', value: upcoming ? `${dayShort(upcoming.date)}, ${formatTime(upcoming.time)}` : 'Nothing scheduled' },
+          { label: '', value: reviewing ? recent.title : '', hide: !reviewing },
+        ]}
+      />
+    </>
+  )
+
   return (
     <div className="flex min-w-0 flex-col gap-12">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-section">
-                <Link to={`/app/students/${student.id}`} className="hover:underline">
-                  {fullName(student)}
-                </Link>
-              </h2>
-              <Status status={summary.status} />
-            </div>
-            <p className="nums text-caption text-muted">{[recent ? `Met ${dayShort(recent.date)}` : 'No meetings yet', upcoming ? `Next ${when(upcoming)}` : 'Nothing scheduled'].join(' · ')}</p>
-          </div>
-          <div className="flex flex-wrap gap-4">
-            <Button variant="text" onClick={() => onModal({ kind: 'log', studentId: student.id })} aria-label={`Log a meeting with ${fullName(student)}`}>
-              Log
-            </Button>
-            {!upcoming && (
-              <Button variant="text" onClick={() => onModal({ kind: 'schedule', studentId: student.id })} aria-label={`Schedule a meeting with ${fullName(student)}`}>
-                Schedule
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {reviewing && (
-          <>
-            <p className="text-caption text-muted">
-              {dayShort(recent.date)} · {recent.title}
-            </p>
-            <MeetingReview meeting={recent} student={student} />
-          </>
-        )}
-      </div>
+      {reviewing ? <MeetingReview meeting={recent} student={student} head={head} /> : <div>{head()}</div>}
 
       {!reviewing && (
         <>
           {upcoming && <BriefCard meeting={upcoming} student={student} heading="Next meeting" />}
           {recent ? (
-            <Section title="Last meeting" count={`${dayShort(recent.date)} · ${recent.title}`}>
-              {!recent.ai && !recent.recap && recent.transcript ? <MeetingReview meeting={recent} student={student} /> : <MeetingReport meeting={recent} student={student} />}
-            </Section>
+            !recent.ai && !recent.recap ? (
+              <UndraftedMeeting meeting={recent} title="Last meeting" count={`${dayShort(recent.date)} · ${recent.title}`} />
+            ) : (
+              <Section title="Last meeting" count={`${dayShort(recent.date)} · ${recent.title}`}>
+                <MeetingReport meeting={recent} student={student} />
+              </Section>
+            )
           ) : (
             <Empty title={`No meetings with ${student.firstName} yet.`} />
           )}
@@ -261,7 +290,7 @@ function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; on
             {reminders.length === 0 ? (
               <p className="text-body text-muted">None due.</p>
             ) : (
-              <ul>
+              <ul className="-mt-4">
                 {reminders.slice(0, 5).map((r) => (
                   <li key={r.key} className="flex min-h-12 items-center justify-between gap-3 border-b border-line py-2">
                     <span className="text-body min-w-0">
@@ -278,13 +307,26 @@ function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; on
       )}
 
       {earlier.length > 0 && (
-        <Section title="Past meetings">
-          <Line entries={earlier} times label={`Past meetings with ${student.firstName}`} />
+        <Section
+          title="Past meetings"
+          count={earlier.length}
+          action={
+            earlier.length > PAST_SHOWN && (
+              <Button variant="text" aria-expanded={allPast} onClick={() => setAllPast(!allPast)}>
+                {allPast ? 'Last three' : `All (${earlier.length})`}
+              </Button>
+            )
+          }
+        >
+          <Line entries={allPast ? earlier : earlier.slice(0, PAST_SHOWN)} times label={`Past meetings with ${student.firstName}`} />
         </Section>
       )}
     </div>
   )
 }
+
+/** Past meetings start as the last three. */
+const PAST_SHOWN = 3
 
 // ── Calendar ────────────────────────────────────────────────────────────────
 
@@ -313,12 +355,12 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
   return (
     <div className="flex flex-col gap-12">
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
           <div className="flex items-center gap-2">
-            <Button aria-label="Previous week" className="w-10 px-0! pointer-coarse:w-11" onClick={() => setOffset(offset - 1)}>
+            <Button aria-label="Previous week" title="Previous week" className="w-10 px-0! pointer-coarse:w-11" onClick={() => setOffset(offset - 1)}>
               <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
             </Button>
-            <Button aria-label="Next week" className="w-10 px-0! pointer-coarse:w-11" onClick={() => setOffset(offset + 1)}>
+            <Button aria-label="Next week" title="Next week" className="w-10 px-0! pointer-coarse:w-11" onClick={() => setOffset(offset + 1)}>
               <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
             </Button>
             <h2 aria-live="polite" className="nums text-section ml-2">
@@ -349,25 +391,30 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
           </p>
         )}
 
-        {/* Seven columns where there is room for them, and one day under another where there is not. No cells: a day is a heading and its dots. */}
-        <div className="@container border-y border-line">
-          <div key={start} className="motion-page grid grid-cols-1 @min-[52rem]:grid-cols-7 @min-[52rem]:gap-4">
+        {/* Seven columns where there is room for them, and one day under another where there is not. A day is a heading on a line and its dots; lines stand between the days, and today has the tint. */}
+        <div className="@container border-b border-line">
+          <div key={start} className="motion-page grid grid-cols-1 @min-[52rem]:grid-cols-7">
             {days.map((day) => {
               const isToday = day === today
               const list = meetings.filter((m) => m.date === day)
               return (
-                <div key={day} data-day={day} aria-current={isToday ? 'date' : undefined} className="flex min-w-0 flex-col gap-3 py-4 @max-[52rem]:border-b @max-[52rem]:border-line @max-[52rem]:last:border-b-0 @min-[52rem]:min-h-[260px]">
-                  <div className={cx('text-caption flex items-center gap-2', isToday ? 'text-heading' : 'text-muted')}>
+                <div
+                  key={day}
+                  data-day={day}
+                  aria-current={isToday ? 'date' : undefined}
+                  className={cx('flex min-w-0 flex-col gap-3 pb-4 @max-[52rem]:border-b @max-[52rem]:border-line @max-[52rem]:last:border-b-0 @min-[52rem]:min-h-[260px] @min-[52rem]:border-l @min-[52rem]:border-line @min-[52rem]:first:border-l-0', isToday && 'bg-accent-soft')}
+                >
+                  <div className={cx('text-caption flex min-h-10 items-center gap-2 border-b border-line px-3', isToday ? 'text-heading' : 'text-muted')}>
                     {isToday && <Dot kind="now" />}
                     {parseISODate(day).toLocaleDateString('en-US', { weekday: 'short' })} {parseISODate(day).getDate()}
                     {isToday && <span className="sr-only">, today</span>}
                   </div>
-                  {list.length === 0 && loose.every((e) => e.date !== day) && <p className="text-caption text-muted @min-[52rem]:sr-only">No meetings</p>}
+                  {list.length === 0 && loose.every((e) => e.date !== day) && <p className="text-caption px-3 text-muted @min-[52rem]:sr-only">No meetings</p>}
                   {list.map((m) => {
                     const s = byStudent.get(m.studentId)!
                     const held = m.status === 'completed'
                     return (
-                      <Link key={m.id} to={`/app/meetings?student=${m.studentId}`} title={`${m.title}${m.location ? ` · ${m.location}` : ''}`} className="group flex min-w-0 items-start gap-2">
+                      <Link key={m.id} to={`/app/meetings?student=${m.studentId}`} title={`${m.title}${m.location ? ` · ${m.location}` : ''}`} className="group flex min-w-0 items-start gap-2 px-3">
                         <span className="mt-[7px] shrink-0">
                           <Dot kind={held ? 'past' : s.status === 'behind' ? 'late' : 'next'} />
                         </span>
@@ -380,12 +427,14 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
                     )
                   })}
                   {list.map((m) => (
-                    <GoogleChangeNote key={`google-${m.id}`} meeting={m} events={google.events} name={byStudent.get(m.studentId)?.student.firstName} />
+                    <div key={`google-${m.id}`} className="px-3 empty:hidden">
+                      <GoogleChangeNote meeting={m} events={google.events} name={byStudent.get(m.studentId)?.student.firstName} />
+                    </div>
                   ))}
                   {loose
                     .filter((e) => e.date === day)
                     .map((e) => (
-                      <GoogleEventRow key={e.id} event={e} />
+                      <GoogleEventRow key={e.id} event={e} className="px-3" />
                     ))}
                 </div>
               )
@@ -396,7 +445,7 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
 
       <Section title={unscheduled.length === 0 ? 'Everyone has a meeting scheduled' : 'Not scheduled'} count={unscheduled.length || undefined}>
         {unscheduled.length > 0 && (
-          <ul>
+          <ul className="-mt-4">
             {unscheduled.map((s) => (
               <li key={s.student.id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-line py-2">
                 <span className="flex min-w-0 items-center gap-3">

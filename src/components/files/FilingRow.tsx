@@ -133,9 +133,9 @@ export function FilingRow({
         <span className="min-w-0 break-all text-sm font-semibold">{doc.originalFilename ?? doc.name}</span>
         {doc.sizeBytes !== undefined && <span className="text-caption text-muted">{formatBytes(doc.sizeBytes)}</span>}
         {onOpen && (
-          <button type="button" className="tap-link text-caption font-semibold text-accent underline" aria-label={`Open ${doc.originalFilename ?? doc.name}`} onClick={onOpen}>
+          <Button variant="text" aria-label={`Open ${doc.originalFilename ?? doc.name}`} onClick={onOpen}>
             Open
-          </button>
+          </Button>
         )}
         {doc.source === 'google_drive' &&
           (doc.driveUrl ? (
@@ -165,7 +165,9 @@ export function FilingRow({
         <p className="text-caption text-muted">{data.firm.sortFilesAutomatically ? 'No suggestion for this file. Choose where it goes.' : '“Sort files automatically” is off, so there is no suggestion. Choose where it goes.'}</p>
       )}
 
-      <div className="flex flex-wrap items-end gap-3">
+      {/* The fields, then Save and Delete on the same row at the far right. */}
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-end gap-3 [&_select]:max-w-44">
         <StudentPicker
           value={studentId}
           disabled={lockStudent || Boolean(busy)}
@@ -193,7 +195,7 @@ export function FilingRow({
             ))}
           </select>
         </label>
-        <label className="min-w-0 flex-[2] basis-52">
+        <label className="min-w-0 flex-[2] basis-40">
           <span className="text-label mb-1 block text-heading">Title</span>
           <input
             className={cx(inputBase, 'w-full')}
@@ -206,12 +208,15 @@ export function FilingRow({
             }}
           />
         </label>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
         <Button variant={line || !primary ? 'secondary' : 'primary'} data-action={line ? undefined : 'approve'} busy={busy === 'save'} disabled={Boolean(busy) || !studentId || !folder || !title.trim()} onClick={() => folder && void file({ typeId: folder.id, title: title.trim(), studentId }, 'save')}>
           Save
         </Button>
-        <Button variant="quiet" busy={busy === 'delete'} disabled={Boolean(busy)} onClick={() => void remove()} aria-label={`Delete ${fileTitle(doc)}`}>
+        <Button variant="danger" busy={busy === 'delete'} disabled={Boolean(busy)} onClick={() => void remove()} aria-label={`Delete ${fileTitle(doc)}`}>
           Delete
         </Button>
+        </div>
       </div>
 
       {again && (

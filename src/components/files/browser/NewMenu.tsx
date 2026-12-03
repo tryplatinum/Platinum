@@ -24,7 +24,7 @@ import { driveReady, useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student } from '../../../types'
 import { DRIVE_FILES_LINE, DrivePicker } from '../../google/DrivePicker'
-import { Button, Field, Modal, inputClass, useToast } from '../../ui'
+import { ModalFooter, Button, Field, Modal, inputClass, useToast } from '../../ui'
 import { StudentPicker } from '../FilingRow'
 import { FolderForm } from '../FolderSettings'
 import { addFromDrive, chooseFiles, type TrayContext } from '../Tray'
@@ -42,7 +42,7 @@ const driveUsed = () => {
   }
 }
 
-export function NewButton({ context, student, onLinked }: { context: NewContext; /** The student the browser is inside, if it is inside one. */ student?: Student; onLinked: (folder: LinkedFolder) => void }) {
+export function NewButton({ context, student, onLinked, primary }: { context: NewContext; /** The page's one filled button. */ primary?: boolean; /** The student the browser is inside, if it is inside one. */ student?: Student; onLinked: (folder: LinkedFolder) => void }) {
   const google = useGoogleStatus()
   const navigate = useNavigate()
   const [at, setAt] = useState<{ x: number; y: number; right?: number }>()
@@ -87,19 +87,19 @@ export function NewButton({ context, student, onLinked }: { context: NewContext;
 
   return (
     <>
-      <Button className="self-start" data-upload {...opensMenu((el) => setAt(under(el)))} aria-expanded={Boolean(at)}>
+      <Button variant={primary ? 'primary' : 'quiet'} data-upload {...opensMenu((el) => setAt(under(el)))} aria-expanded={Boolean(at)}>
         <Upload size={16} strokeWidth={1.75} aria-hidden />
         Upload
       </Button>
       {/* "Link another Drive folder" on the linked folders card opens the same picker. */}
       {ready && student && <button type="button" hidden data-new-link-folder onClick={() => setLinkingFolder(true)} />}
-      {at && <Menu items={items} at={{ x: at.x, y: at.y }} label="Upload" onClose={() => setAt(undefined)} />}
+      {at && <Menu items={items} at={at} label="Upload" onClose={() => setAt(undefined)} />}
       {linkingFolder && student && <DrivePicker student={student} onClose={() => setLinkingFolder(false)} onLinked={onLinked} />}
       {makingFolder && (
         <Modal title="New folder" onClose={() => setMakingFolder(false)}>
           <div className="flex flex-col gap-3">
-            <p className="text-caption text-muted">Every student gets it. Hidden until it holds a file.</p>
             <FolderForm
+              modal
               onDone={() => {
                 // The form closes the same way on Cancel: say so only when a folder was added.
                 const now = useStore.getState().data.documentTypes
@@ -140,7 +140,7 @@ function AddLink({ context, student, onClose }: { context: NewContext; student?:
         <Field label="Link">
           <input className={inputClass} type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://…" />
         </Field>
-        <Field label="Folder" hint="Nothing is copied from a link.">
+        <Field label="Folder">
           <select className={inputClass} value={f.typeId || other?.id || ''} onChange={(e) => setF({ ...f, typeId: e.target.value })}>
             {openFolders(data).map((t) => (
               <option key={t.id} value={t.id}>
@@ -149,12 +149,12 @@ function AddLink({ context, student, onClose }: { context: NewContext; student?:
             ))}
           </select>
         </Field>
-        <div className="flex justify-end gap-2">
+        <ModalFooter className="mt-2" note="Nothing is copied from a link.">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!f.name.trim() || !studentId}>
             Add
           </Button>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   )
