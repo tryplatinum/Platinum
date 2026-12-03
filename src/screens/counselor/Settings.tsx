@@ -14,6 +14,7 @@ import { YourPhone } from '../../components/phone/YourPhone'
 import { SettingRow } from '../../components/settings'
 import { Button, Facts, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { WEEKDAYS } from '../../lib/derive'
+import { allSampleStudents } from '../../lib/sample'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
 import type { ReminderMode } from '../../types'
@@ -208,12 +209,14 @@ function DemoData() {
   const confirm = useConfirm()
   const { resetDemo, startEmpty } = useStore.getState()
   const [busy, setBusy] = useState<'reset' | 'empty'>()
+  // "Reset demo" is a demo control: it is on the page only while every student is one of the invented ones.
+  const demo = allSampleStudents(useData().students)
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   // Both delete students, which only an owner can do. The database refuses anyone else; this says so first.
   if (!owner) {
     return (
       <Section title="Data">
-        <Facts facts={[{ label: 'Reset or empty', value: 'Only an owner can reset or empty the firm.' }]} />
+        <Facts facts={[{ label: 'Delete all data', value: 'Only an owner can delete the firm’s data.' }]} />
       </Section>
     )
   }
@@ -222,11 +225,11 @@ function DemoData() {
       <Facts
         labelWidth="w-28 self-center"
         facts={[
-          {
+          demo && {
             label: 'Reset demo',
             value: (
               <span className="flex items-center justify-between gap-x-4">
-                <span className="text-body min-w-0 flex-1">Deletes everything and loads the sample caseload.</span>
+                <span className="text-body min-w-0 flex-1">Deletes everything and loads the invented students again.</span>
                   <Button
                     variant="danger"
                     busy={busy === 'reset'}
@@ -256,7 +259,7 @@ function DemoData() {
             ),
           },
           {
-            label: 'Start empty',
+            label: 'Delete all data',
             value: (
               <span className="flex items-center justify-between gap-x-4">
                 <span className="text-body min-w-0 flex-1">Deletes every student, task, meeting and message.</span>
@@ -266,9 +269,9 @@ function DemoData() {
                     disabled={Boolean(busy)}
                     onClick={async () => {
                       const yes = await confirm({
-                        title: 'Start empty',
-                        body: 'Start with an empty firm? This permanently deletes every student, task, meeting and message in your firm.',
-                        action: 'Start empty',
+                        title: 'Delete all data',
+                        body: 'This permanently deletes every student, parent, task, meeting, file and message in your firm. It cannot be undone.',
+                        action: 'Delete all data',
                         word: 'DELETE',
                         wrongWord: 'Nothing was changed. Type DELETE exactly to confirm.',
                       })
@@ -281,12 +284,12 @@ function DemoData() {
                       toast('Empty firm ready. Add your first student.')
                     }}
                   >
-                    Start empty
+                    Delete all data
                   </Button>
               </span>
             ),
           },
-        ]}
+        ].filter((fact) => fact !== false)}
       />
     </Section>
   )

@@ -233,10 +233,31 @@ export function SignUp() {
       <Button type="submit" variant="primary" busy={busy} disabled={!firm.trim() || !name.trim()}>
         {busy ? 'Creating…' : 'Create firm'}
       </Button>
+      <FirmSmallPrint />
       <Link to="/signin" className={`${LINK_CLASS} self-start`}>
         I already have a sign-in
       </Link>
     </Panel>
+  )
+}
+
+/** Under "Create firm": what is being agreed to, and that this is an early version. */
+function FirmSmallPrint() {
+  return (
+    <div className="text-caption flex flex-col gap-1 text-muted">
+      <p>
+        By creating a firm you agree to the{' '}
+        <Link to="/terms" className="tap-link text-accent hover:underline">
+          Terms
+        </Link>{' '}
+        and the{' '}
+        <Link to="/privacy" className="tap-link text-accent hover:underline">
+          Privacy policy
+        </Link>
+        .
+      </p>
+      <p>Platinum is a free early version.</p>
+    </div>
   )
 }
 
@@ -320,6 +341,7 @@ export function FirmSetup() {
       <Button type="submit" variant="primary" busy={busy} disabled={!firm.trim() || !name.trim()}>
         {busy ? 'Creating…' : 'Create firm'}
       </Button>
+      <FirmSmallPrint />
       <Link to="/start" className={`${LINK_CLASS} self-start`}>
         I was invited instead
       </Link>

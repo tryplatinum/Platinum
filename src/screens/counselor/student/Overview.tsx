@@ -3,6 +3,7 @@
 // line, what to remember, and the family's contact details.
 
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { MeetingFormModal, ParentFormModal } from '../../../components/forms'
 import { BriefCard, NOTE_ROW, NoMeeting } from '../../../components/meeting/BriefCard'
 import { AddTaskForm, TaskItem } from '../../../components/TaskRows'
@@ -230,7 +231,17 @@ function ParentCopyRow({ student }: { student: Student }) {
 }
 
 function Family({ student }: { student: Student }) {
-  const [editing, setEditing] = useState<Parent | 'new'>()
+  // `?parent=new` opens the form: where Today's "Add a parent to them" lands. The address is cleaned when it closes.
+  const [params, setParams] = useSearchParams()
+  const [editing, setEditing] = useState<Parent | 'new' | undefined>(params.get('parent') === 'new' ? 'new' : undefined)
+  const closeForm = () => {
+    setEditing(undefined)
+    if (params.has('parent')) {
+      const next = new URLSearchParams(params)
+      next.delete('parent')
+      setParams(next, { replace: true })
+    }
+  }
   const line = (parts: (string | undefined | false)[]) => parts.filter(Boolean).join(' · ')
   return (
     <Section
@@ -265,7 +276,7 @@ function Family({ student }: { student: Student }) {
       </div>
       {student.parents.length > 0 && <ParentCopyRow student={student} />}
       </div>
-      {editing && <ParentFormModal studentId={student.id} parent={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
+      {editing && <ParentFormModal studentId={student.id} parent={editing === 'new' ? undefined : editing} onClose={closeForm} />}
     </Section>
   )
 }

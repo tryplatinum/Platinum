@@ -19,6 +19,8 @@ import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, 
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
+import { gettingStarted } from '../src/lib/gettingStarted.js'
+import { allSampleStudents, hasSampleStudents, isSampleStudent } from '../src/lib/sample.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
 
@@ -437,6 +439,31 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const all = summarizeAll(buildSeed())
   check('on the sample caseload every student is in All and in exactly one class year', studentViews(all)[0].count === all.length && studentViews(all).filter((v) => v.key.startsWith('class-')).reduce((n, v) => n + v.count, 0) === all.length)
   check('…and sorting drops nobody', isStudentSort('deadline') && sortStudents(all, 'deadline').length === all.length && sortStudents(all, 'meeting', 'desc').length === all.length)
+}
+
+// ── Getting started, and telling invented students from real ones ───────────
+{
+  const seed = buildSeed()
+  const empty: AppData = { ...seed, students: [], tasks: [], meetings: [], reports: [], outbox: [], messageDrafts: [], weeklyTexts: [] }
+  const keys = (g: ReturnType<typeof gettingStarted>) => g.steps.map((s) => `${s.key}:${s.done ? 1 : 0}`).join(' ')
+  check('an empty firm has five steps and none ticked', keys(gettingStarted(empty, false)) === 'student:0 parent:0 google:0 meeting:0 approve:0' && !gettingStarted(empty, false).finished && gettingStarted(empty, false).parentFor === undefined)
+  check('…four when the server has no Google, and Google connected does not finish the list', gettingStarted(empty, undefined).steps.length === 4 && gettingStarted(empty, true).steps[2].done && !gettingStarted(empty, true).finished)
+
+  const nora = { ...seed.students[0], id: 's-nora', firstName: 'Nora', lastName: 'Vale', email: 'nora@example.com', parents: [] }
+  const one: AppData = { ...empty, students: [nora] }
+  check('a student ticks the first row only, and the parent row opens that student', keys(gettingStarted(one, undefined)) === 'student:1 parent:0 meeting:0 approve:0' && gettingStarted(one, undefined).parentFor === 's-nora')
+  const withParent: AppData = { ...empty, students: [{ ...nora, parents: seed.students[0].parents.slice(0, 1) }, { ...nora, id: 's-two' }] }
+  check('a parent ticks the second row, and the next one to get a parent is the student without one', gettingStarted(withParent, undefined).steps[1].done && gettingStarted(withParent, undefined).parentFor === 's-two')
+  const meeting: Meeting = { id: 'm', studentId: 's-nora', title: 'Check-in', date: '2026-12-01', time: '16:00', durationMin: 45, status: 'completed' }
+  check('a scheduled meeting or one with no notes does not tick "Log a meeting"; notes do', !gettingStarted({ ...one, meetings: [meeting, { ...meeting, transcript: '  ' }] }, undefined).steps[2].done && gettingStarted({ ...one, meetings: [{ ...meeting, transcript: 'Talked about the essay.' }] }, undefined).steps[2].done)
+  const drafted: Meeting = { ...meeting, transcript: 'Notes', recap: { summary: 'S', nextSteps: [], review: 'pending' } }
+  check('a draft waiting does not tick "Approve your first draft"; an approved one does', !gettingStarted({ ...one, meetings: [drafted] }, undefined).steps[3].done && gettingStarted({ ...one, meetings: [{ ...drafted, recap: { ...drafted.recap!, review: 'approved' } }] }, undefined).steps[3].done)
+  check('a done list needs every required row: the sample caseload is finished without Google', gettingStarted(seed, false).finished)
+
+  check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
+  check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
+  check('an empty firm has no invented students and is not "all invented"', !hasSampleStudents([]) && !allSampleStudents([]))
+  check('a sample student renamed, or with the email changed or removed, counts as real', !isSampleStudent({ ...seed.students[0], firstName: 'Kevyn' }) && !isSampleStudent({ ...seed.students[0], email: 'k@example.org' }) && !isSampleStudent({ ...seed.students[0], email: undefined }))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

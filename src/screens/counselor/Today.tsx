@@ -26,16 +26,19 @@ import { OnTheirWay } from '../../components/OnTheirWay'
 import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
+import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
 import { QuickFind } from '../../components/today/QuickFind'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Columns, Empty, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Columns, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
+import { gettingStarted } from '../../lib/gettingStarted'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
 import { assistantReady, caseload, classYears, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
-import { useData, useStore } from '../../store/store'
+import { useGoogleStatus } from '../../services/google'
+import { useData } from '../../store/store'
 import type { ID } from '../../types'
 
 /** Enough to clear a few before the first meeting, and no more than a screen. */
@@ -64,6 +67,10 @@ export default function Today() {
   const none = all.length === 0
   const today = meetings.list.filter((m) => m.when === 'today').length
   const name = data.firm.counselorFirstName.trim()
+  // The first hour's list: ticked from the firm's data, gone once it is done or hidden.
+  const google = useGoogleStatus()
+  const steps = useMemo(() => gettingStarted(data, google?.available ? google.connected : undefined), [data, google])
+  const [starting, hideStarting] = useGettingStartedShown(steps)
 
   const schedule = <ScheduleCard meetings={meetings} onLog={(studentId, meetingId) => setOpen({ kind: 'log', studentId, meetingId })} onSchedule={() => setOpen({ kind: 'schedule' })} />
   const review = <ToReview waiting={waiting} inbox={inbox} />
@@ -109,8 +116,10 @@ export default function Today() {
 
       <SeasonLine season={season} />
 
+      {starting && <GettingStarted steps={steps} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
+
       {none ? (
-        <NewFirm />
+        !starting && <NewFirm onAddStudent={() => setOpen({ kind: 'student' })} />
       ) : (
         <>
           <div data-number-row className="grid grid-cols-2 gap-x-6 border-y border-line max-lg:[&_a]:flex-wrap max-lg:[&_a]:gap-y-0 lg:grid-cols-4">
@@ -155,13 +164,13 @@ export default function Today() {
   )
 }
 
-/** A firm with no students yet. "Add student" is in the header; the sample caseload is offered here. */
-function NewFirm() {
-  const loadSample = useStore((s) => s.loadSample)
+/** A firm with no students and the list hidden: say what goes here, with the one button that fills it. */
+function NewFirm({ onAddStudent }: { onAddStudent: () => void }) {
   return (
-    <Empty title="Nothing is waiting for you.">
-      <Button onClick={loadSample}>Load the sample</Button>
-    </Empty>
+    <div data-empty className="flex flex-col items-start gap-4 py-2">
+      <p className="text-lede text-muted">Your students, meetings and drafts will show here.</p>
+      <Button onClick={onAddStudent}>Add student</Button>
+    </div>
   )
 }
 
