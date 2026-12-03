@@ -291,8 +291,17 @@ export function danielMeetingDrafts(): { ai: MeetingAI; recap: Recap } {
 }
 
 /** Fallback when a meeting has no prepared drafts. */
-export function genericMeetingDrafts(firstName: string): { ai: MeetingAI; recap: Recap } {
+export function genericMeetingDrafts(firstName: string, parent?: { id: string; name: string; language: 'en' | 'zh-Hans' | 'zh-Hant' }): { ai: MeetingAI; recap: Recap } {
   const { d } = dateCtx()
+  // A family with a parent on record gets one short update, so the whole path can be walked.
+  const parentFirst = parent?.name.trim().split(/\s+/)[0] ?? ''
+  const bodyEn = `Hello ${parentFirst}, a short update after today's meeting with ${firstName}. We went through the open tasks and agreed what comes first for the next two weeks. I will write again after our next meeting.`
+  const bodyLocal =
+    parent?.language === 'zh-Hans'
+      ? `您好，跟您同步一下今天和 ${firstName} 面谈的情况。我们一起看了手头的事项，也确定了接下来两周先做什么。下次面谈后我再跟您说明进展。`
+      : parent?.language === 'zh-Hant'
+        ? `您好，跟您說明一下今天和 ${firstName} 面談的情況。我們一起看了手邊的事項，也確定了接下來兩週先做什麼。下次面談後我再向您說明進展。`
+        : undefined
   return {
     ai: {
       source: SAMPLE_SOURCE,
@@ -307,14 +316,14 @@ export function genericMeetingDrafts(firstName: string): { ai: MeetingAI; recap:
       draftTasks: [
         {
           id: `dt-generic-${Date.now()}`,
-          title: 'Send Sarah an update on the top-priority task',
+          title: 'Send an update on the top-priority task',
           category: 'planning',
           owner: 'student',
           dueDate: d(3),
           review: 'pending',
         },
       ],
-      parentUpdates: [],
+      parentUpdates: parent ? [{ id: `pu-generic-${Date.now()}`, parentId: parent.id, review: 'pending', bodyEn, ...(bodyLocal ? { bodyLocal } : {}) }] : [],
       profileChanges: [],
       personalNotes: [],
     },

@@ -393,6 +393,20 @@ export default function Inbox() {
       <div data-zero className="flex flex-col items-start gap-3">
         <Spark size={24} motion="draw" className="[--spark-draw:600ms]" />
         <p className="text-lede text-muted">All clear.</p>
+        {/* A firm that has not had a draft yet: what will show here, and the step that brings the first one. */}
+        {data.outbox.length === 0 && (
+          activeStudents(data).length === 0 ? (
+            <>
+              <p className="text-body max-w-[44ch] text-muted">Drafts for you to approve will show here. They are written after you log a meeting with a student.</p>
+              <LinkButton to="/app/students">Add a student</LinkButton>
+            </>
+          ) : data.meetings.some((m) => m.status === 'completed') ? null : (
+            <>
+              <p className="text-body max-w-[44ch] text-muted">Drafts for you to approve will show here. They are written after you log a meeting with your notes.</p>
+              <LinkButton to="/app/meetings?log=1">Log meeting</LinkButton>
+            </>
+          )
+        )}
       </div>
     )
 

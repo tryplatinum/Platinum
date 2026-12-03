@@ -77,7 +77,11 @@ export default function Meetings() {
 
       {summaries.length === 0 ? (
         <Empty title="No meetings yet.">
-          <LinkButton to="/app/students">Add a student</LinkButton>
+          <p className="text-body -mt-2 max-w-[44ch] text-muted">Meetings you log or schedule will show here, student by student. A meeting needs a student first.</p>
+          {/* The header has no buttons on a firm with no students, so this is the page's one filled button. */}
+          <LinkButton variant="primary" to="/app/students">
+            Add a student
+          </LinkButton>
         </Empty>
       ) : (
         <TabPanel tab={view} label={view === 'calendar' ? 'Calendar' : 'By student'}>

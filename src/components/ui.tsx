@@ -19,6 +19,7 @@ import {
   Children,
   Fragment,
   createContext,
+  cloneElement,
   isValidElement,
   useCallback,
   useContext,
@@ -324,7 +325,10 @@ export function HeaderActions({ children, help, menu, className, fold }: { child
   const narrow = fold ?? phone
   const navigate = useNavigate()
   const [at, setAt] = useState<ReturnType<typeof under>>()
-  const all = flat(children).filter((child) => child !== null && child !== undefined && typeof child !== 'boolean')
+  // Children taken out of a fragment keep the fragment's own numbering, so two can share a key: number them again.
+  const all = flat(children)
+    .filter((child) => child !== null && child !== undefined && typeof child !== 'boolean')
+    .map((child, i) => (isValidElement(child) ? cloneElement(child, { key: `action-${i}` }) : child))
   const props = (child: ReactNode) => (isValidElement<ActionProps>(child) ? child.props : undefined)
   const folds = narrow && all.length + (menu?.length ? 1 : 0) > 2
   const lead = all.find((child) => props(child)?.variant === 'primary') ?? all[0]
@@ -380,7 +384,9 @@ export function PageHeader({ title, above, sub, pill, actions, help, beside, bel
   const hasTools = Boolean(tools)
   return (
     // The buttons share the title's baseline. On a phone the title has its row, then the sentence, then the buttons.
-    <header data-page-header className={cx('grid grid-cols-1 items-baseline gap-x-6 lg:grid-cols-[minmax(0,1fr)_auto]', rule && (below ? 'border-b border-line' : 'border-b border-line pb-4'))}>
+    // The title keeps its own width and the buttons take what is left and wrap: beside the peek or the assistant the
+    // Page is narrow, and a title must never be squeezed under its own buttons.
+    <header data-page-header className={cx('grid grid-cols-1 items-baseline gap-x-6 gap-y-2', tools ? 'lg:grid-cols-[auto_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_auto]', rule && (below ? 'border-b border-line' : 'border-b border-line pb-4'))}>
       {/* Clear of New and Search at the top right of a phone. */}
       {above && <p className="text-caption col-span-full mb-1 text-muted max-lg:pr-24">{above}</p>}
       <div className={cx('flex min-w-0 items-baseline gap-x-2', !above && 'max-lg:pr-24')}>

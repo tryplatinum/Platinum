@@ -34,7 +34,7 @@ import {
   sophiaEssayFeedback,
 } from '../data/fixtures'
 import { addDays, daysBetween, formatDate, formatDateZh, todayISO } from '../lib/dates'
-import { currentDraft, daysLate, fullName, isLate, isOpen, nextMeeting, tasksFor } from '../lib/derive'
+import { currentDraft, daysLate, fullName, isLate, isOpen, nextMeeting, primaryParent, tasksFor } from '../lib/derive'
 import { briefFacts, buildFacts, parentReportInput, reminderRequest, type BriefFacts, type NoteForDraft, type ReminderRecipient } from '../lib/facts'
 import { zhGiven, zhGreeting } from '../lib/language'
 import { isSampleStudent } from '../lib/sample'
@@ -216,7 +216,7 @@ export function draftFromMeeting(data: AppData, meeting: Meeting, student: Stude
       if (!preparedTextFor(student)) throw new AiFailure('upstream', NOT_WRITTEN)
       const known = sampleStudent(student)
       const sample =
-        known?.id === IDS.kevin ? known.withRealIds(kevinMeetingDrafts()) : known?.id === IDS.daniel ? known.withRealIds(danielMeetingDrafts()) : genericMeetingDrafts(student.firstName)
+        known?.id === IDS.kevin ? known.withRealIds(kevinMeetingDrafts()) : known?.id === IDS.daniel ? known.withRealIds(danielMeetingDrafts()) : genericMeetingDrafts(student.firstName, primaryParent(student))
       return { ai: { ...sample.ai, source }, recap: sample.recap }
     },
   )

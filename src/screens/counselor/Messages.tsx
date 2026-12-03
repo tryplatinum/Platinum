@@ -187,8 +187,11 @@ export default function Messages() {
               <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col" onPointerDown={touch} onKeyDown={touch} onWheel={touch}>
                 {open ? (
                   <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls onWrite={canWrite ? write : undefined} unread={unread} />
+                ) : all.length > 0 ? (
+                  <Empty title="No conversation to show." />
                 ) : (
-                  <Empty title={all.length === 0 ? 'No messages yet.' : 'No conversation to show.'} />
+                  // With no conversations at all the list beside this says so; saying it twice reads as a fault.
+                  <p className="text-body text-muted">A conversation opens here.</p>
                 )}
               </div>
             </div>

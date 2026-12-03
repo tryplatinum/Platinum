@@ -5,7 +5,7 @@
 
 import { ChevronDown, Search } from 'lucide-react'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { StudentFormModal } from '../../components/forms'
 import { usePeekList } from '../../components/Peek'
@@ -23,7 +23,7 @@ import { useData, useStore } from '../../store/store'
 export default function Students() {
   const data = useData()
   usePageTitle('Students')
-  const { archiveStudent, loadSample } = useStore.getState()
+  const { archiveStudent } = useStore.getState()
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
@@ -123,11 +123,12 @@ export default function Students() {
 
       {all.length === 0 ? (
         <Empty title="No students yet.">
-          <div className="flex flex-wrap gap-2">
+          <p className="text-body -mt-2 max-w-[44ch] text-muted">Each student you add shows here as a row, with what they are waiting on and their next deadline.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button onClick={() => setAdding(true)}>Add student</Button>
-            <Button variant="text" onClick={loadSample}>
-              Load the sample
-            </Button>
+            <Link to="/app/students/import" className="text-label text-accent hover:underline">
+              or import a spreadsheet
+            </Link>
           </div>
         </Empty>
       ) : (

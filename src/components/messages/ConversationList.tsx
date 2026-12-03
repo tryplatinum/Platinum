@@ -192,9 +192,12 @@ function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; fil
   if (total === 0) {
     // A new firm: say what to do first, not only what is missing.
     return data.students.some((s) => !s.archived) ? (
-      <Empty title="No messages yet." />
+      <Empty title="No messages yet.">
+        <p className="text-body -mt-2 text-muted">Each person you write to, or approve a message for, gets a row here.</p>
+      </Empty>
     ) : (
       <Empty title="No messages yet.">
+        <p className="text-body -mt-2 text-muted">Each person you write to, or approve a message for, gets a row here. A message needs a student first.</p>
         <LinkButton to="/app/students">Add a student</LinkButton>
       </Empty>
     )

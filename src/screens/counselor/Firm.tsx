@@ -361,7 +361,7 @@ function StudentSignIns({ students, onChange }: { students: StudentSignIn[]; onC
         />
       </div>
       {shown.length === 0 ? (
-        <p className={EMPTY_ROW}>{students.length === 0 ? 'No students yet.' : 'No student matches.'}</p>
+        <p className={EMPTY_ROW}>{students.length === 0 ? 'No students yet. Each student you add shows here, to invite to their own page.' : 'No student matches.'}</p>
       ) : (
         <ul>
           {shown.map((s) => (

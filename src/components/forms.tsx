@@ -83,6 +83,10 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState({ firstName: '', lastName: '', localName: '', gradYear: String(senior), school: '', city: '', email: '', phone: '', preferredChannel: 'text' as Channel })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
   const { busy, problem, save } = useSave()
+  const toast = useToast()
+  // Until the counselor chooses, the way to reach the student follows what was typed: an email and no phone means email.
+  const [channelChosen, setChannelChosen] = useState(false)
+  const channel: Channel = channelChosen ? f.preferredChannel : f.email.trim() && !f.phone.trim() ? 'email' : 'text'
 
   return (
     <Modal title="Add a student" onClose={onClose} typed={Boolean(f.firstName || f.lastName || f.school || f.email || f.phone)}>
@@ -100,12 +104,14 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
               city: f.city.trim(),
               email: f.email.trim() || undefined,
               phone: f.phone.trim() || undefined,
-              preferredChannel: f.preferredChannel,
+              preferredChannel: channel,
             }),
           ).then((saved) => {
             if (!saved.ok) return
             onClose()
-            navigate(`/app/students/${saved.value}?tab=profile`)
+            // The Overview is where the next step is: Family, then Log a meeting.
+            toast(`${f.firstName.trim()} was added.`)
+            navigate(`/app/students/${saved.value}`)
           })
         }}
       >
@@ -120,7 +126,7 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
             <input className={inputClass} value={f.localName} onChange={(e) => set({ localName: e.target.value })} />
           </Field>
           <Field label="Graduation year">
-            <input className={inputClass} required inputMode="numeric" pattern="20[0-9]{2}" value={f.gradYear} onChange={(e) => set({ gradYear: e.target.value })} />
+            <input className={inputClass} required inputMode="numeric" pattern="20[0-9]{2}" title="A four-digit year, such as 2027" value={f.gradYear} onChange={(e) => set({ gradYear: e.target.value })} />
           </Field>
           <Field label="School">
             <input className={inputClass} value={f.school} onChange={(e) => set({ school: e.target.value })} />
@@ -136,7 +142,14 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
           </Field>
         </div>
         <Field label="Student prefers to hear from you by">
-          <select className={inputClass} value={f.preferredChannel} onChange={(e) => set({ preferredChannel: e.target.value as Channel })}>
+          <select
+            className={inputClass}
+            value={channel}
+            onChange={(e) => {
+              setChannelChosen(true)
+              set({ preferredChannel: e.target.value as Channel })
+            }}
+          >
             {CHANNELS.map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -591,7 +604,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
                 Load a file
               </label>
             </div>
-            <textarea id={notesId} data-autofocus className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" />
+            <textarea id={notesId} data-autofocus className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste or type what was said and decided." />
             {restored && !logged && notes.trim() !== '' && (
               <p role="status" data-restored className="text-caption mt-1 flex flex-wrap items-baseline gap-x-3 text-muted">
                 <span>Restored your unsaved notes.</span>
@@ -607,7 +620,10 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
               </p>
             )}
           </div>
-          <div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-label text-muted" aria-hidden>
+              Draft from these notes
+            </span>
             <SegmentedControl
               label="What to draft"
             value={mode}

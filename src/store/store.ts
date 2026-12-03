@@ -1329,7 +1329,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           next = deliver(next, {
             ...toStudent(student),
             kind: 'meeting_recap',
-            body: `Hi ${student.firstName}, your recap from “${meeting.title}” is ready, with ${meeting.recap.nextSteps.length} next steps. Open Platinum to see it.`,
+            body: `Hi ${student.firstName}, your recap from “${meeting.title}” is ready${meeting.recap.nextSteps.length === 0 ? '' : meeting.recap.nextSteps.length === 1 ? ', with 1 next step' : `, with ${meeting.recap.nextSteps.length} next steps`}. Open Platinum to see it.`,
             trigger: 'approved',
           })
         }

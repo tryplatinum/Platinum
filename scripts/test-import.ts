@@ -159,7 +159,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 // ── Cells ───────────────────────────────────────────────────────────────────
 {
-  check('emails', isEmail('kit.lee@example.com') && isEmail(' a+b@mail.example.org ') && !isEmail('kit.lee') && !isEmail('kit@example') && !isEmail('kit @example.com') && !isEmail('a@b.com, c@d.com'))
+  check('emails', isEmail('kit.lee@example.com') && isEmail(' a+b@mail.example.org ') && !isEmail('kit.lee') && !isEmail('kit@example') && !isEmail('kit @example.com') && !isEmail('a@example.com, c@example.com'))
   check('US phones need no country code', isPhone('(408) 555-0141') && isPhone('408.555.0141') && isPhone('4085550141') && isPhone('1 408 555 0141') && isPhone('+1 408-555-0141'))
   check('a phone with a country code', isPhone('+886 912 345 678') && isPhone('+86 138 0013 8000'))
   check('what cannot be read as a number is not a phone', !isPhone('555-0141') && !isPhone('call after 5') && !isPhone('408 555 0141 or 408 555 0142') && !isPhone('+12') && !isPhone('ext. 4'))

@@ -646,5 +646,12 @@ function PlaceEmpty({ place, student, folderName, lockedOut, query, hasFolders }
             : student
               ? `No files for ${student.firstName} yet.`
               : 'No files yet.'
-  return <Empty title={title}>{place === 'student' && !hasFolders && <p className="text-caption text-warn">The firm has no folders yet. An owner adds them in Settings.</p>}</Empty>
+  // With nothing uploaded anywhere yet, say what the page is for; Upload is in the header.
+  const first = (place === 'recent' || place === 'all') && !student
+  return (
+    <Empty title={title}>
+      {first && <p className="text-body -mt-2 max-w-[44ch] text-muted">Transcripts, score reports and essays you upload show here, filed under each student. Press Upload, or drop files on the page.</p>}
+      {place === 'student' && !hasFolders && <p className="text-caption text-warn">The firm has no folders yet. An owner adds them in Settings.</p>}
+    </Empty>
+  )
 }

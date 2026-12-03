@@ -54,7 +54,7 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
         }
       >
         <div className="-mt-4 flex flex-col">
-          {rows.length === 0 && <p className="text-row flex min-h-12 items-center border-b border-line text-muted">None this week.</p>}
+          {rows.length === 0 && <p className="text-row flex min-h-12 items-center border-b border-line py-2 text-muted">None this week. Each student’s weekly text shows here, for you to draft and review.</p>}
           {progress && (
             <div className="flex min-h-10 flex-col justify-center gap-2 border-b border-line py-2">
               <p role="status" className="nums text-caption text-muted">

@@ -23,9 +23,9 @@
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
 // Every person, firm and address here is invented.
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/manrope/wght.css'
 import '@fontsource-variable/newsreader/wght.css'
@@ -130,7 +130,8 @@ function accountApi(body: Record<string, unknown>): Response {
       return refuse(how, how === 'wrong_email' ? 'This invitation is for another email address.' : how === 'confirm_email' ? 'Confirm your email address first.' : how === 'already_member' ? 'This account already belongs to a firm.' : 'This invitation link does not work.', 403)
     }
     case 'firm':
-      return reply({ members, invitations, students: signIns })
+      // The sign-ins of the students this firm holds now: none on an empty firm, and one row for each student added or imported since.
+      return reply({ members, invitations, students: useStore.getState().data.students.filter((s) => !s.archived).map((s) => signIns.find((row) => row.studentId === s.id) ?? { studentId: s.id, name: `${s.firstName} ${s.lastName}`, state: 'none' as const, tooYoung: !maySignIn(s.gradYear, today) }) })
     case 'invite_counselor': {
       if (invitations.some((i) => i.email === body.email)) return refuse('pending_exists', 'That address already has an invitation waiting. Make a new link for it instead.', 409)
       const made = fresh(String(body.email))
@@ -278,9 +279,20 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
 // and the student's page throw while rendering. For seeing what the error boundary puts in their place.
 if (params.get('crash')) useStore.setState((s) => ({ data: { ...s.data, activity: null as never, ...(s.mode === 'student_link' ? { tasks: null as never } : {}) } }))
 
+// For a script driving the preview: `__go('/app/students')` moves to another page without a reload, so what was
+// added in this session (an import, a student typed in) is still there.
+function Go() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    ;(window as unknown as { __go: (to: string) => void }).__go = (to) => void navigate(to)
+  }, [navigate])
+  return null
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MemoryRouter initialEntries={[path]}>
+      <Go />
       <ToastProvider>
         <App />
       </ToastProvider>
