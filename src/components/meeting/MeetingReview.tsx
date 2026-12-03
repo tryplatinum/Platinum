@@ -16,7 +16,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { formatDate, formatDateLong } from '../../lib/dates'
 import { findParent, meetingApprovals, ownerLabel, pendingInMeeting, reviewSections, type ApprovalItem, type ReviewSection } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_NATIVE } from '../../lib/language'
-import { draftMeeting } from '../../services/workflows'
+import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
 import { useData } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Language, Meeting, ProfileChange, Review, Student } from '../../types'
 import { sentByHand } from '../../lib/delivery'
@@ -24,7 +24,7 @@ import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
 import { MOD_KEY } from '../motion'
-import { AiErrorNote, ApprovalStamp, Button, DecisionBar, Empty, Modal, ModalFooter, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useAi, useConfirm, useToast } from '../ui'
+import { ApprovalStamp, Button, DecisionBar, Empty, Modal, ModalFooter, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
 
 type PartKey = ReviewSection['key']
 
@@ -58,7 +58,10 @@ const groupReview = (items: { review: Review }[]): Review =>
  */
 export function MeetingReview({ meeting, student, head }: { meeting: Meeting; student: Student; head?: (redraft: ReactNode) => ReactNode }) {
   const data = useData()
-  const { busy, error, run } = useAi()
+  const drafting = useDrafting(meeting.id)
+  const busy = drafting?.status === 'drafting'
+  // Drafting again failed: the drafts that were here are still here.
+  const [notRedrafted, setNotRedrafted] = useState(false)
   const sections = reviewSections(meeting)
   const settled = sections.filter((s) => s.pending === 0).length
   const ai = meeting.ai
@@ -181,17 +184,8 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
       <div className="flex flex-col items-start gap-4">
         {meeting.transcript ? (
           <>
-            <p className="text-body text-muted">Notes saved. No drafts yet.</p>
+            <NoDrafts meeting={meeting} />
             <SourceNotes meeting={meeting} />
-            <AiErrorNote message={error} />
-            {busy ? (
-              <Thinking label="Reading the notes…" />
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => run(() => draftMeeting(meeting.id, 'full'))}>Draft follow-ups</Button>
-                <Button onClick={() => run(() => draftMeeting(meeting.id, 'tasks'))}>Tasks only</Button>
-              </div>
-            )}
           </>
         ) : (
           <Empty title="Logged without notes." />
@@ -201,7 +195,14 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
   }
 
   const redraft = untouched && meeting.transcript && (
-    <Button variant="text" onClick={() => run(() => draftMeeting(meeting.id, 'full'))} busy={busy}>
+    <Button
+      variant="text"
+      busy={busy}
+      onClick={() => {
+        setNotRedrafted(false)
+        void draftMeetingNow(meeting.id, 'full').then((ok) => setNotRedrafted(!ok))
+      }}
+    >
       Redraft
     </Button>
   )
@@ -236,7 +237,11 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
         </div>
       </div>
 
-      <AiErrorNote message={error} />
+      {notRedrafted && !busy && (
+        <p role="alert" className="text-body py-3 text-bad">
+          The drafts could not be written again. The ones here are unchanged.
+        </p>
+      )}
       {busy && <Thinking label="Reading the notes…" />}
 
       {parts.map((part) => (
@@ -302,31 +307,44 @@ function ApproveRest({ meeting, student, items, byHand, onClose }: { meeting: Me
   )
 }
 
+/**
+ * A meeting whose notes are saved and which has no drafts. One of three things
+ * is true and each is said in a sentence: the drafts are being written, they
+ * could not be written (with "Try again"), or nobody has asked for them here.
+ * The notes themselves are shown by the caller, so it is plain they are safe.
+ */
+export function NoDrafts({ meeting }: { meeting: Meeting }) {
+  const drafting = useDrafting(meeting.id)
+  if (drafting?.status === 'drafting') return <Thinking label="Reading the notes…" />
+  if (drafting?.status === 'failed') {
+    return (
+      <div data-drafts-failed className="flex flex-col items-start gap-3">
+        <div role="alert">
+          <p className="text-body text-bad">The drafts could not be written.</p>
+          <p className="text-caption text-muted">{[drafting.reason, 'The meeting and your notes are saved.'].filter(Boolean).join(' ')}</p>
+        </div>
+        <Button onClick={() => void draftMeetingNow(meeting.id, drafting.mode)}>Try again</Button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-body text-muted">Notes saved. No drafts yet.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => void draftMeetingNow(meeting.id, 'full')}>Draft follow-ups</Button>
+        <Button onClick={() => void draftMeetingNow(meeting.id, 'tasks')}>Tasks only</Button>
+      </div>
+    </div>
+  )
+}
+
 /** "Last meeting" for a meeting whose notes are saved and not yet drafted from: the two ways to draft sit on the heading's row. */
 export function UndraftedMeeting({ meeting, title, count }: { meeting: Meeting; title: ReactNode; count?: ReactNode }) {
-  const { busy, error, run } = useAi()
   return (
-    <Section
-      title={title}
-      count={count}
-      action={
-        meeting.transcript &&
-        !busy && (
-          <>
-            <Button variant="text" onClick={() => run(() => draftMeeting(meeting.id, 'full'))}>
-              Draft follow-ups
-            </Button>
-            <Button variant="text" onClick={() => run(() => draftMeeting(meeting.id, 'tasks'))}>
-              Tasks only
-            </Button>
-          </>
-        )
-      }
-    >
+    <Section title={title} count={count}>
       {meeting.transcript ? (
         <div className="flex flex-col items-start gap-3">
-          <AiErrorNote message={error} />
-          {busy && <Thinking label="Reading the notes…" />}
+          <NoDrafts meeting={meeting} />
           <Paper>{meeting.transcript}</Paper>
         </div>
       ) : (

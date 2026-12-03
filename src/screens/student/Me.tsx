@@ -19,6 +19,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation, useOutletContext } from '
 import { COUNSELORS_CAN_SEE } from '../../../shared/account'
 import { Splash } from '../../components/RequireFirm'
 import { StudentColumn } from '../../components/StudentColumn'
+import { PageBoundary } from '../../components/ErrorBoundary'
 import { Button, Field, Note, Section, Skeleton, SkeletonRows, cx, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
 import { homeOf, leaveLinkForMyPage, refreshStudentAccount, setPassword, signOut } from '../../store/session'
@@ -133,7 +134,9 @@ export function StudentAccountLayout() {
         </nav>
       </header>
       {load === 'ready' && student ? (
-        <Outlet context={student} />
+        <PageBoundary>
+          <Outlet context={student} />
+        </PageBoundary>
       ) : (
         <div role="status" aria-label="Loading…" className="flex flex-col gap-8">
           <Skeleton className="h-8 w-2/3" />

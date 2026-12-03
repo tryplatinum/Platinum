@@ -15,6 +15,7 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { STUDENT_TOKEN } from '../../../shared/student'
+import { PageBoundary } from '../../components/ErrorBoundary'
 import { StudentColumn } from '../../components/StudentColumn'
 import { Skeleton, SkeletonRows } from '../../components/ui'
 import { StudentPageError } from '../../services/studentLink'
@@ -114,7 +115,9 @@ export function StudentLinkLayout() {
           <p className="text-body mt-2 text-bad">{error}</p>
         </div>
       ) : ready && student ? (
-        <Outlet context={student} />
+        <PageBoundary>
+          <Outlet context={student} />
+        </PageBoundary>
       ) : (
         <div role="status" aria-label="Loading…" className="flex flex-col gap-8">
           <Skeleton className="h-8 w-2/3" />

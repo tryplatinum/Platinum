@@ -11,6 +11,12 @@
 // endpoint is there but fails (refusal, cut-off, rate limit), the function
 // throws an AiFailure with a message the screen shows.
 //
+// A placeholder is either the firm's own facts in fixed wording (a reminder,
+// the weekly text, a parent report, a brief's agenda) or prepared text about an
+// invented sample student. Prepared text is never given for a student a
+// counselor entered: what a meeting's notes or an essay "said" cannot be made
+// up, so those two fail instead (see preparedTextFor).
+//
 // Nothing here saves or sends anything. Every result is a draft; it becomes a
 // task, profile change, recap or report only when a counselor approves it in
 // the store.
@@ -31,6 +37,7 @@ import { addDays, daysBetween, formatDate, formatDateZh, todayISO } from '../lib
 import { currentDraft, daysLate, fullName, isLate, isOpen, nextMeeting, tasksFor } from '../lib/derive'
 import { briefFacts, buildFacts, parentReportInput, reminderRequest, type BriefFacts, type NoteForDraft, type ReminderRecipient } from '../lib/facts'
 import { zhGiven, zhGreeting } from '../lib/language'
+import { isSampleStudent } from '../lib/sample'
 import { WEEKLY_TEXT_MAX, linkRoom, parentText, studentText, weeklyTextFactLines, weeklyTextFirstTask, weeklyTextHasRoomForNote, weeklyTextMissing, weeklyTextTasks, weeklyTextTemplate, type WeeklyTextFacts } from '../lib/reminders'
 import type {
   AiSource,
@@ -75,6 +82,23 @@ async function withPlaceholder<T>(real: () => Promise<T>, placeholder: (source: 
     return placeholder({ kind: 'placeholder', reason: error.message })
   }
 }
+
+let preparedForAnyone = false
+/** PREVIEW ONLY (preview.tsx): prepared text for any student, so the review can be clicked through with no model. */
+export function allowPreparedDrafts(): void {
+  preparedForAnyone = true
+}
+
+/**
+ * Whether prepared text may stand in for a draft about this student: only an
+ * invented sample student, or anyone in the preview. For a real student it
+ * would be read as what the model made of their notes.
+ */
+function preparedTextFor(student: Student): boolean {
+  return preparedForAnyone || isSampleStudent(student)
+}
+
+const NOT_WRITTEN = 'The assistant could not be reached.'
 
 const claude = (model: string): AiSource => ({ kind: 'claude', model })
 
@@ -189,6 +213,7 @@ export function draftFromMeeting(data: AppData, meeting: Meeting, student: Stude
       return meetingDraftsFrom(draft, student, data, claude(model))
     },
     (source) => {
+      if (!preparedTextFor(student)) throw new AiFailure('upstream', NOT_WRITTEN)
       const known = sampleStudent(student)
       const sample =
         known?.id === IDS.kevin ? known.withRealIds(kevinMeetingDrafts()) : known?.id === IDS.daniel ? known.withRealIds(danielMeetingDrafts()) : genericMeetingDrafts(student.firstName)
@@ -236,6 +261,7 @@ export function readNotes(data: AppData, text: string, student: Student): Promis
       return { summary: draft.summary, tasks: toDraftTasks(draft.tasks, student, data), source: claude(model) }
     },
     (source) => {
+      if (!preparedTextFor(student)) throw new AiFailure('upstream', NOT_WRITTEN)
       if (sampleStudent(student)?.id === IDS.sophia && text.includes('closing-shift')) return { ...sampleNoteResult(), source }
       // Placeholder for any other text: one task per bullet line, for the student, due in a week.
       const lines = text
@@ -451,6 +477,7 @@ export function essayFeedback(doc: StudentDocument, student: Student): Promise<E
       }
     },
     (source) => {
+      if (!preparedTextFor(student)) throw new AiFailure('upstream', NOT_WRITTEN)
       const known = sampleStudent(student)?.id
       const sample = known === IDS.kevin ? kevinEssayFeedback() : known === IDS.sophia ? sophiaEssayFeedback() : genericEssayFeedback()
       return { ...sample, draftN: draft?.n, source }

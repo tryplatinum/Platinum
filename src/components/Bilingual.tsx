@@ -5,7 +5,7 @@
 import { useRef, useState } from 'react'
 import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE, staleSide } from '../lib/language'
 import type { Language, Parent } from '../types'
-import { SectionLabel, SegmentedControl, cx, paperEditClass } from './ui'
+import { SectionLabel, TypedTextarea, SegmentedControl, cx, paperEditClass } from './ui'
 
 /** "To Zhang Wei · WeChat · Simplified Chinese" */
 export const recipientLine = (parent: Parent) => `To ${parent.name} · ${CHANNEL_LABEL[parent.channel]} · ${LANGUAGE_LABEL[parent.language]}`
@@ -71,7 +71,7 @@ export function Bilingual({
     <div className="min-w-0">
       <SectionLabel className="mb-1.5">{label}</SectionLabel>
       {editable ? (
-        <textarea lang={lang} aria-label={label} className={paperEditClass} rows={rows} value={value} onChange={(e) => onChange?.(e.target.value)} />
+        <TypedTextarea lang={lang} aria-label={label} className={paperEditClass} rows={rows} value={value} onChange={(e) => onChange?.(e.target.value)} />
       ) : (
         <p lang={lang} data-received={received} className="text-letter whitespace-pre-wrap text-ink">
           {value}

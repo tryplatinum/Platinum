@@ -25,6 +25,10 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type FocusEvent,
+  type InputHTMLAttributes,
+  type TextareaHTMLAttributes,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -982,6 +986,8 @@ const ToastContext = createContext<(message: string) => void>(() => {})
 export const useToast = () => useContext(ToastContext)
 
 const TOAST = 'text-label pointer-events-auto flex min-h-11 max-w-md items-center gap-3 rounded-full bg-primary py-2 pl-5 pr-3 text-on-primary shadow-float'
+/** A toast that holds a sentence and two controls: the same surface with the corners of a control, so two lines sit well in it. */
+const TOAST_LONG = TOAST.replace('rounded-full', 'rounded-control')
 const TOAST_ACTION = 'text-label min-h-8 shrink-0 rounded-full px-3 font-semibold text-on-primary underline underline-offset-4 pointer-coarse:min-h-11'
 
 function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; sendAfter: string; onClose: () => void }) {
@@ -1062,6 +1068,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return
       }
       const id = Date.now() + Math.random()
+      // A failed save stays until it is tried again or closed: it is the only place the change still is.
+      // A field that saves as it is typed in fails once a letter: the newest holds everything typed, so it replaces the others.
+      if (notice.kind === 'retry') {
+        setToasts((t) => [...t.filter((old) => !(old.kind === 'retry' && old.message === notice.message)), { id, ...notice }])
+        return
+      }
       setToasts((t) => [...t, { id, ...notice }])
       setTimeout(() => close(id), notice.kind === 'queue' ? Math.max(1000, Date.parse(notice.sendAfter) - Date.now() + 1500) : 10_000)
     },
@@ -1074,9 +1086,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <ConfirmProvider>{children}</ConfirmProvider>
       <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)] max-lg:bottom-[76px]">
         {toasts.map((t) => (
-          <div key={t.id} inert={t.leaving} className={cx(TOAST, t.leaving ? 'motion-toast-out' : 'motion-toast')}>
+          <div key={t.id} inert={t.leaving} className={cx(t.kind === 'retry' ? TOAST_LONG : TOAST, t.leaving ? 'motion-toast-out' : 'motion-toast')}>
             {t.kind === 'text' ? (
               t.message
+            ) : t.kind === 'retry' ? (
+              <RetryToast message={t.message} retry={t.retry} onClose={() => close(t.id)} />
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
@@ -1086,6 +1100,66 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
     </ToastContext.Provider>
+  )
+}
+
+/**
+ * A text field that saves as it is typed in. While it has the focus it shows
+ * what was typed, whatever the store holds: when a save fails the store undoes
+ * its own copy, and without this each failure would take the typing with it.
+ * The next letter sends the whole text again, and so does "Try again" on the
+ * toast. Once the focus leaves, it shows what is saved.
+ */
+function useTyped<E extends HTMLTextAreaElement | HTMLInputElement>(value: string, onChange: ((event: ChangeEvent<E>) => void) | undefined, onBlur: ((event: FocusEvent<E>) => void) | undefined, onKeyDown: ((event: KeyboardEvent<E>) => void) | undefined) {
+  const [typed, setTyped] = useState<string>()
+  return {
+    value: typed ?? value,
+    onChange: (event: ChangeEvent<E>) => {
+      setTyped(event.target.value)
+      onChange?.(event)
+    },
+    onBlur: (event: FocusEvent<E>) => {
+      setTyped(undefined)
+      onBlur?.(event)
+    },
+    // Cmd/Ctrl+Enter approves from inside the field. What is approved is what the store holds, so if a failed
+    // save left the store behind what is on screen, the text on screen is handed over first.
+    onKeyDown: (event: KeyboardEvent<E>) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && typed !== undefined && typed !== value) onChange?.({ ...event, target: event.currentTarget } as unknown as ChangeEvent<E>)
+      onKeyDown?.(event)
+    },
+  }
+}
+
+export function TypedTextarea({ value, onChange, onBlur, onKeyDown, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & { value: string }) {
+  return <textarea {...rest} {...useTyped<HTMLTextAreaElement>(value, onChange, onBlur, onKeyDown)} />
+}
+
+export function TypedInput({ value, onChange, onBlur, onKeyDown, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value'> & { value: string }) {
+  return <input {...rest} {...useTyped<HTMLInputElement>(value, onChange, onBlur, onKeyDown)} />
+}
+
+/** A save that failed: what did not happen, `Try again`, and a way to put it away. */
+function RetryToast({ message, retry, onClose }: { message: string; retry: () => void; onClose: () => void }) {
+  return (
+    <span data-retry-toast className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="min-w-0">{message}</span>
+      <span className="flex items-center gap-1">
+        <button
+          type="button"
+          className={TOAST_ACTION}
+          onClick={() => {
+            onClose()
+            retry()
+          }}
+        >
+          Try again
+        </button>
+        <button type="button" aria-label="Dismiss" title="Dismiss" className="flex size-11 items-center justify-center rounded-control" onClick={onClose}>
+          <X size={16} aria-hidden />
+        </button>
+      </span>
+    </span>
   )
 }
 

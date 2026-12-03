@@ -10,7 +10,9 @@
 
 import { readFileSync } from 'node:fs'
 import { KIND_LABEL, TYPED_NOTE, kindLabelOf } from '../src/lib/conversations.js'
+import { DRAFT_TIME_LIMIT_MS, draftingState, parseAttempt, type DraftAttempt } from '../src/lib/drafting.js'
 import { staleSide } from '../src/lib/language.js'
+import { pageName, reportHref, reportPath } from '../src/lib/report.js'
 import { parentHello, parentText, reminderQueue } from '../src/lib/reminders.js'
 import { buildSeed } from '../src/data/seed.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
@@ -86,6 +88,54 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('changed and changed back is not a change', staleSide(start, { local: '您好。 ', en: 'Hello.' }) === undefined)
   const card = readFileSync(new URL('../src/components/ApprovalCard.tsx', import.meta.url), 'utf8')
   check('every two-language editor in the Inbox says so', (card.match(/<SidesNote /g) ?? []).length === 4 && !card.includes('TwoSides'))
+}
+
+// ── Drafts from a meeting: under way, failed, or never asked for ────────────
+{
+  const at = 1_000_000
+  const out: DraftAttempt = { status: 'drafting', mode: 'full', at }
+  check('no attempt on this device: nothing is claimed', draftingState(undefined, at) === undefined)
+  check('a request this page holds is under way', draftingState(out, at + 1_000, true)?.status === 'drafting')
+  check('a request another tab may hold is believed until the time limit', draftingState(out, at + DRAFT_TIME_LIMIT_MS - 1)?.status === 'drafting')
+  check('…and is a failure from the limit on: the wait always ends', draftingState(out, at + DRAFT_TIME_LIMIT_MS)?.status === 'failed')
+  const under = draftingState(out, at)
+  check('the wait says when it ends', under?.status === 'drafting' && under.endsAt === at + DRAFT_TIME_LIMIT_MS)
+  const failedState = draftingState({ status: 'failed', mode: 'tasks', at, reason: 'Daily limit reached.' }, at + 5)
+  check('a failure keeps how it was asked and why, for "Try again"', failedState?.status === 'failed' && failedState.mode === 'tasks' && failedState.reason === 'Daily limit reached.')
+  check('a failure stays a failure however old', draftingState({ status: 'failed', mode: 'full', at }, at + 10 * DRAFT_TIME_LIMIT_MS)?.status === 'failed')
+  check('a stored attempt is read back', parseAttempt(JSON.stringify(out))?.at === at)
+  check('anything unreadable is no attempt', [null, '', 'x', '{}', '{"status":"done","at":1}', '{"status":"failed"}', 'null'].every((raw) => parseAttempt(raw) === undefined))
+  check('the time limit is longer than one request and shorter than three minutes', DRAFT_TIME_LIMIT_MS > 120_000 && DRAFT_TIME_LIMIT_MS < 180_000)
+
+  const ai = readFileSync(new URL('../src/services/ai.ts', import.meta.url), 'utf8')
+  const guard = 'if (!preparedTextFor(student)) throw new AiFailure('
+  check('prepared text never stands in for a real student: meeting drafts, notes and essay feedback fail instead', (ai.match(/if \(!preparedTextFor\(student\)\) throw new AiFailure\(/g) ?? []).length === 3)
+  check('…and each prepared text comes after that check', ['genericMeetingDrafts(student', 'sampleNoteResult()', 'genericEssayFeedback()'].every((use) => ai.lastIndexOf(guard, ai.indexOf(use)) > ai.lastIndexOf('withPlaceholder', ai.indexOf(use))))
+  const callers = ['../src/App.tsx', '../src/appMain.tsx', '../src/main.tsx', '../src/store/store.ts', '../src/components/forms.tsx'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8'))
+  check('only the preview may allow prepared text for anyone', callers.every((text) => !text.includes('allowPreparedDrafts') && !text.includes('setDraftTimeLimit')) && readFileSync(new URL('../preview.tsx', import.meta.url), 'utf8').includes('allowPreparedDrafts()'))
+  const review = readFileSync(new URL('../src/components/meeting/MeetingReview.tsx', import.meta.url), 'utf8')
+  check('the review says "The drafts could not be written." and offers Try again', review.includes('The drafts could not be written.') && review.includes('Try again'))
+  const form = readFileSync(new URL('../src/components/forms.tsx', import.meta.url), 'utf8')
+  check('Log meeting drafts through the path that records a failure', form.includes('draftMeetingNow(') && !/\bdraftMeeting\(/.test(form))
+}
+
+// ── Report a problem ────────────────────────────────────────────────────────
+{
+  const to = 'help@firm.example'
+  check('no address: no link', reportHref(undefined, '/app/today', '1.0') === undefined && reportHref('  ', '/app/today', '1.0') === undefined)
+  check('something that is not one plain address: no link', ['not an address', 'a@b.example?cc=c@d.example', 'a@b.example,c@d.example', 'a@b'].every((bad) => reportHref(bad, '/app', '1') === undefined))
+  const href = reportHref(to, '/app/students/abc-123', '0.0.0 (abc1234)') ?? ''
+  const body = decodeURIComponent(href.split('&body=')[1] ?? '')
+  check('the link is a mailto to that address', href.startsWith(`mailto:${to}?subject=`))
+  check('the body has the page and the version', body.includes('Page: /app/students/abc-123') && body.includes('Version: 0.0.0 (abc1234)'))
+  check('the subject names the page', decodeURIComponent(href).includes('A problem on Student'))
+  check("a student's link never goes in: the token after /s/ is left out", reportPath('/s/SECRET_TOKEN_VALUE') === '/s' && !(reportHref(to, '/s/SECRET_TOKEN_VALUE', '1') ?? '').includes('SECRET'))
+  check('nor an invitation, a query string or a fragment', reportPath('/join/abc') === '/join' && reportPath('/app/meetings?student=1#x') === '/app/meetings' && reportPath('/s#SECRET') === '/s')
+  check('pages are called by the names in the sidebar', pageName('/app') === 'Inbox' && pageName('/app/today') === 'Today' && pageName('/app/students/import') === 'Import students' && pageName('/app/students/x') === 'Student' && pageName('/me') === 'Your page' && pageName('/s') === 'Your page' && pageName('/nowhere') === 'Platinum')
+  const boundary = readFileSync(new URL('../src/components/ErrorBoundary.tsx', import.meta.url), 'utf8')
+  check('the error screen shows nothing of the error and sends nothing', !/error\.(message|stack)|console\.|fetch\(/.test(boundary) && boundary.includes('Something went wrong on this page.'))
+  const env = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
+  check('no address is kept in the repository', /^VITE_CONTACT_EMAIL=$/m.test(env))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)

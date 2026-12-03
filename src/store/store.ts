@@ -10,10 +10,10 @@
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
 import { applyProposal } from '../lib/proposals'
-import { ACTIVITY_LIMIT, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
+import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
-import { notify, notifyQueued, notifySkipUndo } from '../lib/notify'
+import { notify, notifyQueued, notifyRetry, notifySkipUndo } from '../lib/notify'
 import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
 import { studentLinkWrite, type StudentWrite } from '../services/studentLink'
 import { addDays, nowTimestamp, todayISO, type ISODate } from '../lib/dates'
@@ -463,7 +463,116 @@ let revision = 0
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Unknown error.')
 
-function save(before: AppData, after: AppData, given?: Changes) {
+// ── When a save fails ───────────────────────────────────────────────────────
+// The change is undone, and the counselor is told what did not happen and how
+// to try again. A form that waits for its own save (`attempt`) says so beside
+// its button and keeps what was typed; everything else gets a toast, with
+// "Try again" when doing the same thing again is safe.
+
+/** Above zero while a form is making a change it will report on itself. */
+let attempting = 0
+/** Why the most recent save failed, in a sentence fit to show. */
+let lastFailure = ''
+
+/** The result of `attempt`: the value the work returned, or why it was not saved. */
+export type Attempt<T> = { ok: true; value: T } | { ok: false; reason: string }
+
+/**
+ * Runs `work` (one or more store actions, called straight away) and resolves
+ * once the database has the change. On failure the change has been undone, no
+ * toast is shown, and `reason` is a sentence for the form to show beside its
+ * button: the form stays open with what was typed.
+ */
+export async function attempt<T>(work: () => T): Promise<Attempt<T>> {
+  const failedBefore = failures
+  let value: T
+  attempting++
+  try {
+    value = work()
+  } finally {
+    attempting--
+  }
+  await writes
+  return failures === failedBefore ? { ok: true, value } : { ok: false, reason: lastFailure || NOT_SAVED }
+}
+
+const NOT_SAVED = 'The server did not accept it. Try again.'
+const SIGNED_OUT = 'You were signed out, so that was not saved. Sign in again and you will come back to this page.'
+
+/** A database's own words are not shown: only a sentence written for a counselor is. */
+const DEVELOPER_WORDS = /row-level security|violates|constraint|permission denied|PGRST|\bJWT\b|relation |column |function |schema|syntax|null value|duplicate key|statement|timeout|unexpected|JSON|apply_changes|queue_message|\bfetch\b|status \d|^\d{3}\b|Unknown error/i
+
+/** Why a save failed, in a sentence a counselor can act on. */
+export function plainReason(error: unknown): string {
+  const text = reasonOf(error).replace(/^Could not save:\s*/, '')
+  if (/no connection/i.test(text)) return 'There is no connection right now. Check it and try again.'
+  if (!text || DEVELOPER_WORDS.test(text)) return NOT_SAVED
+  return /[.!?]$/.test(text) ? text : `${text}.`
+}
+
+const NOUN: Partial<Record<string, string>> = {
+  students: 'student',
+  parents: 'parent',
+  meetings: 'meeting',
+  tasks: 'task',
+  colleges: 'college',
+  documents: 'essay',
+  reports: 'parent update',
+  weekly_texts: 'weekly text',
+  personal_notes: 'note',
+  templates: 'template',
+  message_drafts: 'draft',
+  college_list_drafts: 'college list',
+  college_list_draft_items: 'college list',
+  reminder_rules: 'reminder rule',
+  document_types: 'folder',
+}
+
+/** Every id the firm's data held, to tell a new row from a changed one. */
+function idsIn(data: AppData): Set<ID> {
+  const lists: { id: ID }[][] = [data.students, data.students.flatMap((s) => s.parents), data.tasks, data.meetings, data.colleges, data.documents, data.reports, data.weeklyTexts, data.personalNotes, data.templates ?? [], data.messageDrafts ?? [], data.collegeListDrafts, data.collegeListDraftItems, data.documentTypes]
+  return new Set(lists.flatMap((list) => list.map((row) => row.id)))
+}
+
+/**
+ * What a failed save was, in the counselor's words: "The task was not added.",
+ * "Your change to the meeting was not saved.", "The college was not removed."
+ */
+export function whatWasNotSaved(changes: Changes | undefined, approving: boolean, before?: AppData): string {
+  if (approving) return 'The message was not approved, and nothing was sent.'
+  const touched = (side: Changes['upsert'] | Changes['delete'] | undefined) => Object.entries(side ?? {}).filter(([table, rows]) => table !== 'activity' && (rows?.length ?? 0) > 0)
+  const put = touched(changes?.upsert)
+  const gone = touched(changes?.delete)
+  const tables = [...new Set([...put, ...gone].map(([table]) => table))]
+  // A parent is saved beside their student, so a change to both is about the parent.
+  const table = tables.length === 1 ? tables[0] : tables.length === 2 && tables.includes('students') ? tables.find((t) => t !== 'students') : undefined
+  const noun = table ? NOUN[table] : undefined
+  if (!noun) return changes?.firm && tables.length === 0 ? 'The firm’s settings were not saved.' : 'That change was not saved.'
+  const rows = put.filter(([t]) => t === table).flatMap(([, list]) => list as { id?: ID }[])
+  const removed = gone.filter(([t]) => t === table).flatMap(([, list]) => list as ID[])
+  const many = rows.length + removed.length > 1
+  const nouns = many ? (noun === 'essay' ? 'essays' : noun === 'college list' ? 'college list' : `${noun}s`) : noun
+  if (rows.length === 0) return many ? `Those ${nouns} were not removed.` : `The ${noun} was not removed.`
+  const known = before ? idsIn(before) : undefined
+  const fresh = known !== undefined && rows.every((row) => row.id !== undefined && !known.has(row.id))
+  if (fresh) return many ? `Those ${nouns} were not added.` : `The ${noun} was not added.`
+  return many ? `Your changes to those ${nouns} were not saved.` : `Your change to the ${noun} was not saved.`
+}
+
+/**
+ * After a failed save: true when the reason is that the session has ended. The
+ * session is then let go of, which sends the counselor to sign in; the gate
+ * remembers the page they were on (RequireFirm) and sign-in brings them back.
+ */
+async function sessionEnded(error: unknown): Promise<boolean> {
+  try {
+    return !(await stillSignedIn(error instanceof RepoError && error.session === true))
+  } catch {
+    return false
+  }
+}
+
+function save(before: AppData, after: AppData, given?: Changes, redo?: () => void) {
   const { account } = useStore.getState()
   if (account.status !== 'ready') return
   const changes = given ?? diffData(before, after)
@@ -472,6 +581,8 @@ function save(before: AppData, after: AppData, given?: Changes) {
   const firmId = account.firmId
   const counselorName = after.firm.counselorName
   const queuedAt = failures
+  // A form that waits for this save says what happened itself.
+  const quiet = attempting > 0
   pendingWrites++
   writes = writes
     .then(async () => {
@@ -523,7 +634,19 @@ function save(before: AppData, after: AppData, given?: Changes) {
         revision++
         // Undo this change and everything made on top of it, then check against the database.
         useStore.setState({ data: before })
-        notify(`Your last change was undone. ${reasonOf(error)}`)
+        if (await sessionEnded(error)) {
+          lastFailure = SIGNED_OUT
+          // Said even to a form that reports on itself: the form is gone with the page.
+          notify(SIGNED_OUT)
+          return
+        }
+        lastFailure = plainReason(error)
+        if (!quiet) {
+          const what = whatWasNotSaved(changes, fresh.length > 0, before)
+          // An approval is never repeated from a toast: the draft is back in the Inbox, with its full text, to approve again.
+          if (redo && fresh.length === 0) notifyRetry(`${what} ${lastFailure}`, redo)
+          else notify(`${what} ${lastFailure}${fresh.length > 0 ? ' The draft is back where it was.' : ''}`)
+        }
         void useStore.getState().reload(true)
       }
     })
@@ -590,7 +713,8 @@ export const useStore = create<State & Actions>()((set, get) => {
     if (after === before) return
     revision++
     set({ data: after })
-    if (batchDepth === 0) save(before, after)
+    // "Try again" on a failed save does the same thing again, on the data as it is then.
+    if (batchDepth === 0) save(before, after, undefined, () => change(fn))
   }
 
   const batch = (work: () => void) => {
@@ -599,7 +723,7 @@ export const useStore = create<State & Actions>()((set, get) => {
       work()
     } finally {
       if (--batchDepth === 0) {
-        save(batchBefore!, get().data)
+        save(batchBefore!, get().data, undefined, () => batch(work))
         batchBefore = undefined
       }
     }

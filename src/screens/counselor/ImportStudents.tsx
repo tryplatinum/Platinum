@@ -6,7 +6,7 @@
 // addParent (store.addImportedStudents), a few students at a time. An import
 // drafts, queues and sends nothing. The reading and checking are in lib/importStudents.ts.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import sampleSheet from '../../../docs/first-hour/sample-caseload.csv?raw'
 import { Button, DecisionBar, ErrorLine, LinkButton, PageHeader, Section, cx, inputBase, textareaClass, useConfirm, usePageTitle } from '../../components/ui'
@@ -36,6 +36,7 @@ import {
   type Sheet,
 } from '../../lib/importStudents'
 import { useData, useStore } from '../../store/store'
+import { useLeaveGuard } from '../../components/unsaved'
 import type { ID } from '../../types'
 
 /** Students saved in one change. Small, so a failure partway loses little and the count moves. */
@@ -74,13 +75,12 @@ export default function ImportStudents() {
   /** Work that leaving the page would lose: a sheet that has been read and not yet imported. */
   const dirty = step !== 'start' && rows.length > 0
 
-  // Reloading or closing the tab with a sheet open asks first.
-  useEffect(() => {
-    if (!dirty && !saving) return
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', ask)
-    return () => window.removeEventListener('beforeunload', ask)
-  }, [dirty, saving])
+  // Leaving with a sheet open asks first: a link or button to another page, a reload, a closed tab.
+  useLeaveGuard(dirty || Boolean(saving), {
+    title: 'Leave the import?',
+    body: 'The sheet you are reviewing has not all been imported. Leaving clears it, with the changes you made to it. Students already added stay.',
+    action: 'Leave',
+  })
 
   const take = (text: string, from: string) => {
     const read = readSheet(text)

@@ -17,14 +17,14 @@ import { SPLASH_PAGE, Splash } from '../../components/RequireFirm'
 import { MIN_PASSWORD } from '../../../shared/account'
 import { Button, Field, LinkButton, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
+import { returnPath } from '../../lib/returnPath'
 import { supabaseConfigured } from '../../lib/supabase'
 import { homeOf, pendingFirm, sendPasswordReset, setPassword, setUpFirm, signIn, signOut, signUp, startFirm } from '../../store/session'
 import { useStore } from '../../store/store'
 
 /** The page a member asked for before being sent here. Only counselor pages are honoured, and only for members. */
 function useFrom(): string | undefined {
-  const from = (useLocation().state as { from?: string } | null)?.from
-  return from && /^\/(app|student)(\/|\?|$)/.test(from) ? from : undefined
+  return returnPath((useLocation().state as { from?: unknown } | null)?.from)
 }
 
 /** A text link under a form. */

@@ -8,7 +8,7 @@
 //
 // The Inbox count is the only number in the navigation.
 
-import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchReplies } from '../services/replies'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -16,6 +16,8 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, us
 import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
 import { signOut } from '../store/session'
+import { reportProblemHref } from '../lib/report'
+import { PageBoundary } from './ErrorBoundary'
 import { useData, useStore } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
 import { NEW_ACTIONS, NewActions, runNew } from './actions'
@@ -129,6 +131,7 @@ export function CounselorLayout() {
   }
 
   const first = data.firm.counselorFirstName.trim() || data.firm.counselorName
+  const report = reportProblemHref(location.pathname)
   const newItems: MenuItem[] = NEW_ACTIONS.map((a) => ({ label: a.label, icon: <a.icon {...ICON} />, onChoose: () => runNew(a.key) }))
   const moreItems: MenuItem[] = more.map((p) => ({ label: p.label, icon: <p.icon {...ICON} />, current: inMore === p, onChoose: () => go(p.to) }))
   const accountItems: MenuItem[] = [
@@ -138,6 +141,8 @@ export function CounselorLayout() {
     { label: 'Dark', current: appearance === 'dark', onChoose: () => setAppearance('dark') },
     { label: 'Match device', current: appearance === 'auto', onChoose: () => setAppearance('auto') },
     { label: 'Sign out', divide: true, icon: <LogOut {...ICON} />, onChoose: () => void signOut() },
+    // Only when the deployment names an address to write to (VITE_CONTACT_EMAIL).
+    ...(report ? [{ label: 'Report a problem', icon: <LifeBuoy {...ICON} />, href: report }] : []),
   ]
   const assistant = (
     <>
@@ -245,7 +250,9 @@ export function CounselorLayout() {
           <LegacyImport />
           {/* A new page rises in. Filters and tabs change only the query, and do not. */}
           <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
-            <Outlet />
+            <PageBoundary>
+              <Outlet />
+            </PageBoundary>
           </div>
         </div>
       </main>
@@ -307,6 +314,12 @@ export function CounselorLayout() {
                 <LogOut {...NAV_ICON} className="text-muted" />
                 Sign out
               </button>
+              {report && (
+                <a href={report} className="text-label flex min-h-12 w-full items-center gap-3 px-2 text-left text-heading">
+                  <LifeBuoy {...NAV_ICON} className="text-muted" />
+                  Report a problem
+                </a>
+              )}
             </Sheet>
           )}
         </>

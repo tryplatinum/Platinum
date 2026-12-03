@@ -3,15 +3,18 @@
 // writes through a store action.
 
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MAX_TEXT_CHARS } from '../../shared/constants'
 import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../lib/dates'
 import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
-import { draftMeeting, type DraftMode } from '../services/workflows'
-import { useData, useStore } from '../store/store'
+import { clearDraft, draftKey, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
+import { draftMeetingNow } from '../services/meetingDrafting'
+import type { DraftMode } from '../services/workflows'
+import { attempt, useData, useStore, type Attempt } from '../store/store'
 import type { Channel, ID, Language, Meeting, Parent } from '../types'
+import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
 import { AiErrorNote, Button, CheckRow, Field, Modal, ModalFooter, SegmentedControl, Thinking, inputClass, textareaClass, useAi, useConfirm, useToast } from './ui'
 
 const CHANNELS = Object.entries(CHANNEL_LABEL) as [Channel, string][]
@@ -40,6 +43,35 @@ function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy, n
   )
 }
 
+/**
+ * A form's own save. The form waits for the database (`attempt` in the store):
+ * when the save fails it stays open with everything typed, and `problem` is
+ * the sentence to show above its buttons. Pressing the button again tries again.
+ */
+function useSave() {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const save = async <T,>(notDone: string, work: () => T): Promise<Attempt<T>> => {
+    setBusy(true)
+    setProblem(undefined)
+    const saved = await attempt(work)
+    setBusy(false)
+    if (!saved.ok) setProblem(`${notDone} ${saved.reason}`)
+    return saved
+  }
+  return { busy, problem, save }
+}
+
+/** What did not happen and why, above a form's buttons. What was typed is still in the form. */
+function NotSaved({ children }: { children?: string }) {
+  if (!children) return null
+  return (
+    <p role="alert" data-not-saved className="text-body text-bad">
+      {children}
+    </p>
+  )
+}
+
 // ── Student ─────────────────────────────────────────────────────────────────
 
 export function StudentFormModal({ onClose }: { onClose: () => void }) {
@@ -49,6 +81,7 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
   const senior = now.getMonth() >= 7 ? now.getFullYear() + 1 : now.getFullYear()
   const [f, setF] = useState({ firstName: '', lastName: '', localName: '', gradYear: String(senior), school: '', city: '', email: '', phone: '', preferredChannel: 'text' as Channel })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
+  const { busy, problem, save } = useSave()
 
   return (
     <Modal title="Add a student" onClose={onClose} typed={Boolean(f.firstName || f.lastName || f.school || f.email || f.phone)}>
@@ -56,19 +89,23 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          const id = addStudent({
-            firstName: f.firstName.trim(),
-            lastName: f.lastName.trim(),
-            localName: f.localName.trim() || undefined,
-            gradYear: Number(f.gradYear) || senior,
-            school: f.school.trim(),
-            city: f.city.trim(),
-            email: f.email.trim() || undefined,
-            phone: f.phone.trim() || undefined,
-            preferredChannel: f.preferredChannel,
+          void save('The student was not added.', () =>
+            addStudent({
+              firstName: f.firstName.trim(),
+              lastName: f.lastName.trim(),
+              localName: f.localName.trim() || undefined,
+              gradYear: Number(f.gradYear) || senior,
+              school: f.school.trim(),
+              city: f.city.trim(),
+              email: f.email.trim() || undefined,
+              phone: f.phone.trim() || undefined,
+              preferredChannel: f.preferredChannel,
+            }),
+          ).then((saved) => {
+            if (!saved.ok) return
+            onClose()
+            navigate(`/app/students/${saved.value}?tab=profile`)
           })
-          onClose()
-          navigate(`/app/students/${id}?tab=profile`)
         }}
       >
         <div className="grid gap-4 sm:grid-cols-2">
@@ -106,7 +143,8 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
             ))}
           </select>
         </Field>
-        <FormActions onClose={onClose} submit="Add student" />
+        <NotSaved>{problem}</NotSaved>
+        <FormActions onClose={onClose} submit="Add student" busy={busy} />
       </form>
     </Modal>
   )
@@ -132,6 +170,7 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
   })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
   const clean = (v: string) => v.trim() || undefined
+  const { busy, problem, save } = useSave()
 
   return (
     <Modal title={parent ? `Edit ${parent.name}` : 'Add a parent or guardian'} onClose={onClose} typed={f.name !== (parent?.name ?? '') || f.note !== (parent?.note ?? '') || f.phone !== (parent?.phone ?? '') || f.email !== (parent?.email ?? '')}>
@@ -140,9 +179,10 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
         onSubmit={(e) => {
           e.preventDefault()
           const fields = { ...f, name: f.name.trim(), localName: clean(f.localName), phone: clean(f.phone), email: clean(f.email), wechatId: clean(f.wechatId), lineId: clean(f.lineId), note: clean(f.note) }
-          if (parent) updateParent(studentId, parent.id, fields)
-          else addParent(studentId, fields)
-          onClose()
+          void save(parent ? 'Your changes to this parent were not saved.' : 'The parent was not added.', () => {
+            if (parent) updateParent(studentId, parent.id, fields)
+            else addParent(studentId, fields)
+          }).then((saved) => saved.ok && onClose())
         }}
       >
         <div className="grid gap-4 sm:grid-cols-2">
@@ -196,16 +236,18 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
         <Field label="Your private note (optional)">
           <input className={inputClass} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="Note" />
         </Field>
+        <NotSaved>{problem}</NotSaved>
         <FormActions
           onClose={onClose}
+          busy={busy}
           submit={parent ? 'Save' : 'Add parent'}
           deleteLabel="Remove"
           onDelete={
             parent
               ? async () => {
                   if (!(await confirm({ title: 'Remove parent', body: `Remove ${parent.name}? Their open tasks move to you.`, action: 'Remove parent' }))) return
-                  removeParent(studentId, parent.id)
-                  onClose()
+                  const removed = await save('The parent was not removed.', () => removeParent(studentId, parent.id))
+                  if (removed.ok) onClose()
                 }
               : undefined
           }
@@ -230,6 +272,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
     location: meeting?.location ?? 'Zoom',
   })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
+  const { busy, problem, save } = useSave()
 
   return (
     <Modal title={meeting ? 'Reschedule meeting' : 'Schedule a meeting'} onClose={onClose}>
@@ -242,9 +285,10 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             e.preventDefault()
             const fields = { title: f.title.trim() || 'Check-in', date: f.date, time: f.time, durationMin: Number(f.durationMin) || 45, location: f.location.trim() || undefined }
             // The meeting is saved first and never waits for Google: its event follows, or it says "Not on your calendar yet".
-            if (meeting) changeMeeting(meeting.id, fields)
-            else scheduleMeeting({ studentId: f.studentId, ...fields })
-            onClose()
+            void save(meeting ? 'The new time was not saved.' : 'The meeting was not scheduled.', () => {
+              if (meeting) changeMeeting(meeting.id, fields)
+              else scheduleMeeting({ studentId: f.studentId, ...fields })
+            }).then((saved) => saved.ok && onClose())
           }}
         >
           {!meeting && !studentId && (
@@ -275,8 +319,10 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               <input className={inputClass} value={f.location} onChange={(e) => set({ location: e.target.value })} />
             </Field>
           </div>
+          <NotSaved>{problem}</NotSaved>
           <FormActions
             note="No invitation is sent."
+            busy={busy}
             onClose={onClose}
             submit={meeting ? 'Save' : 'Schedule'}
             deleteLabel="Cancel this meeting"
@@ -284,8 +330,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               meeting
                 ? async () => {
                     if (!(await confirm({ title: 'Cancel this meeting', body: 'Cancel this meeting and remove it from the schedule?', action: 'Cancel this meeting' }))) return
-                    removeMeeting(meeting)
-                    onClose()
+                    const removed = await save('The meeting was not cancelled.', () => removeMeeting(meeting))
+                    if (removed.ok) onClose()
                   }
                 : undefined
             }
@@ -311,22 +357,41 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const toast = useToast()
   const { completeMeeting } = useStore.getState()
   const students = activeStudents(data)
-  const [student, setStudent] = useState(studentId ?? students[0]?.id ?? '')
+  // Notes typed here and not saved are kept on this device, for this firm, student and meeting.
+  const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : 'local'))
+  // Opened from "New", with no student named: the form opens on the notes left unsaved last, if there are any.
+  const [left] = useState(() => {
+    if (studentId) return undefined
+    const last = latestDraft(firmId)
+    return last && students.some((s) => s.id === last.studentId) ? last : undefined
+  })
+  const [student, setStudent] = useState(studentId ?? left?.studentId ?? students[0]?.id ?? '')
   const scheduled = (() => {
     const b = meetingBuckets(data, student)
     const named = data.meetings.find((m) => m.id === meetingId && m.studentId === student)
     const open = [b.upcoming, ...b.later].filter((m): m is Meeting => Boolean(m))
     return named && !open.includes(named) ? [named, ...open] : open
   })()
-  const [which, setWhich] = useState(meetingId ?? scheduled[0]?.id ?? NEW_MEETING)
-  const [title, setTitle] = useState('')
+  const [which, setWhich] = useState(() => {
+    if (meetingId) return meetingId
+    if (left) return left.meetingId && scheduled.some((m) => m.id === left.meetingId) ? left.meetingId : NEW_MEETING
+    // A student's own form opens on their unsaved notes for a meeting that was not on the schedule, before the next scheduled one.
+    const next = scheduled[0]?.id
+    if (next && student && !readDraft(draftKey(firmId, student, next)) && readDraft(draftKey(firmId, student))) return NEW_MEETING
+    return next ?? NEW_MEETING
+  })
+  const keyOf = (s: ID, m: ID) => draftKey(firmId, s, m === NEW_MEETING ? undefined : m)
+  const [kept] = useState(() => (student ? readDraft(keyOf(student, which)) : undefined))
+  const [restored, setRestored] = useState(Boolean(kept))
+  const [title, setTitle] = useState(kept?.title ?? '')
   // A meeting whose day has passed was held on that day.
   const [heldOn, setHeldOn] = useState(() => {
+    if (kept?.heldOn && kept.heldOn <= todayISO()) return kept.heldOn
     const named = data.meetings.find((m) => m.id === meetingId)
     return named && named.date < todayISO() ? named.date : todayISO()
   })
-  const [notes, setNotes] = useState('')
-  const [mode, setMode] = useState<DraftMode>('full')
+  const [notes, setNotes] = useState(kept?.notes ?? '')
+  const [mode, setMode] = useState<DraftMode>(kept?.mode ?? 'full')
   const { busy, error, run } = useAi()
   const [logged, setLogged] = useState<ID>()
   const who = findStudent(data, student)
@@ -334,6 +399,74 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const [changing, setChanging] = useState(false)
   const fieldsId = useId()
   const notesId = useId()
+  const confirm = useConfirm()
+
+  // The draft follows what is typed, a moment behind, and is written at once when the form goes away.
+  // Once the meeting has been handed to the store the draft is left alone: it is cleared when the save is known to have landed.
+  const handedOver = useRef(false)
+  const [notLogged, setNotLogged] = useState<string>()
+  const current = useRef({ key: student ? keyOf(student, which) : undefined, notes, title, heldOn, mode })
+  useEffect(() => {
+    current.current = { key: student ? keyOf(student, which) : undefined, notes, title, heldOn, mode }
+  })
+  const keep = () => {
+    const now = current.current
+    if (now.key && !handedOver.current) writeDraft(now.key, { notes: now.notes, title: now.title, heldOn: now.heldOn, mode: now.mode })
+  }
+  const typedOnce = useRef(false)
+  useEffect(() => {
+    // Nothing is written until something changes, so a restored draft keeps its own date.
+    if (!typedOnce.current) {
+      typedOnce.current = true
+      return
+    }
+    const timer = setTimeout(keep, 400)
+    return () => clearTimeout(timer)
+  }, [notes, title, heldOn, mode, student, which])
+  useEffect(() => {
+    window.addEventListener('pagehide', keep)
+    return () => {
+      window.removeEventListener('pagehide', keep)
+      keep()
+    }
+  }, [])
+
+  /** Another student or meeting: the notes typed so far go with the form; with none typed, that one's own draft comes back. */
+  const moveTo = (nextStudent: ID, nextWhich: ID) => {
+    const from = student ? keyOf(student, which) : undefined
+    const to = keyOf(nextStudent, nextWhich)
+    if (from && from !== to) {
+      if (notes.trim()) clearDraft(from)
+      else {
+        const other = readDraft(to)
+        if (other) {
+          setNotes(other.notes)
+          if (other.title) setTitle(other.title)
+          if (other.heldOn && other.heldOn <= todayISO()) setHeldOn(other.heldOn)
+          if (other.mode) setMode(other.mode)
+        }
+        setRestored(Boolean(other))
+      }
+    }
+    setStudent(nextStudent)
+    setWhich(nextWhich)
+  }
+
+  const discard = async () => {
+    if (!(await confirm({ title: 'Discard these notes?', body: 'The notes in this form are deleted from this device. This cannot be undone.', action: 'Discard notes' }))) return
+    if (student) clearDraft(keyOf(student, which))
+    setNotes('')
+    setRestored(false)
+  }
+
+  // Closing with notes that are not in a saved meeting asks first. They stay on this device either way.
+  const unsaved = notes.trim() !== '' && !logged
+  const close = useAskBeforeClose(unsaved, onClose, {
+    title: 'Close without logging?',
+    body: 'The meeting has not been logged. Your notes are kept on this device and come back when you open Log a meeting for this student again.',
+    action: 'Close',
+  })
+  useAskBeforeUnload(unsaved && !busy)
 
   const open = (id: ID) => {
     onClose()
@@ -346,12 +479,29 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
       let id = logged
       if (!id) {
         // A meeting logged after it was held is a record, not an appointment: it does not go on the calendar.
-        id = which === NEW_MEETING ? scheduleMeeting({ studentId: student, title: title.trim() || 'Meeting', date: heldOn, time: '16:00' }, { calendar: false }) : which
-        completeMeeting(id, notes, heldOn)
+        keep()
+        handedOver.current = true
+        const key = keyOf(student, which)
+        setNotLogged(undefined)
+        // The form waits for the save. If it fails the meeting is not there, and the notes stay here and on this device.
+        const saved = await attempt(() => {
+          const made = which === NEW_MEETING ? scheduleMeeting({ studentId: student, title: title.trim() || 'Meeting', date: heldOn, time: '16:00' }, { calendar: false }) : which
+          completeMeeting(made, notes, heldOn)
+          return made
+        })
+        if (!saved.ok) {
+          handedOver.current = false
+          setNotLogged(`The meeting was not logged. ${saved.reason} Your notes are still here.`)
+          return
+        }
+        id = saved.value
         setLogged(id)
+        // The draft goes only once the save has landed.
+        clearDraft(key)
       }
-      if (notes.trim()) await draftMeeting(id, mode)
-      toast(notes.trim() ? 'Meeting logged. Drafts are ready for your review.' : 'Meeting logged.')
+      // The meeting is saved either way. If the drafts cannot be written, its review says so and offers "Try again".
+      const drafted = notes.trim() ? await draftMeetingNow(id, mode) : undefined
+      toast(drafted === undefined ? 'Meeting logged.' : drafted ? 'Meeting logged. Drafts are ready for your review.' : 'Meeting logged. The drafts could not be written.')
       open(student)
     })
 
@@ -360,7 +510,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const overLimit = notes.length > MAX_TEXT_CHARS * 0.8
 
   return (
-    <Modal title="Log a meeting" onClose={onClose} wide typed={notes.trim() !== ''}>
+    <Modal title="Log a meeting" onClose={close} wide typed={notes.trim() !== ''}>
       {students.length === 0 ? (
         <p className="text-body text-muted">Add a student first.</p>
       ) : (
@@ -388,10 +538,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
                 className={inputClass}
                 value={student}
                 disabled={Boolean(logged) || Boolean(studentId)}
-                onChange={(e) => {
-                  setStudent(e.target.value)
-                  setWhich(meetingBuckets(data, e.target.value).upcoming?.id ?? NEW_MEETING)
-                }}
+                onChange={(e) => moveTo(e.target.value, meetingBuckets(data, e.target.value).upcoming?.id ?? NEW_MEETING)}
               >
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -401,7 +548,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
               </select>
             </Field>
             <Field label="Meeting">
-              <select className={inputClass} value={which} disabled={Boolean(logged)} onChange={(e) => setWhich(e.target.value)}>
+              <select className={inputClass} value={which} disabled={Boolean(logged)} onChange={(e) => moveTo(student, e.target.value)}>
                 {scheduled.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.title} · {formatDateLong(m.date)}, {formatTime(m.time)}
@@ -441,6 +588,14 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
               </label>
             </div>
             <textarea id={notesId} data-autofocus className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" />
+            {restored && !logged && notes.trim() !== '' && (
+              <p role="status" data-restored className="text-caption mt-1 flex flex-wrap items-baseline gap-x-3 text-muted">
+                <span>Restored your unsaved notes.</span>
+                <button type="button" className="text-label text-bad hover:underline" onClick={() => void discard()}>
+                  Discard
+                </button>
+              </p>
+            )}
             {/* The count appears only when the limit is near. */}
             {overLimit && (
               <p aria-live="polite" className={`nums text-caption mt-1 ${tooLong ? 'text-bad' : 'text-muted'}`}>
@@ -461,6 +616,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
           </div>
 
           {tooLong && <AiErrorNote message="Too long for one request. Shorten it or split it." />}
+          <NotSaved>{notLogged}</NotSaved>
           <AiErrorNote message={error} />
           {logged && error && (
             <p className="text-caption text-muted">
@@ -471,7 +627,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
             </p>
           )}
           {busy && <Thinking label="Reading the notes…" />}
-          <FormActions note="Nothing is sent until you approve." onClose={onClose} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
+          <FormActions note="Nothing is sent until you approve." onClose={close} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
         </form>
       )}
     </Modal>

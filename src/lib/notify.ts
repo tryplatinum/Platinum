@@ -5,6 +5,7 @@ export type Notice =
   | { kind: 'text'; message: string }
   | { kind: 'queue'; messageId: string; sendAfter: string }
   | { kind: 'skip_undo'; skipId: string; message: string }
+  | { kind: 'retry'; message: string; retry: () => void }
 
 type Listener = (notice: Notice) => void
 
@@ -22,6 +23,11 @@ export function notifyQueued(messageId: string, sendAfter: string): void {
 /** Toast with an Undo skip link after a reminder is skipped. */
 export function notifySkipUndo(skipId: string, message: string): void {
   listeners.forEach((listener) => listener({ kind: 'skip_undo', skipId, message }))
+}
+
+/** A save that failed: what did not happen, with "Try again". It stays until it is pressed or closed. */
+export function notifyRetry(message: string, retry: () => void): void {
+  listeners.forEach((listener) => listener({ kind: 'retry', message, retry }))
 }
 
 export function onNotify(listener: Listener): () => void {

@@ -1,0 +1,92 @@
+// Asking before typed work is lost.
+//
+// `useAskBeforeClose` wraps a window's `onClose`: with nothing changed it
+// closes at once, otherwise it asks with the app's own confirm dialog. Every
+// way out of a Modal (Escape, the X, a press outside, Cancel) goes through the
+// one `onClose`, so wrapping it covers them all.
+//
+// `useLeaveGuard` is for a page: it asks before a link or a button inside the
+// app goes somewhere else, and lets the browser ask before a reload or a
+// closed tab. The app uses the plain BrowserRouter, which has no blocker of its
+// own, so this holds the router's push and replace while the page is unsaved.
+// The browser's own Back button is not held: it cannot be, short of rewriting
+// history.
+
+import { useCallback, useContext, useEffect, useRef } from 'react'
+import { UNSAFE_NavigationContext as NavigationContext } from 'react-router-dom'
+import { useConfirm, type ConfirmRequest } from './ui'
+
+export const DISCARD_TYPED: ConfirmRequest = { title: 'Discard what you typed?', body: 'It has not been saved. Closing now loses it.', action: 'Discard' }
+
+/** `onClose`, asked about first while `dirty`. Stable, and it never asks twice at once. */
+export function useAskBeforeClose(dirty: boolean, onClose: () => void, request: ConfirmRequest = DISCARD_TYPED): () => void {
+  const confirm = useConfirm()
+  const asking = useRef(false)
+  const latest = useRef({ dirty, onClose, request })
+  useEffect(() => {
+    latest.current = { dirty, onClose, request }
+  })
+  return useCallback(() => {
+    const now = latest.current
+    if (!now.dirty) return now.onClose()
+    if (asking.current) return
+    asking.current = true
+    void confirm(now.request)
+      .then((yes) => {
+        if (yes) latest.current.onClose()
+      })
+      .finally(() => {
+        asking.current = false
+      })
+  }, [confirm])
+}
+
+/** The browser's own question on reload or a closed tab, while `dirty`. */
+export function useAskBeforeUnload(dirty: boolean): void {
+  useEffect(() => {
+    if (!dirty) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [dirty])
+}
+
+/** While `dirty`, going anywhere else inside the app asks first. Reload and close ask through the browser. */
+export function useLeaveGuard(dirty: boolean, request: ConfirmRequest): void {
+  const confirm = useConfirm()
+  const { navigator } = useContext(NavigationContext)
+  const latest = useRef(request)
+  useEffect(() => {
+    latest.current = request
+  })
+  useAskBeforeUnload(dirty)
+  useEffect(() => {
+    if (!dirty) return
+    const held = navigator as { push: (...args: never[]) => void; replace: (...args: never[]) => void }
+    const { push, replace } = held
+    let asking = false
+    let released = false
+    const guard =
+      (go: (...args: never[]) => void) =>
+      (...args: never[]) => {
+        if (released) return go.apply(held, args)
+        if (asking) return
+        asking = true
+        void confirm(latest.current)
+          .then((yes) => {
+            if (!yes) return
+            released = true
+            go.apply(held, args)
+          })
+          .finally(() => {
+            asking = false
+          })
+      }
+    held.push = guard(push)
+    held.replace = guard(replace)
+    return () => {
+      held.push = push
+      held.replace = replace
+    }
+  }, [dirty, navigator, confirm])
+}
