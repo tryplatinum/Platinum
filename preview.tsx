@@ -10,6 +10,7 @@
 //   signup=confirm                                  sign-up answers "confirm your address first"
 //   signin=none|invited|expired|on|off|young        one student's sign-in, on the student page
 //   lastowner=1                                     the firm page with a single owner
+//   savefail=2                                      the second save of an import is refused (Import students, a failure partway)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)

@@ -13,7 +13,7 @@ import { Portrait } from '../../components/Portrait'
 import { SORT_WORDS, StudentTable } from '../../components/StudentTable'
 import { ApplyTemplate, TemplatePicker } from '../../components/templates'
 import type { Template } from '../../types'
-import { Button, Empty, PageHeader, Section, Tabs, cx, searchClass, textSelectClass, usePageTitle, useTab } from '../../components/ui'
+import { Button, Empty, LinkButton, PageHeader, Section, Tabs, cx, searchClass, textSelectClass, usePageTitle, useTab } from '../../components/ui'
 import { classLabel, fullName, summarizeAll } from '../../lib/derive'
 import { STUDENT_SORTS, firstDir, inView, isStudentSort, sortStudents, studentViews, type SortDir, type StudentSortKey } from '../../lib/studentViews'
 import { useData, useStore } from '../../store/store'
@@ -103,6 +103,7 @@ export default function Students() {
                 </label>
               </>
             )}
+            <LinkButton to="/app/students/import">Import students</LinkButton>
             <Button variant="primary" onClick={() => setAdding(true)}>
               Add student
             </Button>

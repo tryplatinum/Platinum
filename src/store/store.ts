@@ -12,6 +12,7 @@ import { withFreshIds } from '../data/ids'
 import { applyProposal } from '../lib/proposals'
 import { ACTIVITY_LIMIT, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
+import type { ImportStudent } from '../lib/importStudents'
 import { notify, notifyQueued, notifySkipUndo } from '../lib/notify'
 import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
 import { studentLinkWrite, type StudentWrite } from '../services/studentLink'
@@ -151,6 +152,21 @@ interface Actions {
   addParent: (studentId: ID, parent: Omit<Parent, 'id' | 'isPrimary'> & { isPrimary?: boolean }) => void
   updateParent: (studentId: ID, parentId: ID, fields: Partial<Omit<Parent, 'id'>>) => void
   removeParent: (studentId: ID, parentId: ID) => void
+  /**
+   * An import's students, a few at a time: each is added with addStudent, its profile
+   * fields with updateStudent and its parents with addParent, saved together as one
+   * change. Resolves once the database has them: the new ids, or undefined when the save
+   * failed (it has been undone and the reason shown, as for any change). Nothing is logged.
+   */
+  addImportedStudents: (rows: ImportStudent[]) => Promise<ID[] | undefined>
+  /** The one Activity line for a whole import, kept under its first student. */
+  logImport: (studentId: ID, count: number) => void
+  /**
+   * Undoes an import: deletes these students, but only the ones that still have nothing
+   * of their own (no task, meeting, college, file, report or message). Resolves to how
+   * many were deleted, or undefined when the database refused (only an owner may delete a student).
+   */
+  removeImportedStudents: (ids: ID[]) => Promise<number | undefined>
 
   // Tasks
   addTask: (task: NewTask) => void
@@ -788,6 +804,35 @@ export const useStore = create<State & Actions>()((set, get) => {
           return { ...s, parents, reportSettings: { ...s.reportSettings, recipientIds: [...s.reportSettings.recipientIds, id] } }
         }),
       ),
+
+    addImportedStudents: async (rows) => {
+      const failedBefore = failures
+      const ids: ID[] = []
+      batch(() => {
+        for (const row of rows) {
+          const id = get().addStudent(row.student)
+          ids.push(id)
+          if (Object.keys(row.profile).length > 0) get().updateStudent(id, row.profile)
+          for (const parent of row.parents) get().addParent(id, parent)
+        }
+      })
+      await writes
+      return failures === failedBefore ? ids : undefined
+    },
+
+    logImport: (studentId, count) =>
+      change((data) => logActivity(data, studentId, 'counselor', `${data.firm.counselorFirstName} imported ${count} ${count === 1 ? 'student' : 'students'} from a spreadsheet`)),
+
+    removeImportedStudents: async (ids) => {
+      const failedBefore = failures
+      const data = get().data
+      const used = new Set<ID>([...data.tasks, ...data.meetings, ...data.colleges, ...data.documents, ...data.reports, ...data.outbox, ...data.weeklyTexts, ...data.personalNotes, ...(data.messageDrafts ?? [])].map((item) => item.studentId))
+      const gone = new Set(ids.filter((id) => !used.has(id) && data.students.some((s) => s.id === id)))
+      if (gone.size === 0) return 0
+      change((d) => ({ ...d, students: d.students.filter((s) => !gone.has(s.id)), activity: d.activity.filter((e) => !gone.has(e.studentId)) }))
+      await writes
+      return failures === failedBefore ? gone.size : undefined
+    },
 
     updateParent: (studentId, parentId, fields) =>
       change((data) =>

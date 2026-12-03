@@ -24,11 +24,19 @@ const outbox = new Map<string, Row>()
 const activity = (studentId: unknown, actor: string, text: string): Row => ({ id: crypto.randomUUID(), firm_id: 'f', student_id: studentId ?? null, at: now(), actor, text, actor_user: actor === 'counselor' ? 'u' : null })
 const words = (kind: unknown) => String(kind).replaceAll('_', ' ')
 
+/** Saves that added more than one student, for `&savefail=`. */
+let studentSaves = 0
+
 function rpc(name: string, args: Row): Response {
   switch (name) {
     // Every edit the store makes. The store already holds the new state; this only says it was saved.
-    case 'apply_changes':
+    case 'apply_changes': {
+      // `&savefail=2`: the second save that adds students is refused, to see an import fail partway. Later ones pass.
+      const failAt = Number(new URLSearchParams(location.search).get('savefail') ?? 0)
+      const adds = ((args.changes as { upsert?: { students?: unknown[] } } | undefined)?.upsert?.students?.length ?? 0) > 1
+      if (failAt > 0 && adds && ++studentSaves === failAt) return json({ code: 'XX000', message: 'The connection dropped.', details: null, hint: null }, 500)
       return json(null)
+    }
     case 'queue_message': {
       const p = (args.payload ?? {}) as Row
       const at = now()
