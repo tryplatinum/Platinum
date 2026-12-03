@@ -2,7 +2,8 @@
 // waits on, the next deadline, progress as a small ring, and status as a dot
 // and a word. Pressing a row opens the student in the peek beside the list;
 // the button at the far right reminds whoever it waits on, or opens the
-// student when it waits on the counselor. Headings sort. On a phone the rows
+// student when it waits on the counselor; it is always drawn on a late row and
+// on hover or focus on the others. Headings sort. On a phone the rows
 // stack and a press goes to the student's page.
 
 import { ArrowDown, ArrowUp } from 'lucide-react'
@@ -46,15 +47,33 @@ export const SORT_WORDS: Record<StudentSortKey, [asc: string, desc: string]> = {
   review: ['fewest first', 'most first'],
 }
 
-/** The columns, and the widths they keep: the tick box, the student, then four facts and the button. */
-const GRID = 'grid grid-cols-[40px_minmax(0,1fr)_minmax(0,168px)_88px_128px_88px_88px] items-center gap-x-3'
+/**
+ * The columns: the tick box, the student, then four facts and the button. The
+ * name takes 280px at most; what is left is shared by the four facts, so "Next
+ * deadline" is never pressed against "Progress". The minimums and gaps add up to 782px.
+ */
+const GRID = 'grid grid-cols-[40px_minmax(160px,280px)_minmax(110px,1.4fr)_minmax(96px,1fr)_minmax(128px,1fr)_minmax(88px,1fr)_88px] items-center gap-x-3'
+
+/** The least room the columns need. Narrower than this the rows stack. */
+const ROSTER_MIN = 784
+
+/**
+ * The button on a row that is not late: it keeps its place and its turn in the
+ * Tab order, and is drawn when the row is under the pointer, when the keyboard
+ * is anywhere in the row, while its composer is open, and always on a screen
+ * with no hover.
+ */
+const QUIET_ACT = 'opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100 motion-reduce:transition-none'
+
+/** A row is late when the task it waits on is past due: the number "Waiting on" shows in red. */
+const isLateRow = (s: StudentSummary) => (s.waitingOn?.daysLate ?? 0) > 0
 
 /** The action column on a phone: the same width whichever button it holds, the button at its left edge. */
 const ACT = 'flex w-[88px] shrink-0 justify-start'
 
 export function StudentTable({ rows, select, sort }: { rows: StudentSummary[]; select?: Selection; sort?: Sorting }) {
   const box = useRef<HTMLDivElement>(null)
-  const wide = useRoomFor(box, 760)
+  const wide = useRoomFor(box, ROSTER_MIN)
   return <div ref={box}>{wide ? <Roster rows={rows} select={select} sort={sort} /> : <Stacked rows={rows} select={select} />}</div>
 }
 
@@ -106,7 +125,7 @@ function Progress({ s }: { s: StudentSummary }) {
   )
 }
 
-/** Remind the person it waits on, or open the student when it waits on the counselor. Always there. */
+/** Remind the person it waits on, or open the student when it waits on the counselor. Always drawn on a late row; see QUIET_ACT for the others. */
 function Act({ s, open, onToggle }: { s: StudentSummary; open: boolean; onToggle: () => void }) {
   const w = s.waitingOn
   if (!w) return null
@@ -188,7 +207,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
               data-student-row={id}
               data-selected={peek.id === id}
               title={`Last meeting: ${met.toLowerCase()} · ${s.pendingApprovalCount} to review`}
-              className={cx(GRID, 'row min-h-[60px] cursor-pointer focus-visible:outline-offset-[-2px]')}
+              className={cx(GRID, 'group/row row min-h-[60px] cursor-pointer focus-visible:outline-offset-[-2px]')}
               onClick={() => peek.open(id)}
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
@@ -228,7 +247,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
                 <Status status={s.status} />
               </span>
               {/* A fixed column with the button at its left edge, so Remind and Open line up. */}
-              <span role="cell" className="flex justify-start">
+              <span role="cell" data-row-act={isLateRow(s) ? 'late' : 'quiet'} className={cx('flex justify-start', !isLateRow(s) && QUIET_ACT)}>
                 <Act s={s} open={open} onToggle={() => setReminding(open ? undefined : id)} />
               </span>
             </div>
@@ -257,7 +276,7 @@ function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection 
         const open = reminding === id
         return (
           <li key={id} className="border-b border-line">
-            <div className="flex min-h-16 items-center gap-3 py-2">
+            <div className="group/row flex min-h-16 items-center gap-3 py-2">
               {select && <Tick s={s} select={select} />}
               <Link to={peek.href(id)} data-student-row={id} className="flex min-w-0 flex-1 items-center gap-3">
                 <Portrait name={name} id={id} size={40} />
@@ -269,7 +288,7 @@ function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection 
                   <Waiting s={s} />
                 </span>
               </Link>
-              <span className={ACT}>
+              <span data-row-act={isLateRow(s) ? 'late' : 'quiet'} className={cx(ACT, !isLateRow(s) && QUIET_ACT)}>
                 <Act s={s} open={open} onToggle={() => setReminding(open ? undefined : id)} />
               </span>
             </div>

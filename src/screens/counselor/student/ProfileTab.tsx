@@ -240,7 +240,7 @@ export default function ProfileTab({ student }: { student: Student }) {
             <input className={inputClass} value={activity.detail} onChange={(e) => setActivity({ ...activity, detail: e.target.value })} />
           </Field>
           {/* Enter in a field adds it, as the footer's button does. */}
-          <button type="submit" hidden />
+          <button type="submit" hidden aria-label="Save" />
         </form>
       </Section>
     </div>

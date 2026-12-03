@@ -93,7 +93,7 @@ export function NewButton({ context, student, onLinked, primary }: { context: Ne
         Upload
       </Button>
       {/* "Link another Drive folder" on the linked folders card opens the same picker. */}
-      {ready && student && <button type="button" hidden data-new-link-folder onClick={() => setLinkingFolder(true)} />}
+      {ready && student && <button type="button" hidden aria-label="Link a Drive folder" data-new-link-folder onClick={() => setLinkingFolder(true)} />}
       {at && <Menu items={items} at={at} label="Upload" onClose={() => setAt(undefined)} />}
       {linkingFolder && student && <DrivePicker student={student} onClose={() => setLinkingFolder(false)} onLinked={onLinked} />}
       {makingFolder && (

@@ -78,7 +78,23 @@ export default function Messages() {
   const named = messageId ? data.outbox.find((m) => m.id === messageId) : undefined
   const namedReply = messageId.startsWith('reply-') ? data.replies.find((r) => `reply-${r.id}` === messageId) : undefined
   const openId = params.get('c') ?? (named ? conversationOfMessage(data, named) : namedReply ? conversationOfReply(data, namedReply) : undefined)
-  const open = openId ? (scoped.find((c) => c.id === openId) ?? all.find((c) => c.id === openId)) : undefined
+  const asked = openId ? (scoped.find((c) => c.id === openId) ?? all.find((c) => c.id === openId)) : undefined
+  // With the list and a thread side by side and nothing asked for, the thread is not left empty: it shows
+  // the first conversation in the list's own order (what needs attention, a draft or an unread reply first,
+  // then the newest). The search does not move it, and it stays put while that conversation is in the list.
+  // The address is left alone, so Back and a link to Messages are as they were.
+  const [auto, setAuto] = useState<string>()
+  const candidates = scoped.filter((c) => passesFilter(c, filter))
+  const autoOn = two && !asked && !onQueue
+  const autoId = autoOn ? (auto && candidates.some((c) => c.id === auto) ? auto : candidates[0]?.id) : undefined
+  if (autoOn && autoId !== auto) setAuto(autoId)
+  const open = asked ?? (autoId ? candidates.find((c) => c.id === autoId) : undefined)
+  // A thread nobody chose does not count as read until the counselor does something in it.
+  const [touched, setTouched] = useState<string>()
+  const unread = Boolean(open && !asked && touched !== open.id)
+  const touch = () => {
+    if (open && !asked && touched !== open.id) setTouched(open.id)
+  }
 
   const change = (patch: Record<string, string | undefined>, push = false) => {
     const next = new URLSearchParams(params)
@@ -179,8 +195,12 @@ export default function Messages() {
             <div className="grid grid-cols-[420px_1px_minmax(0,1fr)] items-start gap-x-8">
               <div className="sticky top-6 flex max-h-[calc(100dvh-48px)] min-h-[24rem] flex-col">{list}</div>
               <div aria-hidden className="sticky top-6 h-[calc(100dvh-48px)] bg-line" />
-              <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col">
-                {open ? <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls onWrite={canWrite ? write : undefined} /> : <Empty title={all.length === 0 ? 'No messages yet.' : 'Pick a conversation.'} />}
+              <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col" onPointerDown={touch} onKeyDown={touch} onWheel={touch}>
+                {open ? (
+                  <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls onWrite={canWrite ? write : undefined} unread={unread} />
+                ) : (
+                  <Empty title={all.length === 0 ? 'No messages yet.' : 'No conversation to show.'} />
+                )}
               </div>
             </div>
           ) : open ? (

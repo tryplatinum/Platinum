@@ -6,6 +6,7 @@
 //
 //   npm run test:screens      (also part of npm run test:notes)
 
+import { readFileSync } from 'node:fs'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
 import { answeredByHand, badgeOf, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
@@ -464,6 +465,17 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
   check('an empty firm has no invented students and is not "all invented"', !hasSampleStudents([]) && !allSampleStudents([]))
   check('a sample student renamed, or with the email changed or removed, counts as real', !isSampleStudent({ ...seed.students[0], firstName: 'Kevyn' }) && !isSampleStudent({ ...seed.students[0], email: 'k@example.org' }) && !isSampleStudent({ ...seed.students[0], email: undefined }))
+}
+
+// ── The shell on a phone, and rows that scroll ──────────────────────────────
+{
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const layout = read('components/Layout.tsx')
+  const ui = read('components/ui.tsx')
+  check('there is no floating New button: New is an icon beside Search at the top of the page', !layout.includes('data-new-round') && !read('index.css').includes('data-new-round') && /data-page-quick[\s\S]{0,400}label="New"[\s\S]{0,400}label="Search"/.test(layout))
+  check('the dot beside "Assistant" says what it means, on hover and to a screen reader', /role="img" aria-label=\{AI_OFF\} title=\{AI_OFF\}/.test(layout))
+  check('tabs, the Settings sections, the Documents places and the Messages filters scroll in the same row', ui.includes('<ScrollRow listRef={list}') && read('screens/counselor/Settings.tsx').includes('<ScrollRow') && read('components/files/browser/FileBrowser.tsx').includes('<ScrollRow') && read('components/messages/ConversationList.tsx').includes('<ScrollRow'))
+  check('a page header folds its buttons through one component, on Today and the student page too', ui.includes('<HeaderActions help={help} menu={menu}') && read('screens/counselor/Today.tsx').includes('<HeaderActions') && read('screens/counselor/StudentPage.tsx').includes('<HeaderActions'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

@@ -1,6 +1,6 @@
 // The command bar: one way to find anything and start anything, on ⌘K (Ctrl+K)
-// from any counselor page and from the sidebar's Search row. It searches the
-// data already loaded (lib/quickFind.ts), goes to any page, runs the five New
+// or "/" from any counselor page and from the sidebar's Search row. It searches
+// the data already loaded (lib/quickFind.ts: students, parents, tasks, meetings, files), goes to any page, runs the five New
 // actions, and hands what was typed to the assistant without sending it. It is
 // an addition: every page keeps its own buttons.
 
@@ -19,6 +19,8 @@ import { Portrait } from './Portrait'
 import { cx } from './ui'
 
 const OPEN_EVENT = 'platinum:command-bar'
+
+const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
 
 /** Opens the bar from a button (the sidebar's Search row, the phone's search icon). */
 export const openCommandBar = () => window.dispatchEvent(new Event(OPEN_EVENT))
@@ -49,7 +51,7 @@ const PAGES: { label: string; to: string; icon: LucideIcon }[] = [
 ]
 
 const icon = (Icon: LucideIcon) => <Icon size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted" />
-const FOUND_ICON: Record<string, LucideIcon> = { Tasks: CircleCheck, Meetings: CalendarDays, Files: Paperclip }
+const FOUND_ICON: Record<string, LucideIcon> = { Parents: Users, Tasks: CircleCheck, Meetings: CalendarDays, Files: Paperclip }
 
 export function CommandBar() {
   const [open, setOpen] = useState(false)
@@ -62,6 +64,13 @@ export function CommandBar() {
       setOpen(true)
     }
     const onKey = (e: KeyboardEvent) => {
+      // "/" opens the bar from any page, as the sidebar's Search row does, unless something is being typed.
+      if (e.key === '/' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) {
+        if (document.querySelector('dialog[open], [data-command-bar]')) return
+        e.preventDefault()
+        show()
+        return
+      }
       if (e.repeat || e.key.toLowerCase() !== 'k' || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return
       e.preventDefault()
       setOpen((was) => {
@@ -113,9 +122,7 @@ function Bar({ onClose }: { onClose: (keepFocus?: boolean) => void }) {
       ]
     const students = new Map(activeStudents(data).map((s) => [s.id, s]))
     const onStudents = pathname === '/app/students'
-    const found: Group[] = quickFind(data, text)
-      .filter((g) => g.name !== 'Parents')
-      .map((g) => ({
+    const found: Group[] = quickFind(data, text).map((g) => ({
         name: g.name,
         rows: g.results.map((r) => {
           const student = g.name === 'Students' ? students.get(r.key.slice(2)) : undefined

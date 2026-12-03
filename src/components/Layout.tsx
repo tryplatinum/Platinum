@@ -3,8 +3,8 @@
 // page that is open. Everything else is on one white Page beside it, with a
 // second sheet showing under its left and bottom edges. Search and New sit at
 // the top of the sidebar; the assistant and the account at the bottom. Below
-// 1024px there is no sidebar: the Page fills the window and a bar along the
-// bottom holds five places, with New as a round button above it.
+// 1024px there is no sidebar: the Page fills the window, a bar along the
+// bottom holds five places, and New and Search are icons at the Page's top right.
 //
 // The Inbox count is the only number in the navigation.
 
@@ -31,11 +31,14 @@ import { Count, MOD_KEY, focusPage, useGo, useIsLaptop, useMarker } from './moti
 import { Peek } from './Peek'
 import { Portrait } from './Portrait'
 import { StudentColumn } from './StudentColumn'
-import { Button, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
+import { Button, IconButton, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+
+/** What the dot beside "Assistant" means. */
+const AI_OFF = 'The assistant is off right now. Drafts are not being written by AI.'
 
 interface Place {
   to: string
@@ -149,11 +152,12 @@ export function CounselorLayout() {
       <Spark size={20} />
       <span className="flex min-w-0 flex-1 items-center gap-2">
         Assistant
-        {aiOff && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
+        {/* The amber dot: the assistant cannot write just now. It says so on hover and to a screen reader. */}
+        {aiOff && <span role="img" aria-label={AI_OFF} title={AI_OFF} data-assistant-off className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
       </span>
     </>
   )
-  const aiTitle = aiOff ? 'AI is off. Drafts are samples.' : undefined
+  const aiTitle = aiOff ? AI_OFF : undefined
 
   return (
     <div className="min-h-full lg:flex">
@@ -221,7 +225,6 @@ export function CounselorLayout() {
               onClick={panel.toggle}
             >
               {assistant}
-              {aiOff && <span className="sr-only">AI is off. Drafts are samples.</span>}
               <span aria-hidden className="text-caption text-muted">
                 {MOD_KEY}J
               </span>
@@ -239,12 +242,18 @@ export function CounselorLayout() {
         id="main"
         tabIndex={-1}
         inert={covered}
-        className="page relative min-w-0 flex-1 px-5 pb-[calc(132px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
+        className="page relative min-w-0 flex-1 px-5 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
       >
+        {/* On a phone New and Search sit at the top right of every page, beside its title. */}
         {!laptop && (
-          <button type="button" aria-label="Search" onClick={openCommandBar} className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-control text-muted">
-            <Search {...NAV_ICON} />
-          </button>
+          <div data-page-quick className="absolute right-2 top-4 z-10 flex items-center">
+            <IconButton label="New" data-new {...opensMenu((el) => setMenu({ kind: 'new', at: under(el) }))} aria-expanded={menu?.kind === 'new'} className="h-11 w-11">
+              <Plus {...NAV_ICON} />
+            </IconButton>
+            <IconButton label="Search" onClick={openCommandBar} className="h-11 w-11">
+              <Search {...NAV_ICON} />
+            </IconButton>
+          </div>
         )}
         <div className="page-content flex max-w-[1040px] flex-col gap-8">
           <LegacyImport />
@@ -268,9 +277,6 @@ export function CounselorLayout() {
 
       {!laptop && (
         <>
-          <button type="button" data-new data-new-round aria-label="New" {...opensMenu((el) => setMenu({ kind: 'new', at: above(el) }))} inert={covered} className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-float">
-            <Plus {...NAV_ICON} />
-          </button>
           <nav aria-label="Main" data-bottom-bar inert={covered} className="fixed inset-x-0 bottom-0 z-20 flex h-[calc(56px+env(safe-area-inset-bottom))] items-start border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
             {/* Meetings is where a counselor logs from, so it has the place in the bar. Messages is first under More. */}
             {[places[0], places[1], places[2], places[3]].map((p) => {

@@ -5,11 +5,11 @@
 import { ListFilter, Search, X } from 'lucide-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { KIND_LABEL, badgeOf, newestLine, timeline, whenShort, whoLine, type Conversation, type ConversationFilter } from '../../lib/conversations'
-import { fullName, weeklyTextRows } from '../../lib/derive'
+import { weeklyTextRows } from '../../lib/derive'
 import { useData } from '../../store/store'
 import type { OutboxKind } from '../../types'
 import { Portrait } from '../Portrait'
-import { Button, Empty, LinkButton, cx, searchClass } from '../ui'
+import { Button, Empty, LinkButton, ScrollRow, StateDot, cx, searchClass } from '../ui'
 
 const FILTERS: { value: ConversationFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -100,7 +100,7 @@ export function ConversationList({
         </span>
       </div>
       {/* One row, never two: it scrolls sideways before it wraps. */}
-      <div role="group" aria-label="Show" data-filter-row className="-mb-1 flex shrink-0 items-center gap-x-3 overflow-x-auto border-b border-line [scrollbar-width:none]">
+      <ScrollRow role="group" aria-label="Show" data-filter-row watch={filter} outerClassName="-mb-1 shrink-0 border-b border-line" className="items-center gap-x-3">
         {filters.map((f) => {
           const on = filter === f.value
           const count = f.value === 'all' ? 0 : counts[f.value]
@@ -112,7 +112,7 @@ export function ConversationList({
             </button>
           )
         })}
-      </div>
+      </ScrollRow>
       {(studentName || kind) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-line pb-1">
           {kind && (
@@ -142,7 +142,8 @@ export function ConversationList({
               return (
                 <li key={c.id}>
                   <button type="button" data-conversation={c.id} aria-current={open ? 'true' : undefined} onClick={() => onOpen(c.id)} className="row flex min-h-16 w-full items-center gap-3 border-b border-line py-2 text-left">
-                    <Portrait name={c.student ? fullName(c.student) : c.name} id={c.student?.id ?? c.id} size={28} />
+                    {/* The person's own initials, on their student's colour: a parent and their student read as one family. */}
+                    <Portrait name={c.name} id={c.student?.id ?? c.id} size={28} />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="flex items-baseline justify-between gap-2">
                         <span className="flex min-w-0 items-baseline gap-2">
@@ -160,7 +161,11 @@ export function ConversationList({
                       </span>
                       <span className="flex items-baseline justify-between gap-2">
                         <span className={cx('text-caption min-w-0 flex-1 truncate', c.counts.unseen > 0 ? 'text-heading' : 'text-muted')}>{clip(newestLine(c))}</span>
-                        {badge && <span className={cx('nums text-caption shrink-0', BADGE[badge.tone])}>{badge.label}</span>}
+                        {badge && (
+                          <span data-row-status className="nums shrink-0">
+                            <StateDot tone={badge.tone}>{badge.label}</StateDot>
+                          </span>
+                        )}
                       </span>
                     </span>
                   </button>
@@ -181,8 +186,6 @@ function clip(text: string, max = 56): string {
   const space = cut.lastIndexOf(' ')
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:，。、]+$/, '')}…`
 }
-
-const BADGE = { accent: 'text-accent', bad: 'text-bad', warn: 'text-warn', neutral: 'text-muted' } as const
 
 function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; filter: ConversationFilter; narrowed: boolean; onClearAll: () => void }) {
   const data = useData()

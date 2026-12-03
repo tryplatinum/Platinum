@@ -315,6 +315,7 @@ export function FileEntries(props: EntriesProps) {
 
   // ── List ──
   const columns = COLUMNS.filter((c) => flat || !c.flatOnly)
+  const studentsOnly = files.length === 0 && folders.every((f) => f.kind === 'student')
   return (
     <div data-entries className="@container">
       {toolbar}
@@ -328,10 +329,21 @@ export function FileEntries(props: EntriesProps) {
         </colgroup>
         {!toolbar && (
           <thead className={props.plain ? 'sr-only' : undefined}>
+            {studentsOnly ? (
+              // A list of students is not a list of files: two headings, each over what it names.
+              <tr className="text-caption border-b border-line text-muted">
+                <th scope="col" colSpan={columns.length} className="h-10 p-0 pl-10 font-normal">
+                  Student
+                </th>
+                <th scope="col" className="h-10 p-0 text-right font-normal">
+                  Files
+                </th>
+              </tr>
+            ) : (
             <tr className="text-caption border-b border-line text-muted">
               {columns.map((c) => (
                 <th key={c.key} scope="col" className={cx('p-0 font-normal', c.className)} aria-sort={sort.key === c.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
-                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left hover:text-heading', c.key === 'name' ? 'pl-16' : 'px-3')} onClick={() => onSort(c.key)}>
+                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left hover:text-heading', c.key === 'name' ? 'pl-[4.25rem]' : 'px-3')} onClick={() => onSort(c.key)}>
                     {c.label}
                     {sort.key === c.key && (sort.descending ? <ArrowDown size={12} strokeWidth={2} aria-hidden /> : <ArrowUp size={12} strokeWidth={2} aria-hidden />)}
                   </button>
@@ -341,6 +353,7 @@ export function FileEntries(props: EntriesProps) {
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
+            )}
           </thead>
         )}
         <tbody>
@@ -348,7 +361,7 @@ export function FileEntries(props: EntriesProps) {
             <tr key={f.id} {...dropOn(f)} className={cx('border-b border-line', over === f.id && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent')}>
               <td colSpan={columns.length + 1} className="p-0">
                 <Link to={f.to} data-folder={f.kind} className="row flex min-h-12 items-center gap-3">
-                  {f.kind === 'student' ? <Portrait name={f.name} id={f.id} size={28} /> : <Folder size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />}
+                  {f.kind === 'student' ? <Portrait name={f.name} id={f.id} size={28} /> : <Folder size={16} strokeWidth={1.75} className="ml-10 shrink-0 text-muted" aria-hidden />}
                   <span className="min-w-0 flex-1">
                     <span className="text-row">{f.name}</span>
                     {f.archived && <span className="text-caption ml-2 text-muted">Archived</span>}

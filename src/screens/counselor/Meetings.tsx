@@ -50,7 +50,8 @@ export default function Meetings() {
   const [modal, setModal] = useState<{ kind: 'schedule' | 'log'; studentId?: ID } | undefined>(params.get('log') ? { kind: 'log' } : undefined)
   const summaries = summarizeAll(data)
   const laptop = useIsLaptop()
-  // One filled button on the page. While a review is open it is the review's "Approve and send the rest", so Schedule is quiet.
+  // One filled button on the page. While a review is open it is the review's "Approve and send the rest";
+  // otherwise it is Log meeting. Both header buttons act on the student whose meetings are open beside the list.
   const shown = view === 'students' ? chosen(summaries, params.get('student'), laptop) : undefined
   const reviewing = Boolean(shown?.lastMeeting && pendingInMeeting(shown.lastMeeting) > 0)
 
@@ -63,9 +64,9 @@ export default function Meetings() {
         actions={
           summaries.length > 0 && (
             <>
-              <Button onClick={() => setModal({ kind: 'log' })}>Log meeting</Button>
-              <Button variant={reviewing ? 'quiet' : 'primary'} onClick={() => setModal({ kind: 'schedule' })}>
-                Schedule
+              <Button onClick={() => setModal({ kind: 'schedule', studentId: shown?.student.id })}>Schedule</Button>
+              <Button variant={reviewing ? 'quiet' : 'primary'} onClick={() => setModal({ kind: 'log', studentId: shown?.student.id })}>
+                Log meeting
               </Button>
             </>
           )
@@ -93,7 +94,7 @@ export default function Meetings() {
         </Empty>
       ) : (
         <TabPanel tab={view} label={view === 'calendar' ? 'Calendar' : 'By student'}>
-          {view === 'calendar' ? <Calendar summaries={summaries} onSchedule={(studentId) => setModal({ kind: 'schedule', studentId })} /> : <ByStudent summaries={summaries} onModal={setModal} />}
+          {view === 'calendar' ? <Calendar summaries={summaries} onSchedule={(studentId) => setModal({ kind: 'schedule', studentId })} /> : <ByStudent summaries={summaries} />}
         </TabPanel>
       )}
 
@@ -121,7 +122,7 @@ function chosen(summaries: StudentSummary[], asked: string | null, laptop: boole
   return summaries.find((s) => s.student.id === asked) ?? (laptop ? GROUPS.flatMap((g) => sorted.filter((s) => groupOf(s) === g))[0] : undefined)
 }
 
-function ByStudent({ summaries, onModal }: { summaries: StudentSummary[]; onModal: (m: { kind: 'schedule' | 'log'; studentId?: ID }) => void }) {
+function ByStudent({ summaries }: { summaries: StudentSummary[] }) {
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const sorted = [...summaries].sort((a, b) => (a.nextMeeting?.date ?? '9999').localeCompare(b.nextMeeting?.date ?? '9999'))
@@ -207,7 +208,7 @@ function ByStudent({ summaries, onModal }: { summaries: StudentSummary[]; onModa
       {selected && !(changing && !laptop) && (
         <div ref={panel} tabIndex={-1} className="min-w-0 focus:outline-none">
           <div key={selected.student.id} className="motion-page">
-            <StudentMeetingPanel summary={selected} onModal={onModal} />
+            <StudentMeetingPanel summary={selected} />
           </div>
         </div>
       )}
@@ -215,7 +216,7 @@ function ByStudent({ summaries, onModal }: { summaries: StudentSummary[]; onModa
   )
 }
 
-function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; onModal: (m: { kind: 'schedule' | 'log'; studentId?: ID }) => void }) {
+function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
   const data = useData()
   const student = summary.student
   const { upcoming, recent, past } = meetingBuckets(data, student.id)
@@ -244,17 +245,8 @@ function StudentMeetingPanel({ summary, onModal }: { summary: StudentSummary; on
           </h2>
           <Status status={summary.status} />
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => onModal({ kind: 'log', studentId: student.id })} aria-label={`Log a meeting with ${fullName(student)}`}>
-            Log meeting
-          </Button>
-          {!upcoming && (
-            <Button variant="text" onClick={() => onModal({ kind: 'schedule', studentId: student.id })} aria-label={`Schedule a meeting with ${fullName(student)}`}>
-              Schedule
-            </Button>
-          )}
-          {redraft}
-        </div>
+        {/* Log meeting and Schedule are the page header's, and act on this student. */}
+        {redraft && <div className="flex flex-wrap items-center gap-3">{redraft}</div>}
       </div>
       <Facts
         line

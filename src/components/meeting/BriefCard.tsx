@@ -6,6 +6,7 @@
 
 import { CalendarLine } from '../google/CalendarBits'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { formatDateLong, formatRelative, formatTime } from '../../lib/dates'
 import { briefFacts } from '../../lib/facts'
 import { prepareBrief } from '../../services/workflows'
@@ -15,6 +16,20 @@ import type { Meeting, Student } from '../../types'
 import { LogMeetingModal, MeetingFormModal } from '../forms'
 import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
 import { AiErrorNote, AiTag, Button, Facts, PlaceholderNote, Section, Thinking, textareaClass, useAi } from '../ui'
+
+/** The id of the Tasks section on a student's Overview. */
+export const TASKS_ID = 'tasks'
+
+/** Bring the Tasks section into view and put focus on it. False when it is not on this page. */
+export function showTasks(): boolean {
+  const el = document.getElementById(TASKS_ID)
+  if (!el) return false
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.setAttribute('tabindex', '-1')
+  el.focus({ preventScroll: true })
+  el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+  return true
+}
 
 export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meeting: Meeting; student: Student; heading?: string }) {
   const data = useData()
@@ -27,7 +42,19 @@ export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meet
   const agenda = meeting.agenda ?? brief?.agenda.map((a) => a.topic) ?? []
 
   // The computed facts, shortest useful form.
-  const late = [...facts.overdue.slice(0, 3).map((o) => `${o.title}: ${o.daysLate} ${o.daysLate === 1 ? 'day' : 'days'} late (${o.owner})`), facts.overdue.length > 3 ? `${facts.overdue.length - 3} more overdue` : ''].filter(Boolean)
+  // How many tasks are late, as one link to the Tasks list: the list itself says which and by how long.
+  const lateCount = facts.overdue.length
+  const late = lateCount > 0 && (
+    <Link
+      to={`/app/students/${student.id}#${TASKS_ID}`}
+      className="text-bad underline-offset-2 hover:underline"
+      onClick={(e) => {
+        if (showTasks()) e.preventDefault()
+      }}
+    >
+      {lateCount} late {lateCount === 1 ? 'task' : 'tasks'}
+    </Link>
+  )
   const due = facts.deadlines
     .filter((d) => d.kind === 'college')
     .slice(0, 2)
@@ -69,7 +96,7 @@ export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meet
           },
           { label: 'About', value: meeting.title },
           { label: 'Length and place', value: `${meeting.durationMin} min${meeting.location ? ` · ${meeting.location}` : ''}` },
-          { label: 'Late', value: stack(late), hide: late.length === 0 },
+          { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },
           {

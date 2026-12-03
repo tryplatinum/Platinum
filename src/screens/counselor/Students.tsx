@@ -89,20 +89,23 @@ export default function Students() {
     <>
       <PageHeader
         title="Students"
+        // Sort and Search stay in sight at every width: on a phone they take a row of their own under the buttons.
+        tools={
+          all.length > 0 && (
+            <>
+              <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
+                Sort
+                <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+              <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
+                <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+            </>
+          )
+        }
         actions={
           <>
-            {all.length > 0 && (
-              <>
-                <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
-                  Sort
-                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-                </button>
-                <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
-                  <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </label>
-              </>
-            )}
             <LinkButton to="/app/students/import">Import students</LinkButton>
             <Button variant="primary" onClick={() => setAdding(true)}>
               Add student

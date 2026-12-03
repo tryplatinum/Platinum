@@ -2,10 +2,10 @@
 // colleges. Side: the next meeting with its brief, what is coming up as a
 // line, what to remember, and the family's contact details.
 
-import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { MeetingFormModal, ParentFormModal } from '../../../components/forms'
-import { BriefCard, NOTE_ROW, NoMeeting } from '../../../components/meeting/BriefCard'
+import { BriefCard, NOTE_ROW, NoMeeting, TASKS_ID, showTasks } from '../../../components/meeting/BriefCard'
 import { AddTaskForm, TaskItem } from '../../../components/TaskRows'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
 import { MotionList } from '../../../components/motion'
@@ -69,9 +69,16 @@ function Tasks({ student }: { student: Student }) {
   const open = tasks.filter(isOpen)
   const done = tasks.filter((t) => !isOpen(t))
   const { progress } = summarize(data, student)
+  // "3 late tasks" on another page or tab lands here.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === `#${TASKS_ID}`) showTasks()
+  }, [hash])
 
   return (
     <Section
+      id={TASKS_ID}
+      className="scroll-mt-4 focus:outline-none"
       title="Tasks"
       count={
         tasks.length > 0 ? (

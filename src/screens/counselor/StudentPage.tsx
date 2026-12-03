@@ -3,15 +3,14 @@
 // filled button; then six tabs kept in the URL. A reminder starts from the
 // task itself.
 
-import { Ellipsis } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { StudentSignInModal } from '../../components/account/StudentSignIn'
-import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
+import type { MenuItem } from '../../components/files/browser/Menu'
 import { LogMeetingModal } from '../../components/forms'
 import { Portrait } from '../../components/Portrait'
 import { StudentLinkModal } from '../../components/StudentLinkModal'
-import { Button, Help, LinkButton, Status, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
+import { Button, HeaderActions, LinkButton, Status, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { MEETING_APPROVAL_KINDS, essaysFor, findStudent, fullName, summarize } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { useData } from '../../store/store'
@@ -30,7 +29,6 @@ export default function StudentPage() {
   const { studentId } = useParams()
   const student = findStudent(data, studentId)
   const [modal, setModal] = useState<'log' | 'link' | 'signin'>()
-  const [menu, setMenu] = useState<ReturnType<typeof under>>()
 
   const inbox = inboxContents(data, studentId)
   const approvals = student ? inbox.approvals : []
@@ -62,7 +60,7 @@ export default function StudentPage() {
       {/* The header block: the name, its buttons, then the tabs, which sit on the block's line. */}
       <div data-page-header className="flex flex-col gap-6 border-b border-line">
       <header>
-        <p className="text-caption mb-2 text-muted">
+        <p className="text-caption mb-2 text-muted max-lg:pr-24">
           <Link to="/app/students" className="tap-link text-accent hover:underline">
             Students
           </Link>
@@ -70,7 +68,7 @@ export default function StudentPage() {
         </p>
         {/* The buttons start level with the name, so their words share its line. */}
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-          <div className="flex min-w-0 items-center gap-4 max-lg:pr-10">
+          <div className="flex min-w-0 items-center gap-4">
             <Portrait name={name} id={student.id} size={64} shared />
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-x-3">
@@ -84,23 +82,25 @@ export default function StudentPage() {
               <p className="text-caption mt-1 text-muted">{facts.join(' · ')}</p>
             </div>
           </div>
-          <div data-page-actions className="flex min-w-0 flex-wrap items-center gap-2">
-            {waiting > 0 && <LinkButton to={`/app?student=${student.id}`}>To review ({waiting})</LinkButton>}
-            <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
-            <button type="button" aria-label="More" title="More" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="control flex w-10 items-center justify-center rounded-control bg-surface-2 text-heading hover:bg-line">
-              <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
-            </button>
-            <Button variant="primary" onClick={() => setModal('log')}>
-              Log a meeting
-            </Button>
-          <Help label="How this page works">
+          {/* Student link, Sign-in and the preview are always under "More"; below 640px the quiet buttons join them. */}
+          <HeaderActions
+            menu={more}
+            help={
+              <>
             <p>Things to remember: a text to {student.firstName} brings one up once, good luck beforehand or “how did it go?” afterwards, and then not again.</p>
             <p>With a date, a note is kept until a week after the day. Without one, it is dropped when you log the next meeting.</p>
             <p>Notes are never used in anything a parent reads, and {student.firstName} cannot see them.</p>
             <p>“Also tell a parent” decides whether a reminder or weekly text to {student.firstName} starts with a parent copy ticked. The copy is its own draft, approved separately. Parents never sign in.</p>
             <p>After a meeting, “Log a meeting” drafts notes, tasks and a parent update from what you paste. Nothing is sent until you approve.</p>
-          </Help>
-          </div>
+              </>
+            }
+          >
+            {waiting > 0 && <LinkButton to={`/app?student=${student.id}`}>To review ({waiting})</LinkButton>}
+            <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
+            <Button variant="primary" onClick={() => setModal('log')}>
+              Log a meeting
+            </Button>
+          </HeaderActions>
         </div>
       </header>
       <Tabs tabs={tabs} label={`${student.firstName}’s pages`} />
@@ -115,7 +115,6 @@ export default function StudentPage() {
         {tab === 'profile' && <ProfileTab student={student} />}
       </TabPanel>
 
-      {menu && <Menu label="More" items={more} at={menu} onClose={() => setMenu(undefined)} />}
       {modal === 'link' && <StudentLinkModal student={student} onClose={() => setModal(undefined)} />}
       {modal === 'signin' && <StudentSignInModal student={student} onClose={() => setModal(undefined)} />}
       {modal === 'log' && <LogMeetingModal studentId={student.id} onClose={() => setModal(undefined)} />}

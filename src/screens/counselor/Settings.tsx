@@ -14,7 +14,7 @@ import { YourPhone } from '../../components/phone/YourPhone'
 import { useGoogleStatus } from '../../services/google'
 import { usePhoneOffered } from '../../services/phone'
 import { SettingRow } from '../../components/settings'
-import { Button, Facts, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { WEEKDAYS } from '../../lib/derive'
 import { allSampleStudents } from '../../lib/sample'
 import { useData, useStore } from '../../store/store'
@@ -69,7 +69,7 @@ export default function Settings() {
         }
       />
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-12">
-        <nav aria-label="Settings sections" className="flex shrink-0 gap-x-4 overflow-x-auto lg:w-[200px] lg:flex-col lg:overflow-visible">
+        <ScrollRow as="nav" aria-label="Settings sections" watch={`${section}:${sections.length}`} outerClassName="shrink-0 lg:w-[200px]" className="gap-x-4 lg:flex-col lg:overflow-visible">
           {sections.map((s) => (
             <Link
               key={s.key}
@@ -82,7 +82,7 @@ export default function Settings() {
               {s.label}
             </Link>
           ))}
-        </nav>
+        </ScrollRow>
         <div key={section} className="motion-page min-w-0 max-w-[600px] flex-1">
           {section === 'you' && <FirmForm />}
           {section === 'folders' && <FolderSettings />}

@@ -495,7 +495,7 @@ export default function Inbox() {
   if (alone && selected) {
     return (
       <div ref={frame} className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-2 max-lg:pr-12">
+        <div className="flex items-center justify-between gap-2 max-lg:pr-24">
           <Button variant="text" onClick={() => open(undefined)}>
             <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
             Back

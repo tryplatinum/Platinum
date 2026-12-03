@@ -27,11 +27,10 @@ import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
-import { QuickFind } from '../../components/today/QuickFind'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Columns, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { Button, Columns, HeaderActions, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { gettingStarted } from '../../lib/gettingStarted'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
@@ -81,16 +80,16 @@ export default function Today() {
   return (
     <>
       <header data-page-header>
-        <p className="text-caption mb-1 text-muted max-lg:pr-12">{formatDateLong(todayISO())}</p>
-        {/* One row: the greeting, then the search field and the buttons on its baseline, the filled one last. It wraps under the greeting when there is no room. */}
+        <p className="text-caption mb-1 text-muted max-lg:pr-24">{formatDateLong(todayISO())}</p>
+        {/* One row: the greeting, then the buttons on its baseline, the filled one last. Search is the sidebar's ("/" or ⌘K). */}
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-4">
           {/* Focus lands here when the page changes, so a screen reader says where it is. */}
           <h1 tabIndex={-1} className="text-display min-w-0 focus:outline-none">
             {greeting()}
             {name && `, ${name}`}
           </h1>
-          <div data-page-actions className={cx('flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-lg:basis-full max-lg:justify-start', !none && 'lg:min-w-[37rem]')}>
-            {!none && <QuickFind className="min-w-40 flex-1 max-lg:basis-full lg:max-w-80" />}
+          {/* Below 640px: the filled button and "More". */}
+          <HeaderActions className="flex-1 justify-end max-lg:basis-full max-lg:justify-start">
             <Button onClick={() => chooseFiles()} aria-label="Upload files">
               Upload
             </Button>
@@ -110,7 +109,7 @@ export default function Today() {
                 </Button>
               </>
             )}
-          </div>
+          </HeaderActions>
         </div>
       </header>
 
