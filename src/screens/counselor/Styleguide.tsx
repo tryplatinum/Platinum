@@ -7,6 +7,7 @@ import { Bell, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LOGO_SPARK } from '../../brand'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
+import { InventedLine } from '../../components/InventedLine'
 import { Dot, HorizontalLine, Line, type DotKind, type LineEntry } from '../../components/Line'
 import { Spark } from '../../components/Logo'
 import { HoldRing, MOD_KEY, Reveal, useReveal } from '../../components/motion'
@@ -667,6 +668,8 @@ export default function Styleguide() {
               </Button>
             </HeaderActions>
             <Label>Below 640px: the filled button, “More” holding the rest, and “?”. One or two buttons that fit stay as they are.</Label>
+            <InventedLine />
+            <Label>Under the header on Today and Students while the firm holds invented students, and not otherwise. “Remove them” asks first and leaves every student the counselor added.</Label>
             <Group className="gap-0">
               <IconButton label="New" className="h-11 w-11">
                 <Plus size={20} strokeWidth={1.75} aria-hidden />

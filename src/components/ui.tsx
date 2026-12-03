@@ -351,13 +351,18 @@ export function HeaderActions({ children, help, menu, className, fold }: { child
   const last = shown.at(-1)
   const leadLast = last !== undefined && props(last)?.variant === 'primary'
   if (shown.length === 0 && !more && !help) return null
+  const row = [...(folds ? shown : leadLast ? shown.slice(0, -1) : shown), more, !folds && leadLast && last].filter(Boolean) as ReactNode[]
   return (
     <div data-page-actions className={cx('flex min-w-0 flex-wrap items-center gap-2', className)}>
       {/* On a phone the row starts at the left, so the filled button leads it. */}
-      {folds ? shown : leadLast ? shown.slice(0, -1) : shown}
-      {more}
-      {!folds && leadLast && last}
-      {help && <Help>{help}</Help>}
+      {row.slice(0, help ? -1 : undefined)}
+      {/* The "?" keeps to the last button's side: when the row wraps it never drops to a line of its own. */}
+      {help && (
+        <span className="flex shrink-0 items-center gap-2">
+          {row.at(-1)}
+          <Help>{help}</Help>
+        </span>
+      )}
       {at && <Menu label="More" items={items} at={at} onClose={() => setAt(undefined)} />}
     </div>
   )
@@ -662,7 +667,7 @@ export function Disclosure({ label, children, start = false, className, count }:
   const reveal = useReveal(start)
   return (
     <div className={className}>
-      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading">
+      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11">
         <ChevronRight size={16} strokeWidth={1.75} className="motion-chevron shrink-0" aria-hidden />
         {label}
         {count !== undefined && ` · ${count}`}
@@ -1252,6 +1257,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               t.message
             ) : t.kind === 'retry' ? (
               <RetryToast message={t.message} retry={t.retry} onClose={() => close(t.id)} />
+            ) : t.kind === 'undo' ? (
+              <UndoToast message={t.message} undo={t.undo} onClose={() => close(t.id)} />
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
@@ -1320,6 +1327,25 @@ function RetryToast({ message, retry, onClose }: { message: string; retry: () =>
           <X size={16} aria-hidden />
         </button>
       </span>
+    </span>
+  )
+}
+
+/** Something was removed: what went, and "Undo" until the toast closes. */
+function UndoToast({ message, undo, onClose }: { message: string; undo: () => void; onClose: () => void }) {
+  return (
+    <span data-undo-toast className="flex items-center gap-x-3">
+      <span className="min-w-0">{message}</span>
+      <button
+        type="button"
+        className={TOAST_ACTION}
+        onClick={() => {
+          onClose()
+          undo()
+        }}
+      >
+        Undo
+      </button>
     </span>
   )
 }

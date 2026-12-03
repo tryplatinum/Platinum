@@ -13,6 +13,8 @@ import { Portrait } from '../../components/Portrait'
 import { SORT_WORDS, StudentTable } from '../../components/StudentTable'
 import { ApplyTemplate, TemplatePicker } from '../../components/templates'
 import type { Template } from '../../types'
+import { InventedLine } from '../../components/InventedLine'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, LinkButton, PageHeader, Section, Tabs, cx, searchClass, textSelectClass, usePageTitle, useTab } from '../../components/ui'
 import { classLabel, fullName, summarizeAll } from '../../lib/derive'
 import { STUDENT_SORTS, firstDir, inView, isStudentSort, sortStudents, studentViews, type SortDir, type StudentSortKey } from '../../lib/studentViews'
@@ -89,6 +91,7 @@ export default function Students() {
     <>
       <PageHeader
         title="Students"
+        help={<PageHelp page="students" />}
         // Sort and Search stay in sight at every width: on a phone they take a row of their own under the buttons.
         tools={
           all.length > 0 && (
@@ -116,6 +119,7 @@ export default function Students() {
         // The view tabs sit on the header's line. Sort and Search are on the title's row, left of the one filled button.
         below={all.length > 0 && <Tabs tabs={views} param="view" label="Views" counts="always" />}
       />
+      <InventedLine className="-my-6" />
 
       {all.length === 0 ? (
         <Empty title="No students yet.">

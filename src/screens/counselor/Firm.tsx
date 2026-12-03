@@ -14,6 +14,7 @@ import { useSearchParams } from 'react-router-dom'
 import { removalWords, type FirmMember, type FirmOverview, type NewInvitation, type PendingInvitation, type StudentSignIn } from '../../../shared/account'
 import { InvitationLink, SignInActions, SignInPill, signInDetail } from '../../components/account/StudentSignIn'
 import { Portrait } from '../../components/Portrait'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Columns, ErrorLine, Field, FilterChips, Modal, ModalFooter, Note, PageHeader, Section, SkeletonRows, cx, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { AccountFailure, inviteCounselor, leaveFirm, loadFirm, newInvitationLink, removalSummary, removeMember, revokeInvitation, setMemberRole } from '../../services/account'
@@ -64,6 +65,7 @@ export default function Firm() {
       <PageHeader
         title="Firm"
         above={firmName}
+        help={<PageHelp page="firm" />}
         actions={
           <Button variant="primary" disabled={!firm} onClick={() => setInviting(true)}>
             Invite

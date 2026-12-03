@@ -10,6 +10,7 @@ import { TEMPLATE_KINDS, TEMPLATE_KIND_LABEL, TEMPLATE_KIND_PURPOSE, type Templa
 import { Menu, opensMenu, under } from '../../components/files/browser/Menu'
 import { MotionList } from '../../components/motion'
 import { TemplateEditor, summaryOf } from '../../components/templates'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, CheckRow, Empty, FilterChips, KindIcon, PageHeader, Section, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { useData, useStore } from '../../store/store'
 import type { Template } from '../../types'
@@ -40,6 +41,7 @@ export default function Templates() {
       <PageHeader
         title="Templates"
         rule
+        help={<PageHelp page="templates" />}
         actions={
           // The one filled button: it asks which kind, then opens the editor.
           <Button variant="primary" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)}>

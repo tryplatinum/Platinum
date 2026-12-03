@@ -43,3 +43,10 @@ export const hasSampleStudents = (students: readonly Named[]) => students.some(i
  * sample from Today instead.
  */
 export const allSampleStudents = (students: readonly Named[]) => students.length > 0 && students.every(isSampleStudent)
+
+/** What the confirm says: how many go, and that the counselor's own stay. */
+export function removeInventedQuestion(invented: number, own: number): string {
+  const going = `${invented} invented ${invented === 1 ? 'student' : 'students'}`
+  const staying = own === 0 ? 'You have added no students of your own.' : `The ${own === 1 ? 'student' : `${own} students`} you added ${own === 1 ? 'stays' : 'stay'}.`
+  return `This removes the ${going} with their parents, tasks, meetings, files and drafts. ${staying} It cannot be undone.`
+}

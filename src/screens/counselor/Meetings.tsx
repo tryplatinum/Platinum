@@ -13,8 +13,9 @@ import { Dot, Line, type LineEntry } from '../../components/Line'
 import { BriefCard } from '../../components/meeting/BriefCard'
 import { MeetingReport } from '../../components/meeting/MeetingReport'
 import { MeetingReview, UndraftedMeeting } from '../../components/meeting/MeetingReview'
-import { MOD_KEY, useIsLaptop } from '../../components/motion'
+import { useIsLaptop } from '../../components/motion'
 import { Portrait } from '../../components/Portrait'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, Facts, LinkButton, PageHeader, Section, SectionLink, Status, TabPanel, Tabs, cx, searchClass, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { addDays, daysFromToday, formatDate, formatTime, parseISODate, toISODate, todayISO } from '../../lib/dates'
 import { fullName, meetingBuckets, pendingInMeeting, summarizeAll, type StudentSummary } from '../../lib/derive'
@@ -71,21 +72,7 @@ export default function Meetings() {
             </>
           )
         }
-        help={
-          <>
-            <p>Log a meeting with your notes and the assistant drafts the notes, tasks, parent update and recap. Each waits for your approval. Nothing reaches a student or a family before that.</p>
-            <p>Approved notes are the meeting’s record and are never sent.</p>
-            <p>Things to remember are used once in a text to the student, never in anything a parent reads. One with a date is kept until it has happened; one without is dropped at the next meeting.</p>
-            <p>In a review, J and K move between the parts, Enter opens one, and {MOD_KEY}↵ approves the open part.</p>
-            <p>
-              Reminders follow the firm’s rules in{' '}
-              <Link to="/app/settings#reminder-rules" className="text-accent hover:underline">
-                Settings
-              </Link>
-              .
-            </p>
-          </>
-        }
+        help={<PageHelp page="meetings" />}
       />
 
       {summaries.length === 0 ? (

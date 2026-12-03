@@ -6,6 +6,7 @@ export type Notice =
   | { kind: 'queue'; messageId: string; sendAfter: string }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
+  | { kind: 'undo'; message: string; undo: () => void }
 
 type Listener = (notice: Notice) => void
 
@@ -28,6 +29,11 @@ export function notifySkipUndo(skipId: string, message: string): void {
 /** A save that failed: what did not happen, with "Try again". It stays until it is pressed or closed. */
 export function notifyRetry(message: string, retry: () => void): void {
   listeners.forEach((listener) => listener({ kind: 'retry', message, retry }))
+}
+
+/** Something was removed and can be put back: what went, with "Undo" for ten seconds. */
+export function notifyUndo(message: string, undo: () => void): void {
+  listeners.forEach((listener) => listener({ kind: 'undo', message, undo }))
 }
 
 export function onNotify(listener: Listener): () => void {

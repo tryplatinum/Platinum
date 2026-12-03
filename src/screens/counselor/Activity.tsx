@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Line, type LineEntry } from '../../components/Line'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, PageHeader, RuledHeading, Section, textSelectClass, usePageTitle } from '../../components/ui'
 import { loadOlderActivity } from '../../data/repo'
 import { formatDateLong, toISODate, type ISODate } from '../../lib/dates'
@@ -111,7 +112,7 @@ export default function Activity() {
 
   return (
     <>
-      <PageHeader title="Activity" />
+      <PageHeader title="Activity" help={<PageHelp page="activity" />} />
       <Section
         label="Log"
         className="max-w-[680px]"

@@ -92,6 +92,20 @@ export async function clearStoredFiles(state: { data: AppData; account: { status
   }
 }
 
+/** Removes these students' stored files through the server, objects first. A student with none is not asked about. */
+export async function clearStudentFiles(data: AppData, studentIds: ID[]): Promise<void> {
+  const holds = new Set(data.documents.filter(isStoredFile).map((d) => d.studentId))
+  for (const studentId of studentIds) {
+    if (!holds.has(studentId)) continue
+    try {
+      await callDocuments('delete', { studentId }, 120_000)
+    } catch (error) {
+      // A deployment with no server functions has no stored files to remove.
+      if (!(error instanceof FileFailure && error.status === 404)) throw error
+    }
+  }
+}
+
 export function fileActions({ get, absorb, change }: Tools): FileActions {
   const folders = (data: AppData) => [...data.documentTypes].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name))
 

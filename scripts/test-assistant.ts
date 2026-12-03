@@ -29,7 +29,7 @@ import { sourcesFromTool } from '../server/agent/sources.js'
 import { AGENT_TOOLS, runTool } from '../server/agent/tools.js'
 import type { AgentContext, Db } from '../server/agent/types.js'
 import { agentSystemPrompt } from '../server/prompts.js'
-import { GENERAL_SUGGESTIONS, SUGGESTIONS_BY_PAGE, studentSuggestions, suggestionsFor } from '../src/lib/assistantPrompts.js'
+import { GENERAL_SUGGESTIONS, studentSuggestions, suggestionsFor } from '../src/lib/assistantPrompts.js'
 import { APPROVAL_TYPE_LABEL, proposalApproval } from '../src/lib/derive.js'
 import { ProposalStale, applyProposal, type ProposalActions } from '../src/lib/proposals.js'
 import type { AgentProposal, AppData } from '../src/types.js'
@@ -462,14 +462,15 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
 {
   const studentOnly = ['get_student', 'list_tasks', 'list_deadlines', 'search_meetings', 'list_recent_messages', 'get_notes_to_remember', 'list_files', 'list_college_list', 'list_essays', 'prepare_meeting_brief', 'essay_brainstorm', 'propose_parent_update', 'propose_schedule_meeting']
   const generalOnly = ['find_students', 'list_students_needing_attention']
-  const everywhere = [...GENERAL_SUGGESTIONS, ...SUGGESTIONS_BY_PAGE.flatMap(([, list]) => list)]
+  const everywhere = [...GENERAL_SUGGESTIONS]
   const forStudent = studentSuggestions('Emily')
   check('every suggestion names a tool the assistant has', [...everywhere, ...forStudent].every((s) => names.includes(s.tool)), [...everywhere, ...forStudent].filter((s) => !names.includes(s.tool)).map((s) => s.ask).join(' | '))
   check('a suggestion on a general page never needs a tool that only works for one student', everywhere.every((s) => !studentOnly.includes(s.tool)), everywhere.filter((s) => studentOnly.includes(s.tool)).map((s) => s.ask).join(' | '))
   check('a suggestion on a student’s page never needs a tool that is refused there', forStudent.every((s) => !generalOnly.includes(s.tool)))
-  check('each page shows three or four suggestions, and the Inbox has its own', SUGGESTIONS_BY_PAGE.every(([, list]) => list.length >= 3 && list.length <= 4) && suggestionsFor('/app')[0].tool === 'list_pending_review' && suggestionsFor('/app/messages')[0].tool === 'list_reminders_due' && suggestionsFor('/app/students/x', 'Emily').length === 4)
+  check('the general thread starts from the same three on every page, and a student’s thread from its own four', ['/app', '/app/today', '/app/messages', '/app/students'].every((page) => suggestionsFor(page).map((x) => x.ask).join('|') === 'What do I have to review?|Who is falling behind?|Draft a reminder to a parent about the next task due') && suggestionsFor('/app/students/x', 'Emily').length === 4)
   const general = general_()
-  for (const tool of [...new Set(everywhere.map((s) => s.tool))]) check(`a general-page suggestion’s tool answers in the general thread: ${tool}`, (await runTool(general, tool, {})).ok)
+  // A tool that drafts needs to be told what to draft, so only the ones that read are run with nothing.
+  for (const tool of [...new Set(everywhere.map((s) => s.tool))].filter((tool) => tool.startsWith('list_'))) check(`a general-page suggestion’s tool answers in the general thread: ${tool}`, (await runTool(general, tool, {})).ok)
   function general_() {
     return context(null)
   }

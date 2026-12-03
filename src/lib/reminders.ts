@@ -335,3 +335,37 @@ export function weeklyTextFactLines(f: WeeklyTextFacts): string[] {
     linkLine,
   ]
 }
+
+/** A reminder a counselor skipped that is still held back, in words: which reminder, about which task, to whom. */
+export interface SkippedReminder {
+  skip: ReminderSkip
+  studentId?: ID
+  /** "Kevin Zhang · Upload 2025 tax return", or what is left when the task has gone. */
+  about: string
+  to: string
+  rule: string
+}
+
+/**
+ * Every skip that still keeps a reminder out of the queue, newest first. A skip
+ * names its reminder by rule, task and recipient; a task or parent that has
+ * since been deleted leaves a row that can still be turned back on.
+ */
+export function skippedReminders(data: AppData, today: ISODate = todayISO()): SkippedReminder[] {
+  return (data.reminderSkips ?? [])
+    .filter((skip) => skipIsActive(skip, today))
+    .map((skip) => {
+      const [ruleId, taskId, who] = skip.dedupeKey.split(':')
+      const task = data.tasks.find((t) => t.id === taskId)
+      const student = task && data.students.find((s) => s.id === task.studentId)
+      const parent = student?.parents.find((p) => p.id === who)
+      return {
+        skip,
+        studentId: student?.id,
+        about: task && student ? `${fullName(student)} · ${task.title}` : 'A task that is no longer here',
+        to: who === 'student' ? (student ? student.firstName : 'the student') : (parent?.name ?? 'a parent'),
+        rule: data.reminderRules.find((r) => r.id === ruleId)?.label ?? 'Reminder',
+      }
+    })
+    .sort((a, b) => b.skip.skippedAt.localeCompare(a.skip.skippedAt))
+}

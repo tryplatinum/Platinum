@@ -26,6 +26,7 @@ import { homeOf, leaveLinkForMyPage, refreshStudentAccount, setPassword, signOut
 import type { Student } from '../../types'
 import { PASSWORD_HINT, PasswordInput, checkPassword } from '../counselor/SignIn'
 import { useStore } from '../../store/store'
+import { fromLine } from './StudentView'
 
 function Column({ children }: { children: ReactNode }) {
   return <StudentColumn>{children}</StudentColumn>
@@ -61,6 +62,7 @@ export function StudentAccountLayout() {
   const loadError = useStore((s) => s.loadError)
   const student = useStore((s) => (s.account.status === 'student' && s.mode === 'student_link' ? s.data.students[0] : undefined))
   const firmName = useStore((s) => s.data.firm.name)
+  const counselorName = useStore((s) => s.data.firm.counselorName)
 
   const hasLink = useStore((s) => Boolean(s.linkToken))
   const onAccount = useLocation().pathname.replace(/\/$/, '').endsWith('/account')
@@ -118,10 +120,7 @@ export function StudentAccountLayout() {
     <Column>
       {/* Names the firm and the student, and holds the only two places there are. No counselor navigation. */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="text-caption min-w-0 truncate text-muted">
-          {firmName}
-          {student && ` · ${student.firstName}`}
-        </p>
+        <p className="text-caption min-w-0 text-muted">{student ? fromLine(firmName, counselorName) : firmName}</p>
         <nav aria-label="Your pages" className="flex gap-6">
           {[
             { to: '/me', label: 'Home', end: true },

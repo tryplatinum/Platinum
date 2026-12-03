@@ -75,7 +75,7 @@ export function GettingStarted({ steps, onHide, onAddStudent, onLogMeeting, offe
   const loadSample = async () => {
     const yes = await confirm({
       title: 'Look around with invented students',
-      body: 'This adds ten invented students with their parents, tasks, meetings and drafts; to remove them, use “Delete all data” in Settings, Data.',
+      body: 'This adds ten invented students with their parents, tasks, meetings and drafts; to remove them, press “Remove them” at the top of Today or Students.',
       action: 'Add invented students',
     })
     if (yes) useStore.getState().loadSample()

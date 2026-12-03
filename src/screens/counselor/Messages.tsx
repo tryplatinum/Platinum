@@ -20,16 +20,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { UNDO_SECONDS } from '../../../shared/outbox'
 import { ConversationList } from '../../components/messages/ConversationList'
 import { Thread } from '../../components/messages/Thread'
 import { WriteMessage } from '../../components/messages/WriteMessage'
 import { Queue } from '../../components/messages/Queue'
 import { useRoomFor } from '../../components/motion'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, PageHeader, Tabs, usePageTitle, type TabItem } from '../../components/ui'
 import { conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, onlyKind, passesFilter, type ConversationFilter } from '../../lib/conversations'
 import { findStudent, fullName } from '../../lib/derive'
-import { REMINDER_MODE_LABEL, reminderQueue } from '../../lib/reminders'
+import { reminderQueue } from '../../lib/reminders'
 import { callPhone } from '../../services/phone'
 import { useData, useStore } from '../../store/store'
 
@@ -166,18 +166,7 @@ export default function Messages() {
             Write a message
           </Button>
         }
-        help={
-          <>
-            <p>
-              Approved messages wait {UNDO_SECONDS} seconds. Undo is on the toast and on the message in its conversation. After that they are sent through the allowlist. You can still copy a message into email, text, WeChat or LINE yourself.
-            </p>
-            <p>
-              A reminder rule set to “{REMINDER_MODE_LABEL.automatic}” does not send by itself: its reminders wait, marked “Scheduled”, until you press “Send now”. Nothing goes out on a timer.
-            </p>
-            <p>A weekly text is one short text per student: next meeting, late tasks, what is due, and their task link. You send each one from your own phone. Where “Also tell parent” is ticked, a separate short message to the parent is drafted for you to approve on its own.</p>
-            <p>Replies arrive in your own email and phone. A reply to an email Platinum sent shows in the conversation when “Show replies” is on in Settings.</p>
-          </>
-        }
+        help={<PageHelp page="messages" />}
       />
 
       {onQueue ? (

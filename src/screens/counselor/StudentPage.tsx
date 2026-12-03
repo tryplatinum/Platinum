@@ -10,6 +10,7 @@ import type { MenuItem } from '../../components/files/browser/Menu'
 import { LogMeetingModal } from '../../components/forms'
 import { Portrait } from '../../components/Portrait'
 import { StudentLinkModal } from '../../components/StudentLinkModal'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, HeaderActions, LinkButton, Status, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { MEETING_APPROVAL_KINDS, essaysFor, findStudent, fullName, summarize } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
@@ -85,15 +86,7 @@ export default function StudentPage() {
           {/* Student link, Sign-in and the preview are always under "More"; below 640px the quiet buttons join them. */}
           <HeaderActions
             menu={more}
-            help={
-              <>
-            <p>Things to remember: a text to {student.firstName} brings one up once, good luck beforehand or “how did it go?” afterwards, and then not again.</p>
-            <p>With a date, a note is kept until a week after the day. Without one, it is dropped when you log the next meeting.</p>
-            <p>Notes are never used in anything a parent reads, and {student.firstName} cannot see them.</p>
-            <p>“Also tell a parent” decides whether a reminder or weekly text to {student.firstName} starts with a parent copy ticked. The copy is its own draft, approved separately. Parents never sign in.</p>
-            <p>After a meeting, “Log a meeting” drafts notes, tasks and a parent update from what you paste. Nothing is sent until you approve.</p>
-              </>
-            }
+            help={<PageHelp page="student" name={student.firstName} />}
           >
             {waiting > 0 && <LinkButton to={`/app?student=${student.id}`}>To review ({waiting})</LinkButton>}
             <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>

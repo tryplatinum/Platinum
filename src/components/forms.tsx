@@ -12,7 +12,8 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { clearDraft, draftKey, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
 import type { DraftMode } from '../services/workflows'
-import { attempt, useData, useStore, type Attempt } from '../store/store'
+import { attempt, removedParent, useData, useStore, type Attempt } from '../store/store'
+import { notifyUndo } from '../lib/notify'
 import type { Channel, ID, Language, Meeting, Parent } from '../types'
 import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
 import { AiErrorNote, Button, CheckRow, Field, Modal, ModalFooter, SegmentedControl, Thinking, inputClass, textareaClass, useAi, useConfirm, useToast } from './ui'
@@ -246,8 +247,11 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
             parent
               ? async () => {
                   if (!(await confirm({ title: 'Remove parent', body: `Remove ${parent.name}? Their open tasks move to you.`, action: 'Remove parent' }))) return
+                  const was = removedParent(useStore.getState().data, studentId, parent.id)
                   const removed = await save('The parent was not removed.', () => removeParent(studentId, parent.id))
-                  if (removed.ok) onClose()
+                  if (!removed.ok) return
+                  onClose()
+                  if (was) notifyUndo(`${parent.name} removed.`, () => useStore.getState().restoreParent(studentId, was))
                 }
               : undefined
           }

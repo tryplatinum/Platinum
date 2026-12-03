@@ -16,6 +16,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { CONTROLS, CONTROL_LABEL, REGIONS, SCORECARD_SOURCE, yearOf, type CollegeSummary } from '../../../shared/colleges'
 import { CollegeFigures, CollegePicker, FiguresLoading, collegePlace } from '../../components/colleges'
 import { MotionList } from '../../components/motion'
+import { PageHelp } from '../../components/PageHelp'
 import { AiTag, Button, CheckRow, DecisionBar, Disclosure, Facts, LinkButton, PageHeader, Pill, Section, Thinking, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { BAND_RULES, FITS, MAX_PER_BAND, SIZES, SIZE_BANDS, formatRate } from '../../lib/collegeBands'
 import { STOCK_REASON, defaultPreferences, draftItems, draftRun, matchMajors, normalMix, normalizePreferences, openListDraft, regeneratePreferences, searchPrograms } from '../../lib/collegeListDraft'
@@ -56,16 +57,7 @@ export default function ListDraft() {
         title={draft && !again ? 'Review the draft list' : 'Draft a college list'}
         sub="Only counselors see a draft."
         actions={<LinkButton to={back}>Back to {student.firstName}</LinkButton>}
-        help={
-          <>
-            <p>The form is filled in from {student.firstName}’s record. An empty filter means “any”. Colleges already on the list are left out.</p>
-            <p>Programs are matched in our code from the majors, against the bachelor’s programs in the directory. A college passes when it is in one of the states or one of the regions ticked.</p>
-            <p>The net price ceiling is the highest average net price a year the college reports for all students. Colleges that report none are left out when it is set.</p>
-            <p>Our code finds the colleges that pass and places each in a band from public figures. The AI then chooses among them and writes a short reason for each.</p>
-            <p>The AI is sent {student.firstName}’s majors, interests and activities, your three most recent approved meeting notes, these preferences, and the candidates’ names, states, bands, sizes and programs. It is not sent {student.firstName}’s name, scores or grades, parent details, documents, or things to remember.</p>
-            <p>“Add to list” puts the kept colleges on {student.firstName}’s list as Planning, with no plan or deadline, each with its band and reason as its note. A college already on the list is skipped. “Regenerate” opens the preferences again and replaces the draft.</p>
-          </>
-        }
+        help={<PageHelp page="listDraft" name={student.firstName} />}
       />
       <div key={draft && !again ? 'review' : 'form'} className="motion-page flex flex-col gap-12">
         {draft && !again ? (

@@ -13,6 +13,7 @@
 //   savefail=2                                      the second save of an import is refused (Import students, a failure partway)
 //   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
+//   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
@@ -74,7 +75,9 @@ const readableIds = [...readable.students.map((s) => s.id), ...readable.tasks.ma
 const path = readableIds.reduce((address, id) => address.replaceAll(id, stableId(id)), params.get('path') ?? '/app')
 const who = params.get('account') ?? 'owner'
 const student = seed.students[0]
-const studentPage = { ...seed, students: [{ ...student, lastName: '', parents: [], counselorNotes: '' }], tasks: seed.tasks.filter((t) => t.studentId === student.id), meetings: seed.meetings.filter((m) => m.studentId === student.id), colleges: seed.colleges.filter((c) => c.studentId === student.id), documents: seed.documents.filter((d) => d.studentId === student.id) }
+const fullStudentPage = { ...seed, students: [{ ...student, lastName: '', parents: [], counselorNotes: '' }], tasks: seed.tasks.filter((t) => t.studentId === student.id), meetings: seed.meetings.filter((m) => m.studentId === student.id), colleges: seed.colleges.filter((c) => c.studentId === student.id), documents: seed.documents.filter((d) => d.studentId === student.id) }
+// `&student=new`: a student who was only just added, so every section of their page is empty.
+const studentPage = new URLSearchParams(location.search).get('student') === 'new' ? { ...emptyAppData(), firm: seed.firm, students: fullStudentPage.students } : fullStudentPage
 
 const day = 86_400_000
 const at = (days: number) => new Date(Date.now() + days * day).toISOString()
@@ -198,6 +201,8 @@ window.fetch = async (input, init) => {
   if (net.offline && (url.includes('/api/') || url.includes('/rest/v1/') || url.includes('/storage/v1/') || url.includes('/functions/v1/'))) throw new TypeError('Failed to fetch')
   if (net.expired && url.includes('/rest/v1/')) return new Response(JSON.stringify({ code: 'PGRST301', message: 'JWT expired', details: null, hint: null }), { status: 401, headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPage }), { headers: { 'content-type': 'application/json' } })
+  // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
+  if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
   // `&draftfail=1`: the first request for drafts is refused, the next goes through. `&draftfail=all`: every one.
   // `&drafthang=1`: none is ever answered, and the time limit is four seconds so the end of the wait can be seen.

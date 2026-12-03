@@ -39,6 +39,7 @@ import type {
   Parent,
   ParentCopy,
   ParentReport,
+  PersonalNote,
   MeetingAI,
   ProfilePatch,
   Recap,
@@ -53,7 +54,8 @@ import type {
   WeeklyText,
 } from '../types'
 import { CATEGORY_FOR_KIND, migrate } from './migrate'
-import { clearStoredFiles, fileActions, type FileActions } from './files'
+import { isSampleStudent } from '../lib/sample'
+import { clearStoredFiles, clearStudentFiles, fileActions, type FileActions } from './files'
 import { listDraftActions, type ListDraftActions } from './listDrafts'
 import { templateActions, type TemplateActions } from './templates'
 
@@ -73,6 +75,27 @@ export class ProposalNotDecided extends Error {
 
 export type NewStudent = Pick<Student, 'firstName' | 'lastName' | 'gradYear' | 'school' | 'city'> &
   Partial<Pick<Student, 'localName' | 'email' | 'phone' | 'preferredChannel'>>
+
+/** What `restoreParent` needs: taken from the data just before the parent was removed (see `removedParent`). */
+export interface RemovedParent {
+  parent: Parent
+  at: number
+  wasRecipient: boolean
+  taskIds: ID[]
+}
+
+/** A note of a parent about to be removed, enough to put them back. */
+export function removedParent(data: AppData, studentId: ID, parentId: ID): RemovedParent | undefined {
+  const student = data.students.find((s) => s.id === studentId)
+  const at = student?.parents.findIndex((p) => p.id === parentId) ?? -1
+  if (!student || at < 0) return undefined
+  return {
+    parent: student.parents[at],
+    at,
+    wasRecipient: student.reportSettings.recipientIds.includes(parentId),
+    taskIds: data.tasks.filter((t) => t.ownerParentId === parentId && t.status !== 'done').map((t) => t.id),
+  }
+}
 
 export type StudentFields = Partial<Omit<Student, 'id' | 'parents' | 'onboardedOn'>>
 
@@ -153,6 +176,12 @@ interface Actions {
   updateParent: (studentId: ID, parentId: ID, fields: Partial<Omit<Parent, 'id'>>) => void
   removeParent: (studentId: ID, parentId: ID) => void
   /**
+   * Puts back a parent who was just removed: the same row in the same place, the main
+   * contact again if they were, a report recipient again if they were, and the open
+   * tasks that went to the counselor when they left (those still unassigned) theirs again.
+   */
+  restoreParent: (studentId: ID, removed: RemovedParent) => void
+  /**
    * An import's students, a few at a time: each is added with addStudent, its profile
    * fields with updateStudent and its parents with addParent, saved together as one
    * change. Resolves once the database has them: the new ids, or undefined when the save
@@ -167,6 +196,19 @@ interface Actions {
    * many were deleted, or undefined when the database refused (only an owner may delete a student).
    */
   removeImportedStudents: (ids: ID[]) => Promise<number | undefined>
+  /**
+   * Removes the invented sample students and everything that belongs to them, and
+   * leaves every other student. Resolves to how many went, or to the reason it
+   * could not be done (only an owner may delete a student).
+   */
+  removeSampleStudents: () => Promise<number | string>
+  /**
+   * Deletes these students and everything that belongs to them: parents, tasks, meetings,
+   * colleges, files, notes, drafts and the record of their messages. Resolves to how many
+   * went, or to the reason it could not be done (only an owner may delete a student).
+   * Nothing is sent, and it cannot be undone. Archiving keeps everything.
+   */
+  removeStudents: (ids: ID[]) => Promise<number | string>
 
   // Tasks
   addTask: (task: NewTask) => void
@@ -176,16 +218,22 @@ interface Actions {
   /** Records a file name or a link against a task, and files it under the student's documents. */
   attachToTask: (id: ID, attachment: { kind: 'file' | 'link'; name: string; url?: string }, actor: Actor) => void
   deleteTask: (id: ID) => void
+  /** Puts back a task that was just deleted, as it was. Does nothing when it is already there or its student is gone. */
+  restoreTask: (task: Task) => void
 
   // Colleges
   addCollege: (college: Omit<CollegeApp, 'id'>) => void
   updateCollege: (id: ID, patch: Partial<Omit<CollegeApp, 'id' | 'studentId'>>) => void
   removeCollege: (id: ID) => void
+  /** Puts back a college that was just removed, as it was. */
+  restoreCollege: (college: CollegeApp) => void
 
   // Documents and essays
   addDocument: (doc: NewDocument) => ID
   updateDocument: (docId: ID, patch: Partial<Omit<StudentDocument, 'id' | 'studentId' | 'drafts' | 'feedback'>>) => void
   removeDocument: (docId: ID) => void
+  /** Puts back an essay or a listed document that was just removed (never a stored file: that is gone from storage), where it was in the list. */
+  restoreDocument: (doc: StudentDocument, at: number) => void
   /** Saves essay text. `asNew` starts the next numbered draft; otherwise the current draft is replaced. */
   saveEssayDraft: (docId: ID, text: string, asNew: boolean) => void
   setEssayFeedback: (docId: ID, feedback: EssayFeedback) => void
@@ -239,7 +287,11 @@ interface Actions {
   // Things to remember
   /** A note the counselor types in. Writing it is the approval. */
   addPersonalNote: (studentId: ID, text: string, eventDate?: string) => void
+  /** Corrects a note's wording or its date. Who approved it, and where it has been used, stay. */
+  updatePersonalNote: (id: ID, patch: { text?: string; eventDate?: ISODate | undefined }) => void
   deletePersonalNote: (id: ID) => void
+  /** Puts back a note that was just deleted, as it was. */
+  restorePersonalNote: (note: PersonalNote) => void
 
   // Parent reports
   addReportDraft: (report: Omit<ParentReport, 'id' | 'createdOn' | 'status'>) => void
@@ -958,6 +1010,47 @@ export const useStore = create<State & Actions>()((set, get) => {
       return failures === failedBefore ? gone.size : undefined
     },
 
+    removeSampleStudents: () => get().removeStudents(get().data.students.filter(isSampleStudent).map((s) => s.id)),
+
+    removeStudents: async (ids) => {
+      const gone = new Set(ids.filter((id) => get().data.students.some((s) => s.id === id)))
+      if (gone.size === 0) return 0
+      // Their stored files first, through the server (objects, then rows), as clearing the firm does.
+      try {
+        await clearStudentFiles(get().data, [...gone])
+      } catch (error) {
+        return plainReason(error)
+      }
+      const of = <T extends { studentId: ID }>(list: T[]) => (list.some((item) => gone.has(item.studentId)) ? list.filter((item) => !gone.has(item.studentId)) : list)
+      const done = await attempt(() =>
+        change((d) => {
+          const drafts = of(d.collegeListDrafts)
+          const keptDrafts = new Set(drafts.map((draft) => draft.id))
+          return {
+            ...d,
+            students: d.students.filter((s) => !gone.has(s.id)),
+            tasks: of(d.tasks),
+            meetings: of(d.meetings),
+            colleges: of(d.colleges),
+            documents: of(d.documents),
+            reports: of(d.reports),
+            outbox: of(d.outbox),
+            replies: of(d.replies),
+            activity: of(d.activity),
+            weeklyTexts: of(d.weeklyTexts),
+            personalNotes: of(d.personalNotes),
+            collegeListDrafts: drafts,
+            collegeListDraftItems: drafts === d.collegeListDrafts ? d.collegeListDraftItems : d.collegeListDraftItems.filter((item) => keptDrafts.has(item.draftId)),
+            agentProposals: of(d.agentProposals),
+            messageDrafts: of(d.messageDrafts ?? []),
+          }
+        }),
+      )
+      if (!done.ok) return done.reason
+      set((s) => ({ studentLinks: s.studentLinks.filter((link) => !gone.has(link.studentId)) }))
+      return gone.size
+    },
+
     updateParent: (studentId, parentId, fields) =>
       change((data) =>
         patchStudent(data, studentId, (s) => ({
@@ -979,6 +1072,20 @@ export const useStore = create<State & Actions>()((set, get) => {
           ...next,
           tasks: next.tasks.map((t) => (t.ownerParentId === parentId && t.status !== 'done' ? { ...t, owner: 'counselor' as const, ownerParentId: undefined } : t)),
         }
+      }),
+
+    restoreParent: (studentId, removed) =>
+      change((data) => {
+        const student = data.students.find((s) => s.id === studentId)
+        if (!student || student.parents.some((p) => p.id === removed.parent.id)) return data
+        const next = patchStudent(data, studentId, (s) => {
+          const others = removed.parent.isPrimary ? s.parents.map((p) => ({ ...p, isPrimary: false })) : s.parents
+          const parents = [...others.slice(0, removed.at), removed.parent, ...others.slice(removed.at)]
+          const recipientIds = removed.wasRecipient && !s.reportSettings.recipientIds.includes(removed.parent.id) ? [...s.reportSettings.recipientIds, removed.parent.id] : s.reportSettings.recipientIds
+          return { ...s, parents, reportSettings: { ...s.reportSettings, recipientIds } }
+        })
+        const theirs = new Set(removed.taskIds)
+        return { ...next, tasks: next.tasks.map((t) => (theirs.has(t.id) && t.owner === 'counselor' && !t.ownerParentId && t.status !== 'done' ? { ...t, owner: 'parent' as const, ownerParentId: removed.parent.id } : t)) }
       }),
 
     // ── Tasks ──
@@ -1045,11 +1152,22 @@ export const useStore = create<State & Actions>()((set, get) => {
       }, attachment.kind === 'link' && attachment.url ? { action: 'attach_link', taskId: id, name: attachment.name, url: attachment.url, today: todayISO() } : undefined),
 
     deleteTask: (id) => change((data) => ({ ...data, tasks: data.tasks.filter((t) => t.id !== id) })),
+    restoreTask: (task) =>
+      change((data) => {
+        const student = data.students.find((s) => s.id === task.studentId)
+        if (!student || data.tasks.some((t) => t.id === task.id)) return data
+        // A parent or meeting that has gone since is not pointed at.
+        const parent = task.ownerParentId && student.parents.some((p) => p.id === task.ownerParentId)
+        const meeting = task.meetingId && data.meetings.some((m) => m.id === task.meetingId)
+        return { ...data, tasks: [...data.tasks, { ...task, ...(parent ? {} : { ownerParentId: undefined, owner: task.owner === 'parent' ? ('counselor' as const) : task.owner }), ...(meeting ? {} : { meetingId: undefined }) }] }
+      }),
 
     // ── Colleges ──
     addCollege: (college) => change((data) => ({ ...data, colleges: [...data.colleges, { ...college, id: newId() }] })),
     updateCollege: (id, patch) => change((data) => ({ ...data, colleges: patchById(data.colleges, id, (c) => ({ ...c, ...patch })) })),
     removeCollege: (id) => change((data) => ({ ...data, colleges: data.colleges.filter((c) => c.id !== id) })),
+    restoreCollege: (college) =>
+      change((data) => (data.colleges.some((c) => c.id === college.id) || !data.students.some((s) => s.id === college.studentId) ? data : { ...data, colleges: [...data.colleges, college] })),
 
     // ── Documents and essays ──
     addDocument: (doc) => {
@@ -1062,6 +1180,13 @@ export const useStore = create<State & Actions>()((set, get) => {
     },
 
     updateDocument: (docId, patch) => change((data) => ({ ...data, documents: patchById(data.documents, docId, (d) => ({ ...d, ...patch })) })),
+
+    restoreDocument: (doc, at) =>
+      change((data) => {
+        if (doc.storagePath || data.documents.some((d) => d.id === doc.id) || !data.students.some((s) => s.id === doc.studentId)) return data
+        const place = Math.max(0, Math.min(at, data.documents.length))
+        return { ...data, documents: [...data.documents.slice(0, place), doc, ...data.documents.slice(place)] }
+      }),
 
     removeDocument: (docId) => {
       // A stored file goes through the server, which removes the object and the row together.
@@ -1453,7 +1578,22 @@ export const useStore = create<State & Actions>()((set, get) => {
         return { ...data, personalNotes: [...data.personalNotes, { id: newId(), studentId, text: note, eventDate: eventDate || undefined, uses: [], source: 'counselor', createdAt: approval.at, approval }] }
       }),
 
+    updatePersonalNote: (id, patch) =>
+      change((data) => {
+        const note = data.personalNotes.find((n) => n.id === id)
+        if (!note) return data
+        const text = patch.text === undefined ? note.text : patch.text.trim().slice(0, 300)
+        const next = { ...note, text: text || note.text, ...('eventDate' in patch ? { eventDate: patch.eventDate || undefined, eventDateApprox: patch.eventDate && patch.eventDate === note.eventDate ? note.eventDateApprox : undefined } : {}) }
+        if (next.text === note.text && next.eventDate === note.eventDate) return data
+        return { ...data, personalNotes: patchById(data.personalNotes, id, () => next) }
+      }),
+
     deletePersonalNote: (id) => change((data) => ({ ...data, personalNotes: data.personalNotes.filter((n) => n.id !== id) })),
+    restorePersonalNote: (note) =>
+      change((data) => {
+        if (data.personalNotes.some((n) => n.id === note.id) || !data.students.some((s) => s.id === note.studentId)) return data
+        return { ...data, personalNotes: [...data.personalNotes, { ...note, meetingId: note.meetingId && data.meetings.some((m) => m.id === note.meetingId) ? note.meetingId : undefined }] }
+      }),
 
     // ── Parent reports ──
     addReportDraft: (report) =>

@@ -30,8 +30,10 @@ import { GettingStarted, useGettingStartedShown } from '../../components/today/G
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Columns, HeaderActions, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
+import { InventedLine } from '../../components/InventedLine'
 import { gettingStarted } from '../../lib/gettingStarted'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
@@ -89,7 +91,7 @@ export default function Today() {
             {name && `, ${name}`}
           </h1>
           {/* Below 640px: the filled button and "More". */}
-          <HeaderActions className="flex-1 justify-end max-lg:basis-full max-lg:justify-start">
+          <HeaderActions help={<PageHelp page="today" />} className="flex-1 justify-end max-lg:basis-full max-lg:justify-start">
             <Button onClick={() => chooseFiles()} aria-label="Upload files">
               Upload
             </Button>
@@ -111,6 +113,7 @@ export default function Today() {
             )}
           </HeaderActions>
         </div>
+        <InventedLine className="mt-2" />
       </header>
 
       <SeasonLine season={season} />

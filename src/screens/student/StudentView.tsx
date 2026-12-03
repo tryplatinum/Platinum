@@ -20,6 +20,9 @@ const useStudent = () => useOutletContext<Student>()
 
 const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
 
+/** The firm and the counselor, for the top of the page. A firm with no counselor's name on record shows the firm alone. */
+export const fromLine = (firmName: string, counselorName: string) => (counselorName.trim() && counselorName !== 'Your counselor' && counselorName !== firmName ? `${firmName} · ${counselorName}` : firmName)
+
 export function StudentHome() {
   const data = useData()
   const student = useStudent()
@@ -38,26 +41,29 @@ export function StudentHome() {
   // Only what the counselor has approved.
   const recap = meetingsFor(data, student.id).find((m) => m.status === 'completed' && m.recap?.review === 'approved')
   const feedback = essaysFor(data, student.id).filter((d) => d.feedback?.review === 'approved')
+  // The counselor by first name, or "your counselor" when the firm has not given one.
+  const counselor = data.firm.counselorFirstName && data.firm.counselorFirstName !== 'Your counselor' ? data.firm.counselorFirstName : 'your counselor'
 
   const coming: LineEntry[] = [
     {
       key: 'meeting',
       kind: meeting ? 'next' : 'later',
-      title: meeting ? formatDateLong(meeting.date) : 'No meeting scheduled',
-      caption: meeting ? `Next meeting · ${formatTime(meeting.time)}${meeting.location ? `, ${meeting.location}` : ''}` : 'Next meeting',
+      title: meeting ? formatDateLong(meeting.date) : 'Your next meeting will show here',
+      caption: meeting ? `Next meeting · ${formatTime(meeting.time)}${meeting.location ? `, ${meeting.location}` : ''}` : 'Nothing is scheduled yet',
     },
     {
       key: 'deadline',
       kind: 'later',
-      title: deadline ? deadline.label : 'No deadline yet',
-      caption: deadline ? `Next deadline · ${formatDate(deadline.date)}, ${dueText(deadline.date)}` : 'Next deadline',
+      title: deadline ? deadline.label : 'Your next application deadline will show here',
+      caption: deadline ? `Next deadline · ${formatDate(deadline.date)}, ${dueText(deadline.date)}` : 'No college on your list has a deadline yet',
     },
   ]
 
   return (
     <>
       <header>
-        {!signedIn && <p className="text-caption mb-1 text-muted">{data.firm.name}</p>}
+        {/* Who this page is from. Signed in, the bar above says it. */}
+        {!signedIn && <p className="text-caption mb-1 text-muted">{fromLine(data.firm.name, data.firm.counselorName)}</p>}
         <h1 tabIndex={-1} className="text-title focus:outline-none">
           Hi {student.firstName}
         </h1>
@@ -67,9 +73,9 @@ export function StudentHome() {
 
       <Section title="To do" count={open.length > 0 ? open.length : undefined}>
         {mine.length === 0 ? (
-          <Empty title="Nothing to do yet." />
+          <Empty title={`Tasks from ${counselor} will show here.`} />
         ) : open.length === 0 ? (
-          <Empty title="All caught up." />
+          <Empty title="All caught up. New tasks will show here." />
         ) : (
           <MotionList itemClassName="border-b border-line">
             {open.map((t) => (
@@ -90,6 +96,11 @@ export function StudentHome() {
 
       <AddFile counselorName={data.firm.counselorFirstName} />
 
+      {!recap?.recap && (
+        <Section title="Recap">
+          <Empty title={`After a meeting, a recap from ${counselor} will show here.`} />
+        </Section>
+      )}
       {recap?.recap && (
         <Section title="Recap">
           <Paper to={`${formatDateLong(recap.date)} · From ${data.firm.counselorName}`}>
@@ -105,6 +116,11 @@ export function StudentHome() {
         </Section>
       )}
 
+      {feedback.length === 0 && (
+        <Section title="Essay feedback">
+          <Empty title={`Feedback on your essays will show here when ${counselor} shares it.`} />
+        </Section>
+      )}
       {feedback.map((d) => (
         <Section key={d.id} title={`Feedback on ${d.name}`}>
           <Paper>

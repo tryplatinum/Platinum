@@ -19,6 +19,7 @@ import { openListDraft } from '../../../lib/collegeListDraft'
 import { collegeIsPending, collegesFor, dueText } from '../../../lib/derive'
 import { dismissMatch, matchDismissed, useDirectoryColleges, useSuggestedMatches, type DirectoryFigures } from '../../../services/colleges'
 import { useData, useStore } from '../../../store/store'
+import { notifyUndo } from '../../../lib/notify'
 import type { ApplicationPlan, CollegeApp, CollegeStatus, Student } from '../../../types'
 
 const PLANS: ApplicationPlan[] = ['ED', 'ED2', 'EA', 'REA', 'RD', 'Rolling', 'UC']
@@ -296,7 +297,9 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
                 danger: true,
                 divide: true,
                 onChoose: async () => {
-                  if (await confirm({ title: 'Remove college', body: `Remove ${c.name} from the list?`, action: 'Remove college' })) removeCollege(c.id)
+                  if (!(await confirm({ title: 'Remove college', body: `Remove ${c.name} from the list?`, action: 'Remove college' }))) return
+                  removeCollege(c.id)
+                  notifyUndo(`${c.name} removed.`, () => useStore.getState().restoreCollege(c))
                 },
               },
             ]}

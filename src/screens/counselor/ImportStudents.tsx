@@ -9,6 +9,7 @@
 import { memo, useCallback, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import sampleSheet from '../../../docs/first-hour/sample-caseload.csv?raw'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, DecisionBar, ErrorLine, LinkButton, PageHeader, Section, cx, inputBase, textareaClass, useConfirm, usePageTitle } from '../../components/ui'
 import {
   FIELD_KEYS,
@@ -187,13 +188,7 @@ export default function ImportStudents() {
         above={crumb}
         title="Import students"
         sub={step === 'start' ? 'Bring your students in from a spreadsheet. The sheet is read in this browser: it is not uploaded or stored.' : undefined}
-        help={
-          <>
-            <p>Choose a .csv or .tsv file, or copy the rows in Google Sheets or Excel and paste them.</p>
-            <p>Match each column to a field, fix what the review marks, then import.</p>
-            <p>An import only adds students and parents. Nothing is drafted or sent.</p>
-          </>
-        }
+        help={<PageHelp page="import" />}
       />
 
       {made.length > 0 && (

@@ -12,10 +12,13 @@ import {
   Section,
   inputClass,
   textareaClass,
+  useConfirm,
   useToast,
 } from "../../../components/ui";
+import { fullName } from "../../../lib/derive";
+import { notifyUndo } from "../../../lib/notify";
 import { CHANNEL_LABEL } from "../../../lib/language";
-import { useStore } from "../../../store/store";
+import { useData, useStore } from "../../../store/store";
 import type { Channel, Student } from "../../../types";
 
 const toList = (s: string) =>
@@ -27,7 +30,27 @@ const toNumber = (s: string) =>
   s.trim() === "" || Number.isNaN(Number(s)) ? undefined : Number(s);
 
 export default function ProfileTab({ student }: { student: Student }) {
-  const { updateStudent, archiveStudent } = useStore.getState();
+  const { updateStudent, archiveStudent, removeStudents } = useStore.getState();
+  const confirm = useConfirm();
+  const data = useData();
+  const owner = useStore((s) => s.account.status === "ready" && s.account.role === "owner");
+  const [deleting, setDeleting] = useState(false);
+  // A message still inside its undo window is let go or undone first, so deleting never decides a send.
+  const queued = data.outbox.some((m) => m.studentId === student.id && m.status === "queued");
+  const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : "");
+  const of = <T extends { studentId: string }>(list: T[]) => list.filter((item) => item.studentId === student.id).length;
+  const goesWith =
+    [
+      count(student.parents.length, "parent"),
+      count(of(data.tasks), "task"),
+      count(of(data.meetings), "meeting"),
+      count(of(data.colleges), "college"),
+      count(of(data.documents), "file"),
+      count(of(data.personalNotes), "note"),
+      count(of(data.outbox), "message"),
+    ]
+      .filter(Boolean)
+      .join(", ") || "their profile";
   const toast = useToast();
   const navigate = useNavigate();
   const initial = {
@@ -272,18 +295,58 @@ export default function ProfileTab({ student }: { student: Student }) {
         </Field>
       </Section>
 
-      <Section title={student.archived ? "Archived" : "Archive"}>
+      <Section title={student.archived ? "Archived" : "Archive or delete"}>
         <div className="-mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2">
-          <p className="text-caption min-w-0 text-muted">Keeps all history. Restore from Students.</p>
+          <p className="text-caption min-w-0 text-muted">Archiving keeps all history. Restore from Students.</p>
           <Button
             variant={student.archived ? "quiet" : "danger"}
             onClick={() => {
-              archiveStudent(student.id, !student.archived);
-              if (!student.archived) navigate("/app/students");
+              const archiving = !student.archived;
+              archiveStudent(student.id, archiving);
+              if (!archiving) return;
+              navigate("/app/students");
+              notifyUndo(`${student.firstName} archived.`, () => archiveStudent(student.id, false));
             }}
           >
             {student.archived ? "Restore" : `Archive ${student.firstName}`}
           </Button>
+        </div>
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2">
+          <p className="text-caption min-w-0 text-muted">
+            {owner ? "Deleting removes the student and everything about them, for good." : "Only the firm’s owner can delete a student. You can archive."}
+          </p>
+          {owner && (
+            <Button
+              variant="danger"
+              busy={deleting}
+              onClick={async () => {
+                if (queued) {
+                  toast(`A message about ${student.firstName} is waiting to go. Undo it or let it go first.`);
+                  return;
+                }
+                if (
+                  !(await confirm({
+                    title: `Delete ${fullName(student)}`,
+                    body: `This permanently deletes ${fullName(student)}: ${goesWith}. Nothing is sent. It cannot be undone. To keep the history, archive.`,
+                    action: "Delete student",
+                    word: "DELETE",
+                  }))
+                )
+                  return;
+                setDeleting(true);
+                const done = await removeStudents([student.id]);
+                setDeleting(false);
+                if (typeof done === "string" || done === 0) {
+                  toast(`${student.firstName} was not deleted. ${typeof done === "string" ? done : "Try again."}`);
+                  return;
+                }
+                navigate("/app/students");
+                toast(`${fullName(student)} was deleted.`);
+              }}
+            >
+              Delete {student.firstName}
+            </Button>
+          )}
         </div>
       </Section>
     </div>

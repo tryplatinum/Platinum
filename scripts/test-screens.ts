@@ -21,7 +21,8 @@ import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
 import { gettingStarted } from '../src/lib/gettingStarted.js'
-import { allSampleStudents, hasSampleStudents, isSampleStudent } from '../src/lib/sample.js'
+import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
+import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
 
@@ -476,6 +477,24 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('the dot beside "Assistant" says what it means, on hover and to a screen reader', /role="img" aria-label=\{AI_OFF\} title=\{AI_OFF\}/.test(layout))
   check('tabs, the Settings sections, the Documents places and the Messages filters scroll in the same row', ui.includes('<ScrollRow listRef={list}') && read('screens/counselor/Settings.tsx').includes('<ScrollRow') && read('components/files/browser/FileBrowser.tsx').includes('<ScrollRow') && read('components/messages/ConversationList.tsx').includes('<ScrollRow'))
   check('a page header folds its buttons through one component, on Today and the student page too', ui.includes('<HeaderActions help={help} menu={menu}') && read('screens/counselor/Today.tsx').includes('<HeaderActions') && read('screens/counselor/StudentPage.tsx').includes('<HeaderActions'))
+}
+
+// ── Invented students are marked, and help says how ─────────────────────────
+{
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const line = read('components/InventedLine.tsx')
+  check('Today and Students show the same line about invented students, from one component', read('screens/counselor/Today.tsx').includes('<InventedLine') && read('screens/counselor/Students.tsx').includes('<InventedLine') && line.includes('These are invented students.') && line.includes('Remove them'))
+  check('the line is not on the page for a firm with no invented students', /if \(invented === 0\) return null/.test(line))
+  check('removing them asks first, saying how many go and that the counselor’s own stay', removeInventedQuestion(10, 2).includes('10 invented students') && removeInventedQuestion(10, 2).includes('The 2 students you added stay.') && removeInventedQuestion(1, 1).includes('The student you added stays.') && removeInventedQuestion(10, 0).includes('no students of your own'))
+  check('someone who is not the owner is told who can remove them', line.includes('The firm’s owner can remove them.'))
+  check('the sample is offered with the real way to remove it', read('components/today/GettingStarted.tsx').includes('press “Remove them” at the top of Today or Students'))
+  const help = HELP_PAGES.map((page) => [page, pageHelp(page, { name: 'Emily' })] as const)
+  check('every page’s "?" is three lines at most', help.every(([, lines]) => lines.length >= 1 && lines.length <= 3), help.filter(([, lines]) => lines.length > 3).map(([page]) => page).join(', '))
+  check('…in plain sentences: no exclamation mark, no "simply", none over 40 words', help.every(([, lines]) => lines.every((l) => !/!|simply|just click/i.test(l) && l.split(/\s+/).length <= 40)), help.flatMap(([page, lines]) => lines.filter((l) => l.split(/\s+/).length > 40).map(() => page)).join(', '))
+  check('every page with a header has a "?"', ['Today', 'Approvals', 'Students', 'ImportStudents', 'StudentPage', 'ListDraft', 'Meetings', 'Messages', 'Documents', 'Templates', 'Activity', 'Firm', 'Settings'].every((f) => read(`screens/counselor/${f}.tsx`).includes('<PageHelp page=')))
+  const panel = read('components/agent/AgentPanel.tsx')
+  check('an empty assistant thread on a firm with no students says to add one, with the button', panel.includes('Add a student first. Then ask about them here.') && panel.includes("runNew('student')"))
+  check('an example request fills the box and does not send', /draft: prompt/.test(panel) && !/onClick=\{\(\) => submit\(prompt/.test(panel))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)
