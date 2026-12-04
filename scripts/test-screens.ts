@@ -547,6 +547,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
     check('no file of the app imports the preview, and index.html loads only src/main.tsx', importsPreview.length === 0 && [...page.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]).join() === '/src/main.tsx', importsPreview.join())
   }
+  check('on a phone the meeting review names the student once: Change sits on their own row, and the bar above is there only while choosing', (() => { const m = readFileSync(new URL('../src/screens/counselor/Meetings.tsx', import.meta.url), 'utf8'); return m.includes('{!laptop && selected && changing && (') && /change=\{\s*laptop \? undefined/.test(m) })())
   check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
   check('an empty firm has no invented students and is not "all invented"', !hasSampleStudents([]) && !allSampleStudents([]))
