@@ -119,7 +119,7 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /*
   file('Kevin', 'Test scores', 'SAT score report, Aug 2026', 'sat-score-report.pdf', { drive: true, ago: 80 })
   file('Kevin', 'Test scores', 'AP score report, Jul 2026', 'ap-scores-2026.png', { ago: 110, size: 1_840_000 })
   file('Kevin', 'Activities and resume', 'Activities resume, third version', 'resume-v3.docx', { ago: 30, size: 48_200, colleague: true })
-  file('Kevin', 'Activities and resume', 'Robotics award certificate', 'frc-award.jpg', { byStudent: true, fresh: true, ago: 1, size: 2_310_000 })
+  file('Kevin', 'Activities and resume', 'Robotics award certificate', 'robotics-award.jpg', { byStudent: true, fresh: true, ago: 1, size: 2_310_000 })
   file('Kevin', 'Recommendations', 'Brag sheet for recommenders', 'brag-sheet.pdf', { ago: 45 })
   file('Kevin', 'Applications', 'Application confirmation, Northlake State', 'northlake-confirmation.pdf', { ago: 9 })
   file('Kevin', 'Financial aid', 'Family budget for aid forms', 'family-budget.xlsx', { ago: 15, size: 31_900 })

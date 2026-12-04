@@ -22,12 +22,12 @@
      ],
      "activities": [
       {
-       "name": "FRC Robotics Team 8841",
+       "name": "Varsity robotics team",
        "role": "Software lead",
        "detail": "Leads six programrs; Innovation in Control award at regionals."
       },
       {
-       "name": "USACO",
+       "name": "Computing olympiad",
        "role": "Gold division"
       },
       {
@@ -256,12 +256,12 @@
      ],
      "activities": [
       {
-       "name": "FRC Robotics Team 8841",
+       "name": "Varsity robotics team",
        "role": "Software lead",
        "detail": "Leads six programrs; Innovation in Control award at regionals."
       },
       {
-       "name": "USACO",
+       "name": "Computing olympiad",
        "role": "Gold division"
       },
       {
@@ -486,12 +486,12 @@
      ],
      "activities": [
       {
-       "name": "FRC Robotics Team 8841",
+       "name": "Varsity robotics team",
        "role": "Software lead",
        "detail": "Leads six programrs; Innovation in Control award at regionals."
       },
       {
-       "name": "USACO",
+       "name": "Computing olympiad",
        "role": "Gold division"
       },
       {
@@ -733,12 +733,12 @@
      ],
      "activities": [
       {
-       "name": "FRC Robotics Team 8841",
+       "name": "Varsity robotics team",
        "role": "Software lead",
        "detail": "Leads six programrs; Innovation in Control award at regionals."
       },
       {
-       "name": "USACO",
+       "name": "Computing olympiad",
        "role": "Gold division"
       },
       {
@@ -965,7 +965,7 @@
   "essayFeedback": {
    "studentFirstName": "Kevin",
    "prompt": "Common App prompt 2: The lessons we take from obstacles we encounter can be fundamental to later success. Recount a time when you faced a challenge, setback, or failure. How did it affect you, and what did you learn from the experience?",
-   "essay": "The robot stopped moving eleven seconds into the match. I knew before anyone else did, because I wrote the code that was supposed to keep it moving.\n\nI joined the robotics team in ninth grade. In tenth grade I became software lead. I taught myself computer vision, reached Gold in USACO, and built a path-planning library that three other teams now use. Junior year I led six programmers and we won the Innovation in Control award at our regional. I also served as treasurer of the math club and tutored students in Python.\n\nAt the regional qualifier, a null pointer in my autonomous routine froze the robot in front of four hundred people. We lost the match and did not qualify. It was the worst day of my high school career.\n\nAfter that I learned that testing matters and that I should listen to my teammates more. I am now a better leader and a better programmer, and I will bring these lessons to college."
+   "essay": "The robot stopped moving eleven seconds into the match. I knew before anyone else did, because I wrote the code that was supposed to keep it moving.\n\nI joined the robotics team in ninth grade. In tenth grade I became software lead. I taught myself computer vision, reached the top division of a computing olympiad, and built a path-planning library that three other teams now use. Junior year I led six programmers and we won the Innovation in Control award at our regional. I also served as treasurer of the math club and tutored students in Python.\n\nAt the regional qualifier, a null pointer in my autonomous routine froze the robot in front of four hundred people. We lost the match and did not qualify. It was the worst day of my high school career.\n\nAfter that I learned that testing matters and that I should listen to my teammates more. I am now a better leader and a better programmer, and I will bring these lessons to college."
   },
   "reminderDraft": {
    "facts": {
@@ -989,12 +989,12 @@
      ],
      "activities": [
       {
-       "name": "FRC Robotics Team 8841",
+       "name": "Varsity robotics team",
        "role": "Software lead",
        "detail": "Leads six programrs; Innovation in Control award at regionals."
       },
       {
-       "name": "USACO",
+       "name": "Computing olympiad",
        "role": "Gold division"
       },
       {

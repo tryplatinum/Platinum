@@ -320,8 +320,8 @@ export function buildSeed(): AppData {
     majors: ['Computer Science', 'Data Science'],
     interests: ['Robotics', 'Competitive programming', 'Teaching'],
     activities: [
-      { id: 'act-kevin-1', name: 'FRC Robotics Team 8841', role: 'Software lead', detail: 'Leads six programrs; Innovation in Control award at regionals.' },
-      { id: 'act-kevin-2', name: 'USACO', role: 'Gold division' },
+      { id: 'act-kevin-1', name: 'Varsity robotics team', role: 'Software lead', detail: 'Leads six programrs; Innovation in Control award at regionals.' },
+      { id: 'act-kevin-2', name: 'Computing olympiad', role: 'Gold division' },
       { id: 'act-kevin-3', name: 'Math Club', role: 'Treasurer' },
     ],
     counselorNotes:
@@ -518,8 +518,8 @@ export function buildSeed(): AppData {
     majors: ['Biology', 'Public Health'],
     interests: ['Global health', 'Violin'],
     activities: [
-      { id: 'act-emily-1', name: 'Science Olympiad', role: 'Captain', detail: 'State finalist in Disease Detectives.' },
-      { id: 'act-emily-2', name: 'Larkspur Community Hospital volunteer', role: 'Patient transport', detail: '180 hours.' },
+      { id: 'act-emily-1', name: 'Science competition team', role: 'Captain', detail: 'State finalist in Disease Detectives.' },
+      { id: 'act-emily-2', name: 'Fernbrook Community Hospital volunteer', role: 'Patient transport', detail: '180 hours.' },
       { id: 'act-emily-3', name: 'Youth Symphony', role: 'Second violin' },
     ],
     counselorNotes:
@@ -665,7 +665,7 @@ export function buildSeed(): AppData {
     majors: ['Economics', 'Applied Mathematics'],
     interests: ['Investing', 'Tennis'],
     activities: [
-      { id: 'act-jason-1', name: 'DECA', role: 'Chapter VP', detail: 'Business Finance written event.' },
+      { id: 'act-jason-1', name: 'Business club', role: 'Chapter VP', detail: 'Business Finance written event.' },
       { id: 'act-jason-2', name: 'Investment Club', role: 'Founder', detail: '34 members, paper-trading league.' },
       { id: 'act-jason-3', name: 'JV Tennis', role: 'Doubles' },
     ],
@@ -678,7 +678,7 @@ export function buildSeed(): AppData {
     ],
   }
   task(jason.id, 'Register for the March SAT', 'testing', 'student', 10)
-  task(jason.id, 'DECA regionals: finish the written event', 'planning', 'student', 6, { status: 'in_progress' })
+  task(jason.id, 'Business club regionals: finish the written event', 'planning', 'student', 6, { status: 'in_progress' })
   task(jason.id, 'Shortlist five summer programs', 'planning', 'student', 14)
   task(jason.id, 'Build Jason’s junior-year testing timeline', 'testing', 'counselor', 4)
   task(jason.id, 'Choose senior-year courses with school counselor', 'planning', 'student', -18, { doneOn: -19 })
@@ -702,8 +702,8 @@ export function buildSeed(): AppData {
     'p-jason-dad',
     -12,
     'Junior-year plan',
-    `Hello Mr. Wu, this is Sarah, Jason's counselor. Jason is having a good semester: his GPA is holding at 3.88 and his DECA written event for regionals is nearly finished. Next we will set his testing timeline; the plan is a first SAT in March. Before winter break I will send you and Ms. Chen a shortlist of summer programs to look at together.`,
-    `吴先生您好，我是子轩的升学顾问 Sarah。子轩这学期状态不错：GPA 保持在 3.88，DECA 区域赛的书面项目也快完成了。接下来我们会把 11 年级的标化考试时间表定下来，初步计划是明年 3 月第一次考 SAT。寒假前我会把暑期项目的备选名单发给您和子轩妈妈，到时候可以一起商量。`,
+    `Hello Mr. Wu, this is Sarah, Jason's counselor. Jason is having a good semester: his GPA is holding at 3.88 and his business club written event for regionals is nearly finished. Next we will set his testing timeline; the plan is a first SAT in March. Before winter break I will send you and Ms. Chen a shortlist of summer programs to look at together.`,
+    `吴先生您好，我是子轩的升学顾问 Sarah。子轩这学期状态不错：GPA 保持在 3.88，商业社团区域赛的书面项目也快完成了。接下来我们会把 11 年级的标化考试时间表定下来，初步计划是明年 3 月第一次考 SAT。寒假前我会把暑期项目的备选名单发给您和子轩妈妈，到时候可以一起商量。`,
   )
 
   // ══ 5. Aarav Patel: senior, on track ══════════════════════════════════════
@@ -781,7 +781,7 @@ export function buildSeed(): AppData {
     interests: ['Sketching', 'Sustainable housing'],
     activities: [
       { id: 'act-mia-1', name: 'Yearbook', role: 'Design editor' },
-      { id: 'act-mia-2', name: 'Habitat for Humanity club', role: 'Member', detail: 'Two build weekends.' },
+      { id: 'act-mia-2', name: 'Home-building service club', role: 'Member', detail: 'Two build weekends.' },
     ],
     counselorNotes:
       'Talented and quiet; goes silent when she is behind instead of asking for help. Mom lives in Taipei and manages things by LINE, usually late evening Pacific. Dad is local and handles logistics by email.',
@@ -932,7 +932,7 @@ export function buildSeed(): AppData {
     majors: ['Nursing', 'Biology'],
     interests: ['Emergency medicine', 'Distance running'],
     activities: [
-      { id: 'act-ethan-1', name: 'HOSA', role: 'Chapter secretary' },
+      { id: 'act-ethan-1', name: 'Health careers club', role: 'Chapter secretary' },
       { id: 'act-ethan-2', name: 'Community clinic', role: 'Volunteer', detail: 'Front desk and Vietnamese interpretation.' },
       { id: 'act-ethan-3', name: 'Cross country', role: 'Varsity' },
     ],
@@ -948,7 +948,7 @@ export function buildSeed(): AppData {
   task(ethan.id, 'Shadowing log: reach 20 hours at the clinic', 'planning', 'student', 21, { status: 'in_progress', progressNote: '13 of 20 hours.' })
   task(ethan.id, 'List direct-admit nursing programs with their prerequisites', 'planning', 'student', 12)
   task(ethan.id, 'Take the August SAT', 'testing', 'student', -90, { doneOn: -90 })
-  task(ethan.id, 'HOSA competitive event: choose a category', 'planning', 'student', -15, { doneOn: -16 })
+  task(ethan.id, 'Health careers club competition: choose a category', 'planning', 'student', -15, { doneOn: -16 })
   college(ethan.id, 'UCLA (Nursing)', 'UC', 372, 'considering', 'Reach')
   college(ethan.id, 'UC Irvine (Nursing)', 'UC', 372, 'considering', 'Reach')
   college(ethan.id, 'University of Washington', 'RD', 358, 'considering', 'Target')
@@ -1044,17 +1044,17 @@ export function buildSeed(): AppData {
   remember(kevin.id, 'Robotics team is hosting an off-season scrimmage', 5)
   remember(kevin.id, 'Reading a book about the Mars rovers and loving it', undefined, 'counselor')
   remember(emily.id, 'Youth Symphony winter concert; she has a short solo', 9)
-  remember(emily.id, 'Science Olympiad invitational', 12)
+  remember(emily.id, 'Science competition team invitational', 12)
   remember(emily.id, 'Learning to bake sourdough with her grandmother', undefined, 'counselor')
   remember(sophia.id, 'Soccer playoff game', 3)
   remember(sophia.id, 'Wants to coach a youth team next summer')
   remember(jason.id, 'Tennis ladder match for a varsity spot', 6)
-  remember(jason.id, 'DECA district conference', 13)
+  remember(jason.id, 'business club district conference', 13)
   remember(aarav.id, 'Solar car team test day at the track', 4)
   remember(aarav.id, 'Cricket club played its first match against another school', -3)
   remember(aarav.id, 'Rebuilding an old e-bike in the garage', undefined, 'counselor')
   remember(mia.id, 'Yearbook pages are due to the printer', 8)
-  remember(mia.id, 'Habitat for Humanity build weekend', 11)
+  remember(mia.id, 'Home-building club build weekend', 11)
   remember(mia.id, 'Visiting her cousins in Portland over winter break', 34)
   remember(daniel.id, 'Basketball season opener at home', 2)
   remember(daniel.id, 'Saving up for a pair of sneakers he has wanted for a year', undefined, 'counselor')

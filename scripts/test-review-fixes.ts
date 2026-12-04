@@ -188,5 +188,22 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('the old key is still removed with the rest of the device’s data on sign-out', /key: 'platinum-v0'[^\n]*personal: true/.test(src('src/lib/deviceData.ts')))
 }
 
+// ── The sample names only invented organizations ────────────────────────────
+{
+  const files = ['src/data/seed.ts', 'src/data/fixtures.ts', 'preview.sample.ts', 'preview.history.ts', 'preview.large.ts', 'docs/first-hour/sample-caseload.csv', 'scripts/fixtures/prompts-before-pr55/inputs.json']
+  const REAL = /\b(DECA|HOSA|USACO|FRC|Habitat for Humanity|Science Olympiad|Key Club|National Honor Society|Red Cross|YMCA|Eagle Scout|Girls Who Code|Special Olympics)\b|Team \d{3,4}\b/
+  const named = files.flatMap((f) => {
+    let text = ''
+    try {
+      text = src(f)
+    } catch {
+      return []
+    }
+    const hit = REAL.exec(text)
+    return hit ? [`${f}: ${hit[0]}`] : []
+  })
+  check('the sample and its fixtures name no real organization', named.length === 0, named)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
