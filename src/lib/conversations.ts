@@ -19,6 +19,7 @@ import { todayISO } from './dates.js'
 import { canDeliver } from './delivery.js'
 import { allPendingApprovals, fullName, weeklyTextRows, weeklyTextWeek, type ApprovalItem, type WeeklyTextRow } from './derive.js'
 import { reminderQueue, type ReminderDraft } from './reminders.js'
+import { backAsDraft } from './undoSend.js'
 
 export const KIND_LABEL: Record<OutboxKind, string> = {
   parent_report: 'Parent report',
@@ -186,7 +187,11 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   }
 
   // ── Sent, oldest first ──
+  const queue = reminderQueue(data)
+  const due = new Set(queue.map((r) => r.key))
   for (const m of [...data.outbox].sort((a, b) => a.sentAt.localeCompare(b.sentAt))) {
+    // Undone, and its draft is waiting again below: the same words are not shown twice.
+    if (backAsDraft(data, m, due)) continue
     const c = fromId(conversationOfMessage(data, m), m.toName)
     c.sent.push(m)
     c.newestAt = m.sentAt
@@ -204,7 +209,6 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   }
 
   // ── Waiting ──
-  const queue = reminderQueue(data)
   for (const item of allPendingApprovals(data, queue)) {
     const id = conversationOfDraft(data, item, queue)
     if (!id) continue

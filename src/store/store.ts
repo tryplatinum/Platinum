@@ -10,6 +10,7 @@
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
 import { applyProposal } from '../lib/proposals'
+import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from '../lib/undoSend'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
@@ -709,6 +710,34 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
     })
 }
 
+/** Assistant drafts whose message is inside its 10 seconds: message id to proposal id. Undo takes one out. */
+const held = new Map<ID, ID>()
+
+/** Tells the database an assistant draft was approved. Quiet: a later load records it if this one does not arrive. */
+async function recordApproved(proposalId: ID): Promise<void> {
+  try {
+    await decideAgentProposal(proposalId, 'approved')
+  } catch {
+    // settleProposals finds it again on the next load, from the message in the outbox.
+  }
+}
+
+/** Records the approval when the message's 10 seconds are over, unless it was undone or never queued. */
+function recordAfterHold(proposalId: ID, messageId: ID, until: string): void {
+  if (held.has(messageId)) return
+  held.set(messageId, proposalId)
+  setTimeout(
+    () => {
+      void writes.then(() => {
+        if (!held.delete(messageId)) return
+        const message = useStore.getState().data.outbox.find((m) => m.id === messageId)
+        if (message && message.status !== 'cancelled') void recordApproved(proposalId)
+      })
+    },
+    Math.max(0, Date.parse(until) - Date.now()) + 1000,
+  )
+}
+
 /** Runs after every write queued so far, so the rows it relies on are already saved. */
 function afterWrites(work: () => Promise<unknown>, doing: string) {
   if (useStore.getState().account.status !== 'ready') return
@@ -839,7 +868,11 @@ export const useStore = create<State & Actions>()((set, get) => {
         // A change made while this was loading is newer than what came back.
         if (quiet && (startedAt !== revision || pendingWrites > 0)) return
         if (get().account.status !== 'ready' || get().mode !== 'firm') return
-        set({ data, studentLinks, load: 'ready', loadError: undefined })
+        // An assistant draft whose message is in the outbox reads as approved, and is recorded so once its 10 seconds are over.
+        const settled = settleProposals(data, Date.now())
+        set({ data: settled.data, studentLinks, load: 'ready', loadError: undefined })
+        for (const proposalId of settled.record) void recordApproved(proposalId)
+        for (const h of settled.held) recordAfterHold(h.proposalId, h.messageId, h.until)
         // Files still being sorted when this loaded: bring them up to date, and let the server finish any it was cut off on.
         void get().refreshFiles()
       } catch (error) {
@@ -911,6 +944,9 @@ export const useStore = create<State & Actions>()((set, get) => {
           activity: [result.activity, ...s.data.activity].slice(0, ACTIVITY_LIMIT),
         },
       }))
+      // The database has cancelled the send. What was approved is a pending draft again (src/lib/undoSend.ts).
+      held.delete(id)
+      change((d) => returnToDraft(d, result.message))
     },
     revokeStudentLink: async (linkId) => {
       await revokeStudentLink(linkId)
@@ -1240,7 +1276,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           next = deliver(next, {
             ...toStudent(student),
             kind: 'essay_feedback',
-            body: `Hi ${student.firstName}, ${data.firm.counselorFirstName} shared feedback on “${doc.name}”. Open Platinum to read it.`,
+            body: essayFeedbackNotice(student, data.firm.counselorFirstName, doc.name),
             trigger: 'approved',
           })
         }
@@ -1331,7 +1367,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           next = deliver(next, {
             ...toStudent(student),
             kind: 'meeting_recap',
-            body: `Hi ${student.firstName}, your recap from “${meeting.title}” is ready${meeting.recap.nextSteps.length === 0 ? '' : meeting.recap.nextSteps.length === 1 ? ', with 1 next step' : `, with ${meeting.recap.nextSteps.length} next steps`}. Open Platinum to see it.`,
+            body: recapNotice(student, meeting),
             trigger: 'approved',
           })
         }
@@ -1491,10 +1527,12 @@ export const useStore = create<State & Actions>()((set, get) => {
         addCollege: (college) => get().addCollege(college),
       })
 
-      try {
+      if (messageId) {
+        // A draft that sends is recorded as approved once its 10 seconds are over, so Undo can give it back.
+        const queued = get().data.outbox.find((m) => m.id === messageId)
+        recordAfterHold(id, messageId, queued?.sendAfter ?? new Date(Date.now() + UNDO_SECONDS * 1000).toISOString())
+      } else {
         await decideAgentProposal(id, 'approved')
-      } catch (error) {
-        throw messageId ? new ProposalNotDecided(messageId, error) : error
       }
       change((d) => {
         const next = {
