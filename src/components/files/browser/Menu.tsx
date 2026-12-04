@@ -5,6 +5,7 @@
 import { Check } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { safeHref } from '../../../../shared/safeUrl'
 import { cx } from '../../ui'
 
 export interface MenuItem {
@@ -96,8 +97,10 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
         )
         const look = cx('text-label flex min-h-9 w-full items-center gap-3 rounded-control px-3 py-1 text-left focus:bg-surface-2 focus:outline-none pointer-coarse:min-h-11', item.disabled ? 'cursor-not-allowed text-muted' : item.danger ? 'text-bad hover:bg-surface-2' : 'text-ink hover:bg-surface-2')
         const rule = item.divide && i > 0 ? <div key={`rule:${i}`} role="separator" className="mx-3 my-1 h-px bg-line" /> : null
-        const row = item.href && !item.disabled ? (
-          <a key={`${i}:${item.label}`} role="menuitem" tabIndex={-1} href={item.href} target={item.href.startsWith('mailto:') ? undefined : '_blank'} rel="noreferrer" className={look} onClick={onClose}>
+        // A link in a menu goes only where a saved address may go; anything else is not a link.
+        const href = item.href ? safeHref(item.href) : undefined
+        const row = href && !item.disabled ? (
+          <a key={`${i}:${item.label}`} role="menuitem" tabIndex={-1} href={href} target={href.startsWith('mailto:') ? undefined : '_blank'} rel="noopener noreferrer" className={look} onClick={onClose}>
             {body}
           </a>
         ) : (

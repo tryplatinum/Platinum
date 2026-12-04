@@ -17,6 +17,7 @@ import { FilingRow } from '../FilingRow'
 import { Button, Skeleton } from '../../ui'
 import { FileDetails } from './DetailsPanel'
 import { downloadFile, reasonOf } from './ops'
+import { ExternalLink } from '../../ExternalLink'
 
 function Shown({ doc }: { doc: StudentDocument }) {
   const { openFile } = useStore.getState()
@@ -156,9 +157,9 @@ export function PreviewWindow({ list, openId, onOpen, onClose, lockStudent, gone
                   </Button>
                 )}
                 {!stored && doc.url && (
-                  <a href={doc.url} target="_blank" rel="noreferrer" className="tap-link text-sm font-semibold text-accent underline">
+                  <ExternalLink href={doc.url} className="tap-link text-sm font-semibold text-accent underline">
                     Open the link
-                  </a>
+                  </ExternalLink>
                 )}
               </div>
             )}

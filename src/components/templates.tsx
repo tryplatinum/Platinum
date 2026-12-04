@@ -34,6 +34,7 @@ import { useData, useStore } from '../store/store'
 import type { AppData, ID, OwnerType, Student, Template } from '../types'
 import { Button, Disclosure, Empty, Field, Modal, ModalFooter, Note, Pill, Section, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
 import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
+import { ExternalLink } from './ExternalLink'
 
 // Working out what a template makes for one student is in src/lib/templateUse.ts, shared with the assistant's proposals.
 export { draftFor, mainParent, placeholderValues }
@@ -251,9 +252,9 @@ export function HandoutPreview({ content }: { content: HandoutContent }) {
   ) : (
     <p className="break-all rounded-control bg-canvas p-3 text-sm">
       {content.label && <span className="block font-semibold">{content.label}</span>}
-      <a href={content.url} target="_blank" rel="noreferrer" className="tap-link font-medium text-accent underline">
+      <ExternalLink href={content.url} http={false} className="tap-link font-medium text-accent underline">
         {content.url}
-      </a>
+      </ExternalLink>
     </p>
   )
 }

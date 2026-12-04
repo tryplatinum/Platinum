@@ -9,6 +9,7 @@
 
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
+import { safeHref } from '../../shared/safeUrl'
 import { applyProposal } from '../lib/proposals'
 import { canDeliver } from '../lib/delivery'
 import { meetingName } from '../lib/meetingName'
@@ -1200,10 +1201,13 @@ export const useStore = create<State & Actions>()((set, get) => {
         return logActivity({ ...data, tasks: patchById(data.tasks, id, () => after) }, before.studentId, actor, text)
       }, { action: 'progress', taskId: id, status: patch.status, progressNote: patch.progressNote, today: todayISO() }),
 
-    attachToTask: (id, attachment, actor) =>
+    attachToTask: (id, given, actor) =>
       change((data) => {
         const task = data.tasks.find((t) => t.id === id)
         if (!task) return data
+        // A link is kept only when it may be followed; otherwise nothing is attached.
+        const attachment = given.url === undefined ? given : { ...given, url: safeHref(given.url) }
+        if (given.url !== undefined && !attachment.url) return data
         const today = todayISO()
         const tasks = patchById(data.tasks, id, (t) => ({
           ...t,
@@ -1229,7 +1233,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           actor,
           `${who} ${attachment.kind === 'link' ? 'linked' : 'uploaded'} “${attachment.name}” on “${task.title}”`,
         )
-      }, attachment.kind === 'link' && attachment.url ? { action: 'attach_link', taskId: id, name: attachment.name, url: attachment.url, today: todayISO() } : undefined),
+      }, given.kind === 'link' && safeHref(given.url) ? { action: 'attach_link', taskId: id, name: given.name, url: safeHref(given.url) as string, today: todayISO() } : undefined),
 
     deleteTask: (id) =>
       change((data) => {
@@ -1258,8 +1262,10 @@ export const useStore = create<State & Actions>()((set, get) => {
       change((data) => (data.colleges.some((c) => c.id === college.id) || !data.students.some((s) => s.id === college.studentId) ? data : { ...data, colleges: [...data.colleges, college] })),
 
     // ── Documents and essays ──
-    addDocument: (doc) => {
+    addDocument: (given) => {
       const id = newId()
+      // A document saved as a link keeps the address only when it may be followed.
+      const doc = given.url === undefined ? given : { ...given, url: safeHref(given.url) }
       change((data) => ({
         ...data,
         documents: [{ category: CATEGORY_FOR_KIND[doc.kind], ...(doc.kind === 'essay' ? { essayGroup: 'college' as const, status: 'not_started' as EssayStatus, drafts: [] } : {}), ...doc, id, addedOn: todayISO() }, ...data.documents],

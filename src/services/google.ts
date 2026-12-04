@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { GOOGLE_ENDPOINT, type GoogleStatus } from '../../shared/google'
+import { isGoogleConsentUrl } from '../../shared/safeUrl'
 import { accessToken } from '../store/session'
 import { useStore } from '../store/store'
 
@@ -112,5 +113,7 @@ export const driveReady = (s: GoogleStatus | undefined) => Boolean(s?.available 
 /** Sends the person to Google's consent screen. They come back to /app?google=…. */
 export async function startGoogleConnect(options: { gmail?: boolean; calendar?: boolean; replies?: boolean } = {}): Promise<void> {
   const { url } = await callGoogle<{ url: string }>('connect', options)
+  // Only Google's own consent screen, or this site's own callback (the server's invented Google, in development).
+  if (!isGoogleConsentUrl(url, window.location.origin)) throw new GoogleFailure('Google could not be reached. Try again.')
   window.location.assign(url)
 }

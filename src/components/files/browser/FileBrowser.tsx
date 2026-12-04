@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { Link, useSearchParams } from 'react-router-dom'
 import { activeStudents, fullName } from '../../../lib/derive'
 import { canAcceptSuggestion, driveFiles, fileTitle, filesToFile, folderById, folderOf, isSorting, isStoredFile, isWaiting, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, type FileSortKey } from '../../../lib/files'
+import { safeHref } from '../../../../shared/safeUrl'
 import { useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student, StudentDocument } from '../../../types'
@@ -246,7 +247,11 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
   const downloadThese = (docs: StudentDocument[]) => void each(docs, downloadFile, (n) => `Downloading ${n} ${n === 1 ? 'file' : 'files'}.`)
   const open = (doc: StudentDocument, list: StudentDocument[] = shown) => {
     // A link opens in a new tab, as it always did. Everything else opens here.
-    if (!isStoredFile(doc) && doc.url) return void window.open(doc.url, '_blank', 'noreferrer')
+    if (!isStoredFile(doc) && doc.url) {
+      const href = safeHref(doc.url)
+      if (href) window.open(href, '_blank', 'noopener,noreferrer')
+      return
+    }
     const ids = list.filter((d) => !isSorting(d)).map((d) => d.id)
     setPreview({ ids: ids.includes(doc.id) ? ids : [doc.id], open: doc.id })
   }

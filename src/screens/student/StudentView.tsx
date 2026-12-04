@@ -14,6 +14,7 @@ import { daysLate, dueText, essaysFor, isOpen, meetingsFor, nextApplicationDeadl
 import { useData, useStore } from '../../store/store'
 import type { Student, Task } from '../../types'
 import { AddFile } from './AddFile'
+import { ExternalLink } from '../../components/ExternalLink'
 
 /** The student this view belongs to, provided by StudentLayout. */
 const useStudent = () => useOutletContext<Student>()
@@ -242,9 +243,9 @@ function StudentTask({ task }: { task: Task }) {
               {task.attachments.map((a) => (
                 <li key={a.id} className="text-body">
                   {a.url ? (
-                    <a href={a.url} target="_blank" rel="noreferrer" className="tap-link text-accent underline">
+                    <ExternalLink href={a.url} className="tap-link text-accent underline">
                       {a.name}
-                    </a>
+                    </ExternalLink>
                   ) : (
                     <span>{a.name}</span>
                   )}

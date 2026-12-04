@@ -17,6 +17,7 @@ import { DRIVE_FOLDER_LINE } from './DrivePicker'
 import { useStore } from '../../store/store'
 import type { ID, Student } from '../../types'
 import {Button, CardHeader, Pill, ProgressBar, useConfirm, useToast } from '../ui'
+import { ExternalLink } from '../ExternalLink'
 
 interface SyncAnswer {
   folder: LinkedFolder
@@ -183,9 +184,9 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {folder.url && (
-                    <a href={folder.url} target="_blank" rel="noreferrer" className="text-label flex min-h-8 items-center px-1 text-accent hover:underline">
+                    <ExternalLink href={folder.url} http={false} className="text-label flex min-h-8 items-center px-1 text-accent hover:underline">
                       Open in Drive
-                    </a>
+                    </ExternalLink>
                   )}
                   <Button busy={working} disabled={folder.status === 'reconnect'} onClick={() => void linked.sync(folder.id, true)}>
                     {working ? 'Syncing…' : 'Sync now'}
