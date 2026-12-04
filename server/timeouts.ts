@@ -25,6 +25,7 @@ export const ROUTE_SECONDS = {
   translate: 60,
   /** api/account.ts sets none: the platform default, assumed 10 seconds. */
   account: 10,
+  health: 10,
 } as const
 
 /** One call to the database, storage or auth (server/supabase.ts). Inside the 10 seconds assumed for account. */

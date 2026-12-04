@@ -13,10 +13,9 @@
 //
 // 200 when the database answered, 503 when it did not. Limited by address.
 
-import { createClient } from '@supabase/supabase-js'
 import { env, platform } from '../server/env.js'
 import { ok, route } from '../server/http.js'
-import { authConfigured, serviceConfigured } from '../server/supabase.js'
+import { authConfigured, publicClient, serviceConfigured } from '../server/supabase.js'
 
 export const config = { maxDuration: 10 }
 
@@ -27,10 +26,7 @@ const DATABASE_TIMEOUT_MS = 2_000
 /** True when the database answered a read as someone not signed in. */
 async function databaseAnswers(): Promise<boolean> {
   if (!authConfigured()) return false
-  const client = createClient(env.supabaseUrl(), env.supabaseAnonKey(), {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(DATABASE_TIMEOUT_MS) }) },
-  })
+  const client = publicClient(DATABASE_TIMEOUT_MS)
   try {
     const { error } = await client.from('firms').select('id').limit(1)
     return !error

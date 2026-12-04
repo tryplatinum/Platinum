@@ -37,6 +37,15 @@ function asUser(token: string): SupabaseClient<Database> {
   return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { headers: { Authorization: `Bearer ${token}` }, fetch: timed } })
 }
 
+/**
+ * Someone not signed in: the public key only, under row level security, so it reads no row.
+ * Used by /api/health to see whether the database answers. `limitMs` is that route's own
+ * shorter limit.
+ */
+export function publicClient(limitMs: number = SUPABASE_CALL_MS): SupabaseClient<Database> {
+  return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { fetch: timedFetch(limitMs) } })
+}
+
 let service: SupabaseClient<Database> | undefined
 export function serviceClient(): SupabaseClient<Database> {
   service ??= createClient<Database>(url(), serviceKey(), { ...serverOnly, global: { fetch: timed } })
