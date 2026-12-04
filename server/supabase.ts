@@ -63,13 +63,16 @@ export type Caller =
     }
   | { ok: false; reason: 'unauthorized' | 'no_firm' }
 
+/** The access token a request carries as `Authorization: Bearer <token>`, or undefined. */
+export const bearerToken = (request: Request): string | undefined => request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+
 /**
  * Who is making this request. The access token is verified with Supabase (not
  * just decoded), then the person's firm is read as them, through row level
  * security.
  */
 export async function identify(request: Request): Promise<Caller> {
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+  const token = bearerToken(request)
   if (!token) return { ok: false, reason: 'unauthorized' }
   const client = asUser(token)
   const { data, error } = await client.auth.getUser(token)
@@ -88,7 +91,7 @@ export type Person = { ok: true; userId: string; email: string; emailConfirmed: 
  * and whether it is confirmed are what Supabase reports, never the request's word.
  */
 export async function signedIn(request: Request): Promise<Person> {
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+  const token = bearerToken(request)
   if (!token) return { ok: false }
   const { data, error } = await asUser(token).auth.getUser(token)
   if (error || !data.user) return { ok: false }

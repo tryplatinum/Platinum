@@ -24,6 +24,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { asService, chain, type Db } from './pgliteChain'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 import { renderAccess, type Access as Written } from './access-doc.js'
+import { SOFT_REFS, insertRow, seedOrder, valueFor as seedValue, type Column, type Fk } from './seedAll.js'
 
 let failed = 0
 let count = 0
@@ -96,8 +97,6 @@ const why = (o: Outcome<{ rows: unknown[]; affectedRows?: number }>) => (o.ok ? 
 
 // ── The catalog ──────────────────────────────────────────────────────────────
 
-type Column = { name: string; udt: string; notnull: boolean; hasDefault: boolean }
-type Fk = { table: string; cols: string[]; refSchema: string; refTable: string; refCols: string[] }
 const tables = (await rows<{ t: string }>(`select relname t from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') order by 1`)).map((r) => r.t)
 const functions = [...new Set((await rows<{ f: string }>(`select proname f from pg_proc where pronamespace = 'public'::regnamespace order by 1`)).map((r) => r.f))]
 const columns: Record<string, Column[]> = {}
@@ -160,42 +159,8 @@ const W: Record<Role, Who> = {
 }
 
 const GLOBAL = new Set(['college_directory', 'college_programs'])
-const SOFT_REFS: Array<{ table: string; col: string; refTable: string }> = [
-  { table: 'reports', col: 'parent_id', refTable: 'parents' },
-  { table: 'message_drafts', col: 'parent_id', refTable: 'parents' },
-  { table: 'outbox', col: 'parent_id', refTable: 'parents' },
-  { table: 'outbox', col: 'task_id', refTable: 'tasks' },
-  { table: 'document_events', col: 'document_id', refTable: 'documents' },
-]
 const seeded: Record<string, Record<string, unknown>> = {}
-
-function valueFor(table: string, col: Column): unknown {
-  const defs = (checksOf[table] ?? []).filter((d) => new RegExp(`\\b${col.name}\\b`).test(d))
-  const listed = defs.map((d) => d.match(new RegExp(`${col.name}\\)? = ANY \\(ARRAY\\['([^']*)'`))).find(Boolean)
-  if (listed) return listed[1]
-  const equals = defs.map((d) => d.match(new RegExp(`\\(${col.name} = '([^']*)'::text\\)`))).find(Boolean)
-  if (equals) return equals[1]
-  const equalsNumber = defs.map((d) => d.match(new RegExp(`\\(${col.name} = (\\d+)\\)`))).find(Boolean)
-  if (equalsNumber) return Number(equalsNumber[1])
-  if (defs.some((d) => d.includes('{64}'))) return hex64()
-  if (defs.some((d) => d.includes('{1,32}'))) return randomBytes(8).toString('hex')
-  if (defs.some((d) => d.includes('[0-2][0-9]:'))) return '10:00'
-  if (defs.some((d) => d.includes('\\+[0-9]'))) return '+15555550100'
-  if (defs.some((d) => d.includes('[0-9]{4}$'))) return '1107'
-  if (defs.some((d) => d.includes('[A-Z]{2}'))) return 'CA'
-  switch (col.udt) {
-    case 'uuid': return randomUUID()
-    case 'text': case 'varchar': return col.name.includes('email') || col.name.includes('address') ? `${col.name.replace(/_/g, '-')}@firm.example` : `${col.name} A`
-    case 'jsonb': case 'json': return defs.some((d) => d.includes(`jsonb_typeof(${col.name}) = 'array'`)) ? [] : {}
-    case 'date': return '2026-12-04'
-    case 'timestamptz': case 'timestamp': return new Date().toISOString()
-    case 'bool': return false
-    case 'int2': case 'int4': case 'int8': return col.name === 'grad_year' ? 2027 : 1
-    case 'numeric': case 'float8': case 'float4': return 1
-    case '_text': return []
-    default: throw new Error(`no value for ${table}.${col.name} (${col.udt})`)
-  }
-}
+const valueFor = (table: string, col: Column) => seedValue(checksOf[table], table, col, 'A')
 const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   personal_notes: () => ({ approval: { by: 'Owner', at: new Date().toISOString() } }),
   message_drafts: () => ({ to_kind: 'parent' }),
@@ -228,11 +193,7 @@ function referenced(fk: Fk): Record<string, unknown> | undefined {
   if (fk.refTable === 'firms') return { id: firm }
   return seeded[fk.refTable]
 }
-const plain = (v: unknown) => (v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v)
-const insertSql = (t: string, row: Record<string, unknown>) => {
-  const names = Object.keys(row)
-  return { sql: `insert into public.${t} (${names.map((n) => `"${n}"`).join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, params: names.map((n) => plain(row[n])) }
-}
+const insertSql = (t: string, row: Record<string, unknown>) => insertRow(t, row, columns[t] ?? [])
 async function seed(table: string): Promise<Record<string, unknown>> {
   const values: Record<string, unknown> = {}
   for (const fk of fks.filter((x) => x.table === table)) {
@@ -247,16 +208,7 @@ async function seed(table: string): Promise<Record<string, unknown>> {
   const ins = insertSql(table, values)
   return (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
 }
-const order: string[] = []
-{
-  const deps = (t: string) => [...new Set([...fks.filter((f) => f.table === t && f.refSchema === 'public' && f.refTable !== t).map((f) => f.refTable), ...SOFT_REFS.filter((s) => s.table === t).map((s) => s.refTable)])]
-  const visit = (t: string, path: string[] = []) => {
-    if (order.includes(t) || path.includes(t)) return
-    for (const d of deps(t)) visit(d, [...path, t])
-    order.push(t)
-  }
-  for (const t of tables) visit(t)
-}
+const order = seedOrder(tables, fks)
 const unseeded: string[] = []
 for (const t of order) {
   if (t === 'firms') { seeded.firms = (await service(`select * from public.firms where id = $1`, [firm])).rows[0] as Record<string, unknown>; continue }

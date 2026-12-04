@@ -13,6 +13,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto'
 import { asService, chain, type Db } from './pgliteChain'
+import { SOFT_REFS, insertRow, seedOrder, valueFor, type Column as SeedColumn, type Fk } from './seedAll'
 
 let failed = 0
 let count = 0
@@ -53,8 +54,7 @@ const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] 
 
 // ── The catalog ──────────────────────────────────────────────────────────────
 
-type Column = { name: string; type: string; udt: string; notnull: boolean; hasDefault: boolean }
-type Fk = { table: string; cols: string[]; refSchema: string; refTable: string; refCols: string[] }
+type Column = SeedColumn & { type: string }
 
 const tables = (await rows<{ t: string }>(`select c.relname t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1`)).map((r) => r.t)
 const columns: Record<string, Column[]> = {}
@@ -76,15 +76,9 @@ const fks: Fk[] = (await rows<{ t: string; cols: string[]; rs: string; rt: strin
 const checks: Record<string, string[]> = {}
 for (const r of await rows<{ t: string; d: string }>(`select conrelid::regclass::text t, pg_get_constraintdef(oid) d from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace`)) (checks[r.t] ??= []).push(r.d)
 
-// References that are not foreign keys but name a row of another table. Each
-// is checked like a foreign key: it may only name a row of the same firm.
-const SOFT_REFS: Array<{ table: string; col: string; refTable: string }> = [
-  { table: 'reports', col: 'parent_id', refTable: 'parents' },
-  { table: 'message_drafts', col: 'parent_id', refTable: 'parents' },
-  { table: 'outbox', col: 'parent_id', refTable: 'parents' },
-  { table: 'outbox', col: 'task_id', refTable: 'tasks' },
-  { table: 'document_events', col: 'document_id', refTable: 'documents' },
-]
+// References that are not foreign keys but name a row of another table (SOFT_REFS,
+// scripts/seedAll.ts). Each is checked like a foreign key: it may only name a row
+// of the same firm.
 
 // Shared reference data, the same for every firm: read by any signed-in person, written by the server.
 const GLOBAL = new Set(['college_directory', 'college_programs'])
@@ -120,35 +114,6 @@ const B = await makeFirm('B')
 // ── Seeding one row of every table for each firm ─────────────────────────────
 
 const globalRows: Record<string, Record<string, unknown>> = {}
-
-/** The value for a column no foreign key fills. */
-function valueFor(table: string, col: Column, firm: Firm): unknown {
-  const defs = (checks[table] ?? []).filter((d) => new RegExp(`\\b${col.name}\\b`).test(d))
-  const listed = defs.map((d) => d.match(new RegExp(`${col.name}\\)? = ANY \\(ARRAY\\['([^']*)'`))).find(Boolean)
-  if (listed) return listed[1]
-  const equals = defs.map((d) => d.match(new RegExp(`\\(${col.name} = '([^']*)'::text\\)`))).find(Boolean)
-  if (equals) return equals[1]
-  const equalsNumber = defs.map((d) => d.match(new RegExp(`\\(${col.name} = (\\d+)\\)`))).find(Boolean)
-  if (equalsNumber) return Number(equalsNumber[1])
-  if (defs.some((d) => d.includes('{64}'))) return hex64()
-  if (defs.some((d) => d.includes('{1,32}'))) return randomBytes(8).toString('hex')
-  if (defs.some((d) => d.includes('[0-2][0-9]:'))) return '10:00'
-  if (defs.some((d) => d.includes('\\+[0-9]'))) return '+15555550100'
-  if (defs.some((d) => d.includes('[0-9]{4}$'))) return '1107'
-  if (defs.some((d) => d.includes('[A-Z]{2}'))) return 'CA'
-  switch (col.udt) {
-    case 'uuid': return randomUUID()
-    case 'text': case 'varchar': return col.name.includes('email') || col.name.includes('address') ? `${col.name.replace(/_/g, '-')}-${firm.key.toLowerCase()}@firm.example` : `${col.name} ${firm.key}`
-    case 'jsonb': case 'json': return defs.some((d) => d.includes(`jsonb_typeof(${col.name}) = 'array'`)) ? [] : {}
-    case 'date': return '2026-12-04'
-    case 'timestamptz': case 'timestamp': return new Date().toISOString()
-    case 'bool': return false
-    case 'int2': case 'int4': case 'int8': return col.name === 'grad_year' ? 2027 : 1
-    case 'numeric': case 'float8': case 'float4': return 1
-    case '_text': return []
-    default: throw new Error(`no value for ${table}.${col.name} (${col.udt})`)
-  }
-}
 
 // Columns whose generic value would be wrong for the row's meaning.
 const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
@@ -192,28 +157,14 @@ async function seed(table: string, firm?: Firm): Promise<Record<string, unknown>
   Object.assign(values, OVERRIDES[table]?.(f) ?? {})
   for (const col of columns[table]) {
     if (col.name in values) continue
-    if (col.notnull && !col.hasDefault) values[col.name] = valueFor(table, col, f)
+    if (col.notnull && !col.hasDefault) values[col.name] = valueFor(checks[table], table, col, f.key)
   }
-  const names = Object.keys(values)
-  const sql = `insert into public.${table} (${names.map((n) => `"${n}"`).join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')}) returning *`
-  const params = names.map((n) => {
-    const v = values[n]
-    return v !== null && typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(v) : Array.isArray(v) && columns[table].find((c) => c.name === n)?.udt === 'jsonb' ? JSON.stringify(v) : v
-  })
+  const { sql, params } = insertRow(table, values, columns[table])
   return (await service(sql, params)).rows[0] as Record<string, unknown>
 }
 
 // Order: a table after every table it points at.
-const order: string[] = []
-{
-  const deps = (t: string) => [...new Set([...fks.filter((f) => f.table === t && f.refSchema === 'public' && f.refTable !== t).map((f) => f.refTable), ...SOFT_REFS.filter((s) => s.table === t).map((s) => s.refTable)])]
-  const visit = (t: string, path: string[] = []) => {
-    if (order.includes(t) || path.includes(t)) return
-    for (const d of deps(t)) visit(d, [...path, t])
-    order.push(t)
-  }
-  for (const t of tables) visit(t)
-}
+const order = seedOrder(tables, fks)
 
 const unseeded: string[] = []
 for (const t of order) {
