@@ -1,6 +1,6 @@
 // Settings: a list of sections at the left and the chosen one at the right.
 // Which section is open is in the address (?section=you|folders|google|phone|
-// reminders|appearance|data). Older links that point at a section by its id
+// reminders|how|appearance|data). Older links that point at a section by its id
 // (/app/settings#reminder-rules, #google, #appearance …) open that section.
 // Each setting is a row: its name, at most one caption line, its control at
 // the right. What explains how the product works is behind the page's "?".
@@ -13,6 +13,8 @@ import { YourPhone } from '../../components/phone/YourPhone'
 import { useGoogleStatus } from '../../services/google'
 import { usePhoneOffered } from '../../services/phone'
 import { ReminderSettings } from '../../components/ReminderSettings'
+import { HowIWork } from '../../components/HowIWork'
+import { useProfileKept } from '../../services/profile'
 import { SettingRow } from '../../components/settings'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
@@ -29,6 +31,7 @@ const SECTIONS = [
   { key: 'google', label: 'Google' },
   { key: 'phone', label: 'Phone' },
   { key: 'reminders', label: 'Reminders' },
+  { key: 'how', label: 'How I work' },
   { key: 'appearance', label: 'Appearance' },
   { key: 'data', label: 'Data' },
 ] as const
@@ -48,8 +51,10 @@ export default function Settings() {
   const phoneOffered = usePhoneOffered()
   const google = googleStatus?.available === true
   const phone = phoneOffered === true
-  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : true))
-  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined)
+  // "How I work" is listed only where a profile can be kept: not before its tables exist.
+  const profileKept = useProfileKept()
+  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : true))
+  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined)
   const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'
   // An older link's #id becomes the address of the section it meant.
   useEffect(() => {
@@ -83,6 +88,7 @@ export default function Settings() {
           {section === 'google' && <GoogleAccount />}
           {section === 'phone' && <YourPhone />}
           {section === 'reminders' && <ReminderSettings />}
+          {section === 'how' && <HowIWork />}
           {section === 'appearance' && <AppearanceSetting />}
           {section === 'data' && <DemoData />}
         </div>

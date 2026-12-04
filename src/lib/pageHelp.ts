@@ -84,7 +84,7 @@ export function pageHelp(page: HelpPage, { name = 'the student', mod = 'Ctrl ' }
       ]
     case 'settings':
       return [
-        'Each section is one group of settings: your name, folders, reminders, how the app looks, and your data.',
+        'Each section is one group of settings: your name, folders, reminders, how you work, how the app looks, and your data.',
         'Reminders decides which reminders are drafted. Each waits for you, unless the firm’s owner turns on Send reminders automatically.',
         'Data has Download my data, and for an owner Delete all data.',
       ]

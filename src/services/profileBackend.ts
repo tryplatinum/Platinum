@@ -22,6 +22,12 @@ export interface Who {
 }
 
 export interface ProfileBackend {
+  /**
+   * False when there is nowhere to keep a profile: the tables are not there (the
+   * migration is not pushed) or the build has no database. True otherwise, also
+   * when it could not be asked. A backend without it is taken as true.
+   */
+  available?(who: Who): Promise<boolean>
   /** The counselor's own profile, or undefined when there is none yet (or no table). */
   loadProfile(who: Who): Promise<CounselorProfile | undefined>
   /** Writes the parts given and leaves the rest. */
@@ -75,7 +81,21 @@ const done = async (work: () => PromiseLike<{ error: unknown }>): Promise<boolea
 
 const OBSERVATION_COLUMNS = 'id, student_id, kind, fact, key, status, snooze_until, created_at, decided_at'
 
+/** PostgREST and Postgres for "there is no such table". */
+const tableMissing = (error: unknown, status?: number): boolean => {
+  const e = (error ?? {}) as { code?: string; message?: string }
+  return e.code === 'PGRST205' || e.code === '42P01' || status === 404 || /schema cache|does not exist/i.test(e.message ?? '')
+}
+
 const database: ProfileBackend = {
+  async available(who) {
+    try {
+      const { error, status } = await supabase.from('counselor_profiles').select('user_id', { head: true, count: 'exact' }).eq('firm_id', who.firmId).eq('user_id', who.userId)
+      return !(error && tableMissing(error, status))
+    } catch {
+      return true
+    }
+  },
   async loadProfile(who) {
     const row = await quiet<{ stated: Json; learned: Json; learned_at: string | null } | null>(() => supabase.from('counselor_profiles').select('stated, learned, learned_at').eq('firm_id', who.firmId).eq('user_id', who.userId).maybeSingle(), null)
     if (!row) return undefined
@@ -130,6 +150,7 @@ const database: ProfileBackend = {
 
 /** No database at all (a build with no Supabase settings): nothing is kept and nothing is asked. */
 export const noBackend: ProfileBackend = {
+  available: async () => false,
   loadProfile: async () => undefined,
   saveProfile: async () => false,
   loadTouches: async () => [],

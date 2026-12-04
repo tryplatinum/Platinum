@@ -594,5 +594,26 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('…and Log meeting does not also say it a second way', !read('components/forms.tsx').includes('Nothing is sent until you approve.'))
 }
 
+// ── Settings, How I work ────────────────────────────────────────────────────
+{
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const settings = read('screens/counselor/Settings.tsx')
+  const how = read('components/HowIWork.tsx')
+  const panel = read('components/agent/AgentPanel.tsx')
+  check('Settings lists How I work, at ?section=how', settings.includes("{ key: 'how', label: 'How I work' }") && settings.includes("section === 'how' && <HowIWork />") && how.includes("HOW_I_WORK_PATH = '/app/settings?section=how'"))
+  check('…only where a profile can be kept, so it never looks saved when nothing was', /s\.key === 'how' \? profileKept === true/.test(settings) && read('services/profile.ts').includes('export const useProfileKept') && read('services/profileBackend.ts').includes("e.code === 'PGRST205'"))
+  check('it says it is private, in these words', how.includes("HOW_I_WORK_PRIVATE = 'Only you see this.'") && /title="How I work" sub=\{HOW_I_WORK_PRIVATE\}/.test(how))
+  check('one box with the label the brief gives, and its limit', how.includes('label="Anything the assistant should know about how you work"') && how.includes('maxLength={STATED_WORDS_MAX}'))
+  check('up to three pasted messages, each tagged with who it was to and its language', how.includes('samples.length < SAMPLES_MAX') && how.includes('maxLength={SAMPLE_TEXT_MAX}') && how.includes('To a parent') && how.includes('To a student') && how.includes('LANGUAGE_LABEL[language]'))
+  check('a save that did not land says so and keeps what was typed', /if \(!ok\) return setProblem\(NOT_SAVED\)/.test(how) && how.includes('This was not saved.'))
+  check('every learned sentence has Forget this, and Forget everything asks first', how.includes('learnedSentences(learned, students)') && how.includes('Forget this') && /confirm\(\{ title: 'Forget everything\?'/.test(how) && how.includes('What you typed above stays.'))
+  check('a forgotten value is said to stay forgotten for 30 days', how.includes('is not counted again for {FORGET_DAYS} days'))
+  check('what was stopped can be turned back on', how.includes('Stopped: ${OBSERVATION_LABEL[item.kind]}') && how.includes('Turn back on'))
+  check('the section talks to nothing but the counselor’s own profile', !/supabase|fetch\(|agentClient|services\/ai/.test(how))
+  check('the assistant’s empty thread offers it once, as a link and not a request', panel.includes('{howOffer && <HowIWorkOffer') && how.includes('Tell me how you work') && how.includes('to={HOW_I_WORK_PATH}') && /saveStated\(\{ offered: true \}\)/.test(how) && /kept === true && \(!offered \|\| offeredHere\)/.test(how))
+  check('…and not on a firm with no students', panel.indexOf('{howOffer && <HowIWorkOffer') > panel.indexOf('showSuggestions && !noStudents'))
+  check('the Settings help names it and is still three lines', pageHelp('settings').length === 3 && pageHelp('settings')[0].includes('how you work'))
+}
+
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

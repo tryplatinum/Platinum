@@ -21,6 +21,7 @@ import agentClient, { AgentNetworkError, AgentRequestError } from '../../service
 import { useData, useStore } from '../../store/store'
 import { runNew } from '../actions'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
+import { HowIWorkOffer, useHowIWorkOffer } from '../HowIWork'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
 import { Button, Skeleton, Thinking, cx } from '../ui'
@@ -231,6 +232,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const prompts = assistantPrompts(pathname, student?.firstName)
   /** An empty firm: the three requests have nobody to be about. */
   const noStudents = !data.students.some((s) => !s.archived)
+  const howOffer = useHowIWorkOffer()
 
   const [threads, setThreads] = useState<Record<string, ThreadUi>>({})
   const thread = threads[threadKey] ?? EMPTY_THREAD
@@ -572,6 +574,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
                     {prompt}
                   </button>
                 ))}
+                {howOffer && <HowIWorkOffer onGo={laptop ? undefined : onClose} />}
               </div>
             </div>
           )}

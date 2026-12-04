@@ -13,6 +13,8 @@ import { addDays, todayISO } from '../src/lib/dates.js'
 import { MIN, daysSinceMeeting, daysSinceTouch, isForgotten, learn, learnIsDue, normalizeTitle, withReminderDecision } from '../src/lib/profile/learn.js'
 import { addTouch, mergeTouches, openedFrom, takeBatch, type TouchBatch } from '../src/lib/profile/touchBatch.js'
 import { DRAFT_KINDS, OBSERVATION_KINDS, OBSERVATION_STATUSES, TOUCH_KINDS, type Forgotten, type Touch } from '../src/lib/profile/types.js'
+import { DRAFT_KIND_PLURAL, NOTHING_LEARNED, OBSERVATION_LABEL, daysPhrase, hourPhrase, learnedSentences } from '../src/lib/profile/sentences.js'
+import type { LearnedProfile } from '../src/lib/profile/types.js'
 import type { AppData, Approval, Meeting, Task } from '../src/types.js'
 
 let failed = 0
@@ -378,6 +380,57 @@ function task(id: string, studentId: string, title: string, meetingId: string, d
   touching.touch(rosa, 'opened')
   check('with no counselor signed in, nothing is counted', touching.waitingTouches().length === 0)
   await vite.close()
+}
+
+// ── What it has learned, as sentences (Settings, How I work) ────────────────
+{
+  const people = [{ id: 's1', firstName: 'Nora' }, { id: 's2', firstName: 'Maya' }]
+  const full: LearnedProfile = {
+    meetingMinutes: { value: 45, n: 13 },
+    workDays: { value: [1, 2, 3, 4, 5], n: 120 },
+    workHours: { value: { from: 9, to: 18 }, n: 120 },
+    draftWaitHours: { value: 5, n: 12 },
+    parentUpdateShare: { value: 0.7, n: 10 },
+    usualTasks: [{ title: 'Send the activities list', key: 'send the activities list', n: 4, meetings: 9 }],
+    taskLeadDays: { value: 10, n: 8 },
+    longestQuietDays: { value: 12, n: 8 },
+    drafts: { parent_update: { unchanged: 9, edited: 2, discarded: 1, n: 12 } },
+    students: { s1: { meetings: 5, usualGapDays: { value: 14, n: 4 } }, s2: { meetings: 2, lastMeetingOn: '2026-11-20' }, gone: { meetings: 6, usualGapDays: { value: 7, n: 5 } } },
+  }
+  const lines = learnedSentences(full, people, TODAY)
+  const text = (key: string) => lines.find((l) => l.key === key)?.text
+  check('a student’s rhythm is the sentence the brief gives', text('student:s1') === 'You usually meet Nora every 14 days, from 5 meetings.', text('student:s1'))
+  check('a student with no usual gap, or no longer in the firm, has no sentence', text('student:s2') === undefined && text('student:gone') === undefined)
+  check('meeting length', text('meetingMinutes') === 'Your meetings usually run 45 minutes, from 13 meetings.', text('meetingMinutes'))
+  check('days of work, as a run', text('workDays') === 'You usually work in Platinum on Monday to Friday, from 120 actions.', text('workDays'))
+  check('hours of work, as a clock reads them', text('workHours') === 'You usually work in Platinum from 9am to 6pm, from 120 actions.', text('workHours'))
+  check('how long a draft waits', text('draftWaitHours') === 'A draft usually waits 5 hours before you decide it, from 12 drafts.', text('draftWaitHours'))
+  check('the share of meetings with a parent update is a percentage', text('parentUpdateShare') === 'A parent update followed 70% of your last 10 meetings.', text('parentUpdateShare'))
+  check('a usual task', text('usualTask:send the activities list') === 'After a meeting you often assign “Send the activities list”: 4 times in 9 meetings.', text('usualTask:send the activities list'))
+  check('the usual days to a task’s due date', text('taskLeadDays') === 'Tasks from a meeting are usually due 10 days later, from 8 tasks.', text('taskLeadDays'))
+  check('the usual longest quiet stretch', text('longestQuietDays') === 'The longest you usually go between days of work on one student is 12 days, from 8 students.', text('longestQuietDays'))
+  check('how a kind of draft was decided', text('drafts:parent_update') === 'Of your last 12 parent updates, you approved 9 as written, changed 2 and discarded 1.', text('drafts:parent_update'))
+  check('one sentence a value, and a key on each', lines.length === 10 && new Set(lines.map((l) => l.key)).size === 10, lines.length)
+
+  const one = learnedSentences({ meetingMinutes: { value: 1, n: 1 }, draftWaitHours: { value: 1, n: 1 }, taskLeadDays: { value: 1, n: 1 }, longestQuietDays: { value: 1, n: 1 }, students: { s1: { meetings: 1, usualGapDays: { value: 1, n: 1 } } }, usualTasks: [{ title: 'Call', key: 'call', n: 1, meetings: 1 }] }, people, TODAY).map((l) => l.text).join(' ')
+  check('one of a thing is singular', one.includes('1 minute,') && one.includes('1 meeting.') && one.includes('1 hour ') && one.includes('1 draft.') && one.includes('1 day later') && one.includes('1 task.') && one.includes('1 student.') && one.includes('every 1 day,') && one.includes('1 time in 1 meeting.') && !/\b1 (minutes|meetings|hours|drafts|days|tasks|students|times)\b/.test(one), one)
+  check('a wait under an hour, and one of days', learnedSentences({ draftWaitHours: { value: 0.4, n: 6 } }, [], TODAY)[0].text.includes('waits under an hour') && learnedSentences({ draftWaitHours: { value: 72, n: 6 } }, [], TODAY)[0].text.includes('waits 3 days'))
+  check('days that are not a run are listed', daysPhrase([1, 3, 6]) === 'Monday, Wednesday and Saturday' && daysPhrase([1, 2]) === 'Monday and Tuesday' && daysPhrase([6, 0, 5]) === 'Friday to Sunday' && daysPhrase([0, 1, 2, 3, 4, 5, 6]) === 'every day' && daysPhrase([]) === '', [daysPhrase([1, 3, 6]), daysPhrase([6, 0, 5])])
+  check('every day reads without "on"', learnedSentences({ workDays: { value: [0, 1, 2, 3, 4, 5, 6], n: 30 } }, [], TODAY)[0].text === 'You usually work in Platinum every day, from 30 actions.')
+  check('hours: morning, afternoon, noon and midnight', hourPhrase(9) === '9am' && hourPhrase(18) === '6pm' && hourPhrase(12) === 'noon' && hourPhrase(0) === 'midnight' && hourPhrase(24) === 'midnight' && hourPhrase(23) === '11pm')
+  check('an absent value has no sentence, and an empty profile has none', learnedSentences({}, people, TODAY).length === 0 && learnedSentences({ asOf: TODAY, students: { s1: { meetings: 0 } }, usualTasks: [], drafts: {} }, people, TODAY).length === 0)
+  check('with nothing learned the page says what will show, with no number in it', NOTHING_LEARNED.startsWith('Nothing yet.') && !/\d/.test(NOTHING_LEARNED))
+
+  // Every sentence the file can write, with every kind of draft: none judges the number it gives.
+  const everyDraft = Object.fromEntries(DRAFT_KINDS.map((k) => [k, { unchanged: 3, edited: 1, discarded: 1, n: 5 }]))
+  const all = [...learnedSentences({ ...full, drafts: everyDraft }, people, TODAY).map((l) => l.text), ...Object.values(OBSERVATION_LABEL), ...Object.values(DRAFT_KIND_PLURAL), NOTHING_LEARNED]
+  const judging = all.filter((t) => /\b(only|just|rarely|never|seldom|ignored|forgot|neglect)\b|haven't bothered|!/i.test(t))
+  check('no sentence judges: no "only", "just", "rarely", and no exclamation mark', judging.length === 0, judging)
+  check('every kind of draft and of observation has its words', DRAFT_KINDS.every((k) => DRAFT_KIND_PLURAL[k]) && OBSERVATION_KINDS.every((k) => OBSERVATION_LABEL[k]))
+  check('each sentence ends with its count and a full stop', learnedSentences({ ...full, drafts: everyDraft }, people, TODAY).every((l) => /\d[^.]*\.$/.test(l.text)))
+
+  // The same sentences survive what the server and the database hand back.
+  check('a profile read back from storage gives the same sentences', same(learnedSentences(readLearned(JSON.parse(JSON.stringify(full))) as LearnedProfile, people, TODAY), lines))
 }
 
 console.log(failed === 0 ? `\nAll ${count} profile checks passed.` : `\n${failed} of ${count} profile checks FAILED.`)

@@ -21,6 +21,8 @@ interface ProfileState {
   status: 'idle' | 'loading' | 'ready'
   /** Whose profile this is, so a second sign-in on the same tab never sees the first one's. */
   owner?: ID
+  /** Whether there is anywhere to keep a profile (see ProfileBackend.available). Unknown until the first load answers. */
+  kept?: boolean
   profile: CounselorProfile
   touches: Touch[]
   observations: Observation[]
@@ -36,6 +38,8 @@ export const useProfile = (): CounselorProfile => useProfileStore((s) => s.profi
 export const useObservations = (): Observation[] => useProfileStore((s) => s.observations)
 /** True once the profile has been asked for and answered. */
 export const useProfileReady = (): boolean => useProfileStore((s) => s.status === 'ready')
+/** Whether a profile can be kept at all: false with the tables missing, undefined until that is known. */
+export const useProfileKept = (): boolean | undefined => useProfileStore((s) => (s.status === 'ready' ? (s.kept ?? true) : undefined))
 
 function who(): Who | undefined {
   const { account, mode } = useStore.getState()
@@ -66,9 +70,9 @@ export function loadProfile(): Promise<void> {
   loading = (async () => {
     try {
       const backend = profileBackend()
-      const [profile, touches, observations] = await Promise.all([backend.loadProfile(me), backend.loadTouches(me, touchesSince()), backend.loadObservations(me)])
+      const [profile, touches, observations, kept] = await Promise.all([backend.loadProfile(me), backend.loadTouches(me, touchesSince()), backend.loadObservations(me), backend.available ? backend.available(me).catch(() => true) : true])
       if (useProfileStore.getState().owner !== me.userId) return
-      useProfileStore.setState({ status: 'ready', profile: profile ?? emptyProfile(), touches, observations })
+      useProfileStore.setState({ status: 'ready', kept, profile: profile ?? emptyProfile(), touches, observations })
       await relearnIfDue()
     } catch {
       if (useProfileStore.getState().owner === me.userId) useProfileStore.setState({ status: 'ready' })

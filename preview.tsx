@@ -17,6 +17,7 @@
 //   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
+//   profile=sample|empty                            How I work: a counselor with a few learned values and one stopped kind, or one with nothing yet. Without it no profile is kept and the section is not listed
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
@@ -44,6 +45,9 @@ import { allowPreparedDrafts } from './src/services/ai'
 import { setDraftTimeLimit } from './src/services/meetingDrafting'
 import { emptyAppData, useStore } from './src/store/store'
 import { notify } from './src/lib/notify'
+import { useProfileStore } from './src/services/profile'
+import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
+import { emptyStated, type CounselorProfile, type Observation } from './src/lib/profile/types'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
 
@@ -202,6 +206,73 @@ let draftRequests = 0
 // connection, so each write can be seen failing. `__preview.expire()`: the session ends, as it does when it has run out;
 // the next save is refused, and signing in again comes back as the same counselor.
 const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
+
+// ── The counselor's own profile (How I work) ────────────────────────────────
+// `&profile=sample` or `&profile=empty`: an in-memory stand-in for the three profile tables, so the
+// section, its saves and "Forget this" can be seen. Nothing is kept past a reload.
+if (params.get('profile')) {
+  const sample = params.get('profile') === 'sample'
+  const named = (first: string) => seed.students.find((s) => s.firstName === first)?.id
+  const rhythm = (first: string, gap: number, meetings: number) => {
+    const id = named(first)
+    return id ? { [id]: { meetings, usualGapDays: { value: gap, n: meetings - 1 } } } : {}
+  }
+  let kept: CounselorProfile = sample
+    ? {
+        stated: { ...emptyStated(), words: 'I meet juniors every two weeks and seniors weekly in the fall. Parents hear from me after every meeting.', stopped: [{ kind: 'heavy_day' }] },
+        learned: {
+          // Counted today, so the daily count does not replace these on load.
+          asOf: new Date().toLocaleDateString('en-CA'),
+          meetingMinutes: { value: 45, n: 13 },
+          workDays: { value: [1, 2, 3, 4, 5], n: 120 },
+          workHours: { value: { from: 9, to: 18 }, n: 120 },
+          draftWaitHours: { value: 5, n: 12 },
+          parentUpdateShare: { value: 0.7, n: 10 },
+          usualTasks: [{ title: 'Send the updated activities list', key: 'send the updated activities list', n: 4, meetings: 9 }],
+          taskLeadDays: { value: 10, n: 8 },
+          longestQuietDays: { value: 12, n: 8 },
+          drafts: { parent_update: { unchanged: 9, edited: 2, discarded: 1, n: 12 }, reminder_upcoming: { unchanged: 20, edited: 0, discarded: 0, n: 20 } },
+          students: { ...rhythm('Kevin', 14, 5), ...rhythm('Emily', 21, 4) },
+        },
+      }
+    : { stated: emptyStated(), learned: {} }
+  let observations: Observation[] = []
+  const memory: ProfileBackend = {
+    available: async () => true,
+    loadProfile: async () => kept,
+    saveProfile: async (_who, patch) => {
+      if (net.offline) return false
+      kept = { ...kept, ...(patch.stated ? { stated: patch.stated } : {}), ...(patch.learned ? { learned: patch.learned } : {}), ...(patch.learnedAt ? { learnedAt: patch.learnedAt } : {}) }
+      return true
+    },
+    loadTouches: async () => [],
+    recordTouches: async () => true,
+    loadObservations: async () => observations,
+    addObservations: async (_who, list) => {
+      const made = list.filter((o) => !observations.some((x) => x.key === o.key)).map((o, i): Observation => ({ ...o, id: `obs-${observations.length + i}`, status: 'new', createdAt: new Date().toISOString() }))
+      observations = [...made, ...observations]
+      return made
+    },
+    updateObservation: async (id, patch) => {
+      observations = observations.map((o) => (o.id === id ? { ...o, status: patch.status, snoozeUntil: patch.snoozeUntil ?? undefined, decidedAt: patch.decidedAt ?? o.decidedAt } : o))
+      return true
+    },
+    removeObservations: async (ids) => {
+      observations = observations.filter((o) => !ids.includes(o.id))
+      return true
+    },
+    forgetEverything: async () => {
+      if (net.offline) return false
+      kept = { ...kept, learned: {}, learnedAt: undefined }
+      observations = []
+      return true
+    },
+  }
+  setProfileBackend(memory)
+  // For a script: what the counselor's profile store holds now.
+  ;(window as never as { __profileStore: () => unknown }).__profileStore = () => useProfileStore.getState()
+}
+
 ;(window as unknown as { __preview: typeof net }).__preview = net
 // For a script driving the preview: `__notify('Saved.')` shows a notification.
 ;(window as unknown as { __notify: typeof notify }).__notify = notify
