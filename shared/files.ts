@@ -48,6 +48,14 @@ export type FileMime = (typeof MIME)[keyof typeof MIME]
 /** The only types the bucket takes. */
 export const ALLOWED_MIME_TYPES: readonly string[] = Object.values(MIME)
 
+/**
+ * The only types shown inside the page: a PDF and the two picture types every
+ * browser draws. Anything else, and anything whose type is not one of these
+ * whatever its stored metadata says, is only ever downloaded.
+ */
+export const OPENS_IN_PAGE: readonly string[] = [MIME.pdf, MIME.png, MIME.jpeg]
+export const opensInPage = (mime: string | null | undefined) => typeof mime === 'string' && OPENS_IN_PAGE.includes(mime)
+
 const BY_EXTENSION: Record<string, FileMime> = { pdf: MIME.pdf, jpg: MIME.jpeg, jpeg: MIME.jpeg, png: MIME.png, heic: MIME.heic, heif: MIME.heic, docx: MIME.docx, xlsx: MIME.xlsx }
 
 export const FILE_TYPES_LABEL = 'PDF, JPEG, PNG, HEIC, Word (.docx) or Excel (.xlsx)'

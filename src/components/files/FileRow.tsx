@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate } from '../../lib/dates'
 import { fullName } from '../../lib/derive'
-import { canPreview, fileKind, fileTitle, folderById, folderOf, isNewFile, isSorting, isStoredFile, needsCheck, openFolders, uploadedBy } from '../../lib/files'
+import { canPreview, fileKind, fileTitle, folderById, folderOf, isNewFile, isSorting, isStoredFile, needsCheck, openFolders, shownInPage, uploadedBy } from '../../lib/files'
 import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Modal, Pill, Skeleton, Thinking, cx, inputBase, useConfirm, useToast } from '../ui'
@@ -43,7 +43,7 @@ export function FilePreview({ doc, onClose }: { doc: StudentDocument; onClose: (
     loading.current ??= (async () => {
       const res = await fetch(await openFile(doc.id, 'view'))
       if (!res.ok) throw new Error('The file could not be loaded.')
-      return URL.createObjectURL(await res.blob())
+      return shownInPage(await res.blob(), doc.mimeType)
     })()
     loading.current.then(
       (local) => !cancelled && setSrc(local),

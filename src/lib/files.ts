@@ -4,13 +4,23 @@
 // A stored file is a document with a storagePath. Essays and the older
 // name-or-link rows have none and are never treated as files to sort.
 
-import { MIME } from '../../shared/files.js'
+import { MIME, opensInPage } from '../../shared/files.js'
 import type { AppData, DocumentType, ID, Student, StudentDocument } from '../types'
 import { fullName } from './derive.js'
 
 export const isStoredFile = (doc: StudentDocument) => Boolean(doc.storagePath)
 
 export const fileTitle = (doc: StudentDocument) => doc.title ?? doc.name
+
+/**
+ * A fetched file made ready to show in the page, as the type its row says it
+ * is (a PDF or a picture), never as whatever type the stored copy claims. Any
+ * other file is not shown in the page at all.
+ */
+export function shownInPage(blob: Blob, mimeType: string | undefined): string {
+  if (!opensInPage(mimeType)) throw new Error('This file cannot be shown here. Download it instead.')
+  return URL.createObjectURL(new Blob([blob], { type: mimeType }))
+}
 
 /** The firm's folders in the firm's own order. */
 export function foldersInOrder(data: AppData): DocumentType[] {
@@ -115,7 +125,7 @@ export function fileKind(doc: Pick<StudentDocument, 'mimeType' | 'url' | 'name'>
 }
 
 /** PDFs and ordinary images open in the preview panel. Everything else downloads. */
-export const canPreview = (doc: StudentDocument) => doc.mimeType === MIME.pdf || doc.mimeType === MIME.jpeg || doc.mimeType === MIME.png
+export const canPreview = (doc: StudentDocument) => opensInPage(doc.mimeType)
 
 /** A file the same student already has with the same contents. */
 export function duplicateOf(data: AppData, studentId: ID | undefined, hash: string | undefined, exceptId?: ID): StudentDocument | undefined {

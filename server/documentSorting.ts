@@ -34,6 +34,7 @@ import {
   STUCK_SORTING_MS,
   declaredMime,
   isOwnStoragePath,
+  opensInPage,
   sniffMime,
   storagePathFor,
   titleFromFilename,
@@ -598,7 +599,8 @@ export async function openDocument(caller: SignedIn, input: { documentId?: unkno
   const row = await ownRow(caller, input.documentId)
   if (row.file_status === 'uploading') throw new FileError('That file is still uploading.', 409)
   if (!isOwnStoragePath(row)) throw new FileError('That file could not be opened.', 404)
-  const download = input.mode === 'download'
+  // Only a PDF or a picture is ever served to be shown in the page; anything else is a download.
+  const download = input.mode === 'download' || !opensInPage(row.mime_type)
   const signed = await bucket(caller.client).createSignedUrl(row.storage_path!, SIGNED_URL_SECONDS, download ? { download: row.original_filename ?? true } : undefined)
   if (signed.error || !signed.data?.signedUrl) throw new FileError('That file could not be opened.', 404)
   await logEvent(caller.client, row, { kind: 'counselor', user: caller.userId }, download ? 'downloaded' : 'viewed')

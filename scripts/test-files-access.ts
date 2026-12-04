@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MIGRATIONS, asService, asUser, chain, refusal, type Db } from './pgliteChain.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
-import { isOwnStoragePath, storagePathFor } from '../shared/files.js'
+import { MIME, isOwnStoragePath, opensInPage, storagePathFor } from '../shared/files.js'
 
 let failed = 0
 let count = 0
@@ -288,6 +288,37 @@ const stillThere = () => fake.objects.has(`documents/${foreignPath}`)
   fake.missing.add('stored_files_to_remove')
   const without = await post({ action: 'settle' })
   check('with the table missing, loading documents works as before', without.status === 200, without)
+}
+
+{
+  // Only a PDF or a picture is ever served to be shown in the page.
+  check('a PDF, a PNG and a JPEG open in the page', [MIME.pdf, MIME.png, MIME.jpeg].every(opensInPage))
+  check('HEIC, Word, Excel, HTML, SVG and anything unnamed do not', ![MIME.heic, MIME.docx, MIME.xlsx, 'text/html', 'image/svg+xml', 'application/xhtml+xml', 'text/xml', '', null, undefined].some(opensInPage))
+  const stored = (mime: string, name: string) => {
+    const id = randomUUID()
+    const path = storagePathFor(FIRM, STUDENT, id, name)
+    fake.objects.set(`documents/${path}`, new TextEncoder().encode('bytes'))
+    fake.table('documents').push({ id, firm_id: FIRM, student_id: STUDENT, name, title: name, kind: 'other', category: 'other', added_by: 'counselor', storage_path: path, original_filename: name, mime_type: mime, size_bytes: 5, file_status: 'filed', uploaded_by_kind: 'counselor', updated_at: new Date().toISOString(), created_at: new Date().toISOString(), opened_at: null, seq: 1000 + fake.table('documents').length })
+    return id
+  }
+  const urlOf = (answer: { body: Record<string, unknown> }) => String((answer.body.data as { url?: string } | undefined)?.url ?? '')
+  const pdf = await post({ action: 'open', documentId: stored(MIME.pdf, 'transcript.pdf'), mode: 'view' })
+  check('a PDF opened to view is served to be shown', pdf.status === 200 && urlOf(pdf).includes('token=') && !urlOf(pdf).includes('download='), pdf)
+  for (const [mime, name] of [[MIME.docx, 'essay.docx'], [MIME.heic, 'photo.heic'], ['text/html', 'page.html'], ['image/svg+xml', 'drawing.svg']] as const) {
+    const opened = await post({ action: 'open', documentId: stored(mime, name), mode: 'view' })
+    check(`a ${name.split('.')[1].toUpperCase()} file opened to view is served only as a download`, opened.status === 200 && urlOf(opened).includes('download='), opened)
+  }
+  const preview = readFileSync(new URL('../src/components/files/browser/PreviewWindow.tsx', import.meta.url), 'utf8')
+  const row = readFileSync(new URL('../src/components/files/FileRow.tsx', import.meta.url), 'utf8')
+  check('both previews show a fetched file as the type its row says, never the stored copy’s', [preview, row].every((s) => s.includes('shownInPage(await res.blob(), doc.mimeType)') && !s.includes('URL.createObjectURL(await res.blob())')))
+  const shown = await import('../src/lib/files.js')
+  let refused = ''
+  try {
+    shown.shownInPage(new Blob(['<script>'], { type: 'text/html' }), 'text/html')
+  } catch (error) {
+    refused = error instanceof Error ? error.message : ''
+  }
+  check('a file that is not a PDF or a picture is not shown in the page at all', refused.includes('Download it instead'))
 }
 
 globalThis.fetch = realFetch

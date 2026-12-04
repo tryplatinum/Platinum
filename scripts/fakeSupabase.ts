@@ -213,6 +213,12 @@ export function fakeSupabase() {
   async function storage(url: URL, init: RequestInit): Promise<Response> {
     const method = (init.method ?? 'GET').toUpperCase()
     const path = decodeURIComponent(url.pathname.replace(/^\/storage\/v1\/object\//, ''))
+    // A signed URL to read one object (createSignedUrl). supabase-js adds `download` to it itself.
+    if (method === 'POST' && path.startsWith('sign/')) {
+      const name = path.slice('sign/'.length)
+      if (!objects.has(name)) return json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 404)
+      return json({ signedURL: `/object/sign/${name}?token=fake` })
+    }
     if (method === 'DELETE') {
       const { prefixes } = JSON.parse(String(init.body)) as { prefixes: string[] }
       const bucket = path
