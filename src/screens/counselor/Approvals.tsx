@@ -28,6 +28,7 @@ import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
 import { usePeek } from '../../components/Peek'
+import { useGrowing } from '../../components/useGrowing'
 import { Portrait } from '../../components/Portrait'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, DecisionBar, IconButton, LinkButton, PageHeader, Paper, SectionLink, Tabs, cx, searchClass, usePageTitle, useTab } from '../../components/ui'
@@ -413,15 +414,18 @@ export default function Inbox() {
     )
 
   const select: Ticks = { ids: ticks, toggle: tick, all: tickAll, show: boxes }
+  // A large firm's Inbox is drawn in steps (useGrowing): the open row's group, or row, is always drawn.
+  const openAt = selected ? (flat ? rows.indexOf(selected) : groups.findIndex((g) => g.rows.includes(selected))) : -1
+  const drawn = useGrowing(flat ? rows.length : groups.length, openAt)
   const list = flat ? (
     <MotionList as="div" stagger label="To review" itemClassName="border-b border-line">
-      {rows.map((row) => (
+      {rows.slice(0, drawn).map((row) => (
         <RowButton key={row.key} row={row} selected={row.key === selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
   ) : (
     <MotionList as="div" stagger label="To review">
-      {groups.map((g) => (
+      {groups.slice(0, drawn).map((g) => (
         <Group key={g.id} group={g} open={!closed.has(g.id)} onToggle={() => toggle(g.id)} selected={selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>

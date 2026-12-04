@@ -13,7 +13,7 @@ import type { AppData } from '../src/types'
 import { readFileSync } from 'node:fs'
 import { allPendingApprovals, lastReminder, summarizeAll } from '../src/lib/derive'
 import { followUps } from '../src/lib/today'
-import { inboxContents, inboxGroups } from '../src/lib/inbox'
+import { inboxContents, inboxGroups, inboxSize } from '../src/lib/inbox'
 import { conversations } from '../src/lib/conversations'
 import { reminderQueue } from '../src/lib/reminders'
 import { formatDate, formatDateLong } from '../src/lib/dates'
@@ -90,6 +90,15 @@ const within = (reads: number, length: number, times: number) => reads <= length
     for (const t of large.tasks) if (!newest.has(t.id) && (m.taskId === t.id || m.dedupeKey?.includes(`:${t.id}:`))) newest.set(t.id, m.sentAt)
   }
   check('…and find the same last reminder for every task as a search of the log would', large.tasks.every((t) => lastReminder(large, t.id) === newest.get(t.id)))
+}
+
+// The Inbox is drawn in steps, so a firm with over a thousand drafts paints its first rows at once.
+{
+  const inbox = readFileSync(new URL('../src/screens/counselor/Approvals.tsx', import.meta.url), 'utf8')
+  const growing = readFileSync(new URL('../src/components/useGrowing.ts', import.meta.url), 'utf8')
+  check('the Inbox draws its rows and groups in steps, always including the open one', /useGrowing\(flat \? rows\.length : groups\.length, openAt\)/.test(inbox) && /rows\.slice\(0, drawn\)/.test(inbox) && /groups\.slice\(0, drawn\)/.test(inbox))
+  check('…and every row is drawn in the end', /Math\.min\(total, need \+ STEP_ROWS\)/.test(growing) && /if \(need >= total\) return/.test(growing))
+  check('the large firm’s Inbox has more rows than one step, so the steps are used', inboxSize(inboxContents(large)) > 60, inboxSize(inboxContents(large)))
 }
 
 // Dates: thousands are written on a large firm's screens. Each used to make a new formatter.
