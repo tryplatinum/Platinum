@@ -180,5 +180,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('…and the next is refused until tomorrow', (await refused(() => write(TASK, 99))) && wrote === STUDENT_LINKS_PER_DAY)
 }
 
+// ── Data a browser kept from before accounts is not offered to whoever signs in ──
+{
+  const store = src('src/store/store.ts')
+  const layout = src('src/components/Layout.tsx')
+  check('nothing offers to import a browser’s old data into a firm', !/importLegacyData|hasLegacyData|LegacyImport/.test(store + layout))
+  check('the old key is still removed with the rest of the device’s data on sign-out', /key: 'platinum-v0'[^\n]*personal: true/.test(src('src/lib/deviceData.ts')))
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

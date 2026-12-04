@@ -65,14 +65,13 @@ import type {
   UsedNote,
   WeeklyText,
 } from '../types'
-import { CATEGORY_FOR_KIND, migrate } from './migrate'
+import { CATEGORY_FOR_KIND } from './migrate'
 import { RESET_REFUSED, SAMPLE_REFUSED, canLoadSample, canResetDemo, isSampleStudent } from '../lib/sample'
 import { clearStoredFiles, clearStudentFiles, fileActions, type FileActions } from './files'
 import { listDraftActions, type ListDraftActions } from './listDrafts'
 import { templateActions, type TemplateActions } from './templates'
 
 /** Where versions before accounts kept everything. Read once, to offer an import. */
-const LEGACY_STORAGE_KEY = 'platinum-v0'
 
 export type Decision = 'approved' | 'dismissed'
 
@@ -159,11 +158,6 @@ interface Actions {
   /** Deletes the firm's data, for a counselor entering their own students. */
   /** As resetDemo: true once the caseload is cleared, false when nothing was changed. */
   startEmpty: () => Promise<boolean>
-  /** True when this browser still holds data saved by a version before accounts. */
-  hasLegacyData: () => boolean
-  /** Copies that saved data into the firm, then removes it from the browser. */
-  importLegacyData: () => boolean
-  dismissLegacyData: () => void
   /** Makes a secret link for a student and returns its token. The token cannot be read again later. */
   createStudentLink: (studentId: ID) => Promise<string>
   /** Replaces a link's secret. The previous token stops working. Returns the new token once. */
@@ -900,24 +894,6 @@ export const useStore = create<State & Actions>()((set, get) => {
 
   const sample = () => withFreshIds(buildSeed())
 
-  const legacyData = (): AppData | undefined => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) ?? 'null') as { state?: { schema?: unknown; data?: unknown } } | null
-      const data = migrate(saved?.state?.schema, saved?.state?.data)
-      // Saved before weekly texts and things to remember existed.
-      return data && data.students.length > 0 ? { ...data, replies: [], templates: data.templates ?? [], messageDrafts: data.messageDrafts ?? [], weeklyTexts: data.weeklyTexts ?? [], personalNotes: (data.personalNotes ?? []).map((n) => ({ ...n, uses: n.uses ?? [] })) } : undefined
-    } catch {
-      return undefined
-    }
-  }
-  const forgetLegacyData = () => {
-    try {
-      localStorage.removeItem(LEGACY_STORAGE_KEY)
-    } catch {
-      // Storage unavailable: nothing to remove.
-    }
-  }
-
   return {
     account: { status: 'loading' },
     load: 'idle',
@@ -992,16 +968,6 @@ export const useStore = create<State & Actions>()((set, get) => {
           return false
         },
       ),
-
-    hasLegacyData: () => legacyData() !== undefined,
-    importLegacyData: () => {
-      const saved = legacyData()
-      if (!saved) return false
-      install(withFreshIds(saved), false)
-      forgetLegacyData()
-      return true
-    },
-    dismissLegacyData: forgetLegacyData,
 
     createStudentLink: async (studentId) => {
       const { account } = get()

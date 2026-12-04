@@ -77,7 +77,7 @@ To change the database, add a new file under `supabase/migrations/`, run `npm ru
 
 Sign up with an email and password. The first sign-in asks for a firm name and your name and creates the firm with you as its owner. One account belongs to one firm. An owner invites counselors from **Firm** with a link that works once, for the invited address, for 7 days; `docs/ACCESS.md` says what an owner and a counselor may each do. **Settings, You** has change password and "Sign out of all devices".
 
-**Settings, Data** has **Download my data** (a zip of every record and the stored files), **Reset demo** (shown only while every student is an invented sample student) and **Delete all data**. A firm's last member can delete the firm, and anyone can delete their own account; each asks you to type a name first, because it cannot be undone. If this browser still holds data from the version before accounts, the app offers once to import it into your firm.
+**Settings, Data** has **Download my data** (a zip of every record and the stored files), **Reset demo** (shown only while every student is an invented sample student) and **Delete all data**. A firm's last member can delete the firm, and anyone can delete their own account; each asks you to type a name first, because it cannot be undone.
 
 ## Deploy
 
@@ -296,7 +296,7 @@ src/data/ids.ts           Gives the sample (or imported data) fresh uuid ids
 src/data/fixtures.ts      Placeholder drafts and sample meeting notes
 src/store/store.ts        The one store. Every change to data is an action here
 src/store/session.ts      Sign-in, sign-out, the session, opening a student link
-src/store/migrate.ts      Reads data saved by versions before accounts, for the one-time import
+src/store/migrate.ts      Two small helpers for document categories and parent contacts
 src/lib/derive.ts         Derived facts: late, progress, deadlines, waiting on, status,
                           essay groups, document categories, meeting buckets, approvals,
                           which notes a draft may use, slipping and not responding

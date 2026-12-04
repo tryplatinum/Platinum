@@ -38,7 +38,7 @@ import { Count, MOD_KEY, focusPage, useGo, useIsLaptop, useMarker } from './moti
 import { Peek } from './Peek'
 import { Portrait } from './Portrait'
 import { StudentColumn } from './StudentColumn'
-import { Button, IconButton, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
+import { IconButton, cx, textSelectClass, usePageTitle, useToast } from './ui'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -277,7 +277,6 @@ export function CounselorLayout() {
           </div>
         )}
         <div className="page-content flex max-w-[1040px] flex-col gap-8">
-          <LegacyImport />
           {/* A new page rises in. Filters and tabs change only the query, and do not. */}
           <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
             <PageBoundary>
@@ -425,44 +424,6 @@ function useGoogleReturn() {
     navigate('/app/settings', { replace: true })
     toast(GOOGLE_RETURN[returned] ?? GOOGLE_RETURN.failed)
   }, [returned]) // eslint-disable-line react-hooks/exhaustive-deps
-}
-
-/**
- * Offered once, to a counselor whose browser still holds data from the version
- * before accounts: copy it into the firm, or leave it behind.
- */
-function LegacyImport() {
-  const { hasLegacyData, importLegacyData, dismissLegacyData } = useStore.getState()
-  const toast = useToast()
-  const confirm = useConfirm()
-  const [show, setShow] = useState(hasLegacyData)
-  if (!show) return null
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-      <p className="text-body min-w-0 flex-1 basis-64">This browser holds students from before accounts. Import them, or leave them behind.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="primary"
-          onClick={() => {
-            toast(importLegacyData() ? 'Imported the data saved in this browser.' : 'There was nothing to import.')
-            setShow(false)
-          }}
-        >
-          Import
-        </Button>
-        <Button
-          onClick={async () => {
-            const yes = await confirm({ title: 'Leave that data behind', body: 'Leave that data behind? It will be removed from this browser and cannot be imported later.', action: 'Leave it behind' })
-            if (!yes) return
-            dismissLegacyData()
-            setShow(false)
-          }}
-        >
-          Not needed
-        </Button>
-      </div>
-    </div>
-  )
 }
 
 /** The counselor's preview of a student's own view: a slim bar for getting back, and a phone-width column. */
