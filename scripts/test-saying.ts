@@ -83,6 +83,7 @@ const row = (id: string, more: Partial<Observation> = {}): Observation => ({ id,
   const today = src('src/screens/counselor/Today.tsx')
   check('Today shows it under the greeting, never on an empty firm and never beside Getting started', today.includes('{!none && !starting && <NoticedLine'))
   check('the runner is started once, beside the profile', src('src/components/Layout.tsx').includes('useEffect(() => watchNoticing(), [])'))
+  check('“Draft an update” opens the Parent reports tab drafting at once, and the tab drafts once and takes the word out of the address', actions.includes('withDraftParam(spec.to, spec.meetingId)') && /params\.get\('draft'\)/.test(src('src/screens/counselor/student/ReportsTab.tsx')) && /next\.delete\('draft'\)/.test(src('src/screens/counselor/student/ReportsTab.tsx')))
   check('the student page opens its task form from the address an action uses', src('src/screens/counselor/student/Overview.tsx').includes("taskParams.get('task') === 'new'") && actions.includes('?task=new'))
 }
 

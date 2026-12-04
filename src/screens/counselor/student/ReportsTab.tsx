@@ -2,7 +2,8 @@
 // counselor's approval, with the parent's language beside the English and the
 // fact lines the draft was built from. Sent reports are listed below.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ApprovalCard } from '../../../components/ApprovalCard'
 import { Bilingual } from '../../../components/Bilingual'
 import { MotionList } from '../../../components/motion'
@@ -46,6 +47,25 @@ export default function ReportsTab({ student }: { student: Student }) {
       const result = await parentReport(data, student.id, parent.id)
       if (result) addReportDraft({ ...result, studentId: student.id, parentId: parent.id, language: parent.language, channel: parent.channel })
     })
+
+  // `?draft=<meeting>` (from Today's "Draft an update"): press "Draft a report" once on arrival, then take the
+  // word out of the address so a reload or Back does not draft again. It drafts only; the draft waits for approval.
+  const [params, setParams] = useSearchParams()
+  const askedFor = params.get('draft')
+  const drafted = useRef<string>(undefined)
+  useEffect(() => {
+    if (!askedFor || drafted.current === askedFor) return
+    drafted.current = askedFor
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p)
+        next.delete('draft')
+        return next
+      },
+      { replace: true },
+    )
+    if (parent && drafts.length === 0 && !busy) draft()
+  }, [askedFor]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const scheduleLabel = SCHEDULES.find((s) => s.value === settings.schedule)?.label ?? ''
   const main = (
