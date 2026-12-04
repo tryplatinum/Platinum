@@ -4,6 +4,7 @@ import { EssayBrainstormSchema } from '../../shared/agent.js'
 import { AiError, fastModelName, modelName } from '../claude.js'
 import type { ToolResult } from './types.js'
 import { env } from '../env.js'
+import { MODEL_CLIENT } from '../timeouts.js'
 
 let client: Anthropic | undefined
 
@@ -20,7 +21,7 @@ export async function essayBrainstorm(input: {
   interests?: string[]
   majors?: string[]
 }): Promise<ToolResult> {
-  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined })
+  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
   const model = fastModelName() || modelName()
   const user = [
     input.studentFirstName ? `Student first name: ${input.studentFirstName}` : '',

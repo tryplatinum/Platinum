@@ -20,6 +20,7 @@ import { AGENT_TOOLS, runTool } from './tools.js'
 import type { AgentContext, CreatedProposal, Db } from './types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
+import { AGENT_MIN_ROUND_MS, AGENT_TURN_MS, MODEL_CLIENT } from '../timeouts.js'
 
 export class AgentHttpError extends Error {
   status: number
@@ -302,17 +303,24 @@ export async function runAgent(args: {
     observations: noticed.text,
   })
 
-  const client = args.anthropic ?? new Anthropic({ apiKey: env.anthropicKey() || undefined })
+  const client = args.anthropic ?? new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
   const model = modelName()
   const rounds = maxRounds()
   let reply = ''
   let hitRoundCap = false
   let outOfBudget = false
+  let outOfTime = false
+  // The whole turn must answer inside the route's 120 seconds (server/timeouts.ts).
+  const turnEnds = Date.now() + AGENT_TURN_MS
   const turnSources: AgentTurnSource[] = []
   const timing: AgentTiming = { rounds: 0, models: [], tools: [] }
 
   try {
   for (let round = 0; round < rounds; round++) {
+    if (round > 0 && turnEnds - Date.now() < AGENT_MIN_ROUND_MS) {
+      outOfTime = true
+      break
+    }
     if (round > 0 && !(await reserveCall(args.service, args.firmId))) {
       outOfBudget = true
       break
@@ -335,7 +343,7 @@ export async function runAgent(args: {
         system,
         tools,
         messages,
-      })
+      }, { timeout: Math.min(MODEL_CLIENT.timeout, Math.max(5_000, turnEnds - Date.now())), maxRetries: 0 })
     try {
       response = await ask(shortCap ? SHORT_REPLY_TOKENS : FULL_REPLY_TOKENS)
       // A counselor can ask for several drafts in one turn. The next draft does
@@ -433,10 +441,12 @@ export async function runAgent(args: {
     }
   }
 
-  if (hitRoundCap || outOfBudget) {
+  if (hitRoundCap || outOfBudget || outOfTime) {
     const note = outOfBudget
       ? 'The firm reached its daily assistant limit before I could finish. Check the Inbox for anything I drafted.'
-      : 'I hit the tool-round limit for this turn before I could finish. Ask me to continue, or narrow the question.'
+      : outOfTime
+        ? 'I ran out of time for this turn before I could finish. Ask me to continue, or narrow the question.'
+        : 'I hit the tool-round limit for this turn before I could finish. Ask me to continue, or narrow the question.'
     reply = reply ? `${reply}\n\n${note}` : note
     // A tool call that was not run still has to be closed, or the next turn is rejected.
     const last = messages[messages.length - 1]

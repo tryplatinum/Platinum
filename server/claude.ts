@@ -7,6 +7,7 @@ import { OUTPUTS, type AiErrorCode, type Feature, type FeatureInput, type Featur
 import { PROMPTS, withProfile } from './prompts.js'
 import { env } from './env.js'
 import { log } from './log.js'
+import { MODEL_CLIENT } from './timeouts.js'
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 
@@ -48,7 +49,7 @@ export async function runFeature<F extends Feature>(
   input: FeatureInput<F>,
   limits?: { maxTokens?: number; model?: string; /** How this counselor works (server/profilePrompt.ts). Added after the request; empty adds nothing. */ profile?: string },
 ): Promise<{ draft: FeatureOutput<F>; model: string }> {
-  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined })
+  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
   const prompt = PROMPTS[feature]
   const model = limits?.model?.trim() || modelName()
 
@@ -143,7 +144,7 @@ export async function runWithFile<Schema extends import('zod').ZodType>(request:
   schema: Schema
   effort: 'low' | 'medium' | 'high'
 }): Promise<{ output: import('zod').infer<Schema>; model: string }> {
-  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined })
+  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
   const model = sortModelName()
   const file: Anthropic.ContentBlockParam[] = !request.file
     ? []

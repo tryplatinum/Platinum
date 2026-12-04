@@ -11,6 +11,7 @@
 import { randomBytes } from 'node:crypto'
 import { fakeGoogle } from './fakeDrive.js'
 import { env, platform } from '../env.js'
+import { GOOGLE_CALL_MS, timedFetch } from '../timeouts.js'
 
 export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -70,6 +71,7 @@ export function redirectUri(request: Request): string {
 export const google = {
   fetch(url: string, init?: RequestInit): Promise<Response> {
     if (fakeMode()) return fakeGoogle(url, init)
-    return fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(30_000) })
+    // GOOGLE_CALL_MS for each call; a read that failed fast is tried at most twice more, a write once (server/timeouts.ts).
+    return timedFetch(GOOGLE_CALL_MS)(url, init)
   },
 }

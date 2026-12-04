@@ -15,24 +15,31 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '../src/lib/database.types.js'
 import { env } from './env.js'
+import { STORAGE_CALL_MS, SUPABASE_CALL_MS, timedFetch } from './timeouts.js'
 
 // The URL and anon key are public values; the server reuses the browser's settings.
 const url = () => env.supabaseUrl()
 const anonKey = () => env.supabaseAnonKey()
 const serviceKey = () => env.serviceRoleKey()
 
+// Every call to the database, storage or auth gives up after SUPABASE_CALL_MS, and a read that
+// failed fast is tried at most twice more (server/timeouts.ts). A write is sent once.
+const timedDatabase = timedFetch(SUPABASE_CALL_MS)
+// Moving a stored file (up to 25 MB, read to sort it or copied from Drive) gets the longer limit.
+const timedStorage = timedFetch(STORAGE_CALL_MS)
+const timed: typeof fetch = (input, init) => (String(input instanceof Request ? input.url : input).includes('/storage/v1/') ? timedStorage : timedDatabase)(input, init)
 const serverOnly = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
 
 export const authConfigured = () => Boolean(url() && anonKey())
 export const serviceConfigured = () => Boolean(url() && serviceKey())
 
 function asUser(token: string): SupabaseClient<Database> {
-  return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { headers: { Authorization: `Bearer ${token}` } } })
+  return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { headers: { Authorization: `Bearer ${token}` }, fetch: timed } })
 }
 
 let service: SupabaseClient<Database> | undefined
 export function serviceClient(): SupabaseClient<Database> {
-  service ??= createClient<Database>(url(), serviceKey(), serverOnly)
+  service ??= createClient<Database>(url(), serviceKey(), { ...serverOnly, global: { fetch: timed } })
   return service
 }
 
