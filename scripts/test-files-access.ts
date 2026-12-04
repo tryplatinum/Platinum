@@ -342,6 +342,27 @@ const stillThere = () => fake.objects.has(`documents/${foreignPath}`)
   check('an empty file is refused', empty.status === 400, empty)
 }
 
+// ── Work cut off part-way is settled on the next load, never left "working" ──
+{
+  const { STUCK_SORTING_MS } = await import('../shared/files.js')
+  const stuckRow = (by: 'counselor' | 'student_link', minutesAgo: number) => {
+    const id = randomUUID()
+    const path = storagePathFor(FIRM, STUDENT, id, 'transcript.pdf')
+    fake.objects.set(`documents/${path}`, new TextEncoder().encode('%PDF-1.4 a transcript'))
+    fake.table('documents').push({ id, firm_id: FIRM, student_id: STUDENT, name: 'transcript.pdf', title: 'Transcript', kind: 'other', category: 'other', added_by: 'counselor', storage_path: path, original_filename: 'transcript.pdf', mime_type: MIME.pdf, size_bytes: 10, file_status: 'sorting', uploaded_by_kind: by, type_id: null, updated_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString() })
+    return id
+  }
+  const minutes = Math.ceil(STUCK_SORTING_MS / 60_000) + 5
+  const counselors = stuckRow('counselor', minutes)
+  const students = stuckRow('student_link', minutes)
+  const fresh = stuckRow('counselor', 0)
+  await post({ action: 'settle' })
+  const statusOf = (id: string) => fake.table('documents').find((d) => d.id === id)?.file_status
+  check("a counselor's file left sorting when the work was cut off waits for them to choose a folder", statusOf(counselors) === 'suggested')
+  check("a student's file left sorting is filed where it can be checked", statusOf(students) === 'filed')
+  check('a file still being sorted is left alone', statusOf(fresh) === 'sorting')
+}
+
 globalThis.fetch = realFetch
 console.log(failed === 0 ? `\nAll ${count} file access checks passed.` : `\n${failed} of ${count} file access checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

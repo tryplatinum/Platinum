@@ -373,6 +373,15 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
   db.table('student_drive_folders')[0].lease_until = new Date(Date.now() + 60_000).toISOString()
   const busy = await syncFolder(colleague, { id: folder.id })
   check('two syncs of one folder never run together', busy.busy && kevinDocs().length === 2)
+  // A sync whose function was cut off leaves its lease behind; once that time has passed the next call goes ahead.
+  db.table('student_drive_folders')[0].lease_until = new Date(Date.now() - 1_000).toISOString()
+  const leaseSync = google.fetch
+  google.fetch = async () => new Response('{}', { status: 503 })
+  const afterCutOff = await syncFolder(colleague, { id: folder.id })
+  google.fetch = leaseSync
+  check('a sync cut off part-way does not hold the folder once its lease has run out', !afterCutOff.busy && db.table('student_drive_folders')[0].lease_until === null)
+  db.table('student_drive_folders')[0].status = 'syncing'
+  db.table('student_drive_folders')[0].last_error = null
   db.table('student_drive_folders')[0].lease_until = null
 
   // Interrupted: the next file's row was made and the call died before the file was stored and checked.
