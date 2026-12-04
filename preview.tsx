@@ -270,7 +270,7 @@ if (profileMode !== 'off') {
       return made
     },
     updateObservation: async (id, patch) => {
-      observations = observations.map((o) => (o.id === id ? { ...o, status: patch.status, snoozeUntil: patch.snoozeUntil ?? undefined, decidedAt: patch.decidedAt ?? o.decidedAt } : o))
+      observations = observations.map((o) => (o.id === id ? { ...o, status: patch.status, snoozeUntil: patch.snoozeUntil ?? undefined, decidedAt: patch.decidedAt === undefined ? o.decidedAt : (patch.decidedAt ?? undefined) } : o))
       return true
     },
     removeObservations: async (ids) => {

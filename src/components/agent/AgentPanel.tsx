@@ -24,6 +24,7 @@ import { runNew } from '../actions'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
 import { HowIWorkOffer, useHowIWorkOffer } from '../HowIWork'
 import { noticedForAssistant } from '../../services/noticing'
+import { reloadObservations } from '../../services/profile'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
 import { Button, Skeleton, Thinking, cx } from '../ui'
@@ -451,9 +452,12 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       draft: retry ? current.draft : '',
       messages: retry ? withoutRetry(current.messages, body) : [...current.messages, { id: nextId(), role: 'user', text: body }],
     }))
+    const noticed = noticedForAssistant()
     void agentClient
-      .send(scope, body, requestId, pageNow(), noticedForAssistant())
+      .send(scope, body, requestId, pageNow(), noticed)
       .then((response) => {
+        // The assistant may have brought one of these up; the server marked it. Read them again so Today does not repeat it.
+        if (noticed.length) void reloadObservations()
         const seconds = (Date.now() - startedAt.current) / 1000
         console.debug(`[agent] reply in ${seconds.toFixed(1)}s`)
         if (response.proposals.length > 0) void useStore.getState().reload(true)

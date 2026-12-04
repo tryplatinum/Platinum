@@ -11,7 +11,7 @@ import type { AgentPage } from '../../shared/agent.js'
 import { pageLine } from './page.js'
 import { clearProgress, setProgress, stepFor } from './progress.js'
 import { dedupeSources, sourcesFromTool } from './sources.js'
-import { observationsFor } from '../observations.js'
+import { MENTION_TOOL, MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../observations.js'
 import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
 import { formatAnswer } from './format.js'
@@ -224,6 +224,8 @@ export async function runAgent(args: {
   page?: AgentPage
   /** Ids of the caller's own observations the assistant may know of. Read here as the caller; never text from the browser. */
   noticed?: string[]
+  /** The model client. Only offline checks pass one (a stand-in that answers as the model would); the server makes its own. */
+  anthropic?: Pick<Anthropic, 'messages'>
 }): Promise<AgentRunResult> {
   if (!env.anthropicKey()) {
     throw new AgentHttpError('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
@@ -282,6 +284,11 @@ export async function runAgent(args: {
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
   // The profile of the counselor who is asking, read with their own client: never anyone else's.
   ctx.profile = await profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId })
+  // What the app noticed for this counselor: their own rows, read as them, written into lines on the server.
+  const caller = { client: args.user, firmId: args.firmId, userId: args.counselorId }
+  const noticed = await noticedFor(caller, args.noticed, ctx.profile)
+  const turn = { handles: noticed.handles, mentioned: new Set<string>(), proposed: false }
+  const tools = noticed.text ? [...AGENT_TOOLS, MENTION_TOOL] : AGENT_TOOLS
   const system = agentSystemPrompt({
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
@@ -291,11 +298,10 @@ export async function runAgent(args: {
     page,
     today: new Date().toISOString().slice(0, 10),
     profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined }),
-    // What the app noticed for this counselor: their own rows, read as them, written into lines on the server.
-    observations: await observationsFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }, args.noticed, ctx.profile),
+    observations: noticed.text,
   })
 
-  const client = new Anthropic({ apiKey: env.anthropicKey() || undefined })
+  const client = args.anthropic ?? new Anthropic({ apiKey: env.anthropicKey() || undefined })
   const model = modelName()
   const rounds = maxRounds()
   let reply = ''
@@ -326,7 +332,7 @@ export async function runAgent(args: {
         // notes between tool calls, which come back as thinking blocks.
         thinking: { type: 'between_tools' },
         system,
-        tools: AGENT_TOOLS,
+        tools,
         messages,
       })
     try {
@@ -367,7 +373,12 @@ export async function runAgent(args: {
     const toolUses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
     if (toolUses.length === 0 || response.stop_reason === 'end_turn') break
 
-    if (round === rounds - 1) {
+    // A proposal in this reply, or earlier in the turn, means no noticed line may be recorded as said.
+    if (toolUses.some((use) => use.name.startsWith('propose_')) || ctx.createdProposals.length > 0) turn.proposed = true
+    // The reply that adds an "Also, …" sentence and records it is the answer: its call is run and closed, and no further round is asked for.
+    const mentionOnly = onlyMentions(toolUses.map((use) => use.name))
+
+    if (round === rounds - 1 && !mentionOnly) {
       hitRoundCap = true
       break
     }
@@ -376,7 +387,7 @@ export async function runAgent(args: {
     const settled = await Promise.all(
       toolUses.map(async (use) => {
         const started = Date.now()
-        const result = await runTool(ctx, use.name, use.input)
+        const result = use.name === MENTION_TOOL_NAME ? await recordMention(caller, turn, use.input) : await runTool(ctx, use.name, use.input)
         const ms = Date.now() - started
         return { use, result, ms }
       }),
@@ -402,6 +413,7 @@ export async function runAgent(args: {
       content: toolResults,
     })
     messages.push({ role: 'user', content: toolResults })
+    if (mentionOnly) break
 
     // A brief, a brainstorm or a drafted message's confirmation is the reply. Skip the model call that would restate it.
     if (settled.length === 1 && settled[0].result.ok) {

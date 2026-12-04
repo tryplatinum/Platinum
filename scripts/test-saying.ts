@@ -112,7 +112,7 @@ const row = (id: string, more: Partial<Observation> = {}): Observation => ({ id,
   const dbRow = (n: number, more: Record<string, unknown> = {}) => ({ id: ID(n), student_id: SID, kind: 'rhythm', fact: { studentId: SID, lastMeetingOn: '2026-10-29', daysSince: 35, usualGapDays: 14, meetings: 4 }, key: `rhythm:${n}`, status: 'new', snooze_until: null, ...more })
 
   const lines = await observationsFor(who([dbRow(1)]), [ID(1)], emptyServerProfile())
-  check('a row becomes one line: who it is about, the fixed sentence, the offer and the numbers', lines === '- [about Maya] Maya’s last meeting was 5 weeks ago; you usually meet every 2 weeks. Offer: Propose times. (lastMeetingOn 2026-10-29, daysSince 35, usualGapDays 14, meetings 4)', lines)
+  check('a row becomes one line: who it is about, the fixed sentence, the offer and the numbers', lines === '- [n1, about Maya] Maya’s last meeting was 5 weeks ago; you usually meet every 2 weeks. Offer: Propose times. (lastMeetingOn 2026-10-29, daysSince 35, usualGapDays 14, meetings 4)', lines)
   const first = asked.find((a) => a.table === 'observations')!
   check('the rows are asked for as the caller: their firm, their user id, and only the ids named', first.where.some(([c, v]) => c === 'user_id' && v === 'user-1') && first.where.some(([c, v]) => c === 'firm_id' && v === 'firm-1') && first.where.some(([c, v]) => c === 'id' && Array.isArray(v) && v.length === 1))
   asked.length = 0
@@ -129,7 +129,7 @@ const row = (id: string, more: Partial<Observation> = {}): Observation => ({ id,
   const server = src('server/observations.ts')
   check('the server writes the line itself: nothing but ids comes from the browser', !/args\.message|body\.data|request\./.test(server) && server.includes('forModel(o, people)'))
   const run = src('server/agent/run.ts')
-  check('the assistant reads them with the caller’s own client and id', /observationsFor\(\{ client: args\.user, firmId: args\.firmId, userId: args\.counselorId \}, args\.noticed, ctx\.profile\)/.test(run))
+  check('the assistant reads them with the caller’s own client and id', run.includes('const caller = { client: args.user, firmId: args.firmId, userId: args.counselorId }') && run.includes('noticedFor(caller, args.noticed, ctx.profile)'))
   check('the request carries ids only, at most three', /noticed: z\.array\(z\.string\(\)\.uuid\(\)\)\.max\(3\)\.optional\(\)/.test(src('shared/agent.ts')))
 
   const input = { counselorName: 'Sarah Lindqvist', counselorFirstName: 'Sarah', student: null, today: TODAY }

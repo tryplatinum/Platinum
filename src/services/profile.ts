@@ -183,12 +183,25 @@ export async function addObservations(list: NewObservation[]): Promise<Observati
 /** Marks one observation: shown, acted on, put off (with a day to come back), or dismissed. */
 export async function decideObservation(id: ID, status: ObservationStatus, snoozeUntil?: string): Promise<boolean> {
   const state = useProfileStore.getState()
-  const decidedAt = status === 'shown' || status === 'new' ? undefined : new Date().toISOString()
-  useProfileStore.setState({ observations: state.observations.map((o) => (o.id === id ? { ...o, status, snoozeUntil, decidedAt: decidedAt ?? o.decidedAt } : o)) })
+  // Shown by Today, or put back as new, carries no time: a shown row with a time is one the assistant brought up (server/observations.ts).
+  const decidedAt = status === 'shown' || status === 'new' ? null : new Date().toISOString()
+  useProfileStore.setState({ observations: state.observations.map((o) => (o.id === id ? { ...o, status, snoozeUntil, decidedAt: decidedAt ?? undefined } : o)) })
   try {
-    return await profileBackend().updateObservation(id, { status, snoozeUntil: snoozeUntil ?? null, ...(decidedAt ? { decidedAt } : {}) })
+    return await profileBackend().updateObservation(id, { status, snoozeUntil: snoozeUntil ?? null, decidedAt })
   } catch {
     return false
+  }
+}
+
+/** Reads this counselor's observations again, after the assistant may have brought one up. Quiet on failure. */
+export async function reloadObservations(): Promise<void> {
+  const me = who()
+  if (!me || useProfileStore.getState().owner !== me.userId) return
+  try {
+    const observations = await profileBackend().loadObservations(me)
+    if (useProfileStore.getState().owner === me.userId) useProfileStore.setState({ observations })
+  } catch {
+    // The next load reads them.
   }
 }
 
