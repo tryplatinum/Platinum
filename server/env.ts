@@ -55,7 +55,7 @@ export const SETTINGS = {
 export type SettingName = keyof typeof SETTINGS
 
 /** Set by the platform or by the dev server, never by hand in .env. */
-export const PLATFORM = ['VERCEL', 'NODE_ENV', 'PLATINUM_DEV_SERVER'] as const
+export const PLATFORM = ['VERCEL', 'VERCEL_ENV', 'VERCEL_GIT_COMMIT_SHA', 'NODE_ENV', 'PLATINUM_DEV_SERVER'] as const
 type PlatformName = (typeof PLATFORM)[number]
 
 /** Public browser names the server falls back to. */
@@ -126,6 +126,10 @@ export const platform = {
   onVercel: () => Boolean(read('VERCEL')),
   /** Running under `npm run dev` (set by vite.config.ts). */
   devServer: () => read('PLATINUM_DEV_SERVER') === '1',
+  /** Vercel's production deployment (not a preview deployment). */
+  production: () => read('VERCEL_ENV') === 'production',
+  /** The deployed commit, seven characters, or '' when the platform did not say. */
+  commit: () => (/^[0-9a-f]{7,40}$/i.test(read('VERCEL_GIT_COMMIT_SHA')) ? read('VERCEL_GIT_COMMIT_SHA').slice(0, 7) : ''),
 }
 
 /** Every setting the server reads, by what it is for. */

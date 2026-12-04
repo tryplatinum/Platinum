@@ -44,7 +44,7 @@ const SERVER_ENV = [
   'ALLOW_LOG_TRANSPORT',
 ]
 
-const FUNCTIONS = ['ai', 'student', 'documents', 'colleges', 'dispatch', 'google', 'agent', 'phone', 'translate', 'account']
+const FUNCTIONS = ['ai', 'student', 'documents', 'colleges', 'dispatch', 'google', 'agent', 'phone', 'translate', 'account', 'health']
 
 function devApi(): Plugin {
   return {
