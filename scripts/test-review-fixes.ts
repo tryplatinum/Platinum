@@ -193,7 +193,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const files = ['src/data/seed.ts', 'src/data/fixtures.ts', 'preview.sample.ts', 'preview.history.ts', 'preview.large.ts', 'docs/first-hour/sample-caseload.csv', 'scripts/fixtures/prompts-before-pr55/inputs.json']
   const REAL = /\b(DECA|HOSA|USACO|FRC|Habitat for Humanity|Science Olympiad|Key Club|National Honor Society|Red Cross|YMCA|Eagle Scout|Girls Who Code|Special Olympics)\b|Team \d{3,4}\b/
   const named = files.flatMap((f) => {
-    let text = ''
+    let text: string
     try {
       text = src(f)
     } catch {
