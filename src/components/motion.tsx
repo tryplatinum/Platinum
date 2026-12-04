@@ -324,20 +324,6 @@ export function Count({ value, className, label }: { value: number; className?: 
   )
 }
 
-/** The time left before something happens, as a bar that empties. Decorative: the seconds are beside it in words. */
-export function TimeLeft({ from, until, className }: { from: string; until: string; className?: string }) {
-  // Worked out once for each pair of times: the bar then runs by itself.
-  const [start] = useState(() => Date.now())
-  const end = Date.parse(until)
-  const total = Math.max(1, end - Date.parse(from))
-  const left = Math.max(0, end - start)
-  return (
-    <span key={`${from}${until}`} aria-hidden className={join('motion-time-left-track', className)}>
-      <span className="motion-time-left" style={{ '--left': Math.min(1, left / total), animationDuration: `${left}ms` } as CSSProperties} />
-    </span>
-  )
-}
-
 /**
  * The hold before a message goes, as the line closed into a ring: it empties
  * over the time that is left, around the spark. Decorative: the seconds are

@@ -652,10 +652,6 @@ export async function openDocument(caller: SignedIn, input: { documentId?: unkno
 
 export type DeleteScope = { documentId: string } | { studentId: string } | { firm: true }
 
-/** The same words the database uses when it refuses (apply_changes). */
-export const ownerOnlyRefusal = (count: number, doing: string) =>
-  `${count === 1 ? '1 owner-only file is' : `${count} owner-only files are`} in the way: only the firm’s owner can open ${count === 1 ? 'it' : 'them'}, so only the owner can ${doing}. Nothing was changed.`
-
 /**
  * THE one path that removes stored files. apply_changes and a cascade from
  * `delete from students` remove rows only, which would leave objects behind

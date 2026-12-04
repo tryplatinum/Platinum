@@ -723,22 +723,6 @@ export const DOC_CATEGORIES: { value: DocCategory; label: string }[] = [
   { value: 'other', label: 'Other' },
 ]
 
-/** A student's files and links, without essays (those live in the Essays tab). */
-export function documentsFor(data: AppData, studentId: ID): StudentDocument[] {
-  return data.documents.filter((d) => d.studentId === studentId && d.kind !== 'essay').sort((a, b) => b.addedOn.localeCompare(a.addedOn))
-}
-
-export function documentsByCategory(docs: StudentDocument[]): { category: DocCategory; label: string; docs: StudentDocument[] }[] {
-  return DOC_CATEGORIES.map((c) => ({ category: c.value, label: c.label, docs: docs.filter((d) => d.category === c.value) }))
-}
-
-/** "PDF", "DOC", "LINK": a short type tag from the name or link. */
-export function fileType(doc: Pick<StudentDocument, 'name' | 'url'>): string {
-  const ext = doc.name.match(/\.([a-z0-9]{2,4})$/i)?.[1]?.toUpperCase()
-  if (ext) return ext === 'DOCX' ? 'DOC' : ext
-  return doc.url ? 'LINK' : 'FILE'
-}
-
 /** Tasks that asked for a document and have nothing attached yet. */
 export function missingRequestedDocuments(data: AppData, studentId: ID): Task[] {
   const received = new Set(data.documents.filter((d) => d.studentId === studentId && d.taskId).map((d) => d.taskId))

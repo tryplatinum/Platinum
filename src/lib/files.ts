@@ -92,12 +92,6 @@ export function filesToCheck(data: AppData): StudentDocument[] {
   return data.documents.filter((d) => needsCheck(d) && students.has(d.studentId))
 }
 
-/** Everything new across the firm's active students, without the ones already listed to check. */
-export function newFiles(data: AppData): StudentDocument[] {
-  const students = active(data)
-  return data.documents.filter((d) => (isNewFile(d) || isSorting(d)) && !needsCheck(d) && students.has(d.studentId))
-}
-
 /** Who added a file, in a word or two. */
 export function uploadedBy(doc: StudentDocument, student: Student | undefined, me: ID | undefined): string {
   if (doc.uploadedByKind === 'student_link' || doc.addedBy === 'student') return student?.firstName ?? 'The student'

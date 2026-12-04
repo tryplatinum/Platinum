@@ -24,9 +24,6 @@ export const BY_HAND_CHANNELS: readonly Channel[] = QUEUE_CHANNELS.filter((c) =>
 /** A send that Platinum cannot make: its card offers Copy, never "Approve and send". */
 export const sentByHand = (item: { isSend: boolean; channel?: Channel }): boolean => item.isSend && !canDeliver(item.channel)
 
-/** "WeChat is not connected. Copy it and send it yourself." */
-export const notConnectedLine = (channel: Channel): string => `${CHANNEL_LABEL[channel]} is not connected. Copy it and send it yourself.`
-
 /**
  * The status line of a logged message. On a channel Platinum cannot send on,
  * it never says queued or sending: the counselor copied the text and sends it

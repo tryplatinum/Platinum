@@ -52,9 +52,4 @@ export async function askPromises(meetingId: ID): Promise<void> {
   }
 }
 
-/** For the offline checks: start again with no meeting remembered. */
-export function resetPromisesAsked(): void {
-  asked.clear()
-}
-
 onNotesApproved((meetingId) => void askPromises(meetingId))

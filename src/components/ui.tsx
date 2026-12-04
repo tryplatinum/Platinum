@@ -45,9 +45,9 @@ import {
 } from 'react'
 import { Link, useNavigate, useSearchParams, type LinkProps, type To } from 'react-router-dom'
 import { Menu, opensMenu, under, type MenuItem } from './files/browser/Menu'
-import { formatTimestamp, parseISODate, type ISODate } from '../lib/dates'
-import type { StudentStatus, TaskProgress } from '../lib/derive'
-import type { AiSource, Approval, OwnerType, Review } from '../types'
+import { formatTimestamp } from '../lib/dates'
+import type { StudentStatus } from '../lib/derive'
+import type { AiSource, Approval, Review } from '../types'
 import { PRODUCT_NAME } from '../brand'
 import { Spark } from './Logo'
 import { HoldRing, Reveal, focusNear, ghostOf, reducedMotion, useMarker, useMediaQuery, useReveal } from './motion'
@@ -731,10 +731,8 @@ export function Pill({ tone = 'neutral', children, className }: { tone?: Tone; c
 }
 
 export const STATUS_LABEL: Record<StudentStatus, string> = { behind: 'Behind', slipping: 'Slipping', on_track: 'On track', new: 'New' }
-export const STATUS_TONE: Record<StudentStatus, Tone> = { behind: 'bad', slipping: 'warn', on_track: 'good', new: 'accent' }
 /** The dot's colour for each status. */
 export const STATUS_DOT: Record<StudentStatus, string> = { behind: 'bg-bad', slipping: 'bg-warn', on_track: 'bg-good', new: 'bg-accent' }
-const STATUS_BAR: Record<StudentStatus, string> = { behind: 'bg-bad-bar', slipping: 'bg-warn-bar', on_track: 'bg-good-bar', new: 'bg-accent' }
 
 /** How a student is doing: an 8px dot and a word. Only "Behind" is in colour. The status itself comes from lib/derive.ts. */
 export function Status({ status, className }: { status: StudentStatus; className?: string }) {
@@ -746,9 +744,6 @@ export function Status({ status, className }: { status: StudentStatus; className
     </span>
   )
 }
-/** The older name for <Status>. */
-export const StatusPill = Status
-
 /** Any state as a dot and a word: "Connected", "Off". */
 export function StateDot({ tone, children }: { tone: Tone; children: ReactNode }) {
   const dot = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', neutral: 'bg-line-strong', accent: 'bg-accent' }[tone]
@@ -787,11 +782,6 @@ export function KindIcon({ kind, name, className }: { kind: Kind; /** Said in pl
 /** How late something is, in red words: "10 days late". */
 export function Late({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cx('nums text-caption whitespace-nowrap text-bad', className)}>{children}</span>
-}
-
-/** Who owns a task, in words. Pass the label from derive.ownerLabel(). */
-export function OwnerChip({ label }: { owner: OwnerType; label: string }) {
-  return <span className="text-caption whitespace-nowrap text-muted">{label}</span>
 }
 
 /** Marks AI-written content: the spark, with where it came from as its tooltip. Sample text is never passed off as AI output: its spark is amber and says so. */
@@ -860,16 +850,6 @@ export function AiErrorNote({ message }: { message?: string }) {
 
 // ── Dates, progress, check marks ────────────────────────────────────────────
 
-/** A date as two words, month then day: the easiest thing to read in a row. No fill. */
-export function DateChip({ date, tone = 'neutral' }: { date: ISODate; tone?: Tone }) {
-  const d = parseISODate(date)
-  return (
-    <div className={cx('nums text-caption w-14 shrink-0', tone === 'neutral' ? 'text-muted' : TONE[tone])}>
-      {d.toLocaleDateString('en-US', { month: 'short' })} {d.getDate()}
-    </div>
-  )
-}
-
 /** The moving part of a progress bar. `value` is 0 to 1. */
 function Fill({ value, className }: { value: number; className: string }) {
   return <div className={cx('motion-progress motion-bar-draw h-1 w-full', className)} style={{ transform: `scaleX(${Math.min(1, Math.max(0, value))})` }} />
@@ -881,27 +861,6 @@ export function ProgressBar({ label, done, total = 1, className }: { label: stri
   return (
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} className={cx('h-1 overflow-hidden rounded-full bg-track', className)}>
       <Fill value={value} className="bg-accent" />
-    </div>
-  )
-}
-
-function Bar({ progress, status }: { progress: TaskProgress; status: StudentStatus }) {
-  return (
-    <div role="img" aria-label={`${progress.done} of ${progress.total} tasks done`} className="h-1 overflow-hidden rounded-full bg-track">
-      <Fill value={progress.total ? progress.done / progress.total : 0} className={STATUS_BAR[status]} />
-    </div>
-  )
-}
-
-/** "3 of 8 done" as one caption, and a 4px bar under it coloured by the student's status. */
-export function ProgressWithCount({ progress, status, text, long = false }: { progress: TaskProgress; status: StudentStatus; text?: string; long?: boolean }) {
-  return (
-    <div>
-      <div className="nums text-caption mb-2 flex justify-between gap-2 text-muted">
-        <span>{long ? `${progress.done} of ${progress.total} done` : `${progress.done}/${progress.total}`}</span>
-        {text && <span className={status === 'behind' ? 'text-bad' : undefined}>{text}</span>}
-      </div>
-      <Bar progress={progress} status={status} />
     </div>
   )
 }

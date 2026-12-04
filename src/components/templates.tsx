@@ -31,7 +31,7 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { draftFor, mainParent, placeholderValues, planRows } from '../lib/templateUse'
 import type { TemplateTask } from '../store/templates'
 import { useData, useStore } from '../store/store'
-import type { AppData, ID, OwnerType, Student, Template } from '../types'
+import type { AppData, OwnerType, Student, Template } from '../types'
 import { Button, Disclosure, Empty, Field, Modal, ModalFooter, Note, Pill, Section, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
 import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
 import { ExternalLink } from './ExternalLink'
@@ -538,5 +538,3 @@ function HandoutFields({ value, onChange }: { value: HandoutContent; onChange: (
   )
 }
 
-/** For lists that say when a task came from a template. */
-export const templateNameOf = (data: AppData, id?: ID) => (id ? data.templates?.find((t) => t.id === id)?.name : undefined)

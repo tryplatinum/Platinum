@@ -314,22 +314,6 @@ export function whenShort(iso: string, now = new Date()): string {
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
-/** The heading over a day's messages: "Today", "Yesterday", or "Mon, Nov 23". */
-export function dayHeading(iso: string, now = new Date()): string {
-  const at = new Date(iso)
-  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  return at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-}
-
-/** The local calendar day of a timestamp, for telling when a new day starts in a thread. */
-export const localDay = (iso: string) => {
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-}
-
 /** The newest message sent to them that was not undone. A draft still waiting counts as newer than anything sent. */
 const newestSent = (c: Pick<Conversation, 'sent'>) => c.sent.filter((m) => m.status !== 'cancelled').at(-1)
 

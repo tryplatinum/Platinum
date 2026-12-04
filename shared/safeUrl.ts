@@ -39,9 +39,6 @@ export function safeHref(raw: unknown, options: SafeUrlOptions = {}): string | u
   return undefined
 }
 
-/** True when the address may be followed. */
-export const isSafeHref = (raw: unknown, options?: SafeUrlOptions): boolean => safeHref(raw, options) !== undefined
-
 /**
  * Where "Connect Google" may send the browser: Google's consent screen, or
  * (when `origin` is given) this site's own Google callback, which is what the
