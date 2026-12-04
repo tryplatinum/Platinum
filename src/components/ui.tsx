@@ -761,7 +761,7 @@ export function StateDot({ tone, children }: { tone: Tone; children: ReactNode }
 export type Kind = 'reminder' | 'report' | 'notes' | 'task' | 'reply' | 'weekly' | 'file' | 'college' | 'template' | 'times'
 export const KIND: Record<Kind, { icon: LucideIcon; name: string }> = {
   reminder: { icon: Bell, name: 'Reminder' },
-  report: { icon: FileText, name: 'Parent report' },
+  report: { icon: FileText, name: 'Parent update' },
   notes: { icon: NotebookPen, name: 'Meeting notes' },
   task: { icon: CircleCheck, name: 'Task' },
   reply: { icon: CornerUpLeft, name: 'Reply' },

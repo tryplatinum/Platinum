@@ -43,7 +43,7 @@ const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']
 export const isPaperItem = (item: Pick<ApprovalItem, 'kind'>): boolean => ON_PAPER.has(item.kind)
 
 /** A source line that only repeats what the kind's icon already says. */
-const SAYS_NOTHING = /^(Drafted as a parent report|Parent report draft|Drafted by the assistant)$/
+const SAYS_NOTHING = /^(Drafted as a parent update|Parent update draft|Drafted by the assistant)$/
 
 /**
  * `children` takes the place of the plain preview, for a screen that shows more

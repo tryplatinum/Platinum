@@ -206,7 +206,7 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
   )
 }
 
-/** "Weekly text", "Parent report to Chen Chih-hao": the kind, and who it goes to when that is not the student. */
+/** "Weekly text", "Parent update to Chen Chih-hao": the kind, and who it goes to when that is not the student. */
 function whatItIs(row: InboxRow, studentNames: string): string {
   const kind = row.pill.replace(/ (to parent|for student)$/, '')
   const to = row.item?.toName

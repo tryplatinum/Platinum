@@ -33,7 +33,11 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('a reminder about a task, pressed from the task, keeps its name', kindLabelOf({ kind: 'reminder_upcoming', taskId: 't1' }) === 'Reminder: due soon')
   check('a late reminder is never renamed', kindLabelOf({ kind: 'reminder_late' }) === 'Reminder: late')
   check('a message the counselor typed is a "Message", to a parent or a student', kindLabelOf({ kind: 'parent_report', note: TYPED_NOTE }) === 'Message' && kindLabelOf({ kind: 'weekly_text', note: TYPED_NOTE }) === 'Message')
-  check('a parent report and a weekly text keep their names', kindLabelOf({ kind: 'parent_report' }) === 'Parent report' && kindLabelOf({ kind: 'weekly_text', note: 'Sent from your own phone' }) === 'Weekly text')
+  check('what goes to a parent is a Parent update, and a weekly text keeps its name', kindLabelOf({ kind: 'parent_report' }) === 'Parent update' && kindLabelOf({ kind: 'weekly_text', note: 'Sent from your own phone' }) === 'Weekly text')
+  // One name. The student page's tab ("Parent reports") and the email subject keep their words.
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const says = ['../src/lib/derive.ts', '../src/lib/conversations.ts', '../src/components/ui.tsx', '../src/components/ApprovalCard.tsx', '../src/screens/counselor/Activity.tsx', '../src/screens/counselor/Messages.tsx', '../src/components/messages/Queue.tsx', '../src/components/agent/AgentPanel.tsx'].filter((file) => /['"`>]Parent report\b(?!s)/.test(read(file)))
+  check('no label a counselor reads says "Parent report": the Inbox, Messages, the Queue, Activity and the assistant’s cards say "Parent update"', says.length === 0, says.join())
   check('every other kind is called what it was', (Object.keys(KIND_LABEL) as OutboxKind[]).every((kind) => kind === 'reminder_upcoming' || kindLabelOf({ kind }) === KIND_LABEL[kind]))
   const store = readFileSync(new URL('../src/store/templates.ts', import.meta.url), 'utf8')
   check('the note the store puts on a typed message is the one read here', store.includes(`'${TYPED_NOTE}'`))

@@ -21,8 +21,12 @@ import { allPendingApprovals, fullName, weeklyTextRows, weeklyTextWeek, type App
 import { reminderQueue, type ReminderDraft } from './reminders.js'
 import { backAsDraft } from './undoSend.js'
 
+// One name: what goes to a parent is a "Parent update", after a meeting or
+// drafted on its own, in the review, the Inbox, Messages and Activity. The
+// stored kind stays `parent_report`, and so do the student page's "Parent
+// reports" tab and the email's subject.
 export const KIND_LABEL: Record<OutboxKind, string> = {
-  parent_report: 'Parent report',
+  parent_report: 'Parent update',
   reminder_upcoming: 'Reminder: due soon',
   reminder_late: 'Reminder: late',
   meeting_recap: 'Meeting recap',

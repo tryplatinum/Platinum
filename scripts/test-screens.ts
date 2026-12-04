@@ -379,7 +379,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const found = (q: string) => searchInbox(seed, c, q)
   check('search finds by the student’s name', found(emily.firstName).approvals.map((i) => i.key).join() === 'c,d' && found(emily.firstName).toCheck.length === 1 && found(emily.firstName).toFile.length === 0)
   check('…by who it goes to', found('zhang wei').approvals.some((i) => i.key === 'a') && found('chih-hao').approvals.map((i) => i.key).join() === 'c')
-  check('…by the kind', found('reminder').approvals.map((i) => i.key).join() === 'a,d' && found('Parent report').approvals.map((i) => i.key).join() === 'c')
+  check('…by the kind', found('reminder').approvals.map((i) => i.key).join() === 'a,d' && found('Parent update').approvals.map((i) => i.key).join() === 'c')
   check('…by the text of the draft, every word in any order', found('supplement hello').approvals.map((i) => i.key).join() === 'c' && inboxSize(found('supplement zzz')) === 0)
   check('…a file by its title, and nothing typed changes nothing', found('transcript').toFile.length === 1 && found('transcript').approvals.length === 0 && found('  ') === c)
   check('the counts follow the search', tabCounts(found(emily.firstName)).send === 2 && tabCounts(found(emily.firstName)).files === 1 && tabCounts(found(emily.firstName)).lists === 0)
