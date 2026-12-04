@@ -21,6 +21,10 @@ import { AppUpdated, UPDATED_MESSAGE, isStaleChunk, loadPart } from '../src/lib/
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
 import { dayIn } from '../shared/consent.js'
 import { untilNextDay } from '../src/lib/dates.js'
+import { agentSystemPrompt } from '../server/prompts.js'
+import { buildStudentHeader } from '../server/agent/summary.js'
+import { runTool } from '../server/agent/tools.js'
+import type { AgentContext, Db } from '../server/agent/types.js'
 
 let failed = 0
 let count = 0
@@ -296,7 +300,70 @@ function check(name: string, pass: boolean, detail = ''): void {
   const utcToday = agentFiles.filter((f) => /new Date\(\)\.toISOString\(\)\.slice\(0, 10\)/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')))
   check('the assistant never takes today from the server’s clock in UTC', utcToday.length === 0, utcToday.join(", "))
   const run = readFileSync(new URL('../server/agent/run.ts', import.meta.url), 'utf8')
-  check('…it reads the firm’s date once a turn and hands it to the prompt, the tools and the student’s header', /const today = await firmToday\(args\.firmId\)/.test(run) && /\n {4}today,\n/.test(run) && /buildStudentHeader\([^)]*, today\)/.test(run))
+  check('…the turn computes that date once, from the firm row, and passes the same value on', /const today = dayIn\(firm\.timeZone\)/.test(run) && /buildStudentHeader\([^)]*, today\)/.test(run) && /today,/.test(run) && !/firmToday\(/.test(run))
+
+  // 7 PM in Los Angeles on Dec 3. The header, the prompt and a tool must all use Dec 3, not Dec 4.
+  const pacific = dayIn('America/Los_Angeles', evening)
+  const user = fakeFirm({
+    students: { first_name: 'Nora', last_name: 'Vale', grad_year: 2027, onboarded_on: '2026-01-01', school: null, gpa: null, activities: [] },
+    parents: [],
+    tasks: [
+      { title: 'Due on the Pacific day', due_date: '2026-12-03', status: 'todo' },
+      { title: 'Due the next UTC day', due_date: '2026-12-04', status: 'todo' },
+    ],
+    meetings: [],
+  })
+  const header = await buildStudentHeader(user, 'firm', 'counselor', 'student', pacific)
+  const prompt = agentSystemPrompt({
+    counselorName: 'A',
+    counselorFirstName: 'A',
+    student: { name: 'Nora Vale', gradYear: 2027, header: header.text },
+    today: pacific,
+  })
+  const listed = await runTool(toolContext(pacific), 'list_meetings', {})
+  const from = listed.ok && listed.data && typeof listed.data === 'object' && 'from' in listed.data ? String(listed.data.from) : ''
+  check(
+    '…a Pacific evening is Dec 3 in the header, the prompt and the tools, not the UTC date',
+    pacific === '2026-12-03' && header.text.includes('Overdue: none.') && !header.text.includes('days late') && prompt.includes('Today is 2026-12-03.') && !prompt.includes('Today is 2026-12-04.') && from === '2026-12-03',
+    `header=${header.text.includes('Overdue: none.')} prompt=${prompt.includes('Today is 2026-12-03.')} from=${from}`,
+  )
+}
+
+/** A query that resolves to `{ data, error }` however it is filtered. Enough for the date checks. */
+function fakeFirm(tables: Record<string, unknown>): Db {
+  const answer = (data: unknown) => {
+    const result = { data, error: null as null }
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      gte: () => chain,
+      lte: () => chain,
+      order: () => chain,
+      limit: () => chain,
+      is: () => chain,
+      not: () => chain,
+      maybeSingle: () => Promise.resolve(result),
+      then: (ok: (value: typeof result) => unknown, err?: (reason: unknown) => unknown) => Promise.resolve(result).then(ok, err),
+    }
+    return chain
+  }
+  return { from: (table: string) => answer(tables[table] ?? []) } as unknown as Db
+}
+
+function toolContext(today: string): AgentContext {
+  return {
+    firmId: 'firm',
+    counselorId: 'counselor',
+    counselorName: 'A',
+    counselorFirstName: 'A',
+    firmName: 'Firm',
+    studentId: null,
+    threadId: 'thread',
+    user: fakeFirm({ students: [], meetings: [] }),
+    service: fakeFirm({}),
+    createdProposals: [],
+    today,
+  }
 }
 
 // ── A workspace left open past midnight moves to the new day ────────────────

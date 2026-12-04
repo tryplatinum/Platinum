@@ -14,7 +14,7 @@ import { dedupeSources, sourcesFromTool } from './sources.js'
 import { MENTION_TOOL, MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../observations.js'
 import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
-import { firmToday } from '../firmTime.js'
+import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { formatAnswer } from './format.js'
 import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
@@ -80,9 +80,16 @@ async function loadCounselorName(user: Db, userId: string): Promise<{ name: stri
   return { name, firstName }
 }
 
-async function loadFirmName(user: Db, firmId: string): Promise<string> {
-  const { data } = await user.from('firms').select('name').eq('id', firmId).maybeSingle()
-  return data?.name?.trim() || ''
+/** The firm's name and time zone, in one read. An unknown or missing zone is the default, never UTC. */
+async function loadFirm(user: Db, firmId: string): Promise<{ name: string; timeZone: string }> {
+  try {
+    const { data, error } = await user.from('firms').select('name, time_zone').eq('id', firmId).maybeSingle()
+    if (error || !data) return { name: '', timeZone: DEFAULT_TIME_ZONE }
+    const zone = typeof data.time_zone === 'string' && data.time_zone ? data.time_zone : DEFAULT_TIME_ZONE
+    return { name: data.name?.trim() || '', timeZone: zone }
+  } catch {
+    return { name: '', timeZone: DEFAULT_TIME_ZONE }
+  }
 }
 
 async function ensureThread(service: Db, firmId: string, counselorId: string, studentId: string | null): Promise<string> {
@@ -240,25 +247,29 @@ export async function runAgent(args: {
 
   // The budget is taken before anything is written and before the model is called.
   // Opening the thread is the first write, and it waits for that reservation.
+  // The firm read stays in this batch. Its date is worked out from that row, once, before the header.
   const started = Date.now()
-  const [reserved, today] = await Promise.all([reserveCall(args.service, args.firmId, args.counselorId), firmToday(args.firmId)])
+  const [reserved, counselor, firm, page, profile] = await Promise.all([
+    reserveCall(args.service, args.firmId, args.counselorId),
+    loadCounselorName(args.user, args.counselorId),
+    loadFirm(args.user, args.firmId),
+    pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
+    profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }),
+  ])
   if (!reserved) {
     throw new AgentHttpError('rate_limited', AI_BUDGET_MESSAGE, 429)
   }
+  const firmName = firm.name
+  const today = dayIn(firm.timeZone)
 
   const note = (step: string) => {
     if (args.requestId) setProgress(args.requestId, args.counselorId, step)
   }
 
   // The firm's date, not the server's: on a server in UTC a US evening is already tomorrow.
-  const [counselor, firmName, packed, page, threadId, profile] = await Promise.all([
-    loadCounselorName(args.user, args.counselorId),
-    loadFirmName(args.user, args.firmId),
-    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId, today) : Promise.resolve(null),
-    pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
-    ensureThread(args.service, args.firmId, args.counselorId, args.studentId),
-    profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }),
-  ])
+  // The thread is opened only after the student is known to be in this firm, so a
+  // refused request for another firm's student leaves no thread behind.
+  const packed = args.studentId ? await buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId, today) : null
   let studentName: string | undefined
   let studentGradYear: number | undefined
   let studentOnboarded: string | undefined
@@ -270,6 +281,7 @@ export async function runAgent(args: {
     studentOnboarded = packed.student.onboarded_on
     header = packed.text
   }
+  const threadId = await ensureThread(args.service, args.firmId, args.counselorId, args.studentId)
 
   const ctx: AgentContext = {
     firmId: args.firmId,
