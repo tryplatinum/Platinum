@@ -2012,14 +2012,6 @@
       "anonymous": "refused",
       "note": "Sets who recorded or withdrew a consent from who is signed in; once written, only the withdrawal may change, and only once (a trigger)."
     },
-    "membership_ended_": {
-      "owner": "internal",
-      "counselor": "internal",
-      "student_account": "internal",
-      "student_link": "internal",
-      "anonymous": "refused",
-      "note": "When a member leaves or is removed, deletes the messages of their own assistant conversations and clears the titles (a trigger)."
-    },
     "stop_added_": {
       "owner": "internal",
       "counselor": "internal",

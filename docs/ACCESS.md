@@ -184,7 +184,6 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `take_ai_budget` | server | server | server | server | — | The server, before every model call: takes one unit of the firm’s daily allowance and the member’s share, or refuses. |
 | `agent_proposal_recipient_on_record` | database | database | database | database | — | Refuses a pending draft that names someone not already on that student’s record (a trigger). |
 | `consent_written_` | database | database | database | database | — | Sets who recorded or withdrew a consent from who is signed in; once written, only the withdrawal may change, and only once (a trigger). |
-| `membership_ended_` | database | database | database | database | — | When a member leaves or is removed, deletes the messages of their own assistant conversations and clears the titles (a trigger). |
 | `stop_added_` | database | database | database | database | — | Sets who added an entry to the stop list from who is signed in (a trigger). |
 
 ## Tables
