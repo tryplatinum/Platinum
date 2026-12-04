@@ -10,7 +10,7 @@ import { INPUTS, OUTPUTS, SERVER_ONLY_FEATURES } from '../shared/contract.js'
 import { PROMISE_PROMPT, keepQuotes } from '../server/promisePrompt.js'
 import { PROMPTS } from '../server/prompts.js'
 import { buildSeed } from '../src/data/seed.js'
-import { addDays } from '../src/lib/dates.js'
+import { addDays, formatDate } from '../src/lib/dates.js'
 import { learn } from '../src/lib/profile/learn.js'
 import { KIND_NAME, NOTICE, NOTIFY_KINDS, afterResponse, allowed, candidates, coversPromise, forAssistant, forModel, forNotification, isStopped, meetingTitleKey, nextToShow, notice, pendingDrafts, rank, sentenceFor, significantWords, span, stillTrue, stoppedKinds, toClose, turnBackOn, workingDaysSince, type NoticeInput } from '../src/lib/profile/notice.js'
 import { OBSERVATION_KINDS, emptyProfile, emptyStated, type CounselorProfile, type LearnedProfile, type NewObservation, type Observation, type ObservationKind } from '../src/lib/profile/types.js'
@@ -109,7 +109,7 @@ const S = [student('s1'), student('s2'), student('s3'), student('s4'), student('
   check('matching: near and far', coversPromise(quote, 'Send scholarship rubric') && coversPromise(quote, 'rubric for the scholarships') && !coversPromise(quote, 'Send the transcript') && !coversPromise(quote, 'Friday plans') && coversPromise('我会把奖学金名单发给家长', '奖学金名单已发') && !coversPromise('我会把奖学金名单发给家长', '报名三月的考试'))
   check('matching: common words and short words are not matched by', [...significantWords('I will send them the list next week')].join(',') === 'list')
   const said = sentenceFor(got[0], data)!
-  check('promise: the sentence quotes the notes and offers a task', said.text === `The notes from Nov 28 with Nora say “${quote}”, and no task or message since mentions it.` && said.action.label === 'Add a task' && said.action.do.type === 'add_task' && said.action.do.title === quote && said.action.do.owner === 'counselor', said)
+  check('promise: the sentence quotes the notes and offers a task', said.text === `The notes from ${formatDate('2026-11-28')} with Nora say “${quote}”, and no task or message since mentions it.` && said.action.label === 'Add a task' && said.action.do.type === 'add_task' && said.action.do.title === quote && said.action.do.owner === 'counselor', said)
 }
 
 // ── update_missed ───────────────────────────────────────────────────────────
@@ -127,7 +127,7 @@ const S = [student('s1'), student('s2'), student('s3'), student('s4'), student('
   const written: AppData = { ...data, outbox: [sent('o1', 's3', 'An update.', addDays(TODAY, -2))] }
   check('update_missed: a message to a parent since the meeting is one, and closes what was said', only(notice(input(written, learned)), 'update_missed').length === 0 && !stillTrue(got[0], input(written, learned)) && stillTrue(got[0], input(data, learned)))
   const said = sentenceFor(got[0], data)!
-  check('update_missed: the sentence', said.text === 'Nora’s meeting on Nov 29 has no parent update; you send one after most meetings.' && said.action.label === 'Draft an update' && said.action.do.type === 'draft_parent_update', said)
+  check('update_missed: the sentence', said.text === `Nora’s meeting on ${formatDate('2026-11-29')} has no parent update; you send one after most meetings.` && said.action.label === 'Draft an update' && said.action.do.type === 'draft_parent_update', said)
 }
 
 // ── usual_task ──────────────────────────────────────────────────────────────
@@ -147,7 +147,7 @@ const S = [student('s1'), student('s2'), student('s3'), student('s4'), student('
   const inReview: AppData = { ...data, meetings: [...earlier, { ...latest, ai: ai({ draftTasks: [{ id: 'd1', title: 'Send recap notes', category: 'planning', owner: 'counselor', dueDate: TODAY, review: 'dismissed' }] }) }] }
   check('usual_task: a draft of it on the meeting, waiting or discarded on purpose, is in the counselor’s hands', only(notice(input(inReview, learned)), 'usual_task').length === 0)
   const said = sentenceFor(got[0], data)!
-  check('usual_task: the sentence, and the task ready to add', said.text === 'After a meeting like Maya’s on Nov 30 you usually add “Send recap notes”; this one has none.' && said.action.label === 'Add the task' && said.action.do.type === 'add_task' && said.action.do.title === 'Send recap notes' && said.action.do.dueOn === addDays(TODAY, 4), said)
+  check('usual_task: the sentence, and the task ready to add', said.text === `After a meeting like Maya’s on ${formatDate('2026-11-30')} you usually add “Send recap notes”; this one has none.` && said.action.label === 'Add the task' && said.action.do.type === 'add_task' && said.action.do.title === 'Send recap notes' && said.action.do.dueOn === addDays(TODAY, 4), said)
 }
 
 // ── deadline_cluster ────────────────────────────────────────────────────────
@@ -161,10 +161,10 @@ const S = [student('s1'), student('s2'), student('s3'), student('s4'), student('
   const covered: AppData = { ...data, tasks: [...data.tasks, task('t3', 's2', 'Essay', { dueDate: addDays(TODAY, 6) })] }
   check('deadline_cluster: everyone having something due means nothing is said, and closes what was', only(notice(input(covered)), 'deadline_cluster').length === 0 && !stillTrue(got[0], input(covered)) && stillTrue(got[0], input(data)) && !stillTrue(got[0], { ...input(data), today: addDays(day, 1) }))
   const said = sentenceFor(got[0], data)!
-  check('deadline_cluster: the sentence names the one student, and the button adds a task for them', said.text === '3 students have a deadline on Dec 12, and Leo has nothing due before it.' && said.action.label === 'Add a task' && said.action.do.type === 'add_task' && said.action.do.studentId === 's2', said)
+  check('deadline_cluster: the sentence names the one student, and the button adds a task for them', said.text === `3 students have a deadline on ${formatDate('2026-12-12')}, and Leo has nothing due before it.` && said.action.label === 'Add a task' && said.action.do.type === 'add_task' && said.action.do.studentId === 's2', said)
   const two = only(notice(input({ ...data, tasks: [data.tasks[0]] })), 'deadline_cluster')[0]
   const saidTwo = sentenceFor(two, data)!
-  check('deadline_cluster: with two students uncovered it counts them and opens the roster on them', saidTwo.text === '3 students have a deadline on Dec 12, and 2 of them have nothing due before it.' && saidTwo.action.do.type === 'open_students' && saidTwo.action.do.to === '/app/students?ids=s2,s3', saidTwo)
+  check('deadline_cluster: with two students uncovered it counts them and opens the roster on them', saidTwo.text === `3 students have a deadline on ${formatDate('2026-12-12')}, and 2 of them have nothing due before it.` && saidTwo.action.do.type === 'open_students' && saidTwo.action.do.to === '/app/students?ids=s2,s3', saidTwo)
 }
 
 // ── heavy_day ───────────────────────────────────────────────────────────────
