@@ -287,6 +287,68 @@ check('…and the notice a student is sent quotes that name, with its next steps
   check('the meeting’s record says "Approved. Sending to …" until then', record.includes('reportSendState(data, r)') && record.includes('Approved. Sending to ${name}.'))
 }
 
+// ── Everything that can queue a message ─────────────────────────────────────
+// A message reaches the outbox only from the store: an action adds a queued row
+// (deliver, or sendMessage, which calls it), and save() hands each new queued
+// row to queueMessage. Every caller below needs a person's press, except the
+// owner's automatic reminders. A new caller fails this check until it is
+// added here, with what presses it.
+{
+  const { readFileSync, readdirSync, statSync } = await import('node:fs')
+  const { join, relative } = await import('node:path')
+  const root = new URL('..', import.meta.url).pathname
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const full = join(dir, f); return statSync(full).isDirectory() ? files(full) : /\.(ts|tsx)$/.test(f) ? [full] : [] })
+  const sources = ['src', 'server', 'shared', 'api'].flatMap((d) => files(join(root, d))).map((f) => ({ file: relative(root, f), text: readFileSync(f, 'utf8') }))
+  const store = sources.find((s) => s.file === 'src/store/store.ts')!.text
+  // queueMessage: only save() calls it.
+  const queueCallers = sources.filter((s) => /\bqueueMessage\(/.test(s.text.replace(/export async function queueMessage\(/, ''))).map((s) => s.file)
+  check('only the store’s save() calls queueMessage', queueCallers.join() === 'src/store/store.ts' && (store.match(/\bqueueMessage\(/g) ?? []).length === 1, queueCallers)
+  // deliver(): the store actions that add a queued row, each pressed by a person.
+  const DELIVER: Record<string, string> = {
+    reviewEssayFeedback: 'Approve on essay feedback',
+    reviewRecap: 'Approve on a meeting’s recap, or the one Approve',
+    reviewParentUpdate: 'Approve on a parent update, or the one Approve',
+    approveReport: 'Approve on a parent report',
+    sendWeeklyText: 'Sent from your own phone, on a weekly text',
+    sendWeeklyParentCopy: 'Approve on a weekly text’s parent copy',
+    sendMessage: 'see the callers below',
+  }
+  const lines = store.split('\n')
+  const actionAt = (n: number) => { for (let i = n; i >= 0; i--) { const m = /^ {4}([a-zA-Z]+): /.exec(lines[i]!); if (m) return m[1]! } return '?' }
+  const delivers = [...new Set(lines.flatMap((l, i) => (/[^a-zA-Z]deliver\(/.test(l) && !/function deliver\(/.test(l) ? [actionAt(i)] : [])))].sort()
+  check('every store action that adds a queued message is one a person presses', delivers.join() === Object.keys(DELIVER).sort().join(), delivers)
+  // sendMessage(): who calls it outside the store.
+  const SEND: Record<string, string> = {
+    'src/components/ApprovalCard.tsx': 'Approve and send on a reminder in the Inbox',
+    'src/components/ReminderComposer.tsx': 'Approve and send in Remind, on a task',
+    'src/components/messages/SentBubble.tsx': 'Send again, on a message that was not sent',
+    'src/lib/proposals.ts': 'Approve on an assistant draft (approveAgentProposal)',
+    'src/store/templates.ts': 'Approve on a template or typed message (approveMessageDraft)',
+    'src/services/automaticReminders.ts': 'the owner’s automatic reminders: the one send without a press',
+  }
+  const senders = sources.filter((s) => s.file !== 'src/store/store.ts' && /\bsendMessage\(/.test(s.text)).map((s) => s.file).sort()
+  check('everything outside the store that queues a message is in the list', senders.join() === Object.keys(SEND).sort().join(), senders)
+  check('…and inside the store sendMessage is only handed on to an assistant draft', (store.match(/\.sendMessage\(/g) ?? []).length === 1 && /sendMessage: \(message\) => get\(\)\.sendMessage\(message\)/.test(store))
+  // The one path without a press does nothing unless every condition holds.
+  const { automaticReminders } = (await vite.ssrLoadModule('/src/lib/reminders.ts')) as typeof import('../src/lib/reminders')
+  const base = data()
+  const on = { ...base, outbox: [], reminderRules: base.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+  const auto = automaticReminders(on)
+  const one = auto[0]
+  check('the automatic run has reminders to send in this firm with the switch on', one !== undefined)
+  if (one) {
+    const ruleOff = { ...on, reminderRules: on.reminderRules.map((r) => (r.id === one.ruleId ? { ...r, mode: 'off' as const } : r)) }
+    check('automatic: nothing when the switch is off', automaticReminders({ ...on, reminderRules: on.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'needs_approval' as const })) }).length === 0)
+    check('automatic: nothing from a rule that is off', !automaticReminders(ruleOff).some((r) => r.ruleId === one.ruleId))
+    check('automatic: nothing for a skipped reminder', !automaticReminders({ ...on, reminderSkips: [{ id: 'k', dedupeKey: one.key, skippedAt: new Date().toISOString() }] }).some((r) => r.key === one.key))
+    const undoneRow = { ...one.message, id: 'u-1', sentAt: new Date().toISOString(), sendAfter: new Date().toISOString(), status: 'cancelled' as const, trigger: 'automatic' as const }
+    check('automatic: nothing for one that was undone', !automaticReminders({ ...on, outbox: [undoneRow] }).some((r) => r.key === one.key))
+    check('automatic: nothing on WeChat or LINE, or to someone with no number or address', automaticReminders(on).every((r) => r.message.channel !== 'wechat' && r.message.channel !== 'line'))
+    const bare = { ...on, students: on.students.map((s) => (s.id === one.studentId ? { ...s, phone: undefined, email: undefined, parents: s.parents.map((p) => ({ ...p, phone: undefined, email: undefined })) } : s)) }
+    check('…no number or address: none for that student', !automaticReminders(bare).some((r) => r.studentId === one.studentId))
+  }
+}
+
 // ── Things with nothing behind them ─────────────────────────────────────────
 const lone = { studentId: student.id, toKind: 'student' as const, kind: 'reminder_upcoming' as const, body: 'Typed on a task, kept nowhere.' }
 check('a message with no draft behind it leaves the data as it was', returnToDraft(data(), lone) === data())
