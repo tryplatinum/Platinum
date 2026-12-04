@@ -1,6 +1,8 @@
--- Consent to be texted, a firm's stop list, the firm's time zone, and what
--- leaving a firm removes. Adds two tables, one column and one trigger; drops
--- nothing and changes no stored value.
+-- Consent to be texted, a firm's stop list, the firm's time zone, and deleting
+-- a firm. Adds two tables with their triggers, one column and one function;
+-- drops nothing and changes no stored value. What leaving a firm removes (the
+-- member's assistant messages) is member_leaves_threads in
+-- 20261215000010_integrity.sql, which is pushed before this.
 --
 -- Safe to push alone: it needs only the tables earlier migrations made and
 -- refs_stay_in_firm() from 20261215000001. Until it is pushed, the app hides
@@ -176,35 +178,7 @@ alter table public.firms
     'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu', 'America/Puerto_Rico'
   ));
 
--- ── 4. Leaving a firm takes the member's assistant conversations with it ───
---
--- The conversation is the member's own. Its messages are removed when they
--- leave or are removed; the thread row stays, empty and untitled, because the
--- firm's pending drafts (proposals) hang from it.
-
-create or replace function public.membership_ended_()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  delete from public.agent_messages m
-  using public.agent_threads t
-  where m.thread_id = t.id and t.firm_id = old.firm_id and t.counselor_id = old.user_id;
-  update public.agent_threads t set title = null
-  where t.firm_id = old.firm_id and t.counselor_id = old.user_id and t.title is not null;
-  return old;
-end
-$$;
-
-revoke all on function public.membership_ended_() from public, anon, authenticated;
-
-drop trigger if exists membership_ended on public.firm_members;
-create trigger membership_ended after delete on public.firm_members
-  for each row execute function public.membership_ended_();
-
--- ── 5. Deleting a firm ─────────────────────────────────────────────────────
+-- ── 4. Deleting a firm ─────────────────────────────────────────────────────
 --
 -- Only an owner who is the firm's last member, after typing the firm's name.
 -- Everything the firm holds goes with it in one statement (every table refers
