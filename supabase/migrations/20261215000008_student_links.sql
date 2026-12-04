@@ -22,7 +22,7 @@ create or replace function public.student_link_guard()
 returns trigger
 language plpgsql
 security invoker
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   caller uuid := (select auth.uid());

@@ -19,7 +19,7 @@ create or replace function public.reminder_rule_owner_only()
 returns trigger
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   caller uuid := (select auth.uid());
@@ -62,7 +62,7 @@ create or replace function public.outbox_automatic_owner_only()
 returns trigger
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 declare
   caller uuid := (select auth.uid());
