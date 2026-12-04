@@ -199,7 +199,7 @@ export function ApprovalCard({
   const to = item.toName ? `To ${item.toName}${item.channel ? ` · ${CHANNEL_LABEL[item.channel]}` : ''}${item.language && item.language !== 'en' ? ` · ${LANGUAGE_LABEL[item.language]}` : ''}` : undefined
   const english = englishOf(data, item)
   const notes = item.kind === 'notes' ? meeting?.ai : undefined
-  const fromTheAssistant = item.kind.startsWith('agent_') || item.kind === 'reminder' || item.kind === 'weekly_text' || item.kind === 'weekly_parent' || Boolean(meeting) || item.sourceLine === 'Drafted as a parent report' || item.kind === 'essay'
+  const fromTheAssistant = item.kind.startsWith('agent_') || item.kind === 'weekly_text' || item.kind === 'weekly_parent' || Boolean(meeting) || item.sourceLine === 'Drafted as a parent report' || item.kind === 'essay'
   const keys = printKeys ? { approve: primary ? `${MOD_KEY}↵` : undefined, edit: 'E' } : undefined
 
   /** One line each, in amber or red, kept beside the buttons so they are read before anything is approved. */

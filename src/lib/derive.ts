@@ -662,7 +662,7 @@ export function reminderApprovals(data: AppData, drafts: { key: string; mode: st
       studentId: r.studentId,
       sourceKey: `reminder:${r.studentId}`,
       sourceLabel: 'Reminder',
-      sourceLine: `Reminder about “${r.taskTitle}”`,
+      sourceLine: `From your reminder rules, about “${r.taskTitle}”`,
       preview: r.message.body,
       isSend: true,
       toName: r.message.toName,
