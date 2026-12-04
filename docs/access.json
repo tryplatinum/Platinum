@@ -1598,6 +1598,14 @@
       "note": "A counselor may revoke a student’s invitation, not a counselor’s.",
       "rule": "counselor_revokes_student_invitations_only"
     },
+    "save_changes": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "One press saved in one transaction: the edits (with apply_changes’ own limits, so deleting students and clearing stay owner-only) and the messages it queues, for the caller’s own firm. Refuses a save when a row changed since it was read."
+    },
     "set_member_role": {
       "owner": "allowed",
       "counselor": "refused",
@@ -1861,6 +1869,22 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Writes an Activity line; called only by the functions above."
+    },
+    "member_leaves_threads": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "When a member leaves, deletes the messages of their own assistant conversations and clears the titles; the threads stay for the drafts they proposed (a trigger)."
+    },
+    "reminder_edits_follow": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Clears a reworded reminder when the task or parent it was about is deleted (a trigger)."
     }
   },
   "routes": {

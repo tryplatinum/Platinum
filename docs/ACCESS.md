@@ -142,6 +142,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `remove_member` | yes | — | — | — | — | Owner only; not themselves, not another owner. |
 | `rename_self` | yes | yes | — | — | — | The caller’s own name in their firm. |
 | `revoke_invitation` | yes | see note | — | — | — | A counselor may revoke a student’s invitation, not a counselor’s. |
+| `save_changes` | yes | yes | — | — | — | One press saved in one transaction: the edits (with apply_changes’ own limits, so deleting students and clearing stay owner-only) and the messages it queues, for the caller’s own firm. Refuses a save when a row changed since it was read. |
 | `set_member_role` | yes | — | — | — | — | Owner only. |
 | `set_student_account_disabled` | yes | yes | — | — | — | Any member, for a student of their firm. |
 | `stored_file_is_readable` | about self | about self | about self | — | — | True only for the caller’s own firm’s files they may open. |
@@ -175,6 +176,8 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `member_name_` | database | database | database | database | — | A member’s name for an Activity sentence; called only by the functions above. |
 | `note_stored_file_removal` | database | database | database | database | — | Notes a deleted file’s stored path for the server to remove (a trigger). |
 | `write_line_` | database | database | database | database | — | Writes an Activity line; called only by the functions above. |
+| `member_leaves_threads` | database | database | database | database | — | When a member leaves, deletes the messages of their own assistant conversations and clears the titles; the threads stay for the drafts they proposed (a trigger). |
+| `reminder_edits_follow` | database | database | database | database | — | Clears a reworded reminder when the task or parent it was about is deleted (a trigger). |
 
 ## Tables
 

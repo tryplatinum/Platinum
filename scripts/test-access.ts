@@ -215,7 +215,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   counselor_touches: () => ({ user_id: owner }),
   observations: () => ({ user_id: owner }),
   reminder_rules: () => ({ mode: 'needs_approval' }),
-  outbox: () => ({ status: 'queued', trigger: 'approved', send_after: new Date(Date.now() + 3_600_000).toISOString() }),
+  // A message to a parent names that parent (parent_id is filled from the firm's parent row).
+  outbox: () => ({ to_kind: 'parent', status: 'queued', trigger: 'approved', send_after: new Date(Date.now() + 3_600_000).toISOString() }),
   agent_proposals: () => ({ status: 'pending' }),
   // The path must begin with the row's own firm.
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
@@ -445,6 +446,7 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   remove_member: (w) => q1(w, `select public.remove_member($1)`, [counselor]),
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),
   revoke_invitation: (w) => q1(w, `select public.revoke_invitation($1)`, [seeded.invitations.id]),
+  save_changes: (w) => q1(w, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb) v`, [firm]),
   set_member_role: (w) => q1(w, `select public.set_member_role($1, 'owner')`, [counselor]),
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
