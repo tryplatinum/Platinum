@@ -276,3 +276,15 @@ create trigger documents_student_upload_limits
 alter table public.agent_proposals drop constraint if exists agent_proposals_payload_size;
 alter table public.agent_proposals add constraint agent_proposals_payload_size
   check (octet_length(payload::text) <= 40000) not valid;
+
+-- ---------------------------------------------------------------------------
+-- 8. Someone not signed in has no use of the database's sequences.
+--
+-- Rows are numbered by sequences used only through column defaults. Nobody
+-- who is not signed in writes a row, so they need no right to a sequence;
+-- this removes any such right, now and for sequences made later. Signed-in
+-- members keep theirs, since their inserts take the next number by default.
+-- ---------------------------------------------------------------------------
+
+revoke all on all sequences in schema public from anon;
+alter default privileges in schema public revoke all on sequences from anon;

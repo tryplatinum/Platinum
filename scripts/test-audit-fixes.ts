@@ -176,5 +176,26 @@ await svc(`insert into public.students (id, firm_id, first_name, last_name, grad
   check('…while a long two-language draft fits', fine === undefined, fine?.message)
 }
 
+// ── Someone not signed in has no use of the sequences ───────────────────────
+{
+  // A hosted project grants these by default; the offline database does not, so grant them here
+  // first, as such a project would have them, then run the migration's own statements again.
+  await db.query(`grant usage, select on all sequences in schema public to anon`)
+  await db.query(`alter default privileges in schema public grant usage, select on sequences to anon`)
+  const migration = readFileSync(new URL('../supabase/migrations/20261215000013_audit_fixes.sql', import.meta.url), 'utf8')
+  const part = migration.slice(migration.indexOf('-- 8. Someone not signed in'))
+  const statements = part.split('\n').filter((line) => !line.startsWith('--') && line.trim()).join('\n')
+  const authedBefore = (await db.query<{ n: number }>(`with s as materialized (select oid from pg_class where relnamespace = 'public'::regnamespace and relkind = 'S') select count(*)::int as n from s where has_sequence_privilege('authenticated', s.oid, 'USAGE')`)).rows[0]
+  await db.exec(statements)
+  const anonUse = await db.query(`with s as materialized (select oid, relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'S') select relname from s where has_sequence_privilege('anon', s.oid, 'USAGE') or has_sequence_privilege('anon', s.oid, 'SELECT') or has_sequence_privilege('anon', s.oid, 'UPDATE')`)
+  check('no sequence in public may be used by someone not signed in', anonUse.rows.length === 0, JSON.stringify(anonUse.rows))
+  await db.query(`create sequence public.later_made_seq`)
+  const later = (await db.query<{ ok: boolean }>(`select has_sequence_privilege('anon', 'public.later_made_seq', 'USAGE') as ok`)).rows[0]
+  check('…nor one made later', later?.ok === false)
+  await db.query(`drop sequence public.later_made_seq`)
+  const authed = (await db.query<{ n: number }>(`with s as materialized (select oid from pg_class where relnamespace = 'public'::regnamespace and relkind = 'S') select count(*)::int as n from s where has_sequence_privilege('authenticated', s.oid, 'USAGE')`)).rows[0]
+  check('…while signed-in members keep what they had on the sequences', authed?.n === authedBefore?.n, `${authedBefore?.n} before, ${authed?.n} after`)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
