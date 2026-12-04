@@ -7,7 +7,10 @@
 // person, so identify() in server/supabase.ts works.
 //
 // It does NOT apply row level security: who may read what is the database's
-// job and is checked against the real project (npm run test:isolation), not here.
+// job and is checked in PGlite (scripts/test-isolation-offline.ts). A test can
+// turn on `firmScope`, a rough stand-in for it: a signed-in person's requests
+// then see and write only rows of the firms they belong to. The service role
+// still sees everything, so a test can tell which reads went round it.
 
 import { randomUUID } from 'node:crypto'
 
@@ -60,6 +63,8 @@ export function fakeSupabase() {
    * the way PostgREST refuses them.
    */
   const missing = new Set<string>()
+  /** When true, a signed-in person's requests reach only rows of their own firms (see the note at the top). */
+  const scope = { on: false }
   let seq = 0
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -100,7 +105,7 @@ export function fakeSupabase() {
     }
   }
 
-  function matching(name: string, params: URLSearchParams): Row[] {
+  function matchingAll(name: string, params: URLSearchParams): Row[] {
     let rows = [...table(name)]
     for (const [key, expression] of params) {
       if (['select', 'order', 'limit', 'offset', 'on_conflict', 'columns'].includes(key)) continue
@@ -125,9 +130,26 @@ export function fakeSupabase() {
     return key !== undefined && table(name).some((other) => other !== row && UNIQUE[name](other) === key)
   }
 
+  /** The firms a signed-in person's request may reach, or undefined for the service role and when firmScope is off. */
+  function firmsOf(headers: Headers): Set<unknown> | undefined {
+    if (!scope.on) return undefined
+    const user = users.get(headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '')
+    if (!user) return undefined
+    return new Set(table('firm_members').filter((m) => m.user_id === user).map((m) => m.firm_id))
+  }
+  const firmOfRow = (name: string, row: Row) => (name === 'firms' ? row.id : 'firm_id' in row ? row.firm_id : undefined)
+  const reachable = (name: string, row: Row, firms: Set<unknown> | undefined) => {
+    if (!firms) return true
+    const firm = firmOfRow(name, row)
+    return firm === undefined || firms.has(firm)
+  }
+  const refused = () => json({ code: '42501', message: 'new row violates row-level security policy', details: null, hint: null }, 403)
+
   async function rest(name: string, url: URL, init: RequestInit): Promise<Response> {
     const method = (init.method ?? 'GET').toUpperCase()
     const headers = new Headers(init.headers)
+    const firms = firmsOf(headers)
+    const matching = (n: string, params: URLSearchParams) => matchingAll(n, params).filter((row) => reachable(n, row, firms))
     const single = headers.get('accept')?.includes('vnd.pgrst.object')
     const reply = (rows: Row[], status = 200) => {
       if (!single) return json(rows, status)
@@ -152,6 +174,7 @@ export function fakeSupabase() {
       const rows = matching(name, url.searchParams)
       for (const row of rows) {
         const before = { ...row }
+        if (firms && !reachable(name, { ...row, ...(body as Row) }, firms)) return refused()
         Object.assign(row, body, { updated_at: new Date().toISOString() })
         if (conflict(name, row)) {
           Object.assign(row, before)
@@ -163,6 +186,7 @@ export function fakeSupabase() {
     if (method === 'POST') {
       const made: Row[] = []
       for (const given of Array.isArray(body) ? body : [body]) {
+        if (firms && !reachable(name, given, firms)) return refused()
         const key = KEY[name] ?? 'id'
         const existing = headers.get('prefer')?.includes('resolution=merge-duplicates') ? table(name).find((row) => row[key] === given[key]) : undefined
         if (existing) {
@@ -212,6 +236,8 @@ export function fakeSupabase() {
     objects,
     table,
     missing,
+    /** Set `firmScope.on = true` for a rough stand-in for row level security (see the note at the top). */
+    firmScope: scope,
     users,
     people,
     /** Registers a stand-in for a database function called with supabase.rpc(name, args). */
