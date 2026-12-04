@@ -12,8 +12,9 @@
 //
 // A student has no login. The token (32 random bytes) is the whole credential.
 // Only its SHA-256 hash is stored. An unknown token and a revoked one get the
-// same 404. Requests are rate limited by token and by address, and nothing here
-// reveals which of the two it was.
+// same 404. Requests are rate limited by token, by the token's first characters
+// and by address, links that open nothing are counted per address, and nothing
+// here reveals which limit it was.
 //
 // A student sign-in is verified with Supabase, then its account is looked up
 // with the service role. It is refused when a member has turned it off or the
@@ -31,6 +32,7 @@ import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } f
 import { inBackground } from '../server/documentSorting.js'
 import { HttpError, failure, limit, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
 import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentPage, studentWrite, type Link } from '../server/studentLink.js'
+import { limited } from '../server/rateLimit.js'
 import { authConfigured, serviceConfigured, signedIn } from '../server/supabase.js'
 
 // Long enough for the sorting that carries on after finish_upload has answered.
@@ -38,6 +40,13 @@ export const config = { maxDuration: 60 }
 
 const MAX_PER_ADDRESS = 120
 const MAX_PER_TOKEN = 60
+// Guessing. A link's secret is 32 random bytes, so a guess cannot succeed by
+// chance; these stop anyone from trying at volume. Links that do not open are
+// counted per address, and secrets that begin alike are counted together
+// whatever address they come from.
+const MAX_MISSES_PER_ADDRESS = 20
+const MISS_WINDOW_SECONDS = 15 * 60
+const PREFIX_LENGTH = 8
 const MAX_BODY_BYTES = 8_000
 
 const notFound = () => new HttpError(404, 'not_found', 'This link does not work. Ask your counselor for a new one.')
@@ -64,11 +73,18 @@ async function open(ctx: Ctx): Promise<Link> {
   // A link token, when one is sent, is the whole credential, exactly as before. A sign-in is only looked at without one.
   if (headers.get(STUDENT_TOKEN_HEADER) === null && /^Bearer\s+\S/i.test(headers.get('authorization') ?? '')) return openAccount(ctx)
   const token = STUDENT_TOKEN.safeParse(headers.get(STUDENT_TOKEN_HEADER))
-  if (!token.success) throw notFound()
+  if (!token.success) throw await miss(ctx)
   await limit(ctx, `token:${hashToken(token.data)}`, MAX_PER_TOKEN)
+  await limit(ctx, `token-prefix:${token.data.slice(0, PREFIX_LENGTH)}`, MAX_PER_TOKEN)
   const link = await findLink(token.data)
-  if (!link) throw notFound()
+  if (!link) throw await miss(ctx)
   return link
+}
+
+/** A link that opens nothing. Counted per address; past the limit the answer is "too many", whatever the link. */
+async function miss(ctx: Ctx): Promise<HttpError> {
+  if (await limited(`student-miss:${ctx.address}`, MAX_MISSES_PER_ADDRESS, MISS_WINDOW_SECONDS)) return new HttpError(429, ...ctx.messages.rateLimited)
+  return notFound()
 }
 
 const MESSAGES: Messages = {
