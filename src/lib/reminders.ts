@@ -17,6 +17,7 @@ import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, toda
 import { canDeliver, canDeliverTo } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
 import { zhGiven, zhGreeting } from './language.js'
+import { editFor, reminderEdits, type ReminderEdits } from './reminderEdits.js'
 
 /** True when a skip still keeps this dedupe key out of the queue. */
 export function skipIsActive(skip: Pick<ReminderSkip, 'until'>, today: ISODate = todayISO()): boolean {
@@ -37,6 +38,9 @@ export interface ReminderDraft {
   studentId: ID
   taskId: ID
   taskTitle: string
+  /** Set when the counselor changed the words before approving: the rule's own sentence, to tell the two apart. */
+  ruleBody?: string
+  ruleBodyEn?: string
   message: Omit<OutboxMessage, 'id' | 'sentAt' | 'status' | 'sendAfter' | 'approvedBy' | 'approvedAt' | 'providerMessageId' | 'error' | 'trigger'>
 }
 
@@ -141,7 +145,7 @@ export function studentText(kind: 'upcoming' | 'late', s: Student, t: Task, late
 }
 
 /** Every reminder that should go out now, given the tasks and the rules. */
-export function reminderQueue(data: AppData): ReminderDraft[] {
+export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdits()): ReminderDraft[] {
   const today = todayISO()
   const rule = (id: ReminderRule['id']) => data.reminderRules.find((r) => r.id === id)!
   const recentlySent = new Set(
@@ -172,8 +176,11 @@ export function reminderQueue(data: AppData): ReminderDraft[] {
     // Only what Platinum can deliver itself is ever sent without asking. WeChat and LINE stay drafts to send by hand,
     // and so does a reminder to someone with no number or address for their channel: queued, it could only fail.
     const reach = message.toKind === 'parent' ? s.parents.find((p) => p.id === message.parentId) : s
-    const mode: ReminderMode = firm.modeOf(r) === 'automatic' && canDeliver(message.channel) && canDeliverTo(message.channel, reach) && !undone.has(key) ? 'automatic' : 'needs_approval'
-    queue.push({ key, ruleId: r.id, mode, studentId: s.id, taskId: t.id, taskTitle: t.title, message: { ...message, dedupeKey: key } })
+    // Words the counselor changed are theirs to approve: an edited reminder is never sent by the switch.
+    const edit = editFor(edits, key, message.body)
+    const mode: ReminderMode = firm.modeOf(r) === 'automatic' && canDeliver(message.channel) && canDeliverTo(message.channel, reach) && !undone.has(key) && !edit ? 'automatic' : 'needs_approval'
+    const written = edit ? { ...message, body: edit.body, bodyEn: message.bodyEn === undefined ? undefined : (edit.bodyEn ?? message.bodyEn) } : message
+    queue.push({ key, ruleId: r.id, mode, studentId: s.id, taskId: t.id, taskTitle: t.title, ...(edit ? { ruleBody: message.body, ruleBodyEn: message.bodyEn } : {}), message: { ...written, dedupeKey: key } })
   }
 
   const toParent = (kind: Kind, p: Parent, s: Student, t: Task, late: number): ReminderDraft['message'] => ({

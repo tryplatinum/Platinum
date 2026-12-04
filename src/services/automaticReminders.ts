@@ -19,6 +19,7 @@ import { reminderKeysTaken } from '../data/repo'
 import { addDays, todayISO } from '../lib/dates'
 import { automaticReminders, REPEAT_AFTER_DAYS } from '../lib/reminders'
 import { asOneNotice } from '../lib/notify'
+import { onReminderEdits, openReminderEdits, pruneReminderEdits } from '../lib/reminderEdits'
 import { useStore } from '../store/store'
 
 const EVERY_MS = 60 * 60_000
@@ -74,17 +75,32 @@ export async function runAutomaticReminders(): Promise<number> {
 /** Runs once when the firm's data has loaded, then once an hour while the app is open. Returns how to stop. */
 export function watchAutomaticReminders(): () => void {
   let ranAtLoad = false
+  // A reworded reminder is not in the firm's data, so the screens are told to read the queue again when one changes.
+  const stopEdits = onReminderEdits(() => useStore.setState((s) => ({ data: { ...s.data } })))
   const atLoad = () => {
-    const { account, load } = useStore.getState()
+    const { account, load, data } = useStore.getState()
     if (ranAtLoad || account.status !== 'ready' || load !== 'ready') return
     ranAtLoad = true
+    // The reworded reminders kept on this device come back before anything is queued: one being reworded is never sent by the switch.
+    openReminderEdits(account.firmId)
+    pruneReminderEdits(reminderHasGone(data.outbox))
     void runAutomaticReminders()
   }
   const stop = useStore.subscribe(atLoad)
   atLoad()
-  const timer = setInterval(() => void runAutomaticReminders(), EVERY_MS)
+  const timer = setInterval(() => {
+    pruneReminderEdits(reminderHasGone(useStore.getState().data.outbox))
+    void runAutomaticReminders()
+  }, EVERY_MS)
   return () => {
     stop()
+    stopEdits()
     clearInterval(timer)
   }
 }
+
+/** True for a reminder that went after it was reworded: that text is finished with. One still in its 10 seconds, or undone, keeps it. */
+export const reminderHasGone =
+  (outbox: readonly { dedupeKey?: string; status: string; sentAt: string }[]) =>
+  (key: string, edit: { at: string }): boolean =>
+    outbox.some((m) => m.dedupeKey === key && m.status !== 'queued' && m.status !== 'cancelled' && m.sentAt >= edit.at)

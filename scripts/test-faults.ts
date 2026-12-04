@@ -122,7 +122,7 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('both changed: neither is called behind', staleSide(start, { local: '您好！', en: 'Hello!' }) === undefined)
   check('changed and changed back is not a change', staleSide(start, { local: '您好。 ', en: 'Hello.' }) === undefined)
   const card = readFileSync(new URL('../src/components/ApprovalCard.tsx', import.meta.url), 'utf8')
-  check('every two-language editor in the Inbox says so', (card.match(/<SidesNote /g) ?? []).length === 4 && !card.includes('TwoSides'))
+  check('every two-language editor in the Inbox says so', (card.match(/<SidesNote /g) ?? []).length === 5 && !card.includes('TwoSides'))
 }
 
 // ── Drafts from a meeting: under way, failed, or never asked for ────────────

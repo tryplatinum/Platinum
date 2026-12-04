@@ -17,6 +17,7 @@ import { loadPart } from '../lib/updated'
 import { notesText, recapText } from '../lib/profile/learn'
 import { notesApproved, reminderDecided } from '../lib/profile/signals'
 import { reminderQueue } from '../lib/reminders'
+import { setReminderEdit } from '../lib/reminderEdits'
 import { touch } from '../services/touches'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
@@ -1583,6 +1584,8 @@ export const useStore = create<State & Actions>()((set, get) => {
       })
       notifySkipUndo(skip.id, mode === 'once' ? 'Reminder skipped for now.' : 'Reminder skipped until you turn it back on.')
       if (skipped) reminderDecided({ kind: skipped, outcome: 'discarded' })
+      // A skipped reminder's reworded text is finished with.
+      setReminderEdit(dedupeKey, undefined)
     },
 
     undoSkipReminder: async (skipId) => {
@@ -1883,7 +1886,7 @@ export const useStore = create<State & Actions>()((set, get) => {
       // A rule reminder a person approved: was it sent as drafted, or changed first? One sent by the switch is not a decision.
       if ((message.kind === 'reminder_upcoming' || message.kind === 'reminder_late') && message.dedupeKey && message.trigger === 'approved') {
         const drafted = reminderQueue(get().data).find((r) => r.key === message.dedupeKey)
-        if (drafted) reminderDecided({ kind: message.kind, outcome: drafted.message.body.trim() === message.body.trim() ? 'unchanged' : 'edited' })
+        if (drafted) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
       }
       change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder'))
       return id

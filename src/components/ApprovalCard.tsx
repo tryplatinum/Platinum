@@ -20,6 +20,7 @@ import { messageStatusLabel, sentByHand } from '../lib/delivery'
 import { APPROVAL_TYPE_LABEL, findStudent, fullName, type ApprovalItem } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { WEEKLY_TEXT_MAX, reminderQueue } from '../lib/reminders'
+import { setReminderEdit } from '../lib/reminderEdits'
 import { copyText, textWithStudentLink } from '../lib/studentLinks'
 import { translateProposal } from '../services/agentClient'
 import { ProposalNotDecided, useData, useStore } from '../store/store'
@@ -444,6 +445,7 @@ function englishOf(data: ReturnType<typeof useData>, item: ApprovalItem): string
     return draft?.bodyLocal !== undefined ? draft.bodyEn : undefined
   }
   if (item.kind === 'weekly_parent') return data.weeklyTexts.find((w) => w.id === item.weeklyTextId)?.parentCopy?.bodyEn
+  if (item.kind === 'reminder') return reminderQueue(data).find((r) => r.key === item.reminderKey)?.message.bodyEn
   if (item.kind === 'agent_message' || item.kind === 'agent_parent_update') {
     const stored = data.agentProposals.find((p) => p.id === item.proposalId)?.payload.bodyEn
     return typeof stored === 'string' && stored.trim() ? stored : undefined
@@ -714,9 +716,9 @@ function ShowInEnglish({ proposalId }: { proposalId: string }) {
 const DRAWN_FROM_THE_PROPOSAL: ApprovalItem['kind'][] = ['agent_schedule_meeting', 'agent_apply_template', 'agent_task_change', 'agent_add_college']
 
 function canEdit(item: ApprovalItem): boolean {
-  // Reminders use fixed wording: Skip instead of edit. A proposed change is taken or left as it is
-  // (a meeting's time is chosen on the card itself); anything else is asked of the assistant again.
-  return item.kind !== 'reminder' && !DRAWN_FROM_THE_PROPOSAL.includes(item.kind)
+  // A proposed change is taken or left as it is (a meeting's time is chosen on the card itself);
+  // anything else, a rule reminder included, can be reworded before it is approved.
+  return !DRAWN_FROM_THE_PROPOSAL.includes(item.kind)
 }
 
 function canDiscard(item: ApprovalItem): boolean {
@@ -822,6 +824,38 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
           <TypedTextarea className={paperEditClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
         </Field>
         {draft.bodyLocal !== undefined && <SidesNote language={item.language ?? 'en'} local={draft.bodyLocal} en={draft.bodyEn} recipient={item.toName} />}
+      </EditBox>
+    )
+  }
+
+  if (item.kind === 'reminder' && item.reminderKey) {
+    // A reminder's words are the rule's sentence. A change is kept on this device for this reminder until it is sent or skipped.
+    const key = item.reminderKey
+    const draft = reminderQueue(data).find((r) => r.key === key)
+    if (!draft) return null
+    const { body, bodyEn } = draft.message
+    const base = draft.ruleBody ?? body
+    const baseEn = draft.ruleBody === undefined ? bodyEn : draft.ruleBodyEn
+    const keep = (p: { body?: string; bodyEn?: string }) => setReminderEdit(key, { base, baseEn, body: p.body ?? body, bodyEn: bodyEn === undefined ? undefined : (p.bodyEn ?? bodyEn) })
+    return (
+      <EditBox onClose={onClose}>
+        <Field label={bodyEn === undefined ? 'Message' : `${local}, as ${item.toName ?? 'the parent'} will receive it`}>
+          <TypedTextarea lang={item.language} className={paperEditClass} rows={rowsFor(body)} value={body} onChange={(e) => keep({ body: e.target.value })} />
+        </Field>
+        {bodyEn !== undefined && (
+          <Field label="English, for your records">
+            <TypedTextarea className={paperEditClass} rows={rowsFor(bodyEn)} value={bodyEn} onChange={(e) => keep({ bodyEn: e.target.value })} />
+          </Field>
+        )}
+        {bodyEn !== undefined && <SidesNote language={item.language ?? 'en'} local={body} en={bodyEn} recipient={item.toName} />}
+        {draft.ruleBody !== undefined && (
+          <p className="text-caption text-muted">
+            Changed from the rule’s wording.{' '}
+            <button type="button" className="tap-link text-accent hover:underline" onClick={() => setReminderEdit(key, undefined)}>
+              Use the rule’s wording
+            </button>
+          </p>
+        )}
       </EditBox>
     )
   }

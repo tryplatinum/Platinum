@@ -39,6 +39,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     decided.push(String(args.proposal))
     return json(true)
   }
+  if (url.includes('/reminder_skips') && (init?.method ?? (input instanceof Request ? input.method : 'GET')) === 'POST') {
+    return json({ id: crypto.randomUUID(), firm_id: 'f', dedupe_key: args.dedupe_key, skipped_by: 'u', until: args.until ?? null, skipped_at: new Date().toISOString() })
+  }
   return json(null)
 }) as typeof fetch
 
@@ -137,6 +140,70 @@ if (!due) throw new Error('The sample has no reminder due.')
 const reminder = () => reminderQueue(data()).find((r) => r.key === due.key)
 const reminders = await roundTrip('rule reminder', () => void store().sendMessage({ ...reminder()!.message, trigger: 'approved' }), () => reminder() !== undefined, () => reminder()?.message.body ?? '')
 check('rule reminder: both rows carry the rule’s key, and the database took the second', reminders.first.dedupeKey === due.key && reminders.second.dedupeKey === due.key)
+
+// ── A rule reminder reworded before it is approved ───────────────────────────
+{
+  const edits = (await vite.ssrLoadModule('/src/lib/reminderEdits.ts')) as typeof import('../src/lib/reminderEdits')
+  const { automaticReminders } = (await vite.ssrLoadModule('/src/lib/reminders.ts')) as typeof import('../src/lib/reminders')
+  const { reminderHasGone } = (await vite.ssrLoadModule('/src/services/automaticReminders.ts')) as typeof import('../src/services/automaticReminders')
+  const kept = new Map<string, string>()
+  const device = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k), key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size } }
+  edits.openReminderEdits('f', device)
+  const other = reminderQueue(data()).find((r) => r.key !== due.key && r.message.toKind === 'parent' && r.message.bodyEn !== undefined) ?? reminderQueue(data()).find((r) => r.key !== due.key)
+  if (!other) throw new Error('The sample has no second reminder due.')
+  const mine = () => reminderQueue(data()).find((r) => r.key === other.key)
+  const rule = { body: other.message.body, bodyEn: other.message.bodyEn }
+  const local = `${rule.body} 麻烦您了。`
+  const english = rule.bodyEn === undefined ? undefined : `${rule.bodyEn} Thank you.`
+  edits.setReminderEdit(other.key, { base: rule.body, baseEn: rule.bodyEn, body: local, bodyEn: english })
+  check('reworded reminder: the draft everywhere reads the new words, in both languages, and knows the rule’s own', mine()?.message.body === local && mine()?.message.bodyEn === english && mine()?.ruleBody === rule.body && mine()?.message.dedupeKey === other.key)
+  check('reworded reminder: it is kept on this device by firm, and nowhere in the firm’s data', [...kept.keys()].join() === 'platinum.reminder-edits.f' && !JSON.stringify(data()).includes('麻烦您了'))
+  edits.openReminderEdits('f', device)
+  check('reworded reminder: a reload brings it back', mine()?.message.body === local)
+  edits.openReminderEdits('another-firm', device)
+  check('reworded reminder: another firm on the same device does not get it', mine()?.message.body === rule.body)
+  edits.openReminderEdits('f', device)
+
+  // With the switch on, the one being reworded is passed over; the rest still go.
+  const before = data()
+  const on = { ...before, reminderRules: before.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+  const auto = automaticReminders(on)
+  // The same reminders with nothing reworded: every one Platinum can deliver would go.
+  const plain = reminderQueue(on, {})
+  const wouldGo = plain.filter((r) => r.mode === 'automatic').map((r) => r.key)
+  const reworded = wouldGo[0]
+  if (reworded) {
+    const body = plain.find((r) => r.key === reworded)!.message.body
+    edits.setReminderEdit(reworded, { base: body, body: `${body} Thank you.` })
+  }
+  const autoNow = automaticReminders(on).map((r) => r.key)
+  if (reworded) edits.setReminderEdit(reworded, undefined)
+  check('reworded reminder: the switch never sends one that is being reworded', !auto.some((r) => r.key === other.key) && reminderQueue(on).find((r) => r.key === other.key)?.mode === 'needs_approval')
+  check('…one that would have gone by itself stays a draft while it is reworded, and the others still go', reworded !== undefined && !autoNow.includes(reworded) && autoNow.length === wouldGo.length - 1 && automaticReminders(on).length === wouldGo.length - (wouldGo.includes(other.key) ? 1 : 0), { wouldGo: wouldGo.length, now: autoNow.length })
+
+  const sent = await roundTrip('reworded reminder', () => void store().sendMessage({ ...mine()!.message, trigger: 'approved' }), () => mine() !== undefined, () => mine()?.message.body ?? '')
+  check('reworded reminder: what was queued, both times, is the reworded text', sent.first.body === local && sent.second.body === local && sent.second.bodyEn === english)
+  check('reworded reminder: in its 10 seconds the words are kept; once it has gone they are finished with', !reminderHasGone(data().outbox)(other.key, edits.reminderEdits()[other.key]) && reminderHasGone(data().outbox.map((m) => (m.id === sent.second.id ? { ...m, status: 'sent' as const } : m)))(other.key, edits.reminderEdits()[other.key]))
+  await store().cancelQueued(sent.second.id)
+  await saved()
+  check('reworded reminder: Undo once more and it is a draft with the reworded text', mine()?.message.body === local)
+
+  // The rule's own sentence changing (a new due date) leaves the old rewording behind.
+  const moved = { ...data(), tasks: data().tasks.map((t) => (t.id === other.taskId ? { ...t, title: `${t.title} (updated)` } : t)) }
+  const after = reminderQueue(moved).find((r) => r.key === other.key)
+  check('reworded reminder: when the rule’s own sentence changes, the old rewording is not put on the new words', after === undefined || (after.ruleBody === undefined && after.message.body !== local))
+
+  edits.setReminderEdit(other.key, { base: rule.body, baseEn: rule.bodyEn, body: rule.body, bodyEn: rule.bodyEn })
+  check('reworded reminder: typing the rule’s own words back is no rewording at all', mine()?.ruleBody === undefined && kept.size === 0)
+  edits.setReminderEdit(other.key, { base: rule.body, baseEn: rule.bodyEn, body: local, bodyEn: english })
+  await store().skipReminder(other.key, "once", other.studentId, other.taskTitle).catch(() => undefined)
+  await saved()
+  check('reworded reminder: skipping it clears the rewording', edits.reminderEdits()[other.key] === undefined && kept.size === 0)
+  edits.setReminderEdit(due.key, { base: 'x', body: 'y' })
+  edits.clearReminderEdits(device)
+  check('signing out leaves no reworded text on the device', kept.size === 0 && Object.keys(edits.reminderEdits()).length === 0)
+  edits.openReminderEdits(undefined, undefined)
+}
 
 // ── A template message and a typed message: both are message drafts ─────────
 const parent = student.parents[0]
