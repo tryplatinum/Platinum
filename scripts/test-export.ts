@@ -92,6 +92,11 @@ const today = new Date()
     check(`"${value}" is written as text a spreadsheet will not run`, cell.startsWith('"\t') && !/^[=+\-@]/.test(cell))
     check('…and Import students reads the same value back', same(parseDelimited(`a,b\r\n${cell},x\r\n`), [['a', 'b'], [value, 'x']]))
   }
+  for (const value of ['\t=1+1', '\r=1+1', '\t@SUM(A1)']) {
+    const cell = safeCell(value)
+    check(`a cell opening with a tab or carriage return (${JSON.stringify(value)}) is written as text too`, cell.startsWith('"\t') && cell.length === value.length + 3)
+    check('…and Import students reads the value back, its ends trimmed as every cell is', same(parseDelimited(`a,b\r\n${cell},x\r\n`), [['a', 'b'], [value.trim(), 'x']]))
+  }
   const text = exportCsv(['A', 'B'], [['1', undefined], [2, '张']])
   check('a file starts with a byte order mark and ends its rows with CRLF', text === '\ufeffA,B\r\n1,\r\n2,张\r\n')
 }

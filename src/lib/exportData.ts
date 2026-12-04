@@ -21,12 +21,13 @@ export interface ExportFile {
 
 /**
  * One cell of a downloaded file. A value that opens with =, +, - or @ would be
- * run as a formula by a spreadsheet, so it is written after a tab, in quotes:
- * the spreadsheet shows it as text, and Import students (which trims a cell's
- * ends) reads the original value back.
+ * run as a formula by a spreadsheet, and so can one that opens with a tab or a
+ * carriage return before such a sign, which some spreadsheets skip. Each is
+ * written after a tab, in quotes: the spreadsheet shows it as text, and Import
+ * students (which trims a cell's ends) reads the value back.
  */
 export function safeCell(value: string): string {
-  return /^[=+\-@]/.test(value) ? `"\t${value.replaceAll('"', '""')}"` : csvCell(value)
+  return /^[=+\-@\t\r]/.test(value) ? `"\t${value.replaceAll('"', '""')}"` : csvCell(value)
 }
 
 /** A whole file: a byte order mark so Excel reads Chinese, then CRLF rows. */
