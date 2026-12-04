@@ -4,16 +4,17 @@
 //
 // The address is /s#<secret>. The secret is in the fragment, which a browser
 // never sends to a server, so it reaches no server log and no Referer. It is
-// read once and removed from the address bar at once. Links sent before this
-// were /s/<secret>: those still open, and are replaced in the address bar the
-// same way.
+// read once and removed from the address bar at once. Links sent long ago were
+// /s/<secret>, with the secret in the path, where it does reach server logs:
+// those open nothing (OldStudentLink, below), and the page asks for a new link
+// without saying whether the old one would have worked.
 //
 // So that the page survives a reload (a phone reloads a tab it has put to
 // sleep), the token is kept for this tab only, in sessionStorage, and is gone
 // when the tab closes. It is never put in localStorage or a cookie.
 
 import { useEffect, useState } from 'react'
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { STUDENT_TOKEN } from '../../../shared/student'
 import { PageBoundary } from '../../components/ErrorBoundary'
 import { StudentColumn } from '../../components/StudentColumn'
@@ -49,10 +50,9 @@ const kept = () => {
 export function StudentLinkLayout() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { token: inPath } = useParams()
-  // From the fragment (links made now), from the path (links already sent), or this tab's own memory after a reload.
+  // From the fragment, or this tab's own memory after a reload.
   const [token, setToken] = useState(() => {
-    const arrived = location.hash.slice(1) || inPath || ''
+    const arrived = location.hash.slice(1)
     if (STUDENT_TOKEN.safeParse(arrived).success) keep(arrived)
     return arrived || kept()
   })
@@ -62,7 +62,7 @@ export function StudentLinkLayout() {
 
   // Out of the address bar, and out of this history entry, before anything else happens. A second
   // link pasted into the same tab arrives here too: it replaces the first, and is removed the same way.
-  const arrived = location.hash.slice(1) || inPath || ''
+  const arrived = location.hash.slice(1)
   useEffect(() => {
     if (!arrived) return
     if (arrived !== token) {
@@ -127,3 +127,32 @@ export function StudentLinkLayout() {
     </StudentColumn>
   )
 }
+
+/** /s/<anything>: a link of the old form, with the secret in the path. It opens nothing and is not sent to the server. */
+export function OldStudentLink() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  // The secret goes out of the address bar and this history entry. The page that is left says only what an unknown link says.
+  useEffect(() => {
+    if (location.pathname !== OLD_LINK_PATH) navigate(OLD_LINK_PATH, { replace: true })
+  }, [location.pathname, navigate])
+  useEffect(() => {
+    const meta = document.createElement('meta')
+    meta.name = 'referrer'
+    meta.content = 'no-referrer'
+    document.head.appendChild(meta)
+    return () => meta.remove()
+  }, [])
+  return (
+    <StudentColumn>
+      <div>
+        <h1 className="text-title">This page is not available</h1>
+        <p className="text-body mt-2 text-bad">{OLD_LINK}</p>
+      </div>
+    </StudentColumn>
+  )
+}
+
+const OLD_LINK = 'This link does not work. Ask your counselor for a new one.'
+/** Still under /s/, so this page stays, with nothing secret left in the address. */
+const OLD_LINK_PATH = '/s/old-link'

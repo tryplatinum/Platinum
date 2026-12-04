@@ -144,6 +144,15 @@ Allowed types: PDF, JPEG, PNG, HEIC, Word (.docx), Excel (.xlsx). At most 25 MB 
 
    The server checks the real size and the real type from the file's first bytes, and removes a file that fails. Show "Added" with the name. The file does not appear in `data`: the student cannot list or open what they added.
 
+## 4a. The student link (no sign-in)
+
+A student without a sign-in opens their page from a secret link, `https://<app>/s#<secret>`. The secret is after `#`, so a browser never sends it to a server: it reaches no server log and no `Referer`. The page sends it to `/api/student` in the `x-student-token` header, never in the address, and removes it from the address bar at once.
+
+- Only a hash of the secret is stored. A link lasts 30 days at most; replacing it starts a new 30 days, and nothing else makes it last longer.
+- A revoked link stays revoked. An expired link, a revoked one, an unknown one, and the link of a student who has been archived all get the same 404, word for word.
+- Links of the old form, with the secret in the path (`/s/<secret>`), open nothing: the page says "This link does not work. Ask your counselor for a new one." and the secret is removed from the address bar. They are never sent to the server.
+- Requests are limited by link, by the link's first characters, and by address (see the 429 row below). Links that open nothing are counted per address: after 20 in 15 minutes, that address is answered 429.
+
 ## 5. Deleting the sign-in
 
 ```
@@ -169,7 +178,7 @@ Answers `{ "ok": true, "data": null }`. The email and password are removed and t
 | 409 | none | The uploaded file could not be read back from storage | Show the message; the student adds it again |
 | 413 | none | The body is over 8,000 bytes, the file is over 25 MB, or there is no room left for more files | Show the message |
 | 415 | none | The file is not an allowed type. A file whose contents do not match its type is also refused, with its own message and status | Show the message |
-| 429 | none | Too many requests: 60 per student and 120 per address in five minutes, or 10 files in a day | "Too many requests. Wait a few minutes and try again." Do not retry automatically |
+| 429 | none | Too many requests: 60 per student and 120 per address in five minutes, 20 links that open nothing from one address in 15 minutes, or 10 files in a day | "Too many requests. Wait a few minutes and try again." Do not retry automatically |
 | 500 | none | Something failed on the server | "Something went wrong. Please try again." |
 | 503 | none | The server is not set up for sign-ins | The same sentence |
 
