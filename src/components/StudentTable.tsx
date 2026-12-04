@@ -104,9 +104,10 @@ function Deadline({ s }: { s: StudentSummary }) {
   const d = s.nextDeadline
   if (!d) return <span className="text-caption text-muted">None</span>
   return (
-    <span className={cx('nums text-caption whitespace-nowrap', daysFromToday(d.date) <= NEAR_DAYS ? 'text-bad' : 'text-ink')} title={`${d.label}, ${dueText(d.date)}`}>
+    // Near or late is told by weight as well as colour, and in words to a screen reader.
+    <span className={cx('nums text-caption whitespace-nowrap', daysFromToday(d.date) <= NEAR_DAYS ? 'text-bad font-semibold' : 'text-ink')} title={`${d.label}, ${dueText(d.date)}`}>
       {formatDate(d.date)}
-      <span className="sr-only">, {d.label}</span>
+      <span className="sr-only">, {d.label}, {dueText(d.date)}</span>
     </span>
   )
 }
