@@ -405,6 +405,10 @@ stop()
   const review = (await import('node:fs')).readFileSync(new URL('../src/components/meeting/MeetingReview.tsx', import.meta.url), 'utf8')
   const ui = (await import('node:fs')).readFileSync(new URL('../src/components/ui.tsx', import.meta.url), 'utf8')
   check('…the review marks a press that approves messages with other parts, and the countdown says the line after its Undo', /nextPressKeepsTheRest\(\)/.test(review) && /undoneLine\(kept/.test(ui))
+  // The browser drive of this is in the audit notes (390 and 1440); offline, the rule is read from the review itself.
+  const pressCode = review.slice(review.indexOf('const approveAll = () => {'), review.indexOf('// J and K move'))
+  check('the one Approve sends nothing until each sending part has been on screen to its end: it takes the counselor there and asks again', /const unread = parts\.filter\(\(p\) => p\.sends && p\.waiting\.length > 0 && !seen\.has\(p\.key\)\)/.test(pressCode) && pressCode.indexOf('if (unread.length > 0)') < pressCode.indexOf('together(') && /to the end, then press again\./.test(pressCode))
+  check('…a part that sends carries the mark whose coming into view counts as read', /onSeen=\{part\.sends \? \(\) => markSeen\(part\.key\) : undefined\}/.test(review) && /\{onSeen && <SeenMark onSeen=\{onSeen\} \/>\}/.test(review) && /new IntersectionObserver/.test(review))
 }
 
 // ── An untitled meeting is named by its date ────────────────────────────────

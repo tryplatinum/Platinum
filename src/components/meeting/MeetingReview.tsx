@@ -31,7 +31,7 @@ import { canDeliver, sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
-import { MOD_KEY } from '../motion'
+import { MOD_KEY, reducedMotion } from '../motion'
 import { ApprovalStamp, Button, DecisionBar, Empty, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
 
 type PartKey = ReviewSection['key']
@@ -86,6 +86,10 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
   const untouched = Boolean(ai) && sections.every((s) => s.pending === s.total)
   // Said beside the button when a press opened a closed part instead of approving.
   const [readFirst, setReadFirst] = useState<string>()
+  // The parts that send whose whole text has been on screen: their end has come into view at least once.
+  // On a phone the button sits above them, so it sends nothing until they have been read to the end.
+  const [seen, setSeen] = useState<ReadonlySet<PartKey>>(() => new Set())
+  const markSeen = (key: PartKey) => setSeen((was) => (was.has(key) ? was : new Set([...was, key])))
 
   const parts: PartSpec[] = []
   if (ai) {
@@ -173,6 +177,14 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
       setOpen(new Set([...open, ...closed.map((p) => p.key)]))
       setReadFirst(`${closed.map((p) => p.title).join(' and ')} ${closed.length === 1 ? 'was' : 'were'} closed. Read ${closed.length === 1 ? 'it' : 'them'}, then press again.`)
       requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-part="${closed[0].key}"]`)?.scrollIntoView({ block: 'nearest' }))
+      return
+    }
+    // A message is sent only once its whole text has been on screen. Not read to the end yet: the press takes
+    // the counselor to it instead, and is asked for again.
+    const unread = parts.filter((p) => p.sends && p.waiting.length > 0 && !seen.has(p.key))
+    if (unread.length > 0) {
+      setReadFirst(`Read ${unread.map((p) => p.title.charAt(0).toLowerCase() + p.title.slice(1)).join(' and ')} to the end, then press again.`)
+      requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-part="${unread[0].key}"]`)?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' }))
       return
     }
     setReadFirst(undefined)
@@ -296,7 +308,7 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
       {busy && <Thinking label="Reading the notes…" />}
 
       {parts.map((part) => (
-        <PartRow key={part.key} part={part} open={open.has(part.key)} onToggle={(to) => toggle(part.key, to)} onApprove={() => approvePart(part)} />
+        <PartRow key={part.key} part={part} open={open.has(part.key)} onToggle={(to) => toggle(part.key, to)} onApprove={() => approvePart(part)} onSeen={part.sends ? () => markSeen(part.key) : undefined} />
       ))}
 
     </div>
@@ -352,7 +364,7 @@ export function UndraftedMeeting({ meeting, title, count }: { meeting: Meeting; 
 
 // ── One row of the accordion ────────────────────────────────────────────────
 
-function PartRow({ part, open, onToggle, onApprove }: { part: PartSpec; open: boolean; onToggle: (to?: boolean) => void; onApprove: () => void }) {
+function PartRow({ part, open, onToggle, onApprove, onSeen }: { part: PartSpec; open: boolean; onToggle: (to?: boolean) => void; onApprove: () => void; onSeen?: () => void }) {
   const id = useId()
   const name = part.title.toLowerCase()
   return (
@@ -384,6 +396,7 @@ function PartRow({ part, open, onToggle, onApprove }: { part: PartSpec; open: bo
       {open && (
         <div id={id} className="motion-fade flex flex-col border-b border-line">
           {part.body}
+          {onSeen && <SeenMark onSeen={onSeen} />}
           {/* A list part ends in its own bar: what is left in it, approved together. */}
           {!part.sends && part.key !== 'notes' && part.waiting.length > 0 && (
             <DecisionBar label={`Approve ${name}`} className="border-t-0">
@@ -399,6 +412,33 @@ function PartRow({ part, open, onToggle, onApprove }: { part: PartSpec; open: bo
 }
 
 // ── Shared bits ─────────────────────────────────────────────────────────────
+
+/** Says once that the end of a part has come into view: everything above it has been on screen. */
+function SeenMark({ onSeen }: { onSeen: () => void }) {
+  const mark = useRef<HTMLSpanElement>(null)
+  const told = useRef(onSeen)
+  useEffect(() => {
+    told.current = onSeen
+  })
+  useEffect(() => {
+    const el = mark.current
+    if (!el) return
+    // Where nothing can watch the page, there is no way to know: the text counts as read, as before.
+    if (typeof IntersectionObserver === 'undefined') {
+      told.current()
+      return
+    }
+    const watch = new IntersectionObserver((seen) => {
+      if (seen.some((e) => e.isIntersecting)) {
+        told.current()
+        watch.disconnect()
+      }
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  return <span ref={mark} data-seen-mark aria-hidden className="block h-px" />
+}
 
 function SourceNotes({ meeting }: { meeting: Meeting }) {
   if (!meeting.transcript) return null
