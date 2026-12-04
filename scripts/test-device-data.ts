@@ -7,6 +7,11 @@
 //     same browser sees none of them: not in storage, not in memory.
 //   * Signing out clears them; someone else signing in clears them first; the
 //     same person signing back in after an expired session keeps them.
+//   * A reworded reminder kept in the firm's table is read by a second device,
+//     and it is what that device approves. Without the table it stays on the
+//     device, as before.
+//   * The table's rules, in PGlite: a member of the firm reads and writes, a
+//     member of another firm cannot, and who edited it comes from the caller.
 //
 // No keys, no network: Supabase's requests are answered here.
 
@@ -50,7 +55,7 @@ Object.assign(globalThis, { localStorage: local, sessionStorage: session })
 
 // The firm's reminder_edits table, and the outbox, answered here.
 const table = new Map<string, Record<string, unknown>>()
-const tableThere = true
+let tableThere = true
 const queued: Record<string, unknown>[] = []
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -98,6 +103,7 @@ const unsaved = await load<typeof import('../src/lib/unsaved')>('/src/lib/unsave
 const drafting = await load<typeof import('../src/lib/drafting')>('/src/lib/drafting.ts')
 const started = await load<typeof import('../src/lib/gettingStarted')>('/src/lib/gettingStarted.ts')
 const edits = await load<typeof import('../src/lib/reminderEdits')>('/src/lib/reminderEdits.ts')
+const { databaseReminderEdits } = await load<typeof import('../src/services/reminderEditsBackend')>('/src/services/reminderEditsBackend.ts')
 const touches = await load<typeof import('../src/services/touches')>('/src/services/touches.ts')
 const colleges = await load<typeof import('../src/services/colleges')>('/src/services/colleges.ts')
 const { watchDraftNotices } = await load<typeof import('../src/services/draftNotices')>('/src/services/draftNotices.ts')
@@ -105,6 +111,7 @@ const { shownKey } = await load<typeof import('../src/lib/profile/shown')>('/src
 const notify = await load<typeof import('../src/lib/notify')>('/src/lib/notify.ts')
 const { useProfileStore } = await load<typeof import('../src/services/profile')>('/src/services/profile.ts')
 const { pendingFirm } = await load<typeof import('../src/store/session')>('/src/store/session.ts')
+const { reminderQueue } = await load<typeof import('../src/lib/reminders')>('/src/lib/reminders.ts')
 
 // ── Every key in src/ is in the inventory ───────────────────────────────────
 
@@ -243,6 +250,46 @@ check('…and keeps how this browser shows things', (local.setItem('appearance',
   device.releaseDevice()
 }
 
+// ── A reworded reminder on a second device ──────────────────────────────────
+
+{
+  signIn(A)
+  const due = reminderQueue(useStore.getState().data).find((r) => r.message.channel === 'email' || r.message.channel === 'text')
+  if (!due) throw new Error('The sample has no reminder due.')
+  const local1 = new MemoryStorage()
+  edits.setReminderEditsBackend(databaseReminderEdits)
+  await edits.openReminderEdits('firm-a', local1, Date.now(), A.userId)
+  check('with the table there, the edits are kept in it', edits.reminderEditsKeptIn() === 'database')
+  const reworded = `${due.message.body} Thank you for your help.`
+  edits.setReminderEdit(due.key, { base: due.message.body, baseEn: due.message.bodyEn, body: reworded, bodyEn: due.message.bodyEn })
+  await new Promise((r) => setTimeout(r, 20))
+  check('…the reworded text is in the firm’s table, not on this device', table.size === 1 && local1.length === 0 && JSON.stringify([...table.values()][0]).includes('Thank you for your help.'))
+
+  // A second device: nothing in memory, nothing on its own storage, another member of the firm.
+  device.clearDeviceData({ local: local1 })
+  signIn(B)
+  const local2 = new MemoryStorage()
+  await edits.openReminderEdits('firm-a', local2, Date.now(), B.userId)
+  const there = reminderQueue(useStore.getState().data).find((r) => r.key === due.key)
+  check('a second device of the firm reads the reworded text', there?.message.body === reworded, there?.message.body)
+  void useStore.getState().sendMessage({ ...there!.message, trigger: 'approved' })
+  await new Promise((r) => setTimeout(r, 50))
+  check('…and what it approves is that text', queued.at(-1)?.body === reworded, queued.at(-1)?.body)
+
+  // Without the table (migration not pushed): kept on the device, as before.
+  tableThere = false
+  device.clearDeviceData({ local: local2 })
+  await edits.openReminderEdits('firm-a', local2, Date.now(), B.userId)
+  edits.setReminderEdit('reminder-x', { base: 'Words.', body: 'Other words.' })
+  check('without the table the edit is kept on this device, under the firm and the person', edits.reminderEditsKeptIn() === 'device' && local2.getItem(`platinum.reminder-edits.firm-a.${B.userId}`)?.includes('Other words.') === true)
+  // When the table appears, what was only on the device is moved into it.
+  tableThere = true
+  await edits.openReminderEdits('firm-a', local2, Date.now(), B.userId)
+  await new Promise((r) => setTimeout(r, 20))
+  check('once the table is there, an edit kept only on the device is moved into it and leaves the device', [...table.keys()].includes('firm-a|reminder-x') && local2.getItem(`platinum.reminder-edits.firm-a.${B.userId}`) === null)
+  device.releaseDevice(local2)
+}
+
 // ── Nothing of one person stays in a cache another would read ───────────────
 
 {
@@ -251,6 +298,35 @@ check('…and keeps how this browser shows things', (local.setItem('appearance',
   const sessionFile = readFileSync(new URL('../src/store/session.ts', import.meta.url), 'utf8')
   check('a different person signing in empties the firm’s data before theirs loads', /claimDevice\(userId\)/.test(sessionFile) && /before\.userId !== userId[^\n]*data: emptyAppData\(\)/.test(sessionFile))
   check('signing out releases the device', /export async function signOut[\s\S]{0,400}releaseDevice\(\)/.test(sessionFile))
+}
+
+// ── The table's rules, in PGlite ────────────────────────────────────────────
+
+{
+  const { chain, asService, asUser, refusal } = await import('./pgliteChain')
+  const { db } = await chain()
+  const user = async (email: string) => {
+    const id = crypto.randomUUID()
+    await db.query('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())', [id, email])
+    return id
+  }
+  const ownerA = await user('a@example.com')
+  const counselorA = await user('c@example.com')
+  const ownerB = await user('b@example.com')
+  const firmA = await asUser(db, ownerA, async (tx) => (await tx.query<{ id: string }>('select public.create_firm($1, $2) as id', ['Firm A', 'Owner A'])).rows[0].id)
+  await asUser(db, ownerB, (tx) => tx.query('select public.create_firm($1, $2)', ['Firm B', 'Owner B']))
+  await asService(db, (tx) => tx.query(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Counselor A')`, [firmA, counselorA]))
+  const row = (by: string, key: string) => asUser(db, by, (tx) => tx.query(`insert into public.reminder_edits (firm_id, reminder_key, body, rule_text_hash, edited_by) values ($1, $2, '{"base":"b","body":"x"}', 'h', $3)`, [firmA, key, ownerB]))
+  check('a member of the firm keeps a reworded reminder', (await refusal(() => row(ownerA, 'k1'))) === undefined)
+  const stamped = await asService(db, async (tx) => (await tx.query<{ edited_by: string }>(`select edited_by from public.reminder_edits where reminder_key = 'k1'`)).rows[0]?.edited_by)
+  check('…and who edited it is the caller, whatever the row said', stamped === ownerA)
+  check('another member of the firm reads and changes it', (await asUser(db, counselorA, async (tx) => (await tx.query(`update public.reminder_edits set body = '{"base":"b","body":"y"}' where reminder_key = 'k1' returning 1`)).rows.length)) === 1)
+  check('a member of another firm cannot read it', (await asUser(db, ownerB, async (tx) => (await tx.query(`select 1 from public.reminder_edits`)).rows.length)) === 0)
+  check('a member of another firm cannot write into this firm', (await refusal(() => row(ownerB, 'k2'))) !== undefined)
+  check('a member of another firm cannot delete it', (await asUser(db, ownerB, async (tx) => (await tx.query(`delete from public.reminder_edits where reminder_key = 'k1' returning 1`)).rows.length)) === 0)
+  check('someone not signed in reads nothing', (await refusal(() => db.transaction(async (tx) => { await tx.exec('set local role anon'); await tx.query('select 1 from public.reminder_edits') }))) !== undefined)
+  check('one row a reminder in a firm', (await refusal(() => asService(db, (tx) => tx.query(`insert into public.reminder_edits (firm_id, reminder_key, body, rule_text_hash) values ($1, 'k1', '{}', 'h')`, [firmA])))) !== undefined)
+  check('the body is an object, and not a large one', (await refusal(() => asService(db, (tx) => tx.query(`insert into public.reminder_edits (firm_id, reminder_key, body, rule_text_hash) values ($1, 'k3', '"text"', 'h')`, [firmA])))) !== undefined)
 }
 
 await vite.close()

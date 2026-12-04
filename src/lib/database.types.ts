@@ -1936,6 +1936,41 @@ export type Database = {
           },
         ]
       }
+      reminder_edits: {
+        Row: {
+          body: Json
+          edited_at: string
+          edited_by: string | null
+          firm_id: string
+          reminder_key: string
+          rule_text_hash: string
+        }
+        Insert: {
+          body: Json
+          edited_at?: string
+          edited_by?: string | null
+          firm_id: string
+          reminder_key: string
+          rule_text_hash: string
+        }
+        Update: {
+          body?: Json
+          edited_at?: string
+          edited_by?: string | null
+          firm_id?: string
+          reminder_key?: string
+          rule_text_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reminder_edits_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reminder_skips: {
         Row: {
           dedupe_key: string
