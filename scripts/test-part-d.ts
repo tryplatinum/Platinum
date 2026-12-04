@@ -22,7 +22,8 @@ import { PROFILE_FEATURE, profileBlock, profileContextOf } from '../server/profi
 import { PROMPTS, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
 import { runAgent } from '../server/agent/run.js'
 import type { Db as ServerDb } from '../server/agent/types.js'
-import { allowed } from '../src/lib/profile/notice.js'
+import { NOTICE, allowed } from '../src/lib/profile/notice.js'
+import { saidToday } from '../src/lib/profile/shown.js'
 import { emptyProfile, type Observation } from '../src/lib/profile/types.js'
 import { buildSeed } from '../src/data/seed.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
@@ -319,6 +320,20 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   check('a line Today showed (shown, no time) may still be said', allowed(line, ctx) === allowed({ ...line, status: 'new' }, ctx))
   check('after an assistant reply that may have used one, the browser reads them again', src('src/components/agent/AgentPanel.tsx').includes('if (noticed.length) void reloadObservations()'))
 
+  // One budget a day for everything Part D says, however it is said.
+  const day = { day: '2026-12-04', ids: ['a'], told: ['heavy_day' as const], waiting: [] }
+  const dayOf = (at: string) => at.slice(0, 10)
+  const obs = [
+    { id: 'a', status: 'shown' as const },
+    { id: 'b', status: 'shown' as const, decidedAt: '2026-12-04T09:00:00Z' },
+    { id: 'c', status: 'shown' as const, decidedAt: '2026-12-03T09:00:00Z' },
+    { id: 'd', status: 'dismissed' as const, decidedAt: '2026-12-04T09:00:00Z' },
+  ]
+  check('the day’s count is Today’s lines, the notifications and what the assistant brought up today', saidToday(day, obs, '2026-12-04', dayOf) === 3)
+  check('…and the cap is three a day', NOTICE.perDay === 3)
+  const noticing = src('src/services/noticing.ts')
+  check('Today’s line counts against the one budget, and skips a kind already said as a notification today', noticing.includes('nextToShow(sayable, ctx, { today: saidToday(day, observations, ctx.today, dayOf), ids: day.ids })') && noticing.includes('day.ids.includes(o.id) || !day.told.includes(o.kind)'))
+  check('a notification never repeats what Today’s line said today, and stops at the budget', noticing.includes('day.ids.includes(o.id)) continue') && noticing.includes('if (saidToday(day, observations, ctx.today, dayOf) >= NOTICE.perDay) break'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} Part D checks passed.` : `\n${failed} of ${count} Part D checks FAILED.`)
