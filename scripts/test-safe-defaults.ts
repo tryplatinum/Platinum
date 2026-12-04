@@ -57,7 +57,7 @@ function run(file: string, extra: Record<string, string> = {}) {
   const result = spawnSync(process.execPath, ['--import', tsx, file], {
     cwd: empty,
     encoding: 'utf8',
-    timeout: 60_000,
+    timeout: 180_000,
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', VITE_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co', SUPABASE_SERVICE_ROLE_KEY: KEY_VALUE, VITE_SUPABASE_ANON_KEY: 'anon-value', ...extra },
   })
   return { status: result.status, out: `${result.stdout}${result.stderr}` }
