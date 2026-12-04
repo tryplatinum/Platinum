@@ -197,7 +197,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                     onClick={async () => {
                       if (!(await confirm({ title: 'Unlink folder', body: `Unlink “${folder.name}”? Files already imported stay. New files in the folder are no longer imported.`, action: 'Unlink folder' }))) return
                       linked.unlink(folder.id).then(
-                        () => toast('Folder unlinked. The files already imported are still here.'),
+                        () => toast('Folder unlinked. Imported files stay.'),
                         (e) => toast(reasonOf(e)),
                       )
                     }}

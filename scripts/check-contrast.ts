@@ -66,7 +66,8 @@ const pairs: Pair[] = []
 for (const fore of ['heading', 'ink', 'muted', 'accent', 'bad', 'warn', 'good']) for (const back of ['canvas', 'surface', 'surface-2', 'paper', 'accent-soft']) pairs.push({ fore, back, min: 4.5, what: 'text' })
 // Faint: sidebar icons on the desk, placeholders in inputs and search fields.
 for (const back of ['canvas', 'surface', 'surface-2']) pairs.push({ fore: 'faint', back, min: 3, what: 'faint, 14px or larger' })
-pairs.push({ fore: 'on-primary', back: 'primary', min: 4.5, what: 'filled button, toast' })
+pairs.push({ fore: 'on-primary', back: 'primary', min: 4.5, what: 'filled button, notification' })
+pairs.push({ fore: 'on-primary', back: 'bad', min: 4.5, what: 'a notification that stays: not sent, not saved' })
 pairs.push({ fore: 'on-primary', back: 'primary-hover', min: 4.5, what: 'filled button, hover' })
 pairs.push({ fore: 'heading', back: 'line', min: 4.5, what: 'quiet button, hover' })
 pairs.push({ fore: 'accent-hover', back: 'accent-soft-2', min: 4.5, what: 'count on the selected tab' })

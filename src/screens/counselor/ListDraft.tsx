@@ -162,7 +162,7 @@ function PreferencesForm({ student, initial, replaces, onDone, onCancel }: { stu
     const wanted: CollegeListPreferences = { ...rest, majors, states, ...(price === undefined ? {} : { maxNetPrice: price }) }
     try {
       const made = await draftCollegeList(student.id, wanted, replaces?.id)
-      toast(made.byModel ? 'The draft is ready to review. Nothing has been added to the list.' : 'The AI step did not run. The draft holds the top candidates in each band for you to pick from.')
+      toast(made.byModel ? 'The draft is ready to review.' : 'The AI step did not run. The draft holds the top candidates in each band for you to pick from.')
       onDone()
     } catch (e) {
       setError((e instanceof Error && e.message) || 'The list could not be drafted. Please try again.')
@@ -504,7 +504,7 @@ function Review({ student, draft, items, directory, onRegenerate }: { student: S
           onClick={async () => {
             if (!(await confirm({ title: 'Discard draft', body: 'Discard this draft? Nothing is added to the list.', action: 'Discard draft' }))) return
             discardListDraft(draft.id)
-            toast('The draft was discarded. Nothing was added to the list.')
+            toast('The draft was discarded.')
           }}
         >
           Discard draft

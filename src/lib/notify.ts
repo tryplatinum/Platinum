@@ -1,8 +1,23 @@
 // Lets code outside React (the store, the session) show a toast. ToastProvider
 // in components/ui.tsx listens; screens keep using useToast().
 
+/** The one thing a notification offers: a page to open, or something to do. It is drawn as a text link. */
+export interface NoticeAction {
+  label: 'Undo' | 'Review' | 'View' | 'See why' | 'Try again' | 'Reload'
+  to?: string
+  run?: () => void
+}
+
+export interface NoticeOptions {
+  action?: NoticeAction
+  /** Stays until it is pressed or closed, in the alert colour: a message that was not sent. */
+  alert?: boolean
+  /** How long it shows, when not the usual five seconds. */
+  ms?: number
+}
+
 export type Notice =
-  | { kind: 'text'; message: string }
+  | ({ kind: 'text'; message: string } & NoticeOptions)
   | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[] }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
@@ -12,8 +27,8 @@ type Listener = (notice: Notice) => void
 
 const listeners = new Set<Listener>()
 
-export function notify(message: string): void {
-  listeners.forEach((listener) => listener({ kind: 'text', message }))
+export function notify(message: string, options?: NoticeOptions): void {
+  listeners.forEach((listener) => listener({ kind: 'text', message, ...options }))
 }
 
 /** An undo toast for a message the database just queued, or for all the messages one press queued. */

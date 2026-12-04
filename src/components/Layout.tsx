@@ -18,6 +18,7 @@ import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
 import { signOut } from '../store/session'
 import { reportProblemHref } from '../lib/report'
+import { setWhere } from '../lib/where'
 import { PageBoundary } from './ErrorBoundary'
 import { useData, useStore } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
@@ -105,6 +106,8 @@ export function CounselorLayout() {
   useGoogleReturn()
   useArrival()
   useEffect(() => setSheet(false), [location.pathname, location.search])
+  // The notifications sit outside the router: this tells them where the counselor is and how to open a page.
+  useEffect(() => setWhere(location, (to) => go(to)), [location, go])
   // Replies to emails sent from here are looked for once a minute while the app is open. It does nothing unless the counselor turned it on.
   useEffect(() => watchReplies(), [])
   // With "Send reminders automatically" on, due reminders are queued when the app loads and once an hour. Off, this does nothing.

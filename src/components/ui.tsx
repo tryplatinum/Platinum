@@ -10,6 +10,8 @@
 import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onNotify, type Notice } from '../lib/notify'
+import { showing } from '../lib/notices'
+import { goTo } from '../lib/where'
 import { messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
@@ -1150,137 +1152,302 @@ export function FilterChips<T extends string>({ options, value, onChange, label 
   )
 }
 
-// ── Toast ───────────────────────────────────────────────────────────────────
+// ── Notifications ───────────────────────────────────────────────────────────
 
 const ToastContext = createContext<(message: string) => void>(() => {})
 
 /** Call with a message to confirm what just happened. */
 export const useToast = () => useContext(ToastContext)
 
-const TOAST = 'text-label pointer-events-auto flex min-h-11 max-w-md items-center gap-3 rounded-full bg-primary py-2 pl-5 pr-3 text-on-primary shadow-float'
-/** A toast that holds a sentence and two controls: the same surface with the corners of a control, so two lines sit well in it. */
-const TOAST_LONG = TOAST.replace('rounded-full', 'rounded-control')
-const TOAST_ACTION = 'text-label min-h-8 shrink-0 rounded-full px-3 font-semibold text-on-primary underline underline-offset-4 pointer-coarse:min-h-11'
+/**
+ * The one small notification. One line: 32px tall with a mouse, 36px under a
+ * finger, at most 320px wide. A longer sentence is cut with an ellipsis and
+ * opens in full on hover and on focus; a screen reader always gets all of it.
+ */
+const NOTICE =
+  'group/notice text-caption pointer-events-auto relative flex min-h-8 w-fit max-w-[320px] items-start gap-2 rounded-control px-3 py-[7px] shadow-float outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:min-h-9 pointer-coarse:py-[9px]'
+const NOTICE_TONE = { plain: 'bg-primary text-on-primary', alert: 'bg-bad text-on-primary' } as const
+/** The sentence: one line, cut, and whole while the notification is hovered or holds the focus. */
+const NOTICE_TEXT = 'nums min-w-0 flex-1 truncate group-hover/notice:whitespace-normal group-hover/notice:[overflow-wrap:anywhere] group-focus-within/notice:whitespace-normal group-focus-within/notice:[overflow-wrap:anywhere]'
+/** The action is a text link at the right, never a button shape. Under a finger its target is 44px tall. */
+const NOTICE_ACTION =
+  'relative shrink-0 whitespace-nowrap font-semibold underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-on-primary rounded-[2px] disabled:opacity-60 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3.5 pointer-coarse:after:content-[""]'
 
 /**
- * The 10 seconds of one message, or of every message one press queued (`also`):
+ * One notification. `stays` puts a close button on it; a passing one leaves by
+ * itself after `ms`, and waits while it is hovered or holds the focus so a
+ * sentence being read is not taken away.
+ */
+export function NoticeLine({
+  children,
+  tone = 'plain',
+  stays,
+  ms,
+  onClose,
+  leaving,
+  lead,
+  action,
+}: {
+  children: ReactNode
+  tone?: keyof typeof NOTICE_TONE
+  stays?: boolean
+  ms?: number
+  onClose?: () => void
+  leaving?: boolean
+  /** The countdown ring. */
+  lead?: ReactNode
+  action?: { label: string; onPress: () => void; disabled?: boolean }
+}) {
+  const text = useRef<HTMLSpanElement>(null)
+  const [cut, setCut] = useState(false)
+  const [held, setHeld] = useState(false)
+  useLayoutEffect(() => {
+    const el = text.current
+    if (el) setCut(el.scrollWidth > el.clientWidth + 1)
+  }, [children])
+  useEffect(() => {
+    if (stays || !ms || held || !onClose) return
+    const timer = setTimeout(onClose, ms)
+    return () => clearTimeout(timer)
+  }, [stays, ms, held]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div
+      data-notice={tone}
+      role={tone === 'alert' ? 'alert' : undefined}
+      inert={leaving}
+      // A cut sentence can be read in full from the keyboard: the line takes the focus and opens.
+      tabIndex={cut && !action && !stays ? 0 : undefined}
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+      className={cx(NOTICE, NOTICE_TONE[tone], leaving ? 'motion-toast-out' : 'motion-toast')}
+    >
+      {lead}
+      <span ref={text} className={NOTICE_TEXT}>
+        {children}
+      </span>
+      {action && (
+        <button type="button" disabled={action.disabled} className={NOTICE_ACTION} onClick={action.onPress}>
+          {action.label}
+        </button>
+      )}
+      {stays && onClose && (
+        <button type="button" aria-label="Close" title="Close" className={cx(NOTICE_ACTION, '-mr-1 flex size-[18px] items-center justify-center no-underline')} onClick={onClose}>
+          <X size={14} strokeWidth={2} aria-hidden />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The ten seconds of a queued message, or of all the messages one press queued: it runs the send when they end. Draws nothing. */
+function HoldRunner({ messageId, sendAfter, also, onDone }: { messageId: string; sendAfter: string; also?: string[]; onDone: () => void }) {
+  const ids = also ? [messageId, ...also] : [messageId]
+  // Undone somewhere else, on the approval card.
+  const cancelled = useStore((s) => ids.every((id) => s.data.outbox.some((m) => m.id === id && m.status === 'cancelled')))
+  useEffect(() => {
+    if (cancelled) {
+      onDone()
+      return
+    }
+    const timer = setTimeout(
+      () => {
+        // An email that has just gone has a conversation to watch for replies.
+        void runDispatch().then((sent) => {
+          if (sent > 0) void checkReplies()
+        })
+        setTimeout(onDone, 1500)
+      },
+      Math.max(0, Date.parse(sendAfter) - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [cancelled, sendAfter]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
+/**
+ * The countdown of one message, or of every message one press queued (`also`):
  * then it is one notice, "2 messages, sending in 9s", and its Undo cancels them all.
  */
-function QueueToast({ messageId, sendAfter, also, onClose }: { messageId: string; sendAfter: string; also?: string[]; onClose: () => void }) {
+function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; onClose: () => void; leaving?: boolean }) {
   const [now, setNow] = useState(Date.now())
   const [opened] = useState(() => new Date().toISOString())
   const [busy, setBusy] = useState(false)
-  const [dispatched, setDispatched] = useState(false)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
   const open = Date.parse(sendAfter) > now
-  // Undone somewhere else, on the approval card. With several, the ones still going are counted.
+  // With several, the ones still going are counted.
   const ids = also ? [messageId, ...also] : [messageId]
   const going = useStore((s) => ids.filter((id) => !s.data.outbox.some((m) => m.id === id && m.status === 'cancelled')).join())
   const left = going ? going.split(',') : []
-  const cancelled = left.length === 0
-  useEffect(() => {
-    if (cancelled) onClose()
-  }, [cancelled]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (open || dispatched || cancelled) return
-    setDispatched(true)
-    // An email that has just gone has a conversation to watch for replies.
-    void runDispatch().then((sent) => {
-      if (sent > 0) void checkReplies()
-    })
-  }, [open, dispatched, cancelled])
-  // On a channel that is not connected, the toast says it was approved to send by hand, never that it is being sent.
+  // On a channel that is not connected, the notice says it was approved to send by hand, never that it is being sent.
   const channel = useStore((s) => s.data.outbox.find((m) => m.id === messageId)?.channel) ?? 'text'
   const seconds = Math.max(0, Math.ceil((Date.parse(sendAfter) - now) / 1000))
   const label = ids.length > 1 && left.length > 1 ? (open ? `${left.length} messages, sending in ${seconds}s` : `${left.length} messages, sending now`) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
-    <>
-      {open && <HoldRing from={opened} until={sendAfter} />}
-      <span className="nums">{label}</span>
-      {open && (
-        <button
-          type="button"
-          disabled={busy}
-          className={TOAST_ACTION}
-          onClick={() => {
-            setBusy(true)
-            // Every message of the press, one after another: each is cancelled in the database and its draft comes back.
-            void (async () => {
-              for (const id of left) await useStore.getState().cancelQueued(id)
-            })()
-              .then(onClose)
-              .catch((error: unknown) => {
-                setBusy(false)
-                notify(error instanceof Error ? error.message : 'Could not undo the message.')
-              })
-          }}
-        >
-          Undo
-        </button>
-      )}
-    </>
+    <NoticeLine
+      leaving={leaving}
+      lead={open ? <HoldRing from={opened} until={sendAfter} size={18} className="mt-px" /> : undefined}
+      action={
+        open
+          ? {
+              label: 'Undo',
+              disabled: busy,
+              onPress: () => {
+                setBusy(true)
+                // Every message of the press, one after another: each is cancelled in the database and its draft comes back.
+                void (async () => {
+                  for (const id of left) await useStore.getState().cancelQueued(id)
+                })()
+                  .then(onClose)
+                  .catch((error: unknown) => {
+                    setBusy(false)
+                    notify(error instanceof Error ? error.message : 'Could not undo the message.')
+                  })
+              },
+            }
+          : undefined
+      }
+    >
+      {label}
+    </NoticeLine>
   )
 }
 
-/** How long a closed toast is kept to be seen leaving. */
+function SkipUndoToast({ skipId, message, onClose, leaving }: { skipId: string; message: string; onClose: () => void; leaving?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <NoticeLine
+      leaving={leaving}
+      ms={10_000}
+      onClose={onClose}
+      action={{
+        label: 'Undo',
+        disabled: busy,
+        onPress: () => {
+          setBusy(true)
+          void undoReminderSkip(skipId)
+            .then(() => {
+              useStore.setState((s) => ({ data: { ...s.data, reminderSkips: s.data.reminderSkips.filter((x) => x.id !== skipId) } }))
+              onClose()
+            })
+            .catch((error: unknown) => {
+              setBusy(false)
+              notify(error instanceof Error ? error.message : 'Could not undo the skip.')
+            })
+        },
+      }}
+    >
+      {message}
+    </NoticeLine>
+  )
+}
+
+/** How long a closed notification is kept to be seen leaving. */
 const TOAST_LEAVE_MS = 120
 
+type Shown = { id: number; leaving?: boolean } & Notice
+
+/** A countdown, a failed save and a message that was not sent are not pushed out by passing ones. */
+const heldNotice = (n: Notice) => n.kind === 'queue' || n.kind === 'retry' || (n.kind === 'text' && n.alert === true)
+
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<({ id: number; leaving?: boolean } & Notice)[]>([])
+  const [toasts, setToasts] = useState<Shown[]>([])
   const close = useCallback((id: number) => {
     setToasts((all) => all.map((t) => (t.id === id ? { ...t, leaving: true } : t)))
     setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), reducedMotion() ? 0 : TOAST_LEAVE_MS)
   }, [])
-  const show = useCallback(
-    (message: string) => {
-      const id = Date.now() + Math.random()
-      setToasts((t) => [...t, { id, kind: 'text', message }])
-      setTimeout(() => close(id), 5000)
-    },
-    [close],
-  )
-  const push = useCallback(
-    (notice: Notice) => {
-      if (notice.kind === 'text') {
-        show(notice.message)
-        return
-      }
-      const id = Date.now() + Math.random()
-      // A failed save stays until it is tried again or closed: it is the only place the change still is.
+  const push = useCallback((notice: Notice) => {
+    const id = Date.now() + Math.random()
+    setToasts((was) => {
       // A field that saves as it is typed in fails once a letter: the newest holds everything typed, so it replaces the others.
-      if (notice.kind === 'retry') {
-        setToasts((t) => [...t.filter((old) => !(old.kind === 'retry' && old.message === notice.message)), { id, ...notice }])
-        return
-      }
-      setToasts((t) => [...t, { id, ...notice }])
-      setTimeout(() => close(id), notice.kind === 'queue' ? Math.max(1000, Date.parse(notice.sendAfter) - Date.now() + 1500) : 10_000)
-    },
-    [show, close],
-  )
+      // The same sentence twice is one notification.
+      const all = [...was.filter((old) => !(old.kind === notice.kind && 'message' in old && 'message' in notice && old.message === notice.message)), { id, ...notice }]
+      // At most three show. Passing ones that no longer fit leave; a held one that does not fit waits.
+      const gone = new Set(showing(all.map((t) => ({ id: t.id, held: heldNotice(t) }))).gone.map((g) => g.id))
+      return all.filter((t) => !gone.has(t.id))
+    })
+  }, [])
+  const show = useCallback((message: string) => push({ kind: 'text', message }), [push])
   // The store reports failed saves and queued messages through lib/notify.
   useEffect(() => onNotify(push), [push])
+  const visible = new Set(showing(toasts.map((t) => ({ id: t.id, held: heldNotice(t) }))).show.map((t) => t.id))
   return (
     <ToastContext.Provider value={show}>
       <ConfirmProvider>{children}</ConfirmProvider>
-      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)] max-lg:bottom-[76px]">
-        {toasts.map((t) => (
-          <div key={t.id} inert={t.leaving} className={cx(t.kind === 'retry' ? TOAST_LONG : TOAST, t.leaving ? 'motion-toast-out' : 'motion-toast')}>
-            {t.kind === 'text' ? (
-              t.message
+      {toasts.map((t) => t.kind === 'queue' && <HoldRunner key={t.id} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onDone={() => close(t.id)} />)}
+      <div data-notices role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)] max-lg:bottom-[76px]">
+        {toasts
+          .filter((t) => visible.has(t.id))
+          .map((t) =>
+            t.kind === 'text' ? (
+              <NoticeLine
+                key={t.id}
+                leaving={t.leaving}
+                tone={t.alert ? 'alert' : 'plain'}
+                stays={t.alert}
+                ms={t.ms ?? 5000}
+                onClose={() => close(t.id)}
+                action={
+                  t.action
+                    ? {
+                        label: t.action.label,
+                        onPress: () => {
+                          const { to, run } = t.action!
+                          close(t.id)
+                          run?.()
+                          if (to) goTo(to)
+                        },
+                      }
+                    : undefined
+                }
+              >
+                {t.message}
+              </NoticeLine>
             ) : t.kind === 'retry' ? (
-              <RetryToast message={t.message} retry={t.retry} onClose={() => close(t.id)} />
+              // A failed save stays until it is tried again or closed: it is the only place the change still is.
+              <NoticeLine
+                key={t.id}
+                leaving={t.leaving}
+                tone="alert"
+                stays
+                onClose={() => close(t.id)}
+                action={{
+                  label: 'Try again',
+                  onPress: () => {
+                    close(t.id)
+                    t.retry()
+                  },
+                }}
+              >
+                {t.message}
+              </NoticeLine>
             ) : t.kind === 'undo' ? (
-              <UndoToast message={t.message} undo={t.undo} onClose={() => close(t.id)} />
+              // Something was removed: what went, and "Undo" until the notification closes.
+              <NoticeLine
+                key={t.id}
+                leaving={t.leaving}
+                ms={10_000}
+                onClose={() => close(t.id)}
+                action={{
+                  label: 'Undo',
+                  onPress: () => {
+                    close(t.id)
+                    t.undo()
+                  },
+                }}
+              >
+                {t.message}
+              </NoticeLine>
             ) : t.kind === 'skip_undo' ? (
-              <SkipUndoToast skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
+              <SkipUndoToast key={t.id} leaving={t.leaving} skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
-              <QueueToast messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onClose={() => close(t.id)} />
-            )}
-          </div>
-        ))}
+              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onClose={() => close(t.id)} />
+            ),
+          )}
       </div>
     </ToastContext.Provider>
   )
@@ -1320,77 +1487,6 @@ export function TypedTextarea({ value, onChange, onBlur, onKeyDown, ...rest }: O
 
 export function TypedInput({ value, onChange, onBlur, onKeyDown, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value'> & { value: string }) {
   return <input {...rest} {...useTyped<HTMLInputElement>(value, onChange, onBlur, onKeyDown)} />
-}
-
-/** A save that failed: what did not happen, `Try again`, and a way to put it away. */
-function RetryToast({ message, retry, onClose }: { message: string; retry: () => void; onClose: () => void }) {
-  return (
-    <span data-retry-toast className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="min-w-0">{message}</span>
-      <span className="flex items-center gap-1">
-        <button
-          type="button"
-          className={TOAST_ACTION}
-          onClick={() => {
-            onClose()
-            retry()
-          }}
-        >
-          Try again
-        </button>
-        <button type="button" aria-label="Dismiss" title="Dismiss" className="flex size-11 items-center justify-center rounded-control" onClick={onClose}>
-          <X size={16} aria-hidden />
-        </button>
-      </span>
-    </span>
-  )
-}
-
-/** Something was removed: what went, and "Undo" until the toast closes. */
-function UndoToast({ message, undo, onClose }: { message: string; undo: () => void; onClose: () => void }) {
-  return (
-    <span data-undo-toast className="flex items-center gap-x-3">
-      <span className="min-w-0">{message}</span>
-      <button
-        type="button"
-        className={TOAST_ACTION}
-        onClick={() => {
-          onClose()
-          undo()
-        }}
-      >
-        Undo
-      </button>
-    </span>
-  )
-}
-
-function SkipUndoToast({ skipId, message, onClose }: { skipId: string; message: string; onClose: () => void }) {
-  const [busy, setBusy] = useState(false)
-  return (
-    <>
-      <span>{message}</span>
-      <button
-        type="button"
-        disabled={busy}
-        className="min-h-11 rounded-control bg-surface px-3 font-semibold text-ink"
-        onClick={() => {
-          setBusy(true)
-          void undoReminderSkip(skipId)
-            .then(() => {
-              useStore.setState((s) => ({ data: { ...s.data, reminderSkips: s.data.reminderSkips.filter((x) => x.id !== skipId) } }))
-              onClose()
-            })
-            .catch((error: unknown) => {
-              setBusy(false)
-              notify(error instanceof Error ? error.message : 'Could not undo the skip.')
-            })
-        }}
-      >
-        Undo skip
-      </button>
-    </>
-  )
 }
 
 // ── Modal ───────────────────────────────────────────────────────────────────

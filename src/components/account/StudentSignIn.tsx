@@ -47,7 +47,7 @@ export function InvitationLink({ made, scan }: { made: NewInvitation; scan?: boo
           variant="primary"
           onClick={() =>
             void copyText(link)
-              .then(() => toast('Link copied. Send it yourself.'))
+              .then(() => toast('Link copied.'))
               .catch((e: unknown) => toast(e instanceof Error ? e.message : 'Nothing was copied.'))
           }
         >

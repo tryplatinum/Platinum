@@ -704,7 +704,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
         if (await sessionEnded(error)) {
           lastFailure = SIGNED_OUT
           // Said even to a form that reports on itself: the form is gone with the page.
-          notify(SIGNED_OUT)
+          notify(SIGNED_OUT, { alert: true })
           return
         }
         lastFailure = plainReason(error)
@@ -712,7 +712,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
           const what = whatWasNotSaved(changes, fresh.length > 0, before)
           // An approval is never repeated from a toast: the draft is back in the Inbox, with its full text, to approve again.
           if (redo && fresh.length === 0) notifyRetry(`${what} ${lastFailure}`, redo)
-          else notify(`${what} ${lastFailure}${fresh.length > 0 ? ' The draft is back where it was.' : ''}`)
+          else notify(`${what} ${lastFailure}${fresh.length > 0 ? ' The draft is back where it was.' : ''}`, { alert: true })
         }
         void useStore.getState().reload(true)
       }
@@ -810,7 +810,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         .catch((error) => {
           if (!still()) return
           set({ data: before })
-          notify(`That was not saved. ${reasonOf(error)}`)
+          notify(`That was not saved. ${reasonOf(error)}`, { alert: true })
         })
       return
     }

@@ -203,9 +203,9 @@ function DemoData() {
               link.click()
               link.remove()
               window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-              toast('Your data was downloaded. The zip is in your downloads folder.')
+              toast('Your data was downloaded.')
             } catch {
-              toast('The download could not be made. Try again.')
+              toast('The download could not be made.')
             }
           }}
         >
@@ -284,7 +284,7 @@ function DemoData() {
                       setBusy(undefined)
                       if (!done) return
                       navigate('/app/students')
-                      toast('Empty firm ready. Add your first student.')
+                      toast('All data was deleted.')
                     }}
                   >
                     Delete all data
