@@ -732,7 +732,8 @@ function RecapBody({ meeting, student }: { meeting: Meeting; student: Student })
   const [editing, setEditing] = useState(false)
   if (item && editing) return <EditCard item={item} bar />
   const body = (
-    <Paper to={item ? `To ${student.firstName} · on ${student.firstName}’s page after you approve` : `To ${student.firstName}`}>
+    // Where the recap goes is said here, once. What the student is sent about it is the line under the Paper.
+    <Paper to={item ? `On ${student.firstName}’s page once you approve` : `On ${student.firstName}’s page`}>
       <div className="whitespace-normal">
         <p>{recap.summary}</p>
         {recap.nextSteps.length > 0 && (
@@ -794,7 +795,7 @@ function StudentNotice({ meeting, student }: { meeting: Meeting; student: Studen
         <p className="text-body whitespace-pre-wrap break-words text-ink">{recapNotice(student, meeting)}</p>
       ) : (
         <p className="text-body text-warn">
-          Nothing reaches {student.firstName}: there is no {channel === 'email' ? 'email address' : 'phone number'} on their profile. The recap is still on {student.firstName}’s page once you approve.
+          Nothing: there is no {channel === 'email' ? 'email address' : 'phone number'} on {student.firstName}’s profile.
         </p>
       )}
     </div>

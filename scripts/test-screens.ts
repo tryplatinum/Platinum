@@ -145,6 +145,8 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const inbox = allPendingApprovals(data, queue)
   const sends = inbox.filter((i) => i.isSend && i.kind !== 'weekly_text' && i.kind !== 'weekly_parent')
   const card = readFileSync(new URL('../src/components/ApprovalCard.tsx', import.meta.url), 'utf8')
+  const review = readFileSync(new URL('../src/components/meeting/MeetingReview.tsx', import.meta.url), 'utf8')
+  check('the recap says where it goes once: its page on the Paper, and what the student is sent under it', review.includes('`On ${student.firstName}’s page once you approve`') && !review.includes('page after you approve') && (review.match(/’s page once you approve/g) ?? []).length === 1 && review.includes('What {student.firstName} is sent'))
   const ruleReminders = inbox.filter((i) => i.kind === 'reminder')
   check('a rule reminder says it comes from the reminder rules, and is not marked as drafted by the assistant', ruleReminders.length > 0 && ruleReminders.every((i) => i.sourceLine.startsWith('From your reminder rules, about “')) && !/fromTheAssistant = [^\n]*item\.kind === 'reminder'/.test(card))
   const counts = filterCounts(list)
