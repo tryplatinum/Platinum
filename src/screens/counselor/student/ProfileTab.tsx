@@ -21,6 +21,7 @@ import { notifyUndo } from "../../../lib/notify";
 import { CHANNEL_LABEL } from "../../../lib/language";
 import { useData, useStore } from "../../../store/store";
 import type { Channel, Student } from "../../../types";
+import { ContactConsent } from '../../../components/ContactConsent';
 
 const toList = (s: string) =>
   s
@@ -295,6 +296,8 @@ export default function ProfileTab({ student }: { student: Student }) {
           <textarea className={textareaClass} rows={9} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Your private notes" placeholder="Notes" />
         </Field>
       </Section>
+
+      <ContactConsent title="Texts and stop list" contact={{ kind: "student", studentId: student.id, firstName: student.firstName, gradYear: student.gradYear, phone: student.phone, email: student.email }} />
 
       <Section title={student.archived ? "Archived" : "Archive or delete"}>
         <div className="-mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2">

@@ -21,6 +21,7 @@ import { attempt, removedParent, useData, useStore, type Attempt } from '../stor
 import { notifyUndo } from '../lib/notify'
 import type { Channel, ID, Language, Meeting, Parent } from '../types'
 import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
+import { ContactConsent } from './ContactConsent'
 import { AiErrorNote, Button, CheckRow, Field, Modal, ModalFooter, SegmentedControl, Thinking, inputClass, textareaClass, useAi, useConfirm, useToast } from './ui'
 
 const CHANNELS = Object.entries(CHANNEL_LABEL) as [Channel, string][]
@@ -260,6 +261,8 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
         <Field label="Your private note (optional)">
           <input className={inputClass} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="Note" />
         </Field>
+        {/* Saved as each is pressed, not with the form: a consent or a stop is a record of its own. */}
+        {parent && <ContactConsent contact={{ kind: 'parent', studentId, parentId: parent.id, name: parent.name, phone: parent.phone, email: parent.email }} />}
         <NotSaved>{problem}</NotSaved>
         <FormActions
           onClose={onClose}

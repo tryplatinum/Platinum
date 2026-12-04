@@ -618,6 +618,117 @@ export type Database = {
           },
         ]
       }
+      contact_consents: {
+        Row: {
+          agreed_by: string
+          agreed_on: string
+          channel: string
+          contact_kind: string
+          firm_id: string
+          id: string
+          note: string | null
+          parent_id: string | null
+          recorded_at: string
+          recorded_by: string | null
+          student_id: string
+          withdrawn_at: string | null
+          withdrawn_by: string | null
+          wording_version: string
+        }
+        Insert: {
+          agreed_by: string
+          agreed_on: string
+          channel?: string
+          contact_kind: string
+          firm_id: string
+          id?: string
+          note?: string | null
+          parent_id?: string | null
+          recorded_at?: string
+          recorded_by?: string | null
+          student_id: string
+          withdrawn_at?: string | null
+          withdrawn_by?: string | null
+          wording_version: string
+        }
+        Update: {
+          agreed_by?: string
+          agreed_on?: string
+          channel?: string
+          contact_kind?: string
+          firm_id?: string
+          id?: string
+          note?: string | null
+          parent_id?: string | null
+          recorded_at?: string
+          recorded_by?: string | null
+          student_id?: string
+          withdrawn_at?: string | null
+          withdrawn_by?: string | null
+          wording_version?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_consents_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_consents_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "parents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_consents_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      contact_stops: {
+        Row: {
+          added_at: string
+          added_by: string | null
+          channel: string
+          firm_id: string
+          id: string
+          note: string | null
+          value: string
+        }
+        Insert: {
+          added_at?: string
+          added_by?: string | null
+          channel: string
+          firm_id: string
+          id?: string
+          note?: string | null
+          value: string
+        }
+        Update: {
+          added_at?: string
+          added_by?: string | null
+          channel?: string
+          firm_id?: string
+          id?: string
+          note?: string | null
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_stops_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       counselor_profiles: {
         Row: {
           created_at: string
@@ -1008,6 +1119,7 @@ export type Database = {
           id: string
           name: string
           sort_files_automatically: boolean
+          time_zone: string
           updated_at: string
           weekly_text_day: number
         }
@@ -1016,6 +1128,7 @@ export type Database = {
           id?: string
           name: string
           sort_files_automatically?: boolean
+          time_zone?: string
           updated_at?: string
           weekly_text_day?: number
         }
@@ -1024,6 +1137,7 @@ export type Database = {
           id?: string
           name?: string
           sort_files_automatically?: boolean
+          time_zone?: string
           updated_at?: string
           weekly_text_day?: number
         }
@@ -2654,6 +2768,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      delete_firm: { Args: { confirm_name: string }; Returns: undefined }
       accept_counselor_invitation: {
         Args: { display_name: string; hash: string; person: string }
         Returns: Json

@@ -167,6 +167,7 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
+  contact_consents: () => ({ contact_kind: 'student', parent_id: null, agreed_by: 'self' }),
 }
 
 /** The row a foreign key points at, for this firm (or the shared row). */
@@ -461,6 +462,7 @@ const NO_ROW_FUNCTIONS: Record<string, string> = {
   create_firm: 'makes a new firm for the caller; a member of a firm is refused by one_kind_of_account',
   rename_self: 'renames the caller in their own firm only',
   leave_firm: 'removes the caller from their own firm only',
+  delete_firm: 'deletes only the caller’s own firm, as its last member and an owner (scripts/test-consent-db.ts)',
   path_uuid: 'reads a segment of a text path; touches no row',
   student_grade: 'arithmetic on a year and a date; touches no row',
   document_is_owner_only: 'a test on the values it is given; touches no row',
