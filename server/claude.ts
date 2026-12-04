@@ -7,7 +7,7 @@ import { OUTPUTS, type AiErrorCode, type Feature, type FeatureInput, type Featur
 import { PROMPTS, withProfile } from './prompts.js'
 import { env } from './env.js'
 import { log } from './log.js'
-import { MODEL_CLIENT } from './timeouts.js'
+import { anthropicClient } from './anthropicClient.js'
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 
@@ -42,14 +42,13 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 const FALLBACK_MODELS = /^claude-(sonnet-5-5|opus-5-5|opus-5|fable-5)/
 const fallbackOn = (model: string) => env.refusalFallback() && FALLBACK_MODELS.test(model)
 
-let client: Anthropic | undefined
 
 export async function runFeature<F extends Feature>(
   feature: F,
   input: FeatureInput<F>,
   limits?: { maxTokens?: number; model?: string; /** How this counselor works (server/profilePrompt.ts). Added after the request; empty adds nothing. */ profile?: string },
 ): Promise<{ draft: FeatureOutput<F>; model: string }> {
-  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
+  const client = anthropicClient()
   const prompt = PROMPTS[feature]
   const model = limits?.model?.trim() || modelName()
 
@@ -144,7 +143,7 @@ export async function runWithFile<Schema extends import('zod').ZodType>(request:
   schema: Schema
   effort: 'low' | 'medium' | 'high'
 }): Promise<{ output: import('zod').infer<Schema>; model: string }> {
-  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
+  const client = anthropicClient()
   const model = sortModelName()
   const file: Anthropic.ContentBlockParam[] = !request.file
     ? []

@@ -9,6 +9,7 @@
 // read all answer with nothing, and the assistant carries on without them.
 
 import { forModel, isStopped, rank } from '../src/lib/profile/notice.js'
+import { inline } from './dataText.js'
 import { OBSERVATION_KINDS, type ObservationKind } from '../src/lib/profile/types.js'
 import type { AppData } from '../src/types.js'
 import type { ServerProfile } from './profile.js'
@@ -49,8 +50,9 @@ export function factNumbers(fact: Record<string, unknown>): string {
  */
 export function observationLine(said: { handle?: string; studentName?: string; sentence: string; offer: string; fact: Record<string, unknown> }): string {
   const numbers = factNumbers(said.fact)
-  const about = said.studentName ? `about ${said.studentName}` : 'about the caseload'
-  return `- [${said.handle ? `${said.handle}, ` : ''}${about}] ${said.sentence} Offer: ${said.offer}.${numbers ? ` (${numbers})` : ''}`
+  // Names, quotes and titles in the sentence come from the record: one line each, nothing that opens a tag.
+  const about = said.studentName ? `about ${inline(said.studentName, 120)}` : 'about the caseload'
+  return `- [${said.handle ? `${said.handle}, ` : ''}${about}] ${inline(said.sentence, 600)} Offer: ${inline(said.offer, 120)}.${numbers ? ` (${inline(numbers, 300)})` : ''}`
 }
 
 /** What the assistant is told it noticed: the lines, and which row each handle stands for. */

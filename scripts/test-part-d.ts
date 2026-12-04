@@ -19,7 +19,8 @@ import type { Feature, FeatureInput } from '../shared/contract.js'
 import { MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../server/observations.js'
 import { emptyServerProfile, readProfile, type ServerProfile } from '../server/profile.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf } from '../server/profilePrompt.js'
-import { PROMPTS, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
+import { LOADED_RECORD_TAG, PROMPTS, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
+import { RECORD_DATA_RULE } from '../server/dataText.js'
 import { runAgent } from '../server/agent/run.js'
 import type { Db as ServerDb } from '../server/agent/types.js'
 import { NOTICE, allowed } from '../src/lib/profile/notice.js'
@@ -55,7 +56,9 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
     for (const [who, profile] of empties) {
       const block = uses ? profileBlock(profile, uses, profileContextOf(f, input as FeatureInput<typeof f>)) : ''
       const now = { system: PROMPTS[f].system, effort: PROMPTS[f].effort, user: withProfile(PROMPTS[f].user(input as never), block) }
-      check(`${feature}, ${who}: the request is byte for byte what it was before PR 55`, now.system === before.system && now.effort === before.effort && now.user === before.user, now.user === before.user ? (now.system === before.system ? 'effort' : 'system') : 'user')
+      // One change since then, made on purpose (3.5): the sentence that the record is data, once, after the opening situation.
+      const system = now.system.split(`\n\n${RECORD_DATA_RULE}`)
+      check(`${feature}, ${who}: the request is byte for byte what it was before PR 55, but for the one sentence that the record is data`, system.length === 2 && system.join('') === before.system && now.effort === before.effort && now.user === before.user, now.user === before.user ? (system.join('') === before.system ? 'effort' : 'system') : 'user')
     }
   }
   check('every feature that reads the profile is in the golden', Object.keys(PROFILE_FEATURE).every((f) => f in golden.features))
@@ -70,8 +73,10 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
     for (const [who, profile] of empties) {
       const now = agentSystemPrompt({ ...input, profile: profileBlock(profile, 'assistant', {}), observations: '' })
       const once = (text: string, part: string) => text.split(part).length === 2
-      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS)
-      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && back === golden.agent[name] && now !== golden.agent[name])
+      // And one change made on purpose since (3.5): the loaded record sits inside a tag it cannot close.
+      const tagged = input.student?.header ? once(now, `<${LOADED_RECORD_TAG}>\n`) && once(now, `\n</${LOADED_RECORD_TAG}>`) : !now.includes(`<${LOADED_RECORD_TAG}>`)
+      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '')
+      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules and the loaded record's tag, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && tagged && back === golden.agent[name] && now !== golden.agent[name])
     }
   }
 }
