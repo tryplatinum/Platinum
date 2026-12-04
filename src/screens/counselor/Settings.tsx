@@ -22,6 +22,7 @@ import { todayISO } from '../../lib/dates'
 import { exportFileName, exportFiles } from '../../lib/exportData'
 import { allSampleStudents } from '../../lib/sample'
 import { zipFiles } from '../../lib/zip'
+import { recordExport } from '../../data/repo'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
 
@@ -210,6 +211,8 @@ function DemoData() {
               link.remove()
               window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
               toast('Your data was downloaded.')
+              // The firm's Activity log says who downloaded it. Not waited for, and never in the way.
+              void recordExport()
             } catch {
               toast('The download could not be made.')
             }

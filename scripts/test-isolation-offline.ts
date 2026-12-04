@@ -523,6 +523,7 @@ const CALLS: Record<string, Call> = {
       { name: '…and does not tie a message to another firm’s task', pass: !taskDropped.ok || taskDropped.value === null },
     ]
   },
+  record_export: async ({ other }) => [fails('record_export refuses another firm’s student', await one(asOwner(A), `select public.record_export($1)`, [other.rows.students.id]))],
   record_touches: async ({ other }) => {
     const r = await one<{ v: number }>(asOwner(A), `select public.record_touches($1::jsonb) v`, [JSON.stringify([{ student_id: other.rows.students.id, day: new Date().toISOString().slice(0, 10), kind: 'opened' }])])
     return [{ name: 'record_touches writes nothing for another firm’s student', pass: !r.ok || r.value?.v === 0 }]

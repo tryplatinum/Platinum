@@ -1095,8 +1095,10 @@ export const useStore = create<State & Actions>()((set, get) => {
       return failures === failedBefore ? ids : undefined
     },
 
-    logImport: (studentId, count) =>
-      change((data) => logActivity(data, studentId, 'counselor', `${data.firm.counselorFirstName} imported ${count} ${count === 1 ? 'student' : 'students'} from a spreadsheet`)),
+    // About the firm, not its first student, so undoing the import (which deletes the
+    // students and their own lines) leaves the record that it happened.
+    logImport: (_studentId, count) =>
+      change((data) => logActivity(data, '', 'counselor', `${data.firm.counselorFirstName} imported ${count} ${count === 1 ? 'student' : 'students'} from a spreadsheet`)),
 
     removeImportedStudents: async (ids) => {
       const failedBefore = failures

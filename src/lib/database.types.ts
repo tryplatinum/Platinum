@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           actor: string
           actor_user: string | null
+          kind: string | null
           at: string
           created_at: string
           firm_id: string
@@ -30,6 +31,7 @@ export type Database = {
         Insert: {
           actor: string
           actor_user?: string | null
+          kind?: string | null
           at?: string
           created_at?: string
           firm_id: string
@@ -42,6 +44,7 @@ export type Database = {
         Update: {
           actor?: string
           actor_user?: string | null
+          kind?: string | null
           at?: string
           created_at?: string
           firm_id?: string
@@ -2759,6 +2762,7 @@ export type Database = {
       leave_firm: { Args: never; Returns: Json }
       member_removal_summary: { Args: { member: string }; Returns: Json }
       remove_member: { Args: { member: string }; Returns: Json }
+      record_export: { Args: { student?: string }; Returns: undefined }
       rename_self: { Args: { display_name: string }; Returns: undefined }
       revoke_invitation: { Args: { invitation: string }; Returns: undefined }
       set_member_role: {

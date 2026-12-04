@@ -297,6 +297,8 @@ const activityRow = (e: ActivityEvent): Out<'activity'> => ({
   actor: e.actor,
   text: e.text,
   actor_user: n(e.actorUser),
+  // Only the database writes a kind (a line about who can reach the firm's data).
+  kind: null,
 })
 
 const weeklyTextRow = (w: WeeklyText): Out<'weekly_texts'> => ({
@@ -647,6 +649,19 @@ export async function logMeetingDraftsReady(meetingId: ID): Promise<ActivityEven
   const { data, error } = await supabase.rpc('log_meeting_drafts_ready', { meeting: meetingId })
   if (error) fail(error, 'Could not record the drafts in the activity log')
   return activityFrom(data as unknown as Row<'activity'>)
+}
+
+/**
+ * Records in the firm's Activity log that this person downloaded the firm's data (or one
+ * student's). The database writes the line, from who is signed in. Never throws: the
+ * download has already happened, and a missing function or a lost connection must not undo it.
+ */
+export async function recordExport(studentId?: ID): Promise<void> {
+  try {
+    await supabase.rpc('record_export', studentId ? { student: studentId } : {})
+  } catch {
+    // Nothing to tell the counselor: the file is theirs either way.
+  }
 }
 
 export async function revokeStudentLink(id: ID): Promise<void> {
