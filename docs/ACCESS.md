@@ -1,0 +1,215 @@
+# Who may do what
+
+Every operation in Platinum, against the five kinds of caller: a firm's owner, a counselor, a student signed in to their own account, someone holding a student link, and someone not signed in. This page is written from `docs/access.json` by `npm run docs:access`; `scripts/test-access.ts` (part of `npm run test:notes`) checks every cell against the database and the routes, and fails when an operation in the code is missing here or a cell is wrong.
+
+Every rule below is enforced by the database or the server. A screen that hides a button for a counselor does so only to save them a refusal.
+
+## What the cells mean
+
+| Cell | Meaning |
+| --- | --- |
+| firm (`firm`) | Allowed on the rows of the caller’s own firm. |
+| firm, open folders (`firm-open`) | As firm, except files (and their history) in a folder only the owner may open. |
+| own (`own`) | Allowed only on the caller’s own rows. |
+| as self (`as-self`) | Allowed only for rows that name the caller as the one who did it. |
+| yes (`public`) | The same shared reference data for everyone signed in. |
+| — (`none`) | Refused. |
+| yes (`allowed`) | The call does what it says for the caller’s own firm. |
+| — (`refused`) | The call is refused, or changes nothing. |
+| see note (`conditional`) | Allowed only in the case the note names. |
+| about self (`harmless`) | Callable; answers only about the caller and their own firm (false or nothing otherwise). |
+| server (`server`) | Only the server may call it (with the service role), never a browser. |
+| database (`internal`) | Only the database calls it, inside a trigger or another function. |
+
+A student link holds no sign-in: it reaches the database only through `/api/student`, which acts for that one student with the server's own access. In the database it is no one, the same as someone not signed in.
+
+## Owner-only actions on screen, and what refuses a counselor
+
+| Action | Refused by |
+| --- | --- |
+| Rename the firm, change its settings (Settings, You and Folders) | `tables.firms.update` |
+| Add, rename or archive a folder (Settings, Folders) | `tables.document_types.insert` |
+| Delete a student (student page, Profile) | `tables.students.delete` |
+| Delete all data, Reset demo, Remove the invented students, Undo import | `rule.clear_caseload_owner_only` |
+| Delete a student’s files or all of the firm’s files | `rule.delete_files_owner_only` |
+| Open, move or delete a file in an owner-only folder | `tables.documents.select` |
+| Open Firm: the team with addresses | `routes.POST /api/account firm` |
+| Invite a counselor | `functions.invite_counselor` |
+| Make someone an owner, step down | `functions.set_member_role` |
+| Remove a member | `functions.remove_member` |
+| Turn on "Send reminders automatically" | `rule.automatic_rule_owner_only` |
+| Queue a reminder as automatic | `rule.automatic_outbox_owner_only` |
+
+## Routes
+
+A cell is whether the route itself lets that caller through. Where the route passes the decision on to the database, the note says so and the function's own row below decides.
+
+| Route | Owner | Counselor | Student sign-in | Student link | Not signed in | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| `POST /api/account preview` | yes | yes | yes | yes | yes | Anyone holding an invitation’s secret sees whose firm it is from. |
+| `POST /api/account accept` | yes | yes | yes | — | — | Anyone signed in; the database accepts only the invited, confirmed address, never a member or a student. Decided by `functions.accept_counselor_invitation`. |
+| `POST /api/account delete_my_signin` | — | — | yes | — | — | A student, or someone in no firm, deletes their own sign-in. |
+| `POST /api/account firm` | yes | — | — | — | — | The team with addresses: owner only. |
+| `POST /api/account invite_counselor` | yes | — | — | — | — | Owner only, at the route and in the database. Decided by `functions.invite_counselor`. |
+| `POST /api/account new_link` | yes | yes | — | — | — | A new link for a waiting invitation. A counselor may renew a student’s, not a counselor’s (the server refuses, as revoke_invitation does). Decided by `functions.revoke_invitation`. |
+| `POST /api/account revoke_invitation` | yes | yes | — | — | — | As new_link. Decided by `functions.revoke_invitation`. |
+| `POST /api/account set_role` | yes | yes | — | — | — | The database refuses anyone but an owner. Decided by `functions.set_member_role`. |
+| `POST /api/account removal_summary` | yes | yes | — | — | — | The database refuses anyone but an owner. Decided by `functions.member_removal_summary`. |
+| `POST /api/account remove_member` | yes | — | — | — | — | Owner only, at the route and in the database. Decided by `functions.remove_member`. |
+| `POST /api/account leave` | yes | yes | — | — | — | Any member; an owner only while another owner remains. Decided by `functions.leave_firm`. |
+| `POST /api/account invite_student` | yes | yes | — | — | — | Any member, for a student of their firm. Decided by `functions.invite_student`. |
+| `POST /api/account student_signin` | yes | yes | — | — | — | Any member, for a student of their firm. |
+| `POST /api/account set_student_signin` | yes | yes | — | — | — | Any member, for a student of their firm. Decided by `functions.set_student_account_disabled`. |
+| `GET /api/agent` | yes | yes | — | — | — | The caller’s own conversation only. |
+| `GET /api/agent progress` | yes | yes | — | — | — | The caller’s own request only. |
+| `POST /api/agent` | yes | yes | — | — | — | Proposes only; nothing is written to a record or sent. |
+| `GET /api/ai` | yes | yes | — | — | — | Whether AI drafting is on. |
+| `POST /api/ai` | yes | yes | — | — | — | Drafts for the caller’s firm. |
+| `POST /api/colleges search` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
+| `POST /api/colleges get` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
+| `POST /api/colleges band` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
+| `POST /api/colleges draft` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
+| `POST /api/dispatch` | yes | yes | — | — | — | Sends the firm’s due, approved messages through the allowlist. |
+| `POST /api/documents start` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents finish` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents suggest` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents file` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents rename` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents open` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents settle` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents delete` | yes | yes | — | — | — | One file: anyone who may open it. A student’s or the whole firm’s files: owner only (the server checks). Decided by `screen.delete_student_files`. |
+| `POST /api/google status` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google picker` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google connect` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google disconnect` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google browse` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google import` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google folders` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google link` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google unlink` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google sync` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google calendar_events` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google calendar_put` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google calendar_remove` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google calendar_off` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google replies_off` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google replies_check` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
+| `POST /api/phone status` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone connect` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone number` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone test` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone wake` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone disconnect` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone resolve` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone cancel` | yes | yes | — | — | — | The caller’s own phone only. |
+| `POST /api/phone pair` | yes | yes | yes | yes | yes | Anyone holding a setup code (single use, 10 minutes, rate limited). |
+| `POST /api/phone claim` | — | — | — | — | — | A paired phone, by its device key; no person’s sign-in is accepted. |
+| `POST /api/phone report` | — | — | — | — | — | As claim. |
+| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only. |
+| `POST /api/student` | — | — | yes | yes | — | As GET: the student’s own tasks, links and uploads. |
+| `POST /api/translate` | yes | yes | — | — | — | Translates a pending assistant draft of the firm. |
+
+## Database functions
+
+| Function | Owner | Counselor | Student sign-in | Student link | Not signed in | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| `add_draft_to_college_list` | yes | yes | — | — | — | Adds a draft list’s colleges to its student, in the caller’s firm. |
+| `apply_changes` | yes | yes | — | — | — | The browser’s writes, as the caller; clearing the caseload, deleting a student and firm settings are the owner’s. |
+| `cancel_message` | yes | yes | — | — | — | Undo inside the 10 seconds, for any queued message of the firm. |
+| `create_firm` | — | — | — | — | — | Only for someone signed in who belongs to no firm and is not a student. |
+| `decide_agent_proposal` | yes | yes | — | — | — | Approve or dismiss an assistant draft of the firm. |
+| `document_is_owner_only` | about self | about self | about self | — | — | A test on the values it is given; reads no row. |
+| `document_is_readable` | about self | about self | about self | — | — | True only for a file of the caller’s firm that they may open. |
+| `document_type_is_open` | about self | about self | about self | — | — | True only for a folder of the caller’s firm that is not owner-only. |
+| `edit_agent_proposal` | yes | yes | — | — | — | Edits a pending assistant draft of the firm. |
+| `file_document` | yes | yes | — | — | — | Files a document of the firm into a folder of the firm. |
+| `invite_counselor` | yes | — | — | — | — | Owner only. |
+| `invite_student` | yes | yes | — | — | — | Any member, for a student of their firm in 9th grade or above, with the guardian tick. |
+| `is_firm_member` | about self | about self | about self | — | — | About the caller only. |
+| `is_firm_owner` | about self | about self | about self | — | — | About the caller only. |
+| `leave_firm` | see note | yes | — | — | — | An owner may leave only while another owner remains. |
+| `log_meeting_drafts_ready` | yes | yes | — | — | — | An Activity line for a meeting of the firm. |
+| `mark_reply_seen` | yes | yes | — | — | — | For a reply to the firm. |
+| `member_removal_summary` | yes | — | — | — | — | Owner only. |
+| `owner_only_file_count` | yes | yes | — | — | — | Counts, for the caller’s own firm. |
+| `path_uuid` | about self | about self | about self | — | — | Reads a segment of a text; touches no row. |
+| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). |
+| `record_touches` | yes | yes | — | — | — | The caller’s own counts, for students of their firm. |
+| `remove_member` | yes | — | — | — | — | Owner only; not themselves, not another owner. |
+| `rename_self` | yes | yes | — | — | — | The caller’s own name in their firm. |
+| `revoke_invitation` | yes | see note | — | — | — | A counselor may revoke a student’s invitation, not a counselor’s. |
+| `set_member_role` | yes | — | — | — | — | Owner only. |
+| `set_student_account_disabled` | yes | yes | — | — | — | Any member, for a student of their firm. |
+| `stored_file_is_readable` | about self | about self | about self | — | — | True only for the caller’s own firm’s files they may open. |
+| `student_grade` | about self | about self | about self | — | — | Arithmetic; touches no row. |
+| `accept_counselor_invitation` | server | server | server | server | — | Called by the server for the verified person only. |
+| `accept_student_invitation` | server | server | server | server | — | As accept_counselor_invitation. |
+| `claim_phone_send_job` | server | server | server | server | — | The server, for a paired phone. |
+| `reserve_agent_call` | server | server | server | server | — | The server, for the firm’s assistant budget. |
+| `student_link_write` | server | server | server | server | — | The server, for a student link or a student’s own sign-in. |
+| `take_rate_limit` | server | server | server | server | — | The server, for every route. |
+| `claim_invitation_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `end_membership_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `seed_document_types` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `consents_are_insert_only` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `documents_keep_server_columns` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `firm_keeps_an_owner` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `one_kind_of_account` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `outbox_automatic_owner_only` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `refs_stay_in_firm` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `reminder_edit_stamp` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `reminder_rule_owner_only` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `set_updated_at` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `student_link_guard` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+
+## Tables
+
+Each cell is select / insert / update / delete.
+
+| Table | Owner | Counselor | Student sign-in | Student link | Not signed in | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| `activity` | firm / as self / as self / firm | firm / as self / as self / firm | — / — / — / — | — / — / — / — | — / — / — / — | A member writes a line only as themselves (actor counselor, actor_user = the caller) and changes only their own lines. Delete is any member of the firm today; item 3.4 makes Activity append-only. |
+| `agent_messages` | own / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | A conversation with the assistant is the counselor’s own; the server writes the rows. |
+| `agent_proposals` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Drafts the assistant proposed wait in the Inbox for any member; deciding goes through decide_agent_proposal. |
+| `agent_threads` | own / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | As agent_messages. |
+| `agent_usage` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The firm’s daily assistant budget; the server only. |
+| `college_directory` | yes / — / — / — | yes / — / — / — | yes / — / — / — | — / — / — / — | — / — / — / — | Public reference data, the same for everyone signed in; written by a script with the service role. |
+| `college_list_draft_items` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `college_list_drafts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `college_programs` | yes / — / — / — | yes / — / — / — | yes / — / — / — | — / — / — / — | — / — / — / — | As college_directory. |
+| `colleges` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `counselor_profiles` | own / own / own / own | own / own / own / own | — / — / — / — | — / — / — / — | — / — / — / — | Visible to that member alone, not to the firm’s owner. |
+| `counselor_touches` | own / own / own / own | own / own / own / own | — / — / — / — | — / — / — / — | — / — / — / — | As counselor_profiles. Written through record_touches. |
+| `document_events` | firm / as self / — / — | firm, open folders / as self / — / — | — / — / — / — | — / — / — / — | — / — / — / — | A member reads the history of files they can open, and writes lines only as themselves. |
+| `document_types` | firm / firm / firm / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Folders: every member reads them, only an owner adds or changes one. None is deleted (archived instead). |
+| `documents` | firm / firm / firm / firm | firm, open folders / firm / firm, open folders / firm, open folders | — / — / — / — | — / — / — / — | — / — / — / — | A counselor reads, changes and deletes every file of the firm except those filed in an owner-only folder. |
+| `firm_members` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Written only by the membership functions (invite, accept, set_member_role, remove_member, leave_firm, rename_self). |
+| `firms` | firm / — / firm / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Only an owner renames the firm or changes its settings. |
+| `google_connections` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only; tokens never reach the browser. |
+| `inbound_messages` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Replies to Gmail; the server writes them, mark_reply_seen marks them. |
+| `invitations` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Members read their firm’s invitations without the secret’s hash; made and revoked through the invitation functions. |
+| `meetings` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `message_drafts` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `observations` | own / own / own / own | own / own / own / own | — / — / — / — | — / — / — / — | — / — / — / — | As counselor_profiles. |
+| `outbox` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Written only through queue_message and cancel_message, and by the dispatcher. |
+| `parents` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `personal_notes` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `phone_devices` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
+| `phone_job_events` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
+| `phone_send_jobs` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
+| `phone_setup_codes` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
+| `rate_limits` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
+| `reminder_edits` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `reminder_rules` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Any member edits a rule, but only an owner may store it as automatic (a trigger refuses anyone else). |
+| `reminder_skips` | firm / firm / — / firm | firm / firm / — / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `reports` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `student_account_consents` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Insert-only record, written by invite_student. |
+| `student_accounts` | firm / — / — / — | firm / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | Members read their firm’s student sign-ins; a student reads only their own row. Written by the server. |
+| `student_drive_folders` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Members read the linked folders; the server writes them. |
+| `student_links` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Members make and revoke links. A revoked link stays revoked, and expiry only moves later when the secret is replaced (a trigger). |
+| `students` | firm / firm / firm / firm | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Only an owner deletes a student; a counselor archives. |
+| `tasks` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `templates` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `weekly_texts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
