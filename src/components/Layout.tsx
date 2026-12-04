@@ -13,6 +13,7 @@ import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
 import { watchNoticing } from '../services/noticing'
 import { watchProfile } from '../services/profile'
+import { watchDayChange } from '../services/dayChange'
 import { watchReplies } from '../services/replies'
 import { watchSentNotices } from '../services/sentNotices'
 import { fetchStatus } from '../services/aiClient'
@@ -124,6 +125,8 @@ export function CounselorLayout() {
   useEffect(() => watchProfile(), [])
   // What is worth saying to this counselor, looked at when the records change. Silent, and nothing without a profile.
   useEffect(() => watchNoticing(), [])
+  // Past midnight every page draws again with the new date. Nothing is saved by it.
+  useEffect(() => watchDayChange(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])

@@ -20,6 +20,7 @@ import { buildSeed, DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
 import { AppUpdated, UPDATED_MESSAGE, isStaleChunk, loadPart } from '../src/lib/updated.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
 import { dayIn } from '../shared/consent.js'
+import { untilNextDay } from '../src/lib/dates.js'
 
 let failed = 0
 let count = 0
@@ -296,6 +297,18 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('the assistant never takes today from the server’s clock in UTC', utcToday.length === 0, utcToday.join(", "))
   const run = readFileSync(new URL('../server/agent/run.ts', import.meta.url), 'utf8')
   check('…it reads the firm’s date once a turn and hands it to the prompt, the tools and the student’s header', /const today = await firmToday\(args\.firmId\)/.test(run) && /\n {4}today,\n/.test(run) && /buildStudentHeader\([^)]*, today\)/.test(run))
+}
+
+// ── A workspace left open past midnight moves to the new day ────────────────
+{
+  const late = new Date(2026, 11, 4, 23, 59, 50)
+  const wait = untilNextDay(late)
+  check('the next redraw is just after local midnight', wait >= 10_000 && wait <= 12_000, String(wait))
+  check('…and a whole day ahead at one second past midnight', untilNextDay(new Date(2026, 11, 5, 0, 0, 1)) === 86_400_000, String(untilNextDay(new Date(2026, 11, 5, 0, 0, 1))))
+  const watcher = readFileSync(new URL('../src/services/dayChange.ts', import.meta.url), 'utf8')
+  const layout = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8')
+  check('the signed-in layout redraws every page when the date changes, and when the tab comes back on a new day', /useEffect\(\(\) => watchDayChange\(\), \[\]\)/.test(layout) && /setState\(\(s\) => \(\{ data: \{ \.\.\.s\.data \} \}\)\)/.test(watcher) && /visibilitychange/.test(watcher))
+  check('…and saves nothing doing it', !/save|queue|apply|attempt\(/.test(watcher.replace(/\/\/.*$/gm, '')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)

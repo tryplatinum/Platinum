@@ -93,3 +93,9 @@ export function timestampAt(daysOffset: number, hhmm: string): string {
   d.setHours(h, m, 0, 0)
   return d.toISOString()
 }
+
+/** Milliseconds from `now` to one second after the next local midnight (at least one second). */
+export function untilNextDay(now: Date = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1)
+  return Math.max(1_000, next.getTime() - now.getTime())
+}
