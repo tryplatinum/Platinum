@@ -219,7 +219,10 @@ const promise = { feature: 'promises', input: { notes: 'I will send Emily the sc
   const clients = ['server/claude.ts', 'server/agent/essay.ts', 'server/agent/translate.ts', 'server/agent/run.ts']
   check('no model client is made anywhere but server/anthropicClient.ts', clients.every((f) => !src(f).includes('new Anthropic(')), clients.filter((f) => src(f).includes('new Anthropic(')))
   const { ANTHROPIC_TIMEOUT_MS, ANTHROPIC_MAX_RETRIES } = await import('../server/anthropicClient.js')
-  check('a model request has a time limit and at most one retry, inside the shortest route limit of 60 seconds', ANTHROPIC_TIMEOUT_MS * (1 + ANTHROPIC_MAX_RETRIES) < 60_000)
+  // The shared client's default fits the 120-second routes (server/timeouts.ts); the two calls made
+  // inside 60-second routes, translation and reading a file to sort it, pass their own shorter limit.
+  check('a model request has a time limit and at most one retry, inside the 120-second routes', ANTHROPIC_TIMEOUT_MS * (1 + ANTHROPIC_MAX_RETRIES) < 120_000 && ANTHROPIC_MAX_RETRIES <= 1)
+  check('the calls inside 60-second routes pass their own shorter limit', /\}, MODEL_TRANSLATE\)/.test(src('server/agent/translate.ts')) && /\{ timeout: FILE_TIMEOUT_MS, maxRetries: 0 \}/.test(src('server/claude.ts')))
 }
 
 // ── The other caps a firm meets ─────────────────────────────────────────────
