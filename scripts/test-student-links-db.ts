@@ -72,8 +72,9 @@ async function make(who: string, extra = ''): Promise<string> {
   const later = await refused(owner, `update public.student_links set expires_at = expires_at + interval '1 day' where id = $1`, [id])
   check('…or a later expiry', later?.code === '42501', later?.message)
   check('…and it is still revoked', Boolean((await row(id))?.revoked_at))
-  await as(owner, `delete from public.student_links where id = $1`, [id])
-  check('a revoked link can still be deleted', !(await row(id)))
+  // No screen deletes a link; it stays as the record of who made it (migration 20261215000013).
+  const erased = await refused(owner, `delete from public.student_links where id = $1`, [id])
+  check('a revoked link is kept: a member cannot delete it', erased?.code === '42501' && Boolean(await row(id)), erased?.message)
 }
 
 // ── Expiry ──────────────────────────────────────────────────────────────────

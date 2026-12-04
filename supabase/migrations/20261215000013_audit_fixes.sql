@@ -200,3 +200,15 @@ drop trigger if exists reminder_skips_pin_skipper on public.reminder_skips;
 create trigger reminder_skips_pin_skipper
   before insert on public.reminder_skips
   for each row execute function public.pin_skipper_();
+
+-- ---------------------------------------------------------------------------
+-- 5. A student link is turned off, never erased.
+--
+-- No screen deletes a student link: Revoke marks it off, and the record of who
+-- made it and when stays. Members can no longer delete one directly, so a link
+-- another member made cannot be wiped from the record. Deleting the student
+-- still removes their links with them.
+-- ---------------------------------------------------------------------------
+
+drop policy if exists student_links_delete on public.student_links;
+revoke delete on table public.student_links from authenticated;

@@ -238,7 +238,7 @@ Each cell is select / insert / update / delete.
 | `student_account_consents` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Insert-only record, written by invite_student. |
 | `student_accounts` | firm / — / — / — | firm / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | Members read their firm’s student sign-ins; a student reads only their own row. Written by the server. |
 | `student_drive_folders` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Members read the linked folders; the server writes them. |
-| `student_links` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Members make and revoke links. A revoked link stays revoked, and expiry only moves later when the secret is replaced (a trigger). |
+| `student_links` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Members make and revoke links. A revoked link stays revoked, and expiry only moves later when the secret is replaced (a trigger). A link is turned off with Revoke and never deleted by a member; deleting the student removes their links. |
 | `students` | firm / firm / firm / firm | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Only an owner deletes a student; a counselor archives. |
 | `tasks` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `templates` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |

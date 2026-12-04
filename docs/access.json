@@ -1316,13 +1316,13 @@
         "anonymous": "none"
       },
       "delete": {
-        "owner": "firm",
-        "counselor": "firm",
+        "owner": "none",
+        "counselor": "none",
         "student_account": "none",
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Members make and revoke links. A revoked link stays revoked, and expiry only moves later when the secret is replaced (a trigger)."
+      "note": "Members make and revoke links. A revoked link stays revoked, and expiry only moves later when the secret is replaced (a trigger). A link is turned off with Revoke and never deleted by a member; deleting the student removes their links."
     },
     "students": {
       "select": {

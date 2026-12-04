@@ -109,5 +109,17 @@ await svc(`insert into public.students (id, firm_id, first_name, last_name, grad
   check('a reminder skipped in someone else’s name is recorded as skipped by the writer', (await first<{ skipped_by: string }>(svc(`select skipped_by from public.reminder_skips where dedupe_key = 'rule-1:task:student' and firm_id = $1`, [firm]))).skipped_by === writer)
 }
 
+// ── A student link is turned off, never erased ──────────────────────────────
+{
+  const token = hash(randomBytes(32).toString('base64url'))
+  await as(owner, `insert into public.student_links (firm_id, student_id, token_hash, created_by, expires_at) values ($1, $2, $3, $4, now() + interval '20 days')`, [firm, student, token, owner])
+  const linkId = (await first<{ id: string }>(svc(`select id from public.student_links where token_hash = $1`, [token]))).id
+  const erased = await refusal(() => as(owner, `delete from public.student_links where id = $1`, [linkId]))
+  const left = (await first<{ n: number }>(svc(`select count(*)::int as n from public.student_links where id = $1`, [linkId]))).n
+  check('a member cannot delete a student link', erased?.code === '42501' && left === 1, erased?.message ?? `deleted, ${left} left`)
+  const off = await refusal(() => as(owner, `update public.student_links set revoked_at = now() where id = $1`, [linkId]))
+  check('…but can still turn it off', off === undefined, off?.message)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
