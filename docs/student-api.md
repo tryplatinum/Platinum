@@ -100,7 +100,7 @@ Attach a link to a task:
 { "action": "attach_link", "taskId": "<uuid>", "name": "My essay draft", "url": "https://…", "today": "2026-11-27" }
 ```
 
-`name` is 1 to 200 characters. `url` must be `http` or `https`, at most 2,000 characters.
+`name` is 1 to 200 characters. `url` must be `https`, at most 2,000 characters.
 
 Only a task whose `owner` is `student` can be written. Anything else answers 404.
 

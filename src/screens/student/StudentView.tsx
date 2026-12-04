@@ -15,6 +15,7 @@ import { useData, useStore } from '../../store/store'
 import type { Student, Task } from '../../types'
 import { AddFile } from './AddFile'
 import { ExternalLink } from '../../components/ExternalLink'
+import { safeHref } from '../../../shared/safeUrl'
 
 /** The student this view belongs to, provided by StudentLayout. */
 const useStudent = () => useOutletContext<Student>()
@@ -194,6 +195,7 @@ function StudentTask({ task }: { task: Task }) {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState(task.progressNote ?? '')
   const [url, setUrl] = useState('')
+  const [linkProblem, setLinkProblem] = useState('')
   const late = daysLate(task)
   const done = !isOpen(task)
   const toggle = () => updateTaskProgress(task.id, { status: done ? 'todo' : 'done' }, 'student')
@@ -211,7 +213,10 @@ function StudentTask({ task }: { task: Task }) {
   const addLink = () => {
     const link = url.trim()
     if (!link) return
-    const href = /^https?:\/\//i.test(link) ? link : `https://${link}`
+    // The student's page takes https links only, as the field says.
+    const href = safeHref(/^[a-z][a-z0-9+.-]*:/i.test(link) ? link : `https://${link}`, { http: false, mailto: false })
+    if (!href) return setLinkProblem('That does not look like a link. It should start with https://')
+    setLinkProblem('')
     attachToTask(task.id, { kind: 'link', name: link.includes('docs.google.com') ? `${task.title} (Google Doc)` : link.replace(/^https?:\/\//, '').slice(0, 60), url: href }, 'student')
     setUrl('')
   }
@@ -243,7 +248,7 @@ function StudentTask({ task }: { task: Task }) {
               {task.attachments.map((a) => (
                 <li key={a.id} className="text-body">
                   {a.url ? (
-                    <ExternalLink href={a.url} className="tap-link text-accent underline">
+                    <ExternalLink href={a.url} http={false} mailto={false} className="tap-link text-accent underline">
                       {a.name}
                     </ExternalLink>
                   ) : (
@@ -261,10 +266,15 @@ function StudentTask({ task }: { task: Task }) {
               addLink()
             }}
           >
-            <input className={cx(inputBase, 'min-w-[12rem] flex-1')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Link" aria-label="Link" />
+            <input className={cx(inputBase, 'min-w-[12rem] flex-1')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Link" aria-label="Link" aria-describedby={linkProblem ? `link-problem-${task.id}` : undefined} />
             <Button type="submit" disabled={!url.trim()}>
               Add link
             </Button>
+            {linkProblem && (
+              <p id={`link-problem-${task.id}`} role="alert" className="text-caption w-full text-bad">
+                {linkProblem}
+              </p>
+            )}
             {!onLink && (
               <label className="text-label control inline-flex cursor-pointer items-center rounded-control bg-surface-2 px-4 text-heading hover:bg-line has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
                 <input

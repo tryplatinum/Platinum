@@ -119,6 +119,13 @@ const drive = readFileSync(new URL('../server/google/driveFiles.ts', import.meta
 check('the wake gate’s filter holds only a time the server made', /const cutoff = new Date\(Date\.now\(\) - WAKE_GAP_MS\)\.toISOString\(\)/.test(wake) && /\.or\(`last_wake_at\.is\.null,last_wake_at\.lt\.\$\{cutoff\}`\)/.test(wake))
 check('the Drive lease’s filter holds only a time the server made', /const nowIso = new Date\(startedAt\)\.toISOString\(\)/.test(drive) && /\.or\(`lease_until\.is\.null,lease_until\.lt\.\$\{nowIso\}`\)/.test(drive))
 
+// ── The student's page takes https only ─────────────────────────────────────
+const { STUDENT_WRITE } = await import('../shared/student.js')
+const attach = (url: string) => STUDENT_WRITE.safeParse({ action: 'attach_link', taskId: '00000000-0000-4000-8000-000000000001', name: 'x', url, today: '2026-12-04' }).success
+check('the student page’s server refuses an http: link', !attach('http://school.example.edu/page') && !attach('javascript:alert(1)') && !attach('data:text/html,x') && attach('https://docs.google.com/document/d/abc'))
+const view = readFileSync(new URL('../src/screens/student/StudentView.tsx', import.meta.url), 'utf8')
+check('…and the student page refuses one before sending, and draws an attachment only when it is https', /const href = safeHref\(.*\{ http: false, mailto: false \}\)/.test(view) && /<ExternalLink href=\{a\.url\} http=\{false\} mailto=\{false\}/.test(view))
+
 // ── The store's save paths ──────────────────────────────────────────────────
 // The store reads the build's settings (import.meta.env), which only Vite supplies.
 
@@ -137,6 +144,10 @@ useStore.getState().attachToTask(taskId, { kind: 'link', name: 'Bad', url: ' JaV
 check('a task keeps no attachment whose address may not be followed', useStore.getState().data.tasks[0].attachments.length === 0, useStore.getState().data.tasks[0].attachments)
 useStore.getState().attachToTask(taskId, { kind: 'link', name: 'Essay', url: 'https://docs.google.com/document/d/abc' }, 'counselor')
 check('…and keeps one that may', useStore.getState().data.tasks[0].attachments.map((a) => a.url).join() === 'https://docs.google.com/document/d/abc')
+useStore.getState().attachToTask(taskId, { kind: 'link', name: 'Plain', url: 'http://school.example.edu/page' }, 'student')
+check('a student’s own page attaches no http: link', useStore.getState().data.tasks[0].attachments.length === 1)
+useStore.getState().attachToTask(taskId, { kind: 'link', name: 'Plain', url: 'http://school.example.edu/page' }, 'counselor')
+check('…while a counselor’s link form still takes one, as it always has', useStore.getState().data.tasks[0].attachments.length === 2)
 useStore.getState().addDocument({ studentId, name: 'A link', kind: 'other', category: 'other', addedBy: 'counselor', url: 'data:text/html,<script>alert(1)</script>' })
 const saved = useStore.getState().data.documents.find((d) => d.name === 'A link')
 check('a document saved as a link keeps no address that may not be followed', Boolean(saved) && saved?.url === undefined, saved)

@@ -1206,7 +1206,9 @@ export const useStore = create<State & Actions>()((set, get) => {
         const task = data.tasks.find((t) => t.id === id)
         if (!task) return data
         // A link is kept only when it may be followed; otherwise nothing is attached.
-        const attachment = given.url === undefined ? given : { ...given, url: safeHref(given.url) }
+        // A student's own page takes https links only.
+        const rule = actor === 'student' ? { http: false, mailto: false } : {}
+        const attachment = given.url === undefined ? given : { ...given, url: safeHref(given.url, rule) }
         if (given.url !== undefined && !attachment.url) return data
         const today = todayISO()
         const tasks = patchById(data.tasks, id, (t) => ({
@@ -1233,7 +1235,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           actor,
           `${who} ${attachment.kind === 'link' ? 'linked' : 'uploaded'} “${attachment.name}” on “${task.title}”`,
         )
-      }, given.kind === 'link' && safeHref(given.url) ? { action: 'attach_link', taskId: id, name: given.name, url: safeHref(given.url) as string, today: todayISO() } : undefined),
+      }, given.kind === 'link' && safeHref(given.url, { http: false, mailto: false }) ? { action: 'attach_link', taskId: id, name: given.name, url: safeHref(given.url, { http: false, mailto: false }) as string, today: todayISO() } : undefined),
 
     deleteTask: (id) =>
       change((data) => {

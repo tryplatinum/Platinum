@@ -21,7 +21,7 @@ export const STUDENT_WRITE = z.discriminatedUnion('action', [
     action: z.literal('attach_link'),
     taskId: z.uuid(),
     name: z.string().min(1).max(200),
-    url: z.url({ protocol: /^https?$/ }).max(2000),
+    url: z.url({ protocol: /^https$/ }).max(2000),
     today: isoDate,
   }),
 ])
