@@ -71,13 +71,31 @@ session.startSession()
 
 // ── A reset request ─────────────────────────────────────────────────────────
 {
-  const t0 = Date.now()
-  await session.sendPasswordReset('known@firm.example')
-  const known = Date.now() - t0
-  const t1 = Date.now()
-  await session.sendPasswordReset('nobody@firm.example')
-  const unknown = Date.now() - t1
-  check('a reset request for an address with an account and one without take about the same time', Math.abs(known - unknown) < 400 && known >= session.RESET_MIN_MS && unknown >= session.RESET_MIN_MS, { known, unknown })
+  // Timed on a clock of the check's own, so a busy machine cannot stretch it: each timer moves the clock
+  // by exactly its delay. The jitter is still random, so the two may differ by at most its 250 ms.
+  const realNow = Date.now
+  const realTimeout = globalThis.setTimeout
+  let clock = realNow()
+  Date.now = () => clock
+  globalThis.setTimeout = ((done: () => void, ms = 0) => {
+    clock += ms
+    queueMicrotask(done)
+    return 0
+  }) as unknown as typeof setTimeout
+  let known: number
+  let unknown: number
+  try {
+    const t0 = Date.now()
+    await session.sendPasswordReset('known@firm.example')
+    known = Date.now() - t0
+    const t1 = Date.now()
+    await session.sendPasswordReset('nobody@firm.example')
+    unknown = Date.now() - t1
+  } finally {
+    Date.now = realNow
+    globalThis.setTimeout = realTimeout
+  }
+  check('a reset request for an address with an account and one without take about the same time', Math.abs(known - unknown) <= 250 && known >= session.RESET_MIN_MS && unknown >= session.RESET_MIN_MS, { known, unknown })
   check('…every request waits at least the floor, plus a little jitter', session.resetWait(0, 0) === session.RESET_MIN_MS && session.resetWait(5_000, 0) === 0 && session.resetWait(0, 1) <= session.RESET_MIN_MS + 250)
   const screen = source('src/screens/counselor/SignIn.tsx')
   check('…and the screen says the same sentence either way', /If \$\{address\} has an account, a link to choose a new password is on its way\./.test(screen) && !/no account|not found|does not exist/i.test(screen.slice(screen.indexOf("mode === 'forgot'"), screen.indexOf("mode === 'forgot'") + 600)))
