@@ -36,6 +36,7 @@ import { replyFromName } from '../../lib/conversations'
 import { APPROVAL_TYPE_LABEL, activeStudents, findStudent, fullName } from '../../lib/derive'
 import { isStoredFile } from '../../lib/files'
 import { INBOX_SORTS, INBOX_TABS, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, rowAfter, searchInbox, tabCounts, visibleTabs, type InboxGroup, type InboxRow, type InboxSort } from '../../lib/inbox'
+import { APPROVE_RULE } from '../../lib/approveRule'
 import { useData, useStore } from '../../store/store'
 import type { Reply } from '../../types'
 
@@ -393,6 +394,7 @@ export default function Inbox() {
       <div data-zero className="flex flex-col items-start gap-3">
         <Spark size={24} motion="draw" className="[--spark-draw:600ms]" />
         <p className="text-lede text-muted">All clear.</p>
+        <p data-approve-rule className="text-body max-w-[44ch] text-muted">{APPROVE_RULE}</p>
         {/* A firm that has not had a draft yet: what will show here, and the step that brings the first one. */}
         {data.outbox.length === 0 && (
           activeStudents(data).length === 0 ? (

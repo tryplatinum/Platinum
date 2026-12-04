@@ -2,6 +2,7 @@
 // is read from the firm's own data: nothing here remembers a press.
 
 import type { AppData, ID } from '../types'
+import { APPROVE_RULE } from './approveRule'
 
 export type StepKey = 'student' | 'parent' | 'google' | 'meeting' | 'approve'
 
@@ -11,6 +12,8 @@ export interface Step {
   done: boolean
   /** Not needed for the list to count as finished. */
   optional?: boolean
+  /** A second line under the row's name. */
+  note?: string
 }
 
 export interface GettingStarted {
@@ -48,7 +51,7 @@ export function gettingStarted(data: AppData, google: boolean | undefined): Gett
     { key: 'parent', text: 'Add a parent to them', done: students.some((s) => s.parents.length > 0) },
     ...(google === undefined ? [] : [{ key: 'google' as const, text: 'Connect Google (optional)', done: google, optional: true }]),
     { key: 'meeting', text: 'Log a meeting with your notes', done: data.meetings.some((m) => Boolean(m.transcript?.trim())) },
-    { key: 'approve', text: 'Approve your first draft', done: approvedSomething(data) },
+    { key: 'approve', text: 'Approve your first draft', done: approvedSomething(data), note: APPROVE_RULE },
   ]
   return {
     steps,

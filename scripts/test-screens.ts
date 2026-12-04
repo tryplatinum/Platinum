@@ -21,6 +21,7 @@ import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
 import { gettingStarted } from '../src/lib/gettingStarted.js'
+import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
@@ -501,6 +502,14 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const panel = read('components/agent/AgentPanel.tsx')
   check('an empty assistant thread on a firm with no students says to add one, with the button', panel.includes('Add a student first. Then ask about them here.') && panel.includes("runNew('student')"))
   check('an example request fills the box and does not send', /draft: prompt/.test(panel) && !/onClick=\{\(\) => submit\(prompt/.test(panel))
+  // ── The rule, in the same words in three places ────────────────────────────
+  check('the rule is one sentence', APPROVE_RULE === 'Nothing from a meeting is sent until you approve it.')
+  check('…under the notes box of Log meeting, at the top of an empty Inbox, and in Getting started’s last row',
+    /data-approve-rule[^>]*>\s*\{APPROVE_RULE\}/.test(read('components/forms.tsx')) &&
+      /data-approve-rule[^>]*>\{APPROVE_RULE\}/.test(read('screens/counselor/Approvals.tsx')) &&
+      gettingStarted(buildSeed(), undefined).steps.at(-1)?.note === APPROVE_RULE &&
+      read('components/today/GettingStarted.tsx').includes('{step.note}'))
+  check('…and Log meeting does not also say it a second way', !read('components/forms.tsx').includes('Nothing is sent until you approve.'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

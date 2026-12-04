@@ -98,18 +98,21 @@ export function GettingStarted({ steps, onHide, onAddStudent, onLogMeeting, offe
             <span aria-hidden className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-full border', step.done ? 'border-good bg-good text-surface' : 'border-line-strong')}>
               {step.done && <Check size={12} strokeWidth={2.5} />}
             </span>
-            <p className={cx('text-row min-w-0 flex-1', step.done && 'text-muted')}>
-              <span className="sr-only">{step.done ? 'Done: ' : 'To do: '}</span>
-              {step.text}
-              {step.key === 'student' && !step.done && (
-                <>
-                  ,{' '}
-                  <Link to="/app/students/import" className={LINK}>
-                    or import a spreadsheet
-                  </Link>
-                </>
-              )}
-            </p>
+            <div className="min-w-0 flex-1">
+              <p className={cx('text-row', step.done && 'text-muted')}>
+                <span className="sr-only">{step.done ? 'Done: ' : 'To do: '}</span>
+                {step.text}
+                {step.key === 'student' && !step.done && (
+                  <>
+                    ,{' '}
+                    <Link to="/app/students/import" className={LINK}>
+                      or import a spreadsheet
+                    </Link>
+                  </>
+                )}
+              </p>
+              {step.note && <p className="text-caption text-muted">{step.note}</p>}
+            </div>
             {button(step)}
           </li>
         ))}

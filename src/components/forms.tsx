@@ -3,6 +3,7 @@
 // writes through a store action.
 
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
+import { APPROVE_RULE } from '../lib/approveRule'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MAX_TEXT_CHARS } from '../../shared/constants'
@@ -606,6 +607,9 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
               </label>
             </div>
             <textarea id={notesId} data-autofocus className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste or type what was said and decided." />
+            <p data-approve-rule className="text-caption mt-1 text-muted">
+              {APPROVE_RULE}
+            </p>
             {restored && !logged && notes.trim() !== '' && (
               <p role="status" data-restored className="text-caption mt-1 flex flex-wrap items-baseline gap-x-3 text-muted">
                 <span>Restored your unsaved notes.</span>
@@ -648,7 +652,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
             </p>
           )}
           {busy && <Thinking label="Reading the notes…" />}
-          <FormActions note="Nothing is sent until you approve." onClose={close} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
+          <FormActions onClose={close} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
         </form>
       )}
     </Modal>
