@@ -1,5 +1,38 @@
 # Build log
 
+## Hardening (branch `harden-and-bake`, from `main` at `a2af032`)
+
+An overnight pass to make Platinum hold up with real families: finish PR 55, find and close what lets the wrong person reach, change, send or delete something, make failures end in a sentence with nothing half-written, and leave the checks and documents that prove it. One commit per item or fault. Nothing deployed.
+
+**Migrations, written and NOT pushed** (push in this order, after each one's read-only pre-check; `docs/DEPLOY.md` has the list): `20261215000001_tighten_access`, `…02_rate_limits`, `…03_outbox_once`, `…04_reminder_owner`, `…05_reminder_edits`, `…07_file_paths`, `…08_student_links`, `…09_audit_trail`, `…10_integrity`, `…11_consent`, `…12_ai_budget`, `…13_audit_fixes`. There is no `…06`. The app keeps working with any prefix of them pushed: each feature that needs a new table or function detects its absence. `20261212000001` and `20261214000001` were already on the remote at the start.
+
+**What is new in the code, by where to look**
+- `server/http.ts` (one front door for every route: methods, size caps, strict schemas, one error shape, request ids, rate limits), `server/env.ts` (the only reader of settings), `server/log.ts` (the only logger; redacts by rule), `server/timeouts.ts` and `server/anthropicClient.ts` (every outbound call has a limit), `server/aiBudget.ts` (one daily AI allowance per firm, a share per member), `server/dataText.ts` (record text enters prompts as data it cannot close), `server/consentRules.ts` (the dispatcher's consent, stop-list and quiet-hours refusals, only with `TEXT_CONSENT=required`), `api/health.ts`.
+- `save_changes` (migration `…10`): one press's edits and messages in one transaction, with version checks so a later save never silently erases an earlier one. The store's `save()` uses it and falls back to the old calls once when it is missing.
+- `shared/rowContracts.ts`, `src/lib/reply.ts`: rows and server answers are checked; a bad row is skipped, not fatal.
+- `src/lib/deviceData.ts`: every browser storage key, scoped by firm and person, cleared on sign-out.
+- `shared/safeUrl.ts`, `src/components/ExternalLink.tsx`: only safe links are followed.
+- `docs/access.json` (with `docs/ACCESS.md` generated from it by `npm run docs:access`): who may do what. `scripts/test-access.ts` checks every cell and fails on any table, function or route action not in it. **Add every new one there.**
+
+**Checks added to `test:notes` / `test:outbox`** (57 scripts now): `test-isolation-offline` (every table, two firms), `test-access`, `test-pinning`, `test-routes`, `test-front-door`, `test-links`, `test-files-access`, `test-student-links(-db)`, `test-outbox-db`, `test-once`, `test-audit-trail`, `test-integrity`, `test-one-press`, `test-log`, `test-reliability`, `test-ai-budget(-db)`, `test-agent-adversarial`, `test-part-d`, `test-device-data`, `test-consent-db`, `test-deletion`, `test-signin`, `test-health`, `test-safe-defaults`, `check-headers`, `test-failures(-browser)`, `test-rows`, `test-size`, `test-review-fixes`, `test-audit-fixes`. Plus `npm run check:bundle` (no server setting or preview code in the browser build) and CI in `.github/workflows/ci.yml`. The whole set passed twice from a fresh clone, in reverse and shuffled order, and with a faked clock.
+
+**Scripts that write to the linked (production) project** now refuse without `ALLOW_LINKED_WRITES=1`: `test:isolation`, `test:ai`, `test:agent`, `test:phone:db`, `import:colleges`, `build:programs`.
+
+**Seen with the real model: nothing.** `scripts/eval-profile.ts` (`npm run eval:profile`) is written and was not run: there was no `.env.local` with the key. Run it before families see drafts shaped by the profile, and before trusting the 3.5 prompt change (one added sentence in each system prompt: record text is information, not instructions).
+
+**Not seen at all:** the real Supabase project (row level security, storage signing, Auth deletion, global sign-out, the new locks under real concurrency), real Google (the Picker's narrowed token, revoke, Drive, Calendar), a real Gmail send and a real phone text after tonight's dispatcher changes, and production's headers in a real browser. `docs/CLICK_THROUGH.md` steps 26–37 cover these on the live site.
+
+**Open, for the next agent** (detail in the release notes kept outside the repository):
+- The Google OAuth `state` is single-use only through Google's code; a used-state table would close it (needs a migration).
+- A non-reminder message approved in two tabs at once still makes two messages (needs a source-draft column on the outbox; touches what `queue_message` stores).
+- `queue_message` and `cancel_message` keep `search_path = public, pg_temp`.
+- An assistant draft whose approver never loads again stays pending in the database.
+- The AI allowance counts by the UTC day.
+- Validate the `not valid` constraints of `…10` and `…13` after their pre-checks.
+- `/privacy` and `/terms` are DRAFT with marked blanks for a lawyer.
+
+**Checks:** `typecheck`, `lint`, `test:notes`, `test:outbox`, `build` and `check:bundle` pass.
+
 ## Approve by default (branch `approve-only`, from `main` at `604bf9f`)
 
 The rule a stranger can hold: **Platinum writes drafts and the counselor presses Approve.** The one exception is a switch the firm's owner turns on, for rule reminders only. One commit a numbered item (A1 to D7), plus the fixes the driven path found. Nothing changed in `server/dispatch.ts`, `server/transport/`, `server/phoneGateway/`, `api/dispatch.ts`, `api/phone.ts`, the outbox tables, `queue_message` or the allowlist. The path with pictures is `docs/approve-only/README.md`; the founders' script is `docs/CLICK_THROUGH.md`.
