@@ -7,9 +7,13 @@
 // which is verified with Supabase on every call. Everything is then done as
 // that person, so row level security applies.
 //
+// Each action's body is checked against its own schema before anything runs:
+// an unknown action or an unknown key is refused.
+//
 // File contents never pass through here on upload: the browser sends a file
 // straight to storage. Nothing here logs file contents, signed URLs or keys.
 
+import { z } from 'zod'
 import {
   FileError,
   deleteStoredFiles,
@@ -22,8 +26,7 @@ import {
   suggestForCounselor,
   type DeleteScope,
 } from '../server/documentSorting.js'
-import { addressOf, rateLimited } from '../server/rateLimit.js'
-import { authConfigured, identify, type Caller } from '../server/supabase.js'
+import { HttpError, failure, member, ok, route, type Member } from '../server/http.js'
 
 export const config = { maxDuration: 60 }
 
@@ -33,66 +36,68 @@ const MAX_PER_USER = 120
 const MAX_PER_ADDRESS = 240
 const MAX_BODY_BYTES = 20_000
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+const id = z.uuid()
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const title = z.string().max(400)
 
-const fail = (code: string, message: string, status: number) => json({ ok: false, code, message }, status)
-
-type SignedIn = Extract<Caller, { ok: true }>
-
-/** One function per action. Each gets the verified caller and the request body. */
-const ACTIONS: Record<string, (caller: SignedIn, body: Record<string, unknown>) => Promise<unknown>> = {
+const BODIES = {
   /** Makes the row a file is uploaded against. The browser then sends the file straight to storage. */
-  start: (caller, body) => startCounselorUpload(caller, body),
+  start: z.object({ action: z.literal('start'), filename: z.string().min(1).max(400), size: z.number().int().min(0), type: z.string().max(200), studentId: id.nullish(), today: day.optional() }),
   /** After the upload: checks the real file, records its hash. */
-  finish: (caller, body) => finishCounselorUpload(caller, body.documentId),
+  finish: z.object({ action: z.literal('finish'), documentId: id }),
   /** Asks the AI where the file belongs. The file then waits for the counselor. */
-  suggest: (caller, body) => suggestForCounselor(caller, body.documentId),
+  suggest: z.object({ action: z.literal('suggest'), documentId: id }),
   /** A person files it: "Yes, put it there", Save, or a later change of folder. */
+  file: z.object({ action: z.literal('file'), documentId: id, typeId: id.nullish(), title, studentId: id.nullish(), schoolYear: z.string().max(40).nullish() }),
+  rename: z.object({ action: z.literal('rename'), documentId: id, title }),
+  /** A signed URL to view or download, valid for 60 seconds. */
+  open: z.object({ action: z.literal('open'), documentId: id, mode: z.enum(['view', 'download']).optional() }),
+  /** Removes stored files, objects first: one document, one student's, or the whole firm's. */
+  delete: z.object({ action: z.literal('delete'), documentId: id.optional(), studentId: id.optional(), firm: z.literal(true).optional() }),
+  /** Finishes files whose background sorting was cut off, and returns the rows asked about. */
+  settle: z.object({ action: z.literal('settle'), ids: z.array(id).max(500).optional() }),
+}
+type Action = keyof typeof BODIES
+
+const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) => Promise<unknown> } = {
+  start: (caller, body) => startCounselorUpload(caller, body),
+  finish: (caller, body) => finishCounselorUpload(caller, body.documentId),
+  suggest: (caller, body) => suggestForCounselor(caller, body.documentId),
   file: (caller, body) => fileDocument(caller, body),
   rename: (caller, body) => renameDocument(caller, body),
-  /** A signed URL to view or download, valid for 60 seconds. */
   open: (caller, body) => openDocument(caller, body),
-  /** Removes stored files, objects first: one document, one student's, or the whole firm's. */
   delete: (caller, body) => deleteStoredFiles(caller, deleteScope(body)),
-  /** Finishes files whose background sorting was cut off, and returns the rows asked about. */
   settle: (caller, body) => settleFiles(caller, body),
 }
 
-function deleteScope(body: Record<string, unknown>): DeleteScope {
-  if (typeof body.documentId === 'string') return { documentId: body.documentId }
-  if (typeof body.studentId === 'string') return { studentId: body.studentId }
+function deleteScope(body: { documentId?: string; studentId?: string; firm?: true }): DeleteScope {
+  if (body.documentId) return { documentId: body.documentId }
+  if (body.studentId) return { studentId: body.studentId }
   if (body.firm === true) return { firm: true }
   throw new FileError('Say what to delete.')
 }
 
-export async function POST(request: Request): Promise<Response> {
-  // Fail closed: if sign-ins cannot be checked, the endpoint does nothing.
-  if (!authConfigured()) return fail('not_configured', 'The server has no Supabase settings, so it cannot check who is asking.', 503)
-  if (rateLimited(`addr:${addressOf(request)}`, MAX_PER_ADDRESS)) return fail('rate_limited', 'Too many requests. Wait a few minutes and try again.', 429)
-
-  const caller = await identify(request)
-  if (!caller.ok) {
-    return caller.reason === 'no_firm' ? fail('no_firm', 'Your account does not belong to a firm yet.', 403) : fail('unauthorized', 'Sign in again to work with files.', 401)
-  }
-  if (rateLimited(`documents:${caller.userId}`, MAX_PER_USER)) return fail('rate_limited', 'Too many requests. Wait a few minutes and try again.', 429)
-
-  const raw = await request.text()
-  if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return fail('too_large', 'That request is too large.', 413)
-  let body: Record<string, unknown>
-  try {
-    body = JSON.parse(raw) as Record<string, unknown>
-  } catch {
-    return fail('bad_request', 'The request was not valid JSON.', 400)
-  }
-  const action = typeof body?.action === 'string' ? ACTIONS[body.action] : undefined
-  if (!action) return fail('bad_request', 'Unknown action.', 400)
-
-  try {
-    return json({ ok: true, data: await action(caller, body) })
-  } catch (error) {
-    if (error instanceof FileError) return fail('refused', error.message, error.status)
-    console.error('[documents]', error instanceof Error ? error.message : error)
-    return fail('server', 'Something went wrong. Please try again.', 500)
-  }
-}
+export const POST = route(
+  {
+    name: 'documents',
+    method: 'POST',
+    maxBytes: MAX_BODY_BYTES,
+    limit: { address: MAX_PER_ADDRESS, key: 'addr' },
+    needs: ['auth'],
+    messages: {
+      invalid: ['bad_request', 'Unknown action.'],
+      notConfigured: ['not_configured', 'The server has no Supabase settings, so it cannot check who is asking.'],
+    },
+    errors: (error) => (error instanceof FileError ? failure(error.status, 'refused', error.message) : undefined),
+  },
+  async (ctx) => {
+    const caller = await member(ctx, { perUser: MAX_PER_USER, userKey: 'documents', unauthorized: 'Sign in again to work with files.' })
+    const name = (ctx.raw as { action?: unknown } | null)?.action
+    // Only the actions listed: never a property every object has ("constructor", "valueOf").
+    if (typeof name !== 'string' || !Object.hasOwn(BODIES, name)) throw new HttpError(400, 'bad_request', 'Unknown action.')
+    const action = name as Action
+    const body: unknown = ctx.body(BODIES[action] as z.ZodType<unknown>, { invalid: ['refused', 'That request was not understood.'] })
+    const run = RUN[action] as (caller: Member, body: unknown) => Promise<unknown>
+    return ok({ ok: true, data: await run(caller, body) })
+  },
+)

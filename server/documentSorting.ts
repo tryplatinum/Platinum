@@ -44,6 +44,7 @@ import { firstPages, officeText, reducedPhoto } from './fileText.js'
 import { SORT_PROMPT, type SortPromptInput } from './prompts.js'
 import { rememberRemovedHere } from './google/removedHere.js'
 import { serviceClient, serviceConfigured, type Caller } from './supabase.js'
+import { personMessage } from './http.js'
 
 type Db = SupabaseClient<Database>
 export type DocumentRow = Database['public']['Tables']['documents']['Row']
@@ -562,7 +563,7 @@ export async function fileDocument(caller: SignedIn, input: { documentId?: unkno
   // The student this file is being given to already holds a copy of the same Drive file.
   if (error?.code === '23505') throw new FileError('That student already has this file from Google Drive.', 409)
   // 42501 is also Postgres's own "permission denied", so its text is not passed on.
-  if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(error.message, 400) : failed('filing failed', error)
+  if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(personMessage(error.message, 'That file could not be filed. Check the folder and the student, then try again.'), 400) : failed('filing failed', error)
 
   const after = await caller.client.from('documents').select('*').eq('id', row.id).maybeSingle()
   if (after.error) throw failed('reading the filed document failed', after.error)

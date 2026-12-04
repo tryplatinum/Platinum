@@ -59,8 +59,9 @@ export interface StudentUploadTicket {
 export const STUDENT_TOKEN = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 
 /**
- * Why a request made with a student sign-in was refused. Requests made with a
- * link token carry no code, as before. An app goes by the code, not the words.
+ * Why a request made with a student sign-in was refused. Every refusal also
+ * carries a general code (not_found, rate_limited, bad_request, server); these
+ * three are the ones a screen chooses between. An app goes by the code, not the words.
  *
  *   unauthorized   the access token is missing, expired or not Supabase's: sign in again
  *   signin_off     a counselor turned the sign-in off, or the student is archived

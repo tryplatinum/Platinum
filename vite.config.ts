@@ -70,7 +70,9 @@ function devApi(): Plugin {
             body: method === 'GET' || method === 'HEAD' ? undefined : Buffer.concat(chunks),
           })
           const handler = handlers[method]
-          const response = handler ? await handler(request) : new Response('Method not allowed', { status: 405 })
+          const response = handler
+            ? await handler(request)
+            : new Response(JSON.stringify({ ok: false, code: 'method_not_allowed', message: 'This address does not take that kind of request.' }), { status: 405, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', allow: Object.keys(handlers).filter((k) => /^[A-Z]+$/.test(k)).join(', ') } })
           res.statusCode = response.status
           response.headers.forEach((value, key) => res.setHeader(key, value))
           res.end(response.body ? await response.text() : undefined)

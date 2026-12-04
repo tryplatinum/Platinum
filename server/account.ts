@@ -18,6 +18,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { GUARDIAN_CONSENT, STUDENT_AGE, maskEmail, maySignIn, type AccountErrorCode, type FirmMember, type FirmOverview, type InvitationKind, type InvitationPreview, type NewInvitation, type PendingInvitation, type RemovalSummary, type StudentSignIn } from '../shared/account.js'
 import { disconnectMember } from './google/connection.js'
 import { serviceClient, type Caller, type Person } from './supabase.js'
+import { personMessage } from './http.js'
 
 type Member = Extract<Caller, { ok: true }>
 type Known = Extract<Person, { ok: true }>
@@ -67,7 +68,8 @@ const REFUSALS: Record<string, { code: AccountErrorCode; status: number; message
 export function refuse(error: { code?: string; message: string } | null, doing: string): void {
   if (!error) return
   const known = error.code ? REFUSALS[error.code] : undefined
-  if (known) throw new AccountError(known.code, known.message ?? error.message, known.status)
+  // A sentence the database wrote for a person is passed on; Postgres's own words never are.
+  if (known) throw new AccountError(known.code, known.message ?? personMessage(error.message, known.code === 'forbidden' ? 'You do not have permission to do that.' : 'That did not work. Check it and try again.'), known.status)
   throw new Error(`${doing} failed: ${error.message}`)
 }
 

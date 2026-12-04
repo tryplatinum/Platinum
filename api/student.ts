@@ -21,11 +21,15 @@
 // write and upload code as the link: nothing more is readable, nothing more is
 // writable. Requests are limited by user id and by address. A counselor's
 // token has no student account behind it and gets nothing here.
+//
+// The front door (server/http.ts) caps the body, checks it is JSON and has no
+// key the write does not take, and shapes every refusal.
 
+import { z } from 'zod'
 import { STUDENT_TOKEN_HEADER } from '../shared/constants.js'
 import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } from '../shared/student.js'
 import { inBackground } from '../server/documentSorting.js'
-import { addressOf, rateLimited } from '../server/rateLimit.js'
+import { HttpError, failure, limit, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
 import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentPage, studentWrite, type Link } from '../server/studentLink.js'
 import { authConfigured, serviceConfigured, signedIn } from '../server/supabase.js'
 
@@ -36,77 +40,75 @@ const MAX_PER_ADDRESS = 120
 const MAX_PER_TOKEN = 60
 const MAX_BODY_BYTES = 8_000
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+const notFound = () => new HttpError(404, 'not_found', 'This link does not work. Ask your counselor for a new one.')
+const refused = (message: string, status: number, code: StudentErrorCode) => new HttpError(status, code, message)
 
-const fail = (message: string, status: number, code?: StudentErrorCode) => json(code ? { ok: false, code, message } : { ok: false, message }, status)
-const notFound = () => fail('This link does not work. Ask your counselor for a new one.', 404)
-const tooMany = () => fail('Too many requests. Wait a few minutes and try again.', 429)
-
-/** The student behind a sign-in, or the response to send instead. `code` tells an app which screen to show. */
-async function openAccount(request: Request): Promise<Link | Response> {
-  if (!authConfigured()) return fail('Student sign-ins are not set up on this server.', 503)
-  const person = await signedIn(request)
-  if (!person.ok) return fail('Sign in again.', 401, 'unauthorized')
-  if (rateLimited(`student-user:${person.userId}`, MAX_PER_TOKEN)) return tooMany()
+/** The student behind a sign-in. `code` tells an app which screen to show. */
+async function openAccount(ctx: Ctx): Promise<Link> {
+  if (!authConfigured()) throw new HttpError(503, 'not_configured', 'Student sign-ins are not set up on this server.')
+  const person = await signedIn(ctx.request)
+  if (!person.ok) throw refused('Sign in again.', 401, 'unauthorized')
+  await limit(ctx, `student-user:${person.userId}`, MAX_PER_TOKEN)
   const account = await findStudentAccount(person.userId)
-  if (account === 'off') return fail('This sign-in has been turned off. Ask your counselor about it.', 403, 'signin_off')
+  if (account === 'off') throw refused('This sign-in has been turned off. Ask your counselor about it.', 403, 'signin_off')
   // No student account: a counselor, or a person who belongs to nothing. Nothing here is theirs.
-  if (!account) return fail('This is not a student sign-in.', 403, 'not_a_student')
+  if (!account) throw refused('This is not a student sign-in.', 403, 'not_a_student')
   return account
 }
 
-/** The link behind this request, or the response to send instead. */
-async function open(request: Request): Promise<Link | Response> {
-  if (!serviceConfigured()) return fail('Student links are not set up on this server.', 503)
-  if (rateLimited(`addr:${addressOf(request)}`, MAX_PER_ADDRESS)) return tooMany()
+/** The link behind this request. */
+async function open(ctx: Ctx): Promise<Link> {
+  if (!serviceConfigured()) throw new HttpError(503, 'not_configured', 'Student links are not set up on this server.')
+  await limit(ctx, `addr:${ctx.address}`, MAX_PER_ADDRESS)
+  const headers = ctx.request.headers
   // A link token, when one is sent, is the whole credential, exactly as before. A sign-in is only looked at without one.
-  if (request.headers.get(STUDENT_TOKEN_HEADER) === null && /^Bearer\s+\S/i.test(request.headers.get('authorization') ?? '')) return openAccount(request)
-  const token = STUDENT_TOKEN.safeParse(request.headers.get(STUDENT_TOKEN_HEADER))
-  if (!token.success) return notFound()
-  if (rateLimited(`token:${hashToken(token.data)}`, MAX_PER_TOKEN)) return fail('Too many requests. Wait a few minutes and try again.', 429)
-  return (await findLink(token.data)) ?? notFound()
+  if (headers.get(STUDENT_TOKEN_HEADER) === null && /^Bearer\s+\S/i.test(headers.get('authorization') ?? '')) return openAccount(ctx)
+  const token = STUDENT_TOKEN.safeParse(headers.get(STUDENT_TOKEN_HEADER))
+  if (!token.success) throw notFound()
+  await limit(ctx, `token:${hashToken(token.data)}`, MAX_PER_TOKEN)
+  const link = await findLink(token.data)
+  if (!link) throw notFound()
+  return link
 }
 
-async function respond(request: Request, write: boolean): Promise<Response> {
-  try {
-    const link = await open(request)
-    if (link instanceof Response) return link
+const MESSAGES: Messages = {
+  tooLarge: ['too_large', 'That is too long. Shorten it and try again.'],
+  badJson: ['bad_request', 'The request was not valid.'],
+  badType: ['bad_request', 'The request was not valid.'],
+  invalid: ['bad_request', 'The request was not valid.'],
+}
 
-    if (write) {
-      const raw = await request.text()
-      if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return fail('That is too long. Shorten it and try again.', 413)
-      let body: unknown
-      try {
-        body = JSON.parse(raw)
-      } catch {
-        return fail('The request was not valid.', 400)
-      }
-      // Adding a file: two actions that answer with their own small result, never the page.
-      const action = (body as { action?: unknown } | null)?.action
-      if (action === 'start_upload' || action === 'finish_upload') {
-        const upload = STUDENT_UPLOAD.safeParse(body)
-        if (!upload.success) return fail('The request was not valid.', 400)
-        if (upload.data.action === 'start_upload') return json({ ok: true, upload: await startStudentUpload(link, upload.data) })
-        const done = await finishStudentUpload(link, upload.data.documentId)
-        // The student gets their answer now; sorting carries on after the response.
-        inBackground(done.sort())
-        return json({ ok: true, added: { name: done.name } })
-      }
-      const parsed = STUDENT_WRITE.safeParse(body)
-      if (!parsed.success) {
-        const field = parsed.error.issues[0]?.path.join('.')
-        return fail(field === 'url' ? 'That does not look like a link. It should start with https://' : 'The request was not valid.', 400)
-      }
-      await studentWrite(link, parsed.data)
-    }
-    return json({ ok: true, data: await studentPage(link) })
-  } catch (error) {
-    if (error instanceof StudentLinkError) return fail(error.message, error.status)
-    console.error('[student]', error instanceof Error ? error.message : error)
-    return fail('Something went wrong. Please try again.', 500)
+const SPEC: Omit<RouteSpec, 'method'> = {
+  name: 'student',
+  maxBytes: MAX_BODY_BYTES,
+  messages: MESSAGES,
+  errors: (error) => (error instanceof StudentLinkError ? failure(error.status, 'refused', error.message) : undefined),
+}
+
+const ACTION = z.object({ action: z.string().max(40) })
+
+export const GET = route({ ...SPEC, method: 'GET', query: z.object({}) }, async (ctx) => {
+  const link = await open(ctx)
+  return ok({ ok: true, data: await studentPage(link) })
+})
+
+export const POST = route({ ...SPEC, method: 'POST' }, async (ctx) => {
+  const link = await open(ctx)
+  const action = ACTION.safeParse(ctx.raw).data?.action
+  // Adding a file: two actions that answer with their own small result, never the page.
+  if (action === 'start_upload' || action === 'finish_upload') {
+    const upload = ctx.body(STUDENT_UPLOAD)
+    if (upload.action === 'start_upload') return ok({ ok: true, upload: await startStudentUpload(link, upload) })
+    const done = await finishStudentUpload(link, upload.documentId)
+    // The student gets their answer now; sorting carries on after the response.
+    inBackground(done.sort())
+    return ok({ ok: true, added: { name: done.name } })
   }
-}
-
-export const GET = (request: Request) => respond(request, false)
-export const POST = (request: Request) => respond(request, true)
+  const parsed = STUDENT_WRITE.safeParse(ctx.raw)
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path.join('.')
+    throw new HttpError(400, 'bad_request', field === 'url' ? 'That does not look like a link. It should start with https://' : 'The request was not valid.')
+  }
+  await studentWrite(link, ctx.body(STUDENT_WRITE))
+  return ok({ ok: true, data: await studentPage(link) })
+})

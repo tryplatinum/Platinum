@@ -6,13 +6,16 @@
 import { ipAddress } from '@vercel/functions'
 import { platform } from './env.js'
 
-const WINDOW_MS = 5 * 60_000
+/** The window every route used before windows could differ: five minutes. */
+export const DEFAULT_WINDOW_SECONDS = 300
+
 const hits = new Map<string, number[]>()
 
-/** True when `key` has already made `max` requests in the last five minutes. Counts this request otherwise. */
-export function rateLimited(key: string, max: number): boolean {
+/** True when `key` already made `max` requests in the last `windowSeconds`. Counts this request otherwise. */
+export function rateLimited(key: string, max: number, windowSeconds = DEFAULT_WINDOW_SECONDS): boolean {
   const now = Date.now()
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS)
+  const windowMs = windowSeconds * 1000
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs)
   if (recent.length >= max) {
     hits.set(key, recent)
     return true
@@ -23,7 +26,17 @@ export function rateLimited(key: string, max: number): boolean {
   return false
 }
 
-const deployed = () => platform.deployed()
+/** Tests can forget every count. */
+export const limiter = {
+  forget() {
+    hits.clear()
+  },
+}
+
+/** Counts one request against `key`. True when the caller is over the limit and must be refused. */
+export async function limited(key: string, max: number, windowSeconds = DEFAULT_WINDOW_SECONDS): Promise<boolean> {
+  return rateLimited(key, max, windowSeconds)
+}
 
 /**
  * The caller's address for the per-address limit. When deployed, this is the
@@ -32,6 +45,6 @@ const deployed = () => platform.deployed()
  * `x-forwarded-for` value is used as before.
  */
 export function addressOf(request: Request): string {
-  if (deployed()) return ipAddress(request)?.trim() || 'unknown'
+  if (platform.deployed()) return ipAddress(request)?.trim() || 'unknown'
   return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
 }

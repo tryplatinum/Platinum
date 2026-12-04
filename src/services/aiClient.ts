@@ -28,7 +28,10 @@ export class AiUnavailable extends Error {}
 
 export async function fetchStatus(): Promise<AiStatus | undefined> {
   try {
-    const res = await fetch(AI_ENDPOINT, { headers: { accept: 'application/json' } })
+    // The server tells only a signed-in member of a firm whether drafts are real.
+    const token = await accessToken()
+    if (!token) return undefined
+    const res = await fetch(AI_ENDPOINT, { headers: { accept: 'application/json', authorization: `Bearer ${token}` } })
     if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return undefined
     const body = (await res.json()) as AiStatus
     return body.ok ? body : undefined
