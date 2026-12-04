@@ -43,11 +43,19 @@ export function notify(message: string, options?: NoticeOptions): void {
   emit({ kind: 'text', message, ...options })
 }
 
+/** The messages this tab has queued and not yet said the end of ("Sent to …", services/sentNotices.ts). */
+const queuedHere = new Set<string>()
+export const queuedInThisTab = (): ReadonlySet<string> => queuedHere
+export function settleQueued(ids: readonly string[]): void {
+  for (const id of ids) queuedHere.delete(id)
+}
+
 /** Messages queued while `asOneNotice` is running, kept back to be told as one. */
 let collecting: Queued[] | undefined
 
 /** The countdown for the messages one save queued: one notification for those Platinum sends, with one Undo for all. */
 export function notifyQueued(queued: readonly Queued[]): void {
+  for (const q of queued) queuedHere.add(q.id)
   if (collecting) {
     collecting.push(...queued)
     return

@@ -3,8 +3,8 @@
 //   node --import tsx scripts/test-notices.ts
 
 import { readFileSync } from 'node:fs'
-import { NOTICES_AT_ONCE, NOTICE_EDGE, assistantDraftLine, countdownLine, countdowns, draftsReadyLine, noticePlace, remindersLine, replyLine, seesReview, showing } from '../src/lib/notices.js'
-import { asOneNotice, notifyQueued, onNotify, type Notice } from '../src/lib/notify.js'
+import { NOTICES_AT_ONCE, NOTICE_EDGE, assistantDraftLine, countdownLine, countdowns, draftsReadyLine, noticePlace, remindersLine, replyLine, seesReview, sentLines, showing, type SentRow } from '../src/lib/notices.js'
+import { asOneNotice, notifyQueued, onNotify, queuedInThisTab, settleQueued, type Notice } from '../src/lib/notify.js'
 
 let failed = 0
 let count = 0
@@ -150,6 +150,42 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
 
   check('Log meeting waits for its own drafts and opens the review itself, with no line', /draftMeetingNow\(id, mode, \(\) => here\.current\)/.test(src('components/forms.tsx')) && !src('components/forms.tsx').includes('Drafts are ready for your review'))
   check('the reminders line is said once a load, and remembered on the device by firm', /if \(!toldAtLoad\)/.test(src('services/draftNotices.ts')) && src('services/draftNotices.ts').includes('platinum.reminders-told.'))
+}
+
+// ── C5: a message has gone ──────────────────────────────────────────────────
+{
+  const row = (id: string, status: SentRow['status'], more: Partial<SentRow> = {}): SentRow => ({ id, status, toName: 'Helen Vale', trigger: 'approved', delivers: true, ...more })
+  const mine = new Set(['a', 'b', 'c'])
+  const waiting = sentLines([row('a', 'queued'), row('b', 'sending')], mine)
+  check('nothing while a message is still in its 10 seconds or being sent', waiting.lines.length === 0 && waiting.settled.length === 0)
+  const one = sentLines([row('a', 'sent')], mine)
+  check('sent: "Sent to Helen Vale", with View opening the conversation, for 4 seconds', one.lines.length === 1 && one.lines[0].message === 'Sent to Helen Vale' && one.lines[0].action.label === 'View' && one.lines[0].action.to === '/app/messages?message=a' && one.lines[0].ms === 4000 && !one.lines[0].alert)
+  check('…and it is said once', one.settled.join() === 'a' && sentLines([row('a', 'sent')], new Set(['b'])).lines.length === 0)
+  const three = sentLines([row('a', 'sent'), row('b', 'sent'), row('c', 'sent', { toName: 'Nora Vale' })], mine)
+  check('several at once are one line: "3 messages sent"', three.lines.length === 1 && three.lines[0].message === '3 messages sent' && three.settled.length === 3)
+  const auto = sentLines([row('a', 'sent', { trigger: 'automatic', toName: 'Nora' })], mine)
+  check('sent by the switch, it says so: "Reminder sent to Nora automatically"', auto.lines[0]?.message === 'Reminder sent to Nora automatically')
+  check('…and several: "2 reminders sent automatically"', sentLines([row('a', 'sent', { trigger: 'automatic' }), row('b', 'sent', { trigger: 'automatic' })], mine).lines[0]?.message === '2 reminders sent automatically')
+  const lost = sentLines([row('a', 'failed')], mine)
+  check('not sent: "Not sent to Helen Vale" with See why, in the alert colour, and it stays', lost.lines.length === 1 && lost.lines[0].message === 'Not sent to Helen Vale' && lost.lines[0].action.label === 'See why' && lost.lines[0].alert === true && lost.lines[0].ms === undefined)
+  const both = sentLines([row('a', 'sent'), row('b', 'failed', { toName: 'Nora Vale' })], mine)
+  check('one sent and one not are two lines, each its own', both.lines.map((l) => l.message).join(' / ') === 'Sent to Helen Vale / Not sent to Nora Vale')
+  check('a text the phone did not confirm is said as not confirmed, and stays', sentLines([row('a', 'sending', { detail: 'phone_unknown' })], mine).lines[0]?.message === 'Not confirmed to Helen Vale' && sentLines([row('a', 'sending', { detail: 'phone_unknown' })], mine).lines[0]?.alert === true)
+  check('…one still waiting for the phone is not said yet', sentLines([row('a', 'sending', { detail: 'phone_waiting' })], mine).lines.length === 0)
+  const undone = sentLines([row('a', 'cancelled')], mine)
+  check('an undone message says nothing and is finished with', undone.lines.length === 0 && undone.settled.join() === 'a')
+  const byHand = sentLines([row('a', 'failed', { delivers: false }), row('b', 'sent', { delivers: false })], mine)
+  check('one copied to send by hand (WeChat, LINE) is never said to be sent or not sent', byHand.lines.length === 0 && byHand.settled.length === 2)
+  check('a teammate’s message, or one from before this tab opened, is never told', sentLines([row('z', 'sent'), row('y', 'failed')], mine).lines.length === 0)
+
+  check('it reads the rows the browser already reloads, and asks the server nothing', !/fetch\(|callGoogle|supabase|runDispatch/.test(src('services/sentNotices.ts')) && src('services/sentNotices.ts').includes('useStore.subscribe'))
+  seenIds: {
+    notifyQueued([{ id: 'q1', sendAfter: '2026-12-03T10:00:10Z' }])
+    check('what this tab queued is remembered until its end is said', queuedInThisTab().has('q1'))
+    settleQueued(['q1'])
+    check('…and then let go', !queuedInThisTab().has('q1'))
+    break seenIds
+  }
 }
 
 console.log(failed === 0 ? `\nAll ${count} notification checks passed.` : `\n${failed} of ${count} notification checks FAILED.`)

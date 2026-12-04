@@ -738,6 +738,12 @@ export default function Styleguide() {
             <NoticeLine action={{ label: 'Reload', onPress: () => {} }}>Platinum was updated.</NoticeLine>
             <NoticeLine action={{ label: 'Review', onPress: () => {} }}>Drafts for Nora are ready</NoticeLine>
             <NoticeLine action={{ label: 'View', onPress: () => {} }}>Helen Vale replied</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>Sent to Helen Vale</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>3 messages sent</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>Reminder sent to Nora automatically</NoticeLine>
+            <NoticeLine tone="alert" stays onClose={() => {}} action={{ label: 'See why', onPress: () => {} }}>
+              Not sent to Helen Vale
+            </NoticeLine>
             <NoticeLine lead={<HoldRing key={hold.from} {...hold} size={14} className="mt-0.5" />} action={{ label: 'Undo', onPress: () => setHold(span()) }}>
               {countdownLine(1, 9)}
             </NoticeLine>

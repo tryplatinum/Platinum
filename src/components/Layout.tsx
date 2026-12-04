@@ -12,6 +12,7 @@ import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, F
 import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
 import { watchReplies } from '../services/replies'
+import { watchSentNotices } from '../services/sentNotices'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
@@ -115,6 +116,8 @@ export function CounselorLayout() {
   useEffect(() => watchAutomaticReminders(), [])
   // One line when reminders became due as drafts, and one when a reply arrives.
   useEffect(() => watchDraftNotices(), [])
+  // "Sent to …" once a message queued here has gone, and "Not sent to …" when it has not.
+  useEffect(() => watchSentNotices(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])

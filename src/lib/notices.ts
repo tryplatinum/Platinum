@@ -172,3 +172,60 @@ export function replyLine({ before, now, where, openConversation }: { before: re
   if (fresh.length === 1) return { message: `${fresh[0].fromName?.trim() || fresh[0].fromAddress} replied`, action: { label: 'View', to: `/app/messages?message=reply-${fresh[0].id}` } }
   return { message: `${fresh.length} replies`, action: { label: 'View', to: '/app?tab=replies' } }
 }
+
+// ── A message has gone ──────────────────────────────────────────────────────
+
+/** What this file needs of an outbox row. */
+export interface SentRow {
+  id: string
+  status: 'queued' | 'cancelled' | 'sending' | 'sent' | 'failed'
+  toName: string
+  /** `automatic`: queued by "Send reminders automatically", not by a press. */
+  trigger?: 'automatic' | 'approved'
+  /** Where a text handed to the counselor's phone stands. */
+  detail?: string
+  /** False on a channel Platinum does not send on (WeChat, LINE): that message is copied by hand and is never "sent". */
+  delivers: boolean
+}
+
+/** How a message this tab queued has ended, once it has. A text still waiting for the phone has not. */
+function outcome(row: SentRow): 'sent' | 'not_sent' | 'not_confirmed' | 'undone' | undefined {
+  if (row.status === 'cancelled') return 'undone'
+  if (!row.delivers) return row.status === 'queued' ? undefined : 'undone'
+  if (row.status === 'sent') return 'sent'
+  if (row.status === 'failed') return 'not_sent'
+  if (row.status === 'sending' && row.detail === 'phone_unknown') return 'not_confirmed'
+  return undefined
+}
+
+/**
+ * What to say when the outbox has been read again after a send. Only for
+ * messages this tab queued (`mine`): not what was already there at load, and
+ * not what a teammate queued. `settled` are the ones now finished with, said
+ * or not, so they are never said twice.
+ *
+ * Sent: one passing line, with View. Several at once are one line. Not sent,
+ * or not confirmed by the phone: one line in the alert colour that stays.
+ * Undone, or copied to send by hand: nothing.
+ */
+export function sentLines(after: readonly SentRow[], mine: ReadonlySet<string>): { lines: Line[]; settled: string[] } {
+  const done = after.filter((row) => mine.has(row.id)).map((row) => ({ row, how: outcome(row) })).filter((x) => x.how !== undefined)
+  const sent = done.filter((x) => x.how === 'sent').map((x) => x.row)
+  const lost = done.filter((x) => x.how === 'not_sent' || x.how === 'not_confirmed')
+  const lines: Line[] = []
+  const view = (row: SentRow) => `/app/messages?message=${row.id}`
+  if (sent.length === 1) {
+    const auto = sent[0].trigger === 'automatic'
+    lines.push({ message: auto ? `Reminder sent to ${sent[0].toName} automatically` : `Sent to ${sent[0].toName}`, action: { label: 'View', to: view(sent[0]) }, ms: 4000 })
+  } else if (sent.length > 1) {
+    const auto = sent.every((row) => row.trigger === 'automatic')
+    lines.push({ message: auto ? `${sent.length} reminders sent automatically` : `${sent.length} messages sent`, action: { label: 'View', to: '/app/messages' }, ms: 4000 })
+  }
+  if (lost.length === 1) {
+    const { row, how } = lost[0]
+    lines.push({ message: how === 'not_confirmed' ? `Not confirmed to ${row.toName}` : `Not sent to ${row.toName}`, action: { label: 'See why', to: view(row) }, alert: true })
+  } else if (lost.length > 1) {
+    lines.push({ message: `${lost.length} messages not sent`, action: { label: 'See why', to: '/app/messages?tab=attention' }, alert: true })
+  }
+  return { lines, settled: done.map((x) => x.row.id) }
+}
