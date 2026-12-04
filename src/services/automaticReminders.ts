@@ -18,6 +18,7 @@
 import { reminderKeysTaken } from '../data/repo'
 import { addDays, todayISO } from '../lib/dates'
 import { automaticReminders, REPEAT_AFTER_DAYS } from '../lib/reminders'
+import { asOneNotice } from '../lib/notify'
 import { useStore } from '../store/store'
 
 const EVERY_MS = 60 * 60_000
@@ -50,11 +51,14 @@ export async function runAutomaticReminders(): Promise<number> {
         `${addDays(todayISO(), -REPEAT_AFTER_DAYS)}T00:00:00Z`,
       )
       const go = due.filter((r) => !taken.has(r.key))
-      for (const r of go) {
-        queuedHere.add(r.key)
-        useStore.getState().sendMessage({ ...r.message, trigger: 'automatic' })
-      }
-      await useStore.getState().whenSaved()
+      // One run is one countdown with one Undo, however many reminders it queued.
+      await asOneNotice(async () => {
+        for (const r of go) {
+          queuedHere.add(r.key)
+          useStore.getState().sendMessage({ ...r.message, trigger: 'automatic' })
+        }
+        await useStore.getState().whenSaved()
+      })
       // A save that did not land was undone by the store: that reminder may be tried again.
       const held = new Set(useStore.getState().data.outbox.map((m) => m.dedupeKey))
       for (const r of go) if (!held.has(r.key)) queuedHere.delete(r.key)

@@ -682,12 +682,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             },
           }))
           // Messages queued by one press are one notice with one Undo. One copied to send by hand has its own.
-          const going = queued.filter((q) => canDeliver(q.message.channel))
-          if (going.length > 1) {
-            const last = going.reduce((a, b) => (a.message.sendAfter > b.message.sendAfter ? a : b))
-            notifyQueued(going[0].message.id, last.message.sendAfter, going.slice(1).map((q) => q.message.id))
-          }
-          for (const q of queued) if (going.length <= 1 || !going.includes(q)) notifyQueued(q.message.id, q.message.sendAfter)
+          notifyQueued(queued.map((q) => ({ id: q.message.id, sendAfter: q.message.sendAfter, byHand: !canDeliver(q.message.channel) })))
         }
       } catch (error) {
         for (const q of queued) {

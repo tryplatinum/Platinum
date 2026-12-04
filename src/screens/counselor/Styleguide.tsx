@@ -62,6 +62,7 @@ import {
   type TabItem,
 } from '../../components/ui'
 import type { StudentStatus } from '../../lib/derive'
+import { countdownLine } from '../../lib/notices'
 
 // ── Tokens, read from the stylesheet so this page cannot drift from it ──────
 
@@ -735,6 +736,12 @@ export default function Styleguide() {
               Your change to the task was not saved. There is no connection right now.
             </NoticeLine>
             <NoticeLine action={{ label: 'Reload', onPress: () => {} }}>Platinum was updated.</NoticeLine>
+            <NoticeLine lead={<HoldRing key={hold.from} {...hold} size={14} className="mt-0.5" />} action={{ label: 'Undo', onPress: () => setHold(span()) }}>
+              {countdownLine(1, 9)}
+            </NoticeLine>
+            <NoticeLine lead={<HoldRing key={`${hold.from}-3`} {...hold} size={14} className="mt-0.5" />} action={{ label: 'Undo', onPress: () => setHold(span()) }}>
+              {countdownLine(3, 9)}
+            </NoticeLine>
           </div>
           <p className="text-caption mt-3 text-muted">A sentence that does not fit is cut, and opens in full on hover and on focus. One that stays has a close button and the alert colour.</p>
           <Group>

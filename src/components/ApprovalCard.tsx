@@ -23,6 +23,7 @@ import { WEEKLY_TEXT_MAX, reminderQueue } from '../lib/reminders'
 import { copyText, textWithStudentLink } from '../lib/studentLinks'
 import { translateProposal } from '../services/agentClient'
 import { ProposalNotDecided, useData, useStore } from '../store/store'
+import { asOneNotice } from '../lib/notify'
 import { formatDate } from '../lib/dates'
 import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, ProfileChange, ProfilePatch } from '../types'
 import { SidesNote } from './Bilingual'
@@ -531,7 +532,12 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
   const approveAll = async () => {
     setConfirming(false)
     setWorking(true)
-    const results = await Promise.allSettled(approvable.map(async (item) => approveItem(item)))
+    // One press is one countdown with one Undo for every message it queued.
+    const results = await asOneNotice(async () => {
+      const settled = await Promise.allSettled(approvable.map(async (item) => approveItem(item)))
+      await useStore.getState().whenSaved()
+      return settled
+    })
     setWorking(false)
     const failed = results.filter((r) => r.status === 'rejected')
     const sent = approvable.filter((item, i) => item.isSend && results[i]?.status === 'fulfilled').length
@@ -557,7 +563,7 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
         <Modal title={title} onClose={() => setConfirming(false)}>
           <p className="text-body">
             {approvable.length} {approvable.length === 1 ? 'item' : 'items'}
-            {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. Each message keeps its own ${UNDO_SECONDS}-second Undo.` : '. No messages will be queued.'}
+            {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. One Undo covers them for ${UNDO_SECONDS} seconds.` : '. No messages will be queued.'}
             {left > 0 && ` ${leftLine}`}
           </p>
           <ModalFooter>

@@ -1,3 +1,5 @@
+import { countdowns, type Queued } from './notices'
+
 // Lets code outside React (the store, the session) show a toast. ToastProvider
 // in components/ui.tsx listens; screens keep using useToast().
 
@@ -31,9 +33,34 @@ export function notify(message: string, options?: NoticeOptions): void {
   listeners.forEach((listener) => listener({ kind: 'text', message, ...options }))
 }
 
-/** An undo toast for a message the database just queued, or for all the messages one press queued. */
-export function notifyQueued(messageId: string, sendAfter: string, also?: string[]): void {
-  listeners.forEach((listener) => listener({ kind: 'queue', messageId, sendAfter, ...(also && also.length > 0 ? { also } : {}) }))
+/** Messages queued while `asOneNotice` is running, kept back to be told as one. */
+let collecting: Queued[] | undefined
+
+/** The countdown for the messages one save queued: one notification for those Platinum sends, with one Undo for all. */
+export function notifyQueued(queued: readonly Queued[]): void {
+  if (collecting) {
+    collecting.push(...queued)
+    return
+  }
+  for (const c of countdowns(queued)) listeners.forEach((listener) => listener({ kind: 'queue', ...c }))
+}
+
+/**
+ * Runs `work`, which approves several things in several saves (the Inbox's
+ * "Approve all", the reminders sent automatically at load), and tells every
+ * message it queued as one countdown with one Undo. `work` resolves once its
+ * saves have landed.
+ */
+export async function asOneNotice<T>(work: () => Promise<T>): Promise<T> {
+  if (collecting) return work()
+  collecting = []
+  try {
+    return await work()
+  } finally {
+    const got = collecting
+    collecting = undefined
+    notifyQueued(got)
+  }
 }
 
 /** Toast with an Undo skip link after a reminder is skipped. */

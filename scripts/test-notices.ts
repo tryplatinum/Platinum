@@ -3,7 +3,8 @@
 //   node --import tsx scripts/test-notices.ts
 
 import { readFileSync } from 'node:fs'
-import { NOTICES_AT_ONCE, NOTICE_EDGE, noticePlace, showing } from '../src/lib/notices.js'
+import { NOTICES_AT_ONCE, NOTICE_EDGE, countdownLine, countdowns, noticePlace, showing } from '../src/lib/notices.js'
+import { asOneNotice, notifyQueued, onNotify, type Notice } from '../src/lib/notify.js'
 
 let failed = 0
 let count = 0
@@ -61,6 +62,54 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   check('a filled button somewhere else does not move it', elsewhere.bottom === at.bottom)
   const ui = src('components/ui.tsx')
   check('the stack keeps clear of decision bars, the bottom bar and filled buttons', ui.includes("'[data-decision-bar], [data-bottom-bar], button.bg-primary, a.bg-primary'") && ui.includes('noticePlace('))
+}
+
+// ── C3: the countdown ───────────────────────────────────────────────────────
+{
+  const at = (s: number) => `2026-12-03T10:00:${String(s).padStart(2, '0')}Z`
+  check('one message: "Sending in 9s", then "Sending now"', countdownLine(1, 9) === 'Sending in 9s' && countdownLine(1, 0) === 'Sending now')
+  check('several: "3 messages, sending in 9s"', countdownLine(3, 9) === '3 messages, sending in 9s' && countdownLine(3, 0) === '3 messages, sending now')
+  check('when all but one were undone it reads as one message', countdownLine(1, 4) === 'Sending in 4s')
+  const one = countdowns([{ id: 'a', sendAfter: at(10) }])
+  check('one queued message is one countdown', one.length === 1 && one[0].messageId === 'a' && one[0].also === undefined)
+  const three = countdowns([
+    { id: 'a', sendAfter: at(10) },
+    { id: 'b', sendAfter: at(12) },
+    { id: 'c', sendAfter: at(11) },
+  ])
+  check('messages queued by one press are one countdown, and its Undo covers them all', three.length === 1 && [three[0].messageId, ...(three[0].also ?? [])].join() === 'a,b,c')
+  check('…which runs until the last of them goes', three[0].sendAfter === at(12))
+  const mixed = countdowns([
+    { id: 'a', sendAfter: at(10) },
+    { id: 'w', sendAfter: at(10), byHand: true },
+    { id: 'b', sendAfter: at(10) },
+  ])
+  check('one to be sent by hand keeps its own notice and is never counted as sending', mixed.length === 2 && [mixed[0].messageId, ...(mixed[0].also ?? [])].join() === 'a,b' && mixed[1].messageId === 'w' && mixed[1].also === undefined)
+  check('nothing queued, nothing said', countdowns([]).length === 0)
+
+  const seen: Notice[] = []
+  const stop = onNotify((n) => seen.push(n))
+  notifyQueued([{ id: 'x', sendAfter: at(10) }])
+  check('a save that queued one message tells it at once', seen.length === 1 && seen[0].kind === 'queue' && seen[0].messageId === 'x')
+  seen.length = 0
+  await asOneNotice(async () => {
+    notifyQueued([{ id: 'a', sendAfter: at(10) }])
+    await Promise.resolve()
+    notifyQueued([{ id: 'b', sendAfter: at(11) }])
+    notifyQueued([{ id: 'w', sendAfter: at(11), byHand: true }])
+    check('…but a run of several saves holds its countdowns back', seen.length === 0)
+  })
+  const run = seen.filter((n) => n.kind === 'queue')
+  check('…and tells them as one, with one Undo for all (the automatic reminders, the Inbox’s Approve all)', run.length === 2 && run[0].kind === 'queue' && [run[0].messageId, ...(run[0].also ?? [])].join() === 'a,b' && run[0].sendAfter === at(11))
+  seen.length = 0
+  await asOneNotice(async () => undefined)
+  check('a run that queued nothing says nothing', seen.length === 0)
+  stop()
+
+  const ui = src('components/ui.tsx')
+  check('the ring is 14px and the figures are tabular, so the line does not change width as it counts', ui.includes('size={14}') && /NOTICE_TEXT = 'nums /.test(ui))
+  check('the automatic reminders and the Inbox’s "Approve all" each run as one notice', src('services/automaticReminders.ts').includes('await asOneNotice(') && src('components/ApprovalCard.tsx').includes('await asOneNotice('))
+  check('the store tells what one save queued through the one rule', /notifyQueued\(queued\.map\(/.test(src('store/store.ts')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} notification checks passed.` : `\n${failed} of ${count} notification checks FAILED.`)

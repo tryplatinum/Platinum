@@ -10,9 +10,9 @@
 import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onNotify, type Notice } from '../lib/notify'
-import { noticePlace, showing } from '../lib/notices'
+import { countdownLine, noticePlace, showing } from '../lib/notices'
 import { goTo } from '../lib/where'
-import { messageStatusLabel } from '../lib/delivery'
+import { canDeliver, messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
 import { useStore } from '../store/store'
@@ -1286,11 +1286,11 @@ function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageI
   // On a channel that is not connected, the notice says it was approved to send by hand, never that it is being sent.
   const channel = useStore((s) => s.data.outbox.find((m) => m.id === messageId)?.channel) ?? 'text'
   const seconds = Math.max(0, Math.ceil((Date.parse(sendAfter) - now) / 1000))
-  const label = ids.length > 1 && left.length > 1 ? (open ? `${left.length} messages, sending in ${seconds}s` : `${left.length} messages, sending now`) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
+  const label = canDeliver(channel) ? countdownLine(left.length, seconds) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
     <NoticeLine
       leaving={leaving}
-      lead={open ? <HoldRing from={opened} until={sendAfter} size={18} className="mt-px" /> : undefined}
+      lead={open ? <HoldRing from={opened} until={sendAfter} size={14} className="mt-0.5" /> : undefined}
       action={
         open
           ? {

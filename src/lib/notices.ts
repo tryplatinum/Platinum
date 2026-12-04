@@ -62,3 +62,42 @@ export function noticePlace({ viewport, page, stack, obstacles, laptop }: { view
   }
   return { left, bottom }
 }
+
+// ── The countdown ───────────────────────────────────────────────────────────
+
+/** A message the database has just queued. `byHand`: Platinum cannot send on its channel, so it was approved to copy. */
+export interface Queued {
+  id: string
+  sendAfter: string
+  byHand?: boolean
+}
+
+/** One countdown: the first message, the others it covers, and when the last of them goes. Its Undo cancels them all. */
+export interface Countdown {
+  messageId: string
+  sendAfter: string
+  also?: string[]
+}
+
+/**
+ * The countdowns for the messages one press queued. The ones Platinum sends
+ * itself are one notification with one Undo, however many there are. One to be
+ * sent by hand has its own: it is not "sending".
+ */
+export function countdowns(queued: readonly Queued[]): Countdown[] {
+  const going = queued.filter((q) => !q.byHand)
+  const out: Countdown[] = []
+  if (going.length > 0) {
+    const last = going.reduce((a, b) => (a.sendAfter > b.sendAfter ? a : b))
+    out.push({ messageId: going[0].id, sendAfter: last.sendAfter, ...(going.length > 1 ? { also: going.slice(1).map((q) => q.id) } : {}) })
+  }
+  for (const q of queued) if (q.byHand) out.push({ messageId: q.id, sendAfter: q.sendAfter })
+  return out
+}
+
+/** What a countdown says. `left` is how many of its messages have not been undone. */
+export function countdownLine(left: number, seconds: number): string {
+  const s = Math.max(0, seconds)
+  if (left > 1) return s > 0 ? `${left} messages, sending in ${s}s` : `${left} messages, sending now`
+  return s > 0 ? `Sending in ${s}s` : 'Sending now'
+}
