@@ -21,6 +21,11 @@ import { serviceClient, type Caller, type Person } from './supabase.js'
 import { personMessage } from './http.js'
 import { log } from './log.js'
 
+/** The most invitations or members one answer carries. */
+const LIST_MAX = 500
+/** The most students (and student sign-ins) one answer carries. */
+const ROSTER_MAX = 3000
+
 type Member = Extract<Caller, { ok: true }>
 type Known = Extract<Person, { ok: true }>
 
@@ -155,6 +160,7 @@ export async function pendingInvitations(caller: Member, now = Date.now()): Prom
     .eq('firm_id', caller.firmId)
     .is('accepted_at', null)
     .is('revoked_at', null)
+    .limit(LIST_MAX)
     .order('created_at', { ascending: false })
   if (error) throw new Error(`reading invitations failed: ${error.message}`)
   return data.map((i) => ({
@@ -171,7 +177,7 @@ export async function pendingInvitations(caller: Member, now = Date.now()): Prom
 /** The members with their sign-in addresses, and the invitations. Owners only: a counselor is not shown addresses. */
 export async function firmOverview(caller: Member): Promise<FirmOverview> {
   ownersOnly(caller, 'open the firm page')
-  const rows = await caller.client.from('firm_members').select('user_id, role, display_name, created_at').eq('firm_id', caller.firmId).order('created_at')
+  const rows = await caller.client.from('firm_members').select('user_id, role, display_name, created_at').eq('firm_id', caller.firmId).order('created_at').limit(LIST_MAX)
   if (rows.error) throw new Error(`reading members failed: ${rows.error.message}`)
   const admin = serviceClient().auth.admin
   const members: FirmMember[] = await Promise.all(
@@ -294,8 +300,8 @@ export async function inviteStudent(caller: Member, input: { studentId: string; 
  * Everything is read as the caller, so it is their own firm's and nothing else.
  */
 export async function studentSignIns(caller: Member, studentId?: string, waiting?: PendingInvitation[]): Promise<StudentSignIn[]> {
-  const students = caller.client.from('students').select('id, first_name, last_name, grad_year').eq('firm_id', caller.firmId).order('seq')
-  const accounts = caller.client.from('student_accounts').select('user_id, student_id, invitation_id, disabled_at').eq('firm_id', caller.firmId)
+  const students = caller.client.from('students').select('id, first_name, last_name, grad_year').eq('firm_id', caller.firmId).order('seq').limit(ROSTER_MAX)
+  const accounts = caller.client.from('student_accounts').select('user_id, student_id, invitation_id, disabled_at').eq('firm_id', caller.firmId).limit(ROSTER_MAX)
   // The list is of active students. One student asked for by id is answered archived or not, so a sign-in can still be turned off.
   const [studentRows, accountRows, invitations] = await Promise.all([studentId ? students.eq('id', studentId) : students.eq('archived', false), studentId ? accounts.eq('student_id', studentId) : accounts, waiting ?? pendingInvitations(caller)])
   if (studentRows.error || accountRows.error) throw new Error(`reading sign-ins failed: ${(studentRows.error ?? accountRows.error)!.message}`)

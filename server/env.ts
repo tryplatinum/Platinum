@@ -184,9 +184,9 @@ export const env = {
   googleRedirectUri: () => setting('GOOGLE_REDIRECT_URI'),
   googleFake: () => setting('GOOGLE_FAKE') === '1',
   googleFakeState: () => setting('GOOGLE_FAKE_STATE'),
-  /** At most this many files per sync call; Infinity when not set. */
+  /** At most this many files per sync call; 50 when not set, and never more than 200. */
   googleSyncBatch: () => {
     const n = Number.parseInt(setting('GOOGLE_SYNC_BATCH'), 10)
-    return Number.isInteger(n) && n > 0 ? n : Infinity
+    return Number.isInteger(n) && n > 0 ? Math.min(n, 200) : 50
   },
 }

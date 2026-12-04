@@ -14,9 +14,12 @@ import { linkIsExpired } from '../shared/dispatch.js'
 import { STUDENT_FILES_PER_DAY, STUDENT_TOTAL_BYTES, STUDENT_UPLOAD_SECONDS, DOCUMENTS_BUCKET, uploadWindowClosed } from '../shared/files.js'
 import type { StudentUpload, StudentUploadTicket, StudentWrite } from '../shared/student.js'
 import type { AppData, Attachment, CollegeApp, EssayFeedback, Meeting, Recap, StudentDocument, Task } from '../src/types.js'
-import { FileError, checkDeclared, confirmUpload, removeAbandonedUploads, removeObjects, sortStudentDrop, uploadingRow } from './documentSorting.js'
+import { FileError, checkDeclared, confirmUpload, firmHasRoom, removeAbandonedUploads, removeObjects, sortStudentDrop, uploadingRow } from './documentSorting.js'
 import { serviceClient } from './supabase.js'
 import { log } from './log.js'
+
+/** The most rows of one kind a student's page is sent. */
+const LIST_MAX = 500
 
 export interface Link {
   firmId: string
@@ -98,12 +101,13 @@ export async function studentPage(link: Link): Promise<AppData> {
     db.from('students').select('id, first_name, grad_year, onboarded_on').eq('firm_id', link.firmId).eq('id', link.studentId).single(),
     mine(db.from('tasks').select('id, title, detail, category, owner, due_date, status, progress_note, completed_on, completed_by, created_on, attachments'))
       .or(`status.neq.done,completed_on.gte.${daysFromNow(-RECENT_DAYS)}`)
-      .order('seq'),
+      .order('seq')
+      .limit(LIST_MAX),
     // From yesterday (UTC), so a meeting later today is included in every time zone.
     mine(db.from('meetings').select('id, title, date, time, duration_min, location')).eq('status', 'scheduled').gte('date', daysFromNow(-1)).order('date').order('time').limit(5),
     mine(db.from('meetings').select('id, title, date, time, duration_min, recap')).eq('status', 'completed').eq('recap->>review', 'approved').order('date', { ascending: false }).limit(1),
-    mine(db.from('colleges').select('id, name, plan, deadline, status, fit')).order('seq'),
-    mine(db.from('documents').select('id, name, category, added_on, feedback')).eq('kind', 'essay').eq('feedback->>review', 'approved').order('seq', { ascending: false }),
+    mine(db.from('colleges').select('id, name, plan, deadline, status, fit')).order('seq').limit(LIST_MAX),
+    mine(db.from('documents').select('id, name, category, added_on, feedback')).eq('kind', 'essay').eq('feedback->>review', 'approved').order('seq', { ascending: false }).limit(LIST_MAX),
   ])
   for (const result of [firm, owner, student, tasks, upcoming, recapped, colleges, essays]) {
     if (result.error) throw new Error(`student page query failed: ${result.error.message}`)
@@ -304,6 +308,8 @@ export async function startStudentUpload(link: Link, upload: Extract<StudentUplo
   if (today >= STUDENT_FILES_PER_DAY) throw new StudentLinkError(`You have added ${STUDENT_FILES_PER_DAY} files today, which is the limit. Add the rest tomorrow, or send them to your counselor.`, 429)
   const stored = existing.data.reduce((sum, d) => sum + (d.size_bytes ?? 0), 0)
   if (stored + declared.size > STUDENT_TOTAL_BYTES) throw new StudentLinkError('There is no room left for more files. Ask your counselor to make space.', 413)
+  // The firm's own total too (FIRM_STORAGE_BYTES), counted across every student.
+  if (!(await firmHasRoom(db, link.firmId, declared.size))) throw new StudentLinkError('There is no room left for more files. Ask your counselor to make space.', 413)
 
   const day = [daysFromNow(-1), daysFromNow(0), daysFromNow(1)].includes(upload.today) ? upload.today : daysFromNow(0)
   // The cap above is per student. Which link the file came through is recorded for the counselor to see.

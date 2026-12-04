@@ -6,6 +6,7 @@
 // scripts/test-ai-budget-db.ts.
 
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import type Anthropic from '@anthropic-ai/sdk'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
@@ -210,7 +211,6 @@ const promise = { feature: 'promises', input: { notes: 'I will send Emily the sc
 
 // ── The same sentence on every screen ───────────────────────────────────────
 {
-  const { readFileSync } = await import('node:fs')
   const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
   check('the assistant’s own fallback for a 429 is the same sentence', src('src/services/agentClient.ts').includes('if (status === 429) return AI_BUDGET_MESSAGE'))
   check('the old assistant-only sentence is gone from the server and the screens', !/Daily assistant limit reached/.test(src('server/agent/run.ts') + src('src/services/agentClient.ts') + src('src/services/agentClient.mock.ts')))
@@ -220,6 +220,39 @@ const promise = { feature: 'promises', input: { notes: 'I will send Emily the sc
   check('no model client is made anywhere but server/anthropicClient.ts', clients.every((f) => !src(f).includes('new Anthropic(')), clients.filter((f) => src(f).includes('new Anthropic(')))
   const { ANTHROPIC_TIMEOUT_MS, ANTHROPIC_MAX_RETRIES } = await import('../server/anthropicClient.js')
   check('a model request has a time limit and at most one retry, inside the shortest route limit of 60 seconds', ANTHROPIC_TIMEOUT_MS * (1 + ANTHROPIC_MAX_RETRIES) < 60_000)
+}
+
+// ── The other caps a firm meets ─────────────────────────────────────────────
+{
+  const { FIRM_STORAGE_BYTES, FIRM_FULL_MESSAGE } = await import('../shared/files.js')
+  const sorting = await import('../server/documentSorting.js')
+  const service = createClient(FAKE_SUPABASE_URL, 'service', { auth: { persistSession: false, autoRefreshToken: false } })
+  const FULL = randomUUID()
+  db.table('firms').push({ id: FULL, name: 'Full Firm' })
+  db.table('documents').push({ id: randomUUID(), firm_id: FULL, student_id: null, name: 'big', size_bytes: FIRM_STORAGE_BYTES - 1_000, storage_path: `${FULL}/_/x/big.pdf` })
+  check('a firm with room left takes a small file', await sorting.firmHasRoom(service as never, FULL, 500))
+  check('a file that would pass the firm’s 10 GB is refused', !(await sorting.firmHasRoom(service as never, FULL, 2_000)))
+  check('…another firm’s files do not count toward it', await sorting.firmHasRoom(service as never, FIRM, 2_000))
+  let refused: unknown
+  try {
+    await sorting.assertFirmHasRoom(service as never, FULL, 2_000)
+  } catch (e) {
+    refused = e
+  }
+  check('…and the refusal is a 413 with the sentence the counselor reads', refused instanceof sorting.FileError && refused.status === 413 && refused.message === FIRM_FULL_MESSAGE)
+  const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  check('the total is checked on every way a file comes in: a counselor’s upload, the student link, a Drive import and a Drive sync', /assertFirmHasRoom\(/.test(read('server/documentSorting.ts').slice(read('server/documentSorting.ts').indexOf('export async function startCounselorUpload'))) && read('server/studentLink.ts').includes('firmHasRoom(db, link.firmId') && (read('server/google/driveFiles.ts').match(/FirmHasRoom\(|firmHasRoom\(/g) ?? []).length >= 2)
+
+  const { env } = await import('../server/env.js')
+  delete process.env.GOOGLE_SYNC_BATCH
+  const unset = env.googleSyncBatch()
+  process.env.GOOGLE_SYNC_BATCH = '100000'
+  const huge = env.googleSyncBatch()
+  delete process.env.GOOGLE_SYNC_BATCH
+  check('a Drive sync takes 50 files a call by default, and never more than 200', unset === 50 && huge === 200, { unset, huge })
+  const { MAX_ROWS, MAX_BYTES } = await import('../src/lib/importStudents.js')
+  check('a spreadsheet import takes at most 500 rows and 2 MB', MAX_ROWS === 500 && MAX_BYTES === 2 * 1024 * 1024)
+  check('the lists a route returns are capped: the student page, invitations, members, the roster of sign-ins, Drive folders', /\.limit\(LIST_MAX\)/.test(read('server/studentLink.ts')) && (read('server/studentLink.ts').match(/\.limit\(LIST_MAX\)/g) ?? []).length === 3 && (read('server/account.ts').match(/\.limit\((LIST_MAX|ROSTER_MAX)\)/g) ?? []).length === 4 && read('server/google/driveFiles.ts').includes(".order('created_at').limit(100)"))
 }
 
 setAnthropicClientForChecks(undefined)

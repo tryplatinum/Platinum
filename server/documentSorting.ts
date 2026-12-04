@@ -28,6 +28,8 @@ import {
   ALLOWED_MIME_TYPES,
   DOCUMENTS_BUCKET,
   FILE_TYPES_LABEL,
+  FIRM_FULL_MESSAGE,
+  FIRM_STORAGE_BYTES,
   MAX_FILE_BYTES,
   MIME,
   SIGNED_URL_SECONDS,
@@ -170,6 +172,26 @@ export function uploadingRow(input: { firmId: string; studentId?: string; filena
     uploaded_by_user: input.userId ?? null,
     file_status: 'uploading',
   }
+}
+
+/** Files read at most to add up a firm's total. A firm past this many files is treated as full, which errs toward refusing. */
+const FIRM_TOTAL_ROWS = 50_000
+
+/**
+ * True when a new file of `size` bytes still fits in the firm's total (FIRM_STORAGE_BYTES).
+ * Read with the service client where there is one, so a counselor's total counts the owner-only files too; always by the caller's firm.
+ */
+export async function firmHasRoom(db: Db, firmId: string, size: number): Promise<boolean> {
+  const { data, error } = await db.from('documents').select('size_bytes').eq('firm_id', firmId).not('size_bytes', 'is', null).limit(FIRM_TOTAL_ROWS)
+  if (error) throw failed('adding up the firm’s files failed', error)
+  if (data.length >= FIRM_TOTAL_ROWS) return false
+  const stored = data.reduce((sum, d) => sum + (d.size_bytes ?? 0), 0)
+  return stored + size <= FIRM_STORAGE_BYTES
+}
+
+/** firmHasRoom, or a 413 with the sentence the counselor reads. */
+export async function assertFirmHasRoom(db: Db, firmId: string, size: number): Promise<void> {
+  if (!(await firmHasRoom(db, firmId, size))) throw new FileError(FIRM_FULL_MESSAGE, 413)
 }
 
 /** The declared name, size and type of a file about to be uploaded, or the reason it cannot be. */
@@ -398,6 +420,7 @@ async function ownRow(caller: SignedIn, documentId: unknown): Promise<DocumentRo
 /** Step 1: the row that lets the browser upload straight to storage, to exactly one path. */
 export async function startCounselorUpload(caller: SignedIn, input: { filename?: unknown; size?: unknown; type?: unknown; studentId?: unknown; today?: unknown }): Promise<DocumentRow> {
   const declared = checkDeclared(input.filename, input.size, input.type)
+  await assertFirmHasRoom(serviceConfigured() ? serviceClient() : caller.client, caller.firmId, declared.size)
   const row = uploadingRow({ firmId: caller.firmId, studentId: typeof input.studentId === 'string' && input.studentId ? input.studentId : undefined, ...declared, by: 'counselor', userId: caller.userId, today: plausibleDay(input.today) })
   const { data, error } = await caller.client.from('documents').insert(row).select('*').single()
   if (error) throw error.code === '23503' ? new FileError('That student was not found.', 404) : failed('creating the upload failed', error)

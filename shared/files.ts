@@ -7,6 +7,10 @@ export const DOCUMENTS_BUCKET = 'documents'
 
 /** 25 MB, the bucket's own limit. */
 export const MAX_FILE_BYTES = 26_214_400
+
+/** All of a firm's stored files together: 10 GB. A new file that would pass it is refused with a sentence (server/documentSorting.ts firmHasRoom). */
+export const FIRM_STORAGE_BYTES = 10 * 1024 * 1024 * 1024
+export const FIRM_FULL_MESSAGE = 'The firm’s files have reached 10 GB, the most Platinum keeps for one firm. Delete files you no longer need, then add this one again.'
 /** Above this a counselor's upload is sent in resumable pieces of exactly this size. */
 export const RESUMABLE_ABOVE_BYTES = 6 * 1024 * 1024
 /** A signed URL to open or download a file lives this long. */
