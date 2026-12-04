@@ -33,7 +33,8 @@
     "test:files": "node --import tsx scripts/test-files.ts",
     "test:bands": "node --import tsx scripts/test-bands.ts",
     "build:brand": "node --import tsx scripts/build-brand-assets.ts",
-    "build:programs": "node --env-file-if-exists=.env.local --import tsx scripts/build-cip-programs.ts"
+    "build:programs": "node --env-file-if-exists=.env.local --import tsx scripts/build-cip-programs.ts",
+    "eval:profile": "node --import tsx scripts/eval-profile.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

@@ -336,5 +336,43 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   check('a notification never repeats what Today’s line said today, and stops at the budget', noticing.includes('day.ids.includes(o.id)) continue') && noticing.includes('if (saidToday(day, observations, ctx.today, dayOf) >= NOTICE.perDay) break'))
 }
 
+// ── 7. The evaluation with the real model touches no database ──────────────
+{
+  // Every module the evaluation loads, followed through value imports (type-only imports load nothing).
+  const root = new URL('../', import.meta.url).pathname
+  const seen = new Set<string>()
+  const packages = new Set<string>()
+  const exists = (f: string) => {
+    try {
+      readFileSync(f)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const walk = (file: string) => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const text = readFileSync(file, 'utf8')
+    const specs = [...text.matchAll(/^\s*import\s+(?!type\b)[^'"]*?from\s+['"]([^'"]+)['"]|await import\(['"]([^'"]+)['"]\)|^\s*export\s+(?!type\b)[^'"]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? m[2] ?? m[3])
+    for (const spec of specs) {
+      if (!spec.startsWith('.')) {
+        packages.add(spec)
+        continue
+      }
+      const base = new URL(spec, `file://${file}`).pathname.replace(/\.js$/, '')
+      const found = ['.ts', '.tsx', '/index.ts'].map((ext) => base + ext).find(exists)
+      if (found) walk(found)
+    }
+  }
+  walk(`${root}scripts/eval-profile.ts`)
+  const files = [...seen].map((f) => f.slice(root.length))
+  check('the evaluation follows its imports into the server’s own prompt code', files.includes('server/prompts.ts') && files.includes('server/claude.ts') && files.includes('server/agent/toolDefinitions.ts'))
+  check('…and loads no database client, directly or through anything it imports', ![...packages].some((p) => p.startsWith('@supabase/')) && !files.some((f) => /server\/supabase\.ts|src\/lib\/supabase|src\/data\/repo\.ts|fakeSupabase|pgliteChain/.test(f)), [...packages].filter((p) => p.startsWith('@supabase/')).join(', '))
+  const evalSrc = src('scripts/eval-profile.ts')
+  check('it removes every Supabase setting before loading anything, and never prints the key', evalSrc.indexOf('/SUPABASE/i.test(name)') < evalSrc.indexOf("await import('@anthropic-ai/sdk')") && !/console\.\w+\([^)]*\bkey\b/.test(evalSrc) && !/console\.\w+\([^)]*ANTHROPIC_API_KEY\s*\)/.test(evalSrc))
+  check('it is its own command and never part of test:notes', /"eval:profile": "node --import tsx scripts\/eval-profile\.ts"/.test(src('package.json')) && !/"test:notes": "[^"]*eval-profile/.test(src('package.json')))
+}
+
 console.log(failed === 0 ? `\nAll ${count} Part D checks passed.` : `\n${failed} of ${count} Part D checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
