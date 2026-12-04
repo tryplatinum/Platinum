@@ -40,7 +40,7 @@ const daysFromNow = (days: number) => isoDate(new Date(Date.now() + days * 86_40
 /** SHA-256 of the link token. The raw token is never written down. */
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
-/** The student a token opens, or undefined when it is unknown, revoked, or expired. Lookup is by hash only. */
+/** The student a token opens, or undefined when it is unknown, revoked, expired, or the student is archived. Lookup is by hash only. */
 export async function findLink(token: string): Promise<Link | undefined> {
   const { data, error } = await serviceClient()
     .from('student_links')
@@ -51,6 +51,10 @@ export async function findLink(token: string): Promise<Link | undefined> {
   if (error) throw new Error(`student link lookup failed: ${error.message}`)
   if (!data) return undefined
   if (linkIsExpired(data.expires_at)) return undefined
+  // An archived student's link opens nothing, the same way an unknown one does.
+  const student = await serviceClient().from('students').select('archived').eq('firm_id', data.firm_id).eq('id', data.student_id).maybeSingle()
+  if (student.error) throw new Error(`student link lookup failed: ${student.error.message}`)
+  if (!student.data || student.data.archived) return undefined
   return { firmId: data.firm_id, studentId: data.student_id, id: data.id }
 }
 
