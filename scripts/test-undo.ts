@@ -207,6 +207,41 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   edits.openReminderEdits(undefined, undefined)
 }
 
+// ── A reminder written from "Remind" on a task ──────────────────────────────
+// It has no draft stored anywhere: the cancelled message is the record of its
+// words, and it comes back from there as a draft in the Inbox.
+{
+  const task = data().tasks.find((t) => t.status !== 'done' && t.owner === 'student' && t.studentId === student.id) ?? data().tasks.find((t) => t.status !== 'done' && t.owner === 'student')!
+  const who = data().students.find((s) => s.id === task.studentId)!
+  const words = `Hi ${who.firstName}, a reminder written by hand about “${task.title}”.`
+  const typed = (): ReturnType<typeof reminderQueue>[number] | undefined => reminderQueue(data()).find((r) => r.typed && r.taskId === task.id)
+  const countBefore = inboxCount(data())
+  store().sendMessage({ studentId: who.id, toKind: 'student', toName: `${who.firstName} ${who.lastName}`, channel: 'email', language: 'en', kind: 'reminder_upcoming', body: words, trigger: 'approved', taskId: task.id })
+  await saved()
+  const first = newest()
+  // A reminder about the task that has just gone holds back the rule's own for that task, so the count is taken here.
+  const countSent = inboxCount(data())
+  check('Remind reminder: approving queues it, and nothing is left behind as a draft', first.status === 'queued' && first.body === words && typed() === undefined)
+  await store().cancelQueued(first.id)
+  await saved()
+  const back = typed()
+  check('Remind reminder: after Undo it is a draft in the Inbox with its words', back !== undefined && back.message.body === words && back.mode === 'needs_approval' && inboxCount(data()) === countBefore + 1, { back: back?.message.body, count: inboxCount(data()), was: countBefore })
+  check('Remind reminder: …Messages does not show the cancelled one beside it', backAsDraft(data(), data().outbox.find((m) => m.id === first.id)!, new Set(reminderQueue(data()).map((r) => r.key))))
+  const { automaticReminders } = (await vite.ssrLoadModule('/src/lib/reminders.ts')) as typeof import('../src/lib/reminders')
+  const on = { ...data(), reminderRules: data().reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+  check('Remind reminder: the switch never sends it by itself', !automaticReminders(on).some((r) => r.key === back?.key) && reminderQueue(on).find((r) => r.key === back?.key)?.mode === 'needs_approval')
+  store().sendMessage({ ...back!.message, trigger: 'approved' })
+  await saved()
+  const second = newest()
+  check('Remind reminder: approving it again queues the same words, and it leaves the Inbox', second.id !== first.id && second.body === words && typed() === undefined && inboxCount(data()) === countSent, { same: second.id !== first.id, body: second.body, typed: typed()?.key, count: inboxCount(data()), was: countBefore })
+  await store().cancelQueued(second.id)
+  await saved()
+  check('Remind reminder: undone a second time it comes back once, not twice', reminderQueue(data()).filter((r) => r.typed && r.taskId === task.id).length === 1 && typed()?.message.body === words)
+  await store().skipReminder(typed()!.key, 'once', who.id, task.title).catch(() => undefined)
+  await saved()
+  check('Remind reminder: Skip lets it go for good', typed() === undefined)
+}
+
 // ── A template message and a typed message: both are message drafts ─────────
 const parent = student.parents[0]
 for (const [kind, templateId] of [['template message', data().templates.find((t) => t.kind === 'message')?.id], ['typed message', undefined]] as const) {

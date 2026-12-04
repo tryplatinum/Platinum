@@ -1919,7 +1919,7 @@ export const useStore = create<State & Actions>()((set, get) => {
       // A rule reminder a person approved: was it sent as drafted, or changed first? One sent by the switch is not a decision.
       if ((message.kind === 'reminder_upcoming' || message.kind === 'reminder_late') && message.dedupeKey && message.trigger === 'approved') {
         const drafted = reminderQueue(get().data).find((r) => r.key === message.dedupeKey)
-        if (drafted) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
+        if (drafted && !drafted.typed) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
       }
       change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder'))
       return id

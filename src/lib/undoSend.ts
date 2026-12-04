@@ -141,6 +141,8 @@ export function returnToDraft(data: AppData, cancelled: Message): AppData {
 export function backAsDraft(data: AppData, m: OutboxMessage, reminderKeys?: ReadonlySet<string>): boolean {
   if (m.status !== 'cancelled') return false
   if (m.dedupeKey && reminderKeys?.has(m.dedupeKey)) return true
+  // A reminder written from "Remind" comes back under a key made from the cancelled message (lib/reminders.ts).
+  if (reminderKeys?.has(`typed:${m.id}`)) return true
   if (originOf(data, m, 'pending') !== undefined) return true
   // Approved again since: the message that went is in the thread, and the undone attempt is in Activity.
   return data.outbox.some((o) => o.id !== m.id && o.status !== 'cancelled' && o.studentId === m.studentId && o.toKind === m.toKind && o.toName === m.toName && o.body === m.body && o.sentAt >= m.sentAt)
