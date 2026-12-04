@@ -10,7 +10,9 @@
 
 import { buildLarge, LARGE } from '../preview.large'
 import type { AppData } from '../src/types'
+import { readFileSync } from 'node:fs'
 import { summarizeAll } from '../src/lib/derive'
+import { formatDate, formatDateLong } from '../src/lib/dates'
 
 let failed = 0
 let count = 0
@@ -54,6 +56,23 @@ const within = (reads: number, length: number, times: number) => reads <= length
   check('summarizing every student reads each task a few times, not once per student', within(c.reads.tasks, large.tasks.length, 6), c.reads)
   check('…each meeting a few times', within(c.reads.meetings, large.meetings.length, 6), c.reads.meetings)
   check('…each college a few times', within(c.reads.colleges, large.colleges.length, 6), c.reads.colleges)
+}
+
+// Dates: thousands are written on a large firm's screens. Each used to make a new formatter.
+{
+  const days = ['2026-12-04', '2025-01-31', '2027-02-28', '2026-03-08', '2026-11-01', '2024-02-29']
+  const same = days.every((iso) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    const date = new Date(y!, m! - 1, d!)
+    const thisYear = date.getFullYear() === new Date().getFullYear()
+    return (
+      formatDate(iso) === date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }) }) &&
+      formatDateLong(iso) === date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+    )
+  })
+  check('a date reads exactly as before', same)
+  const source = readFileSync(new URL('../src/lib/dates.ts', import.meta.url), 'utf8')
+  check('…and is written with formatters made once, not one per date', !/toLocaleDateString/.test(source) && /new Intl\.DateTimeFormat/.test(source))
 }
 
 console.log(failed === 0 ? `\nAll ${count} size checks passed.` : `\n${failed} of ${count} size checks FAILED.`)
