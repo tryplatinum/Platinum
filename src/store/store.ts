@@ -14,7 +14,7 @@ import { applyProposal } from '../lib/proposals'
 import { canDeliver } from '../lib/delivery'
 import { meetingName } from '../lib/meetingName'
 import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from '../lib/undoSend'
-import { loadPart } from '../lib/updated'
+import { AppUpdated } from '../lib/updated'
 import { notesText, recapText } from '../lib/profile/learn'
 import { notesApproved, reminderDecided } from '../lib/profile/signals'
 import { reminderQueue } from '../lib/reminders'
@@ -820,9 +820,9 @@ let batchBefore: AppData | undefined
 // ── Store ───────────────────────────────────────────────────────────────────
 
 /**
- * lib/meetings hands over its scheduleMeeting when it loads. It imports this
- * store, so the store cannot import it back; and loading it only when a draft
- * is approved failed in a tab left open across a deploy.
+ * lib/meetings hands over its scheduleMeeting when the app loads (src/appMain.tsx).
+ * It imports this store, so the store cannot import it back. Approving must not
+ * fetch it: a tab left open across a deploy would ask for a file that is gone.
  */
 let scheduleFromMeetings: ((meeting: NewMeeting, options?: { calendar?: boolean }) => ID) | undefined
 export const provideScheduleMeeting = (schedule: NonNullable<typeof scheduleFromMeetings>): void => {
@@ -1644,9 +1644,12 @@ export const useStore = create<State & Actions>()((set, get) => {
       if (account.status !== 'ready') throw new Error('Sign in first.')
       const proposal = data.agentProposals.find((p) => p.id === id && p.status === 'pending')
       if (!proposal) return undefined
-      // The meeting path keeps the calendar in step. It is given to the store when lib/meetings loads; where nothing
-      // has loaded it yet it is fetched here, before anything is approved, so a failure leaves the draft pending.
-      const scheduleMeeting = scheduleFromMeetings ?? (await loadPart(() => import('../lib/meetings'))).scheduleMeeting
+      // The meeting path keeps the calendar in step. The app registers it as it loads.
+      // A page that never did is older than the deploy: say so before anything is approved, so the draft stays pending.
+      if (proposal.kind === 'schedule_meeting' && !scheduleFromMeetings) throw new AppUpdated()
+      const scheduleMeeting = scheduleFromMeetings ?? (() => {
+        throw new AppUpdated()
+      })
       // Every kind is carried out in one place (src/lib/proposals.ts), by the actions the screens already use.
       const { messageId } = applyProposal(proposal, data, {
         sendMessage: (message) => get().sendMessage(message),

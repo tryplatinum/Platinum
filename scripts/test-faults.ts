@@ -54,11 +54,11 @@ function check(name: string, pass: boolean, detail = ''): void {
   const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
   const store = src('store/store.ts')
   const approve = store.slice(store.indexOf('approveAgentProposal: async (id) => {'))
-  check('approving an assistant draft loads nothing new once the app has loaded: lib/meetings hands its scheduleMeeting to the store', /provideScheduleMeeting\(scheduleMeeting\)/.test(src('lib/meetings.ts')) && approve.includes('scheduleFromMeetings ??'))
-  check('…and where it must be fetched, that happens before anything is approved, so a failure leaves the draft pending', approve.indexOf("loadPart(() => import('../lib/meetings'))") > 0 && approve.indexOf("loadPart(() => import('../lib/meetings'))") < approve.indexOf('applyProposal(proposal') && approve.indexOf('applyProposal(proposal') < approve.indexOf("decideAgentProposal(id, 'approved')"))
+  check('approving an assistant draft loads nothing new: the app hands scheduleMeeting over as it loads', /provideScheduleMeeting\(scheduleMeeting\)/.test(src('lib/meetings.ts')) && src('appMain.tsx').includes("import './lib/meetings'") && approve.includes('const scheduleMeeting = scheduleFromMeetings') && !/import\('\.\.\/lib\/meetings'\)/.test(approve))
+  check('…and if that function is missing, the draft is left pending and the card can offer Reload', approve.indexOf('new AppUpdated()') > 0 && approve.indexOf('new AppUpdated()') < approve.indexOf('applyProposal(proposal') && approve.indexOf('applyProposal(proposal') < approve.indexOf("decideAgentProposal(id, 'approved')"))
   const awaited = ['App.tsx', 'main.tsx', 'store/store.ts'].flatMap((file) => [...src(file).matchAll(/import\('\.[^']+'\)/g)].map((m) => `${file} ${m[0]}`))
   const guarded = ['App.tsx', 'store/store.ts'].every((file) => [...src(file).matchAll(/(.{0,20})import\('\.[^']+'\)/g)].every((m) => m[1].endsWith('loadPart(() => '))) && src('main.tsx').includes('if (!isStaleChunk(error)) throw error')
-  check('every part loaded later is guarded: the landing page, the assistant’s meeting path, and the app’s own entry', awaited.length === 4 && guarded, awaited.join(' | '))
+  check('every part loaded later is guarded: the landing page and the app’s own entry', awaited.length === 3 && guarded && !src('store/store.ts').includes("import('../lib/meetings')"), awaited.join(' | '))
   check('a page that fails that way shows the same sentence with Reload, and the card offers Reload beside it', src('components/ErrorBoundary.tsx').includes('updated ? UPDATED_MESSAGE') && /error === UPDATED_MESSAGE &&[\s\S]{0,200}onClick=\{reloadPage\}/.test(src('components/ApprovalCard.tsx')))
 }
 

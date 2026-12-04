@@ -1,5 +1,9 @@
 # Build log
 
+## Approve no longer fetches the meetings script (branch `fix/approve-meeting-chunk`, from `main` at `97714c3`)
+
+Pressing Approve on a meeting card fetched `lib/meetings` by its deploy hash. A tab left open across a deploy asked for a file the new deploy no longer serves (the live miss was `meetings-Dg6ApvZ_.js`, which now returns the HTML page) and showed that fetch error on the card. `src/appMain.tsx` now loads `lib/meetings` with the app, so `scheduleMeeting` is already in hand, and `approveAgentProposal` no longer imports it. A page that never received the function says "Platinum was updated. Reload to continue." before anything is approved. The open tab has to be reloaded once; after that a later deploy does not break Approve.
+
 ## Hardening (branch `harden-and-bake`, from `main` at `a2af032`)
 
 An overnight pass to make Platinum hold up with real families: finish PR 55, find and close what lets the wrong person reach, change, send or delete something, make failures end in a sentence with nothing half-written, and leave the checks and documents that prove it. One commit per item or fault. Nothing deployed.
