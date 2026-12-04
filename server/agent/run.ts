@@ -11,6 +11,7 @@ import type { AgentPage } from '../../shared/agent.js'
 import { pageLine } from './page.js'
 import { clearProgress, setProgress, stepFor } from './progress.js'
 import { dedupeSources, sourcesFromTool } from './sources.js'
+import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
 import { formatAnswer } from './format.js'
 import { joinAssistantText } from './text.js'
@@ -281,6 +282,8 @@ export async function runAgent(args: {
   })
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
+  // The profile of the counselor who is asking, read with their own client: never anyone else's.
+  ctx.profile = await profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId })
   const system = agentSystemPrompt({
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
@@ -289,6 +292,7 @@ export async function runAgent(args: {
       : null,
     page,
     today: new Date().toISOString().slice(0, 10),
+    profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined }),
   })
 
   const client = new Anthropic()

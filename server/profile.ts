@@ -17,7 +17,7 @@ export interface ServerProfile {
 export const emptyServerProfile = (): ServerProfile => ({ stated: readStated(undefined), learned: {} })
 
 /** What this counselor told the assistant and what the app counted about how they work. */
-export async function readProfile(caller: Extract<Caller, { ok: true }>): Promise<ServerProfile> {
+export async function readProfile(caller: Pick<Extract<Caller, { ok: true }>, 'client' | 'firmId' | 'userId'>): Promise<ServerProfile> {
   try {
     const { data, error } = await caller.client.from('counselor_profiles').select('stated, learned').eq('firm_id', caller.firmId).eq('user_id', caller.userId).maybeSingle()
     if (error || !data) return emptyServerProfile()

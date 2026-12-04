@@ -12,6 +12,7 @@
 
 import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiErrorCode, type AiStatus, type Feature } from '../shared/contract.js'
 import { AiError, modelName, runFeature } from '../server/claude.js'
+import { PROFILE_FEATURE, profileBlock, profileContextOf, profileFor } from '../server/profilePrompt.js'
 import { addressOf, rateLimited } from '../server/rateLimit.js'
 import { authConfigured, identify } from '../server/supabase.js'
 
@@ -75,7 +76,11 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     // The cast is safe: `input.data` was just validated against this feature's schema.
-    const result = await runFeature(feature, input.data as never)
+    // How this counselor works, for the features that write in their voice. It is the caller's own
+    // profile, read as them; a feature with no use for it reads nothing, and a slow read is skipped.
+    const uses = PROFILE_FEATURE[feature]
+    const profile = uses ? profileBlock(await profileFor(caller), uses, profileContextOf(feature, input.data as never)) : ''
+    const result = await runFeature(feature, input.data as never, profile ? { profile } : undefined)
     return json({ ok: true, feature, draft: result.draft, model: result.model })
   } catch (error) {
     if (error instanceof AiError) return fail(error.code, error.message, error.status)

@@ -22,6 +22,8 @@ export interface AgentContext {
   service: Db
   /** Proposals created in this request. */
   createdProposals: CreatedProposal[]
+  /** How this counselor works, read once a request as them (server/profilePrompt.ts). Absent means nothing is known. */
+  profile?: import('../profile.js').ServerProfile
   /** The firm's caseload as the counselor can read it, loaded at most once a request (server/agent/tools.ts). */
   caseload?: Promise<AppData>
 }
