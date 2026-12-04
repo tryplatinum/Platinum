@@ -5,7 +5,10 @@
 export interface ZipEntry {
   /** The file's name inside the zip, with forward slashes. */
   name: string
-  text: string
+  /** A text file, written as UTF-8. */
+  text?: string
+  /** A file kept as it is (a stored PDF or picture). Used instead of `text` when given. */
+  bytes?: Uint8Array
 }
 
 let table: Uint32Array | undefined
@@ -39,7 +42,7 @@ export function zipFiles(entries: readonly ZipEntry[], at: Date = new Date()): U
   const encoder = new TextEncoder()
   const { time, date } = dosTime(at)
   const files = entries.map((entry) => {
-    const data = encoder.encode(entry.text)
+    const data = entry.bytes ?? encoder.encode(entry.text ?? '')
     return { name: encoder.encode(entry.name), data, crc: crc32(data) }
   })
   const localSize = files.reduce((sum, f) => sum + 30 + f.name.length + f.data.length, 0)

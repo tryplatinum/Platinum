@@ -304,3 +304,15 @@ export interface AgentErrorBody {
   code: AgentErrorCode
   message: string
 }
+
+/**
+ * Whether the English kept beside a message draft is for the message as it reads now. The English
+ * is stored with `bodyEnOf`, the exact text it was written for; once the message is edited and the
+ * English is not, it no longer counts and is written again before it is shown. English stored before
+ * `bodyEnOf` existed is not trusted either.
+ */
+export function englishIsCurrent(payload: Record<string, unknown>): boolean {
+  const english = payload.bodyEn
+  if (typeof english !== 'string' || !english.trim()) return false
+  return typeof payload.bodyEnOf === 'string' && payload.bodyEnOf === payload.body
+}

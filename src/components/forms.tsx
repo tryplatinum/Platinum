@@ -5,6 +5,7 @@
 import { refusedWhileHeld } from '../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { APPROVE_RULE } from '../lib/approveRule'
+import { onlyOne } from '../lib/oneAtATime'
 import { CHOOSE_STUDENT, startingStudent } from '../lib/logMeeting'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -13,13 +14,14 @@ import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../li
 import { meetingName } from '../lib/meetingName'
 import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
-import { clearDraft, draftKey, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
+import { adoptLegacyDrafts, clearDraft, draftKey, draftScope, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
 import type { DraftMode } from '../services/workflows'
 import { attempt, removedParent, useData, useStore, type Attempt } from '../store/store'
 import { notifyUndo } from '../lib/notify'
 import type { Channel, ID, Language, Meeting, Parent } from '../types'
 import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
+import { ContactConsent } from './ContactConsent'
 import { AiErrorNote, Button, CheckRow, Field, Modal, ModalFooter, SegmentedControl, Thinking, inputClass, textareaClass, useAi, useConfirm, useToast } from './ui'
 
 const CHANNELS = Object.entries(CHANNEL_LABEL) as [Channel, string][]
@@ -56,13 +58,18 @@ function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy, n
 function useSave() {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
+  // Enter pressed twice, or a second press before `busy` has drawn, saves nothing more.
+  const [guard] = useState(onlyOne)
   const save = async <T,>(notDone: string, work: () => T): Promise<Attempt<T>> => {
-    setBusy(true)
-    setProblem(undefined)
-    const saved = await attempt(work)
-    setBusy(false)
-    if (!saved.ok) setProblem(`${notDone} ${saved.reason}`)
-    return saved
+    const saved = await guard(async () => {
+      setBusy(true)
+      setProblem(undefined)
+      const result = await attempt(work)
+      setBusy(false)
+      if (!result.ok) setProblem(`${notDone} ${result.reason}`)
+      return result
+    })
+    return saved ?? { ok: false, reason: '' }
   }
   return { busy, problem, save }
 }
@@ -254,6 +261,8 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
         <Field label="Your private note (optional)">
           <input className={inputClass} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="Note" />
         </Field>
+        {/* Saved as each is pressed, not with the form: a consent or a stop is a record of its own. */}
+        {parent && <ContactConsent contact={{ kind: 'parent', studentId, parentId: parent.id, name: parent.name, phone: parent.phone, email: parent.email }} />}
         <NotSaved>{problem}</NotSaved>
         <FormActions
           onClose={onClose}
@@ -383,7 +392,12 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const { completeMeeting } = useStore.getState()
   const students = activeStudents(data)
   // Notes typed here and not saved are kept on this device, for this firm, student and meeting.
-  const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : 'local'))
+  // The firm and the person: one counselor's unsaved notes are never offered to another on a shared browser.
+  const firmId = useStore((s) => (s.account.status === 'ready' ? draftScope(s.account.firmId, s.account.userId) : 'local'))
+  useState(() => {
+    const { account } = useStore.getState()
+    if (account.status === 'ready') adoptLegacyDrafts(account.firmId, account.userId)
+  })
   // Opened from "New", with no student named: the form opens on the notes left unsaved last, if there are any.
   const [left] = useState(() => {
     if (studentId) return undefined

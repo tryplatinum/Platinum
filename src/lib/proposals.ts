@@ -13,6 +13,7 @@ import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskCh
 import type { OutgoingMessage } from '../services/outbox'
 import type { NewMeeting, NewTask } from '../store/store'
 import type { NewMessageDraft, TemplateTask } from '../store/templates'
+import { describePatch, readProfilePatch } from '../../shared/profilePatch'
 import type { AgentProposal, AppData, CollegeApp, ID, OwnerType, ProfilePatch, Task, TaskCategory } from '../types'
 import { todayISO } from './dates'
 import { draftFor, mainParent } from './templateUse'
@@ -76,9 +77,15 @@ export function applyProposal(proposal: AgentProposal, data: AppData, act: Propo
         dueDate: String(payload.dueDate ?? todayISO()),
       })
       return {}
-    case 'profile_change':
-      if (student && payload.patch) act.changeProfile(proposal.studentId, payload.patch as ProfilePatch, String(payload.field ?? 'field'))
+    case 'profile_change': {
+      // Only a patch that fits the schema is applied, and it is the same patch the card was drawn from.
+      const patch = readProfilePatch(payload.patch)
+      if (!patch || !student) throw new ProposalStale('This change could not be read. Discard it and ask again.')
+      // An activity the assistant names has no id of its own yet.
+      const ready = patch.kind === 'addActivity' && !patch.activity.id ? { ...patch, activity: { ...patch.activity, id: crypto.randomUUID() } } : patch
+      act.changeProfile(proposal.studentId, ready as ProfilePatch, describePatch(patch, student).field)
       return {}
+    }
     case 'meeting_times':
       // No longer made. One already stored is still decided the way it always was.
       act.noteMeetingTimes(proposal.studentId, Array.isArray(payload.slots) ? (payload.slots as { when?: string }[]).flatMap((s) => (s.when ? [s.when] : [])) : [])

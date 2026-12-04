@@ -140,6 +140,8 @@ export interface NoteUse {
   /** 'ahead' = before the event ("good luck"), 'after' = once it happened ("how did it go?"), 'undated' = a note with no date. */
   stage: 'ahead' | 'after' | 'undated'
   in: 'weekly_text' | 'reminder'
+  /** The message that mentioned it. Undo in its 10 seconds takes the mention away again. */
+  messageId?: ID
 }
 
 /** The note a draft drew on, as it read at the time. Shown beside the draft as "Used: …". */
@@ -285,6 +287,8 @@ export interface EssayFeedback {
   draftN?: number
   source: AiSource
   approval?: Approval
+  /** The essay's status when the feedback was approved, so Undo can put it back. Cleared by Undo. */
+  statusBefore?: EssayStatus
 }
 
 /**
@@ -906,6 +910,11 @@ export interface Firm {
   sortFilesAutomatically: boolean
   counselorName: string
   counselorFirstName: string
+  /**
+   * The name of every member of the firm, by their sign-in id, so a line one member wrote is
+   * shown under that member's name to everyone else. Absent when it could not be read.
+   */
+  members?: Readonly<Record<ID, string>>
 }
 
 /** One reusable thing in the firm's library. `content` has the shape for its kind (shared/templates.ts). */

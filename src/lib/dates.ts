@@ -36,20 +36,22 @@ export function daysFromToday(iso: ISODate): number {
   return daysBetween(todayISO(), iso)
 }
 
+// One formatter each, made once. Making a formatter is the slow part of writing a date, and the
+// screens format thousands of dates for a large firm; the words are the same either way.
+const MONTH_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const MONTH_DAY_YEAR = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+
 /** "Nov 28" (adds the year only when it is not the current year). */
 export function formatDate(iso: ISODate): string {
   const d = parseISODate(iso)
   const sameYear = d.getFullYear() === new Date().getFullYear()
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  })
+  return (sameYear ? MONTH_DAY : MONTH_DAY_YEAR).format(d)
 }
 
 /** "Tue, Nov 28" */
 export function formatDateLong(iso: ISODate): string {
-  return parseISODate(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  return WEEKDAY_MONTH_DAY.format(parseISODate(iso))
 }
 
 /** "11月28日" for Chinese-language messages. */
@@ -92,4 +94,10 @@ export function timestampAt(daysOffset: number, hhmm: string): string {
   const [h, m] = hhmm.split(':').map(Number)
   d.setHours(h, m, 0, 0)
   return d.toISOString()
+}
+
+/** Milliseconds from `now` to one second after the next local midnight (at least one second). */
+export function untilNextDay(now: Date = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1)
+  return Math.max(1_000, next.getTime() - now.getTime())
 }

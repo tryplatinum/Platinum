@@ -5,9 +5,7 @@
 import { channelsFor, sendableNames, transportCaps, type ChannelState } from './channels.js'
 import type { Db } from './types.js'
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
-}
+
 
 function daysLate(due: string, today: string): number {
   return Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000)
@@ -34,8 +32,8 @@ function parentLine(parent: ParentRow, states: ChannelState[]): string {
 }
 
 /** One block the system prompt can carry. Empty string when there is no such student. */
-export async function buildStudentHeader(user: Db, firmId: string, counselorId: string, studentId: string): Promise<string> {
-  const today = todayISO()
+/** `today` is the firm's date (server/firmTime.ts), never the server's UTC one. */
+export async function buildStudentHeader(user: Db, firmId: string, counselorId: string, studentId: string, today: string): Promise<string> {
   const [student, parents, tasks, meetings, caps] = await Promise.all([
     user.from('students').select('first_name, last_name, grad_year, school, gpa, activities').eq('id', studentId).eq('firm_id', firmId).maybeSingle(),
     user.from('parents').select('id, name, relationship, language, channel, email, phone, line_id, local_name').eq('student_id', studentId),

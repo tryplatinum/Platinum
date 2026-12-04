@@ -487,6 +487,8 @@ export function rank<T extends Pick<Observation, 'kind' | 'fact' | 'key'>>(obser
 /** True when a stored observation may be said now: not decided, not snoozed, not stopped, for this viewer, and still so. */
 export function allowed(o: Observation, ctx: Ctx): boolean {
   if (o.status === 'acted' || o.status === 'dismissed') return false
+  // Brought up by the assistant: the server marks it shown with the time it was said. Not said again, here or there.
+  if (o.status === 'shown' && o.decidedAt) return false
   if (o.status === 'later' && (!o.snoozeUntil || Date.parse(o.snoozeUntil) > ctx.now.getTime())) return false
   if (o.kind === 'trusted' && !ctx.owner) return false
   if (isStopped(ctx.profile.stated, o.kind, o.studentId)) return false

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSeed } from '../src/data/seed.js'
 import { parseDelimited } from '../src/lib/csv'
-import { exportCsv, exportFileName, exportFiles, parentsInOrder, safeCell, STUDENT_HEADERS } from '../src/lib/exportData'
+import { exportCsv, exportFileName, exportFiles, exportMoreFiles, exportedFileName, forStudent, parentsInOrder, safeCell, storedFilesForExport, STUDENT_HEADERS } from '../src/lib/exportData'
 import { buildRows, checkRows, matchHeaders, missingRequired, readSheet, toImportStudent } from '../src/lib/importStudents'
 import { crc32, zipFiles } from '../src/lib/zip'
 import type { AppData, Student } from '../src/types'
@@ -92,6 +92,11 @@ const today = new Date()
     check(`"${value}" is written as text a spreadsheet will not run`, cell.startsWith('"\t') && !/^[=+\-@]/.test(cell))
     check('…and Import students reads the same value back', same(parseDelimited(`a,b\r\n${cell},x\r\n`), [['a', 'b'], [value, 'x']]))
   }
+  for (const value of ['\t=1+1', '\r=1+1', '\t@SUM(A1)']) {
+    const cell = safeCell(value)
+    check(`a cell opening with a tab or carriage return (${JSON.stringify(value)}) is written as text too`, cell.startsWith('"\t') && cell.length === value.length + 3)
+    check('…and Import students reads the value back, its ends trimmed as every cell is', same(parseDelimited(`a,b\r\n${cell},x\r\n`), [['a', 'b'], [value.trim(), 'x']]))
+  }
   const text = exportCsv(['A', 'B'], [['1', undefined], [2, '张']])
   check('a file starts with a byte order mark and ends its rows with CRLF', text === '\ufeffA,B\r\n1,\r\n2,张\r\n')
 }
@@ -134,6 +139,57 @@ const seed: AppData = {
   const empty: AppData = { ...seed, students: [], tasks: [], meetings: [], colleges: [], outbox: [], replies: [] }
   check('an empty firm gives six files of headers only', exportFiles(empty).every((f) => parseDelimited(f.text).length === 1))
   check('the file name is the firm in lowercase with dashes, then the day', exportFileName('Alder & Vine College Counseling', '2026-12-03') === 'platinum-alder-vine-college-counseling-2026-12-03.zip' && exportFileName('  ', '2026-12-03') === 'platinum-firm-2026-12-03.zip')
+}
+
+// ── The rest of what the firm keeps ─────────────────────────────────────────
+{
+  const consents = [
+    { student_id: seed.students[0].id, contact_kind: 'parent', parent_id: seed.students[0].parents[0]?.id ?? null, agreed_by: 'self', agreed_on: '2026-12-01', wording_version: 'texts-2026-12-04', recorded_at: '2026-12-01T10:00:00Z', withdrawn_at: null },
+    { student_id: 'another-firms-student', contact_kind: 'student', parent_id: null, agreed_by: 'self', agreed_on: '2026-12-01', wording_version: 'texts-2026-12-04', recorded_at: '2026-12-01T10:00:00Z', withdrawn_at: null },
+  ]
+  const stops = [{ channel: 'text', value: '+15550000000', added_at: '2026-12-02T10:00:00Z' }]
+  const mine = { stated: { words: 'I meet juniors every two weeks.' }, learned: {} }
+  const more = exportMoreFiles(seed, { consents, stops, profile: mine })
+  const names = more.map((f) => f.name)
+  check('the rest of the firm’s records are there: every message, replies, Activity, parent updates, files, things to remember, consents, the stop list, your profile', same(names, ['messages.csv', 'replies.csv', 'activity.csv', 'parent-updates.csv', 'files.csv', 'things-to-remember.csv', 'text-consents.csv', 'stop-list.csv', 'my-profile.json']))
+  const table = (name: string) => parseDelimited(more.find((f) => f.name === name)!.text)
+  const messages = table('messages.csv')
+  check('every message is in messages.csv, in whatever state, each saying it', messages.length === seed.outbox.length + 1 && ['Waiting to go', 'Cancelled', 'Not sent', 'Sent'].every((w) => messages.some((r) => r[2] === w)))
+  check('Activity has a row for each line', table('activity.csv').length === seed.activity.length + 1)
+  check('replies, parent updates, files and things to remember each have a row a record', table('replies.csv').length === seed.replies.length + 1 && table('parent-updates.csv').length === seed.reports.length + 1 && table('files.csv').length === seed.documents.length + 1 && table('things-to-remember.csv').length === seed.personalNotes.length + 1)
+  check('a consent of a student this firm does not hold is left out', table('text-consents.csv').length === 2)
+  check('the stop list is there', table('stop-list.csv').length === 2 && table('stop-list.csv')[1][1] === '+15550000000')
+  check('the profile file is the one passed in, the member’s own', JSON.parse(more.find((f) => f.name === 'my-profile.json')!.text).stated.words === mine.stated.words)
+  check('…and with no profile given there is no profile file', !exportMoreFiles(seed).some((f) => f.name === 'my-profile.json'))
+  const ids = [...seed.students.map((s) => s.id), ...seed.outbox.map((m) => m.id)].filter((id) => id.length >= 6)
+  check('no record id is in these files either', !ids.some((id) => more.some((f) => f.text.includes(id))))
+
+  const one = seed.students[0]
+  const scoped = forStudent(seed, one.id)
+  check('one student’s download holds only that student’s records', scoped.students.length === 1 && [scoped.tasks, scoped.meetings, scoped.colleges, scoped.documents, scoped.outbox, scoped.activity, scoped.personalNotes].every((rows) => rows.every((r) => r.studentId === one.id)) && scoped.templates.length === 0)
+  const others = seed.students.filter((s) => s.id !== one.id).map((s) => `${s.firstName} ${s.lastName}`)
+  const scopedText = [...exportFiles(scoped), ...exportMoreFiles(scoped)].map((f) => f.text).join('\n')
+  check('…and no other student’s name appears in it', others.every((n) => !scopedText.includes(n)))
+  const stored = storedFilesForExport({ documents: [{ ...seed.documents[0], id: 'd1', storagePath: 'f/s/d1/a.pdf', fileStatus: 'filed' }, { ...seed.documents[0], id: 'd2', storagePath: undefined }, { ...seed.documents[0], id: 'd3', storagePath: 'f/s/d3/b.pdf', fileStatus: 'uploading' }] })
+  check('only finished uploads are fetched into the zip: not essays or links, not one still uploading', same(stored.map((d) => d.id), ['d1']))
+  check('a stored file’s name in the zip is its id’s start and its own name, with nothing that makes a folder', exportedFileName({ id: '12345678-aaaa', originalFilename: '../etc/pass:wd.pdf', name: 'x' }) === '12345678-..-etc-pass-wd.pdf')
+
+  const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0x10])
+  const zipped = zipFiles([{ name: 'read-me.txt', text: 'hello' }, { name: 'files/1-a.pdf', bytes: pdf }])
+  const dir = mkdtempSync(join(tmpdir(), 'platinum-export-bytes-'))
+  try {
+    writeFileSync(join(dir, 'out.zip'), zipped)
+    let fine = true
+    try {
+      execFileSync('unzip', ['-o', '-q', join(dir, 'out.zip'), '-d', dir], { stdio: 'ignore' })
+    } catch {
+      fine = false
+    }
+    if (fine) check('a stored file goes into the zip byte for byte', same([...readFileSync(join(dir, 'files', '1-a.pdf'))], [...pdf]))
+    else console.log('SKIP  unzip is not on this machine')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 // ── students.csv goes back in through Import students ───────────────────────

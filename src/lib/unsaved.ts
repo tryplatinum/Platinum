@@ -1,6 +1,6 @@
 // Notes typed into "Log a meeting" and not yet saved, kept on this device so a
 // closed tab, a reload or an expired session does not lose them. One draft for
-// each firm, student and meeting. Only in this browser's localStorage: never
+// each firm, person, student and meeting. Only in this browser's localStorage: never
 // sent anywhere, never logged. Cleared when the meeting is saved, when the
 // counselor discards it, on sign-out, and after 30 days.
 
@@ -29,9 +29,38 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 /** A meeting that is not on the schedule yet has no id of its own. */
 export const NEW_MEETING_DRAFT = 'new'
 
-/** A new meeting and one already on the schedule are different drafts. */
-export function draftKey(firmId: string, studentId: string, meetingId?: string): string {
-  return `${PREFIX}${firmId}.meeting.${studentId}.${meetingId || NEW_MEETING_DRAFT}`
+/** `<firm>.<person>`: a draft belongs to the firm and to the person who typed it (lib/deviceData.ts). */
+export const draftScope = (firmId: string, userId: string): string => `${firmId}.${userId}`
+
+/** A new meeting and one already on the schedule are different drafts. `scope` is `draftScope(firm, person)`. */
+export function draftKey(scope: string, studentId: string, meetingId?: string): string {
+  return `${PREFIX}${scope}.meeting.${studentId}.${meetingId || NEW_MEETING_DRAFT}`
+}
+
+/**
+ * Drafts written before they carried the person's id (`platinum.unsaved.<firm>.meeting.…`)
+ * are typed notes, so they are not dropped: the first person of that firm to open
+ * Log meeting on this browser takes them over. Anyone else signing in here first
+ * would already have cleared them (lib/deviceData.ts).
+ */
+export function adoptLegacyDrafts(firmId: string, userId: string, store = storage()): void {
+  if (!store) return
+  const old = `${PREFIX}${firmId}.meeting.`
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i)
+      if (key?.startsWith(old)) keys.push(key)
+    }
+    for (const key of keys) {
+      const next = `${PREFIX}${draftScope(firmId, userId)}.meeting.${key.slice(old.length)}`
+      const value = store.getItem(key)
+      if (value !== null && store.getItem(next) === null) store.setItem(next, value)
+      store.removeItem(key)
+    }
+  } catch {
+    // Storage is switched off: there is nothing to take over.
+  }
 }
 
 function storage(): DraftStorage | undefined {
@@ -90,10 +119,10 @@ export function clearDraft(key: string, store = storage()): void {
   }
 }
 
-/** Every draft on this device, or only one firm's. Used on sign-out. */
-export function clearDrafts(firmId?: string, store = storage()): void {
+/** Every draft on this device, or only one firm's (every person's in it), or one person's in a firm (`draftScope`). */
+export function clearDrafts(scope?: string, store = storage()): void {
   if (!store) return
-  const prefix = firmId ? `${PREFIX}${firmId}.` : PREFIX
+  const prefix = scope ? `${PREFIX}${scope}.` : PREFIX
   try {
     const keys: string[] = []
     for (let i = 0; i < store.length; i++) {
@@ -106,10 +135,10 @@ export function clearDrafts(firmId?: string, store = storage()): void {
   }
 }
 
-/** The draft written last for this firm, with the student and meeting it belongs to. */
-export function latestDraft(firmId: string, now = Date.now(), store = storage()): { studentId: string; meetingId?: string; draft: NotesDraft } | undefined {
+/** The draft this person wrote last in this firm (`scope` is `draftScope`), with the student and meeting it belongs to. */
+export function latestDraft(scope: string, now = Date.now(), store = storage()): { studentId: string; meetingId?: string; draft: NotesDraft } | undefined {
   if (!store) return undefined
-  const prefix = `${PREFIX}${firmId}.meeting.`
+  const prefix = `${PREFIX}${scope}.meeting.`
   let best: { studentId: string; meetingId?: string; draft: NotesDraft } | undefined
   try {
     const keys: string[] = []

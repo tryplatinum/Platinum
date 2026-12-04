@@ -6,7 +6,7 @@
 //
 //   npm run test:screens      (also part of npm run test:notes)
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
 import { answeredByHand, badgeOf, notSentCount, notSentLine, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
@@ -22,10 +22,10 @@ import { assistantReady, caseload, classYears, daySentence, followUpCounts, foll
 import { addDays } from '../src/lib/dates.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
-import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT } from '../src/lib/sortingFacts.js'
+import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT, SORTING_SHORT } from '../src/lib/sortingFacts.js'
 import { SEND_UPDATES, assertQuiet } from '../shared/calendar.js'
 import { CHOOSE_STUDENT, startingStudent } from '../src/lib/logMeeting.js'
-import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
+import { allSampleStudents, canLoadSample, canResetDemo, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
@@ -152,12 +152,12 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const counts = filterCounts(list)
   check('drafts to approve are the Inbox’s own sends, each in one conversation', counts.approve === sends.length && sends.length > 0, `${counts.approve} of ${sends.length}`)
   check('a draft that is not a message to anyone is in no conversation', inbox.some((i) => !i.isSend) && list.every((c) => c.waiting.every((w) => w.type !== 'draft' || w.item.isSend)))
-  check('with the switch off (the sample), no reminder waits to go by itself: each due one is a draft', counts.scheduled === 0 && queue.length > 0 && queue.every((r) => r.mode === 'needs_approval'), String(counts.scheduled))
+  check('with the switch off (the sample), no reminder waits to go by itself: each due one is a draft', list.every((c) => c.counts.scheduled === 0) && queue.length > 0 && queue.every((r) => r.mode === 'needs_approval'))
   {
     const on = { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
     const onQueue = reminderQueue(on)
     const waitingToGo = onQueue.filter((r) => r.mode === 'automatic')
-    check('with the switch on, the ones Platinum can deliver wait to go by themselves, each in its conversation', filterCounts(conversations(on)).scheduled === waitingToGo.length && waitingToGo.length > 0, String(waitingToGo.length))
+    check('with the switch on, the ones Platinum can deliver wait to go by themselves, each in its conversation', conversations(on).reduce((n, c) => n + c.counts.scheduled, 0) === waitingToGo.length && waitingToGo.length > 0, String(waitingToGo.length))
   }
   check('weekly texts are this week’s rows, one per student', counts.weekly === weeklyTextRows(data).length && counts.weekly > 0)
   check('a reminder to a parent waits in the parent’s conversation, not the student’s', list.every((c) => c.waiting.every((w) => w.type !== 'scheduled' || (w.reminder.message.toKind === 'parent') === (c.who === 'parent'))))
@@ -175,7 +175,8 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const quiet = list.slice(firstQuiet)
   check('…then by newest activity', quiet.map((c) => c.newestAt).join() === [...quiet.map((c) => c.newestAt)].sort().reverse().join())
 
-  check('filters: each chip passes only conversations that hold such a thing', list.filter((c) => passesFilter(c, 'attention')).every((c) => c.counts.attention > 0) && list.filter((c) => passesFilter(c, 'scheduled')).every((c) => c.counts.scheduled > 0) && list.filter((c) => passesFilter(c, 'all')).length === list.length)
+  check('there is no “Scheduled” filter any more, and an old ?tab=scheduled shows every conversation', !/scheduled: 'scheduled'/.test(readFileSync(new URL('../src/screens/counselor/Messages.tsx', import.meta.url), 'utf8')) && !/ConversationFilter = [^\n]*'scheduled'/.test(readFileSync(new URL('../src/lib/conversations.ts', import.meta.url), 'utf8')) && !/value: 'scheduled'/.test(readFileSync(new URL('../src/components/messages/ConversationList.tsx', import.meta.url), 'utf8')))
+  check('filters: each chip passes only conversations that hold such a thing', list.filter((c) => passesFilter(c, 'attention')).every((c) => c.counts.attention > 0) && list.filter((c) => passesFilter(c, 'all')).length === list.length)
   check('search: the person’s name', matchesSearch(mine, 'kevin') && !matchesSearch(mine, 'nobody-by-this-name'))
   check('search: the student’s name finds their parent too', matchesSearch(his, 'kevin zhang'))
   check('search: message text, and the English version of a message in another language', matchesSearch(mine, 'same words') && matchesSearch(his, 'nudge at home') && matchesSearch(his, '您好'))
@@ -190,7 +191,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
 
   const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
   check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
-  check('badge: then Draft, then Scheduled', /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, sent: [message('fine', 0, {})], counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+  check('badge: then Draft, then “Goes automatically”', /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, sent: [message('fine', 0, {})], counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Goes automatically')
 
   // The row's word is its newest message's. An older one that did not go is said after it.
   const quietCounts = { drafts: 0, attention: 0, scheduled: 0, weekly: 0, unseen: 0 }
@@ -532,6 +533,21 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     check('Hide ends it, finished or not', gettingStartedView(open, { hidden: true, seen: true, finished: false }) === 'none' && gettingStartedView(shut, { hidden: true, seen: true, finished: false }) === 'none')
   }
 
+  {
+    const real = { students: [{ firstName: 'Nora', lastName: 'Vale', email: 'nora.vale@example.com' }], meetings: [], tasks: [] }
+    check('the sample loads only into a firm with nothing of its own', canLoadSample({ students: [], meetings: [], tasks: [] }) && !canLoadSample(real) && !canLoadSample({ students: [], meetings: [{}], tasks: [] }) && !canLoadSample({ students: [], meetings: [], tasks: [{}] }))
+    check('Reset demo is allowed only while every student is invented', canResetDemo({ students: seed.students }) && !canResetDemo(real) && !canResetDemo({ students: [...seed.students, real.students[0]] }) && !canResetDemo({ students: [] }))
+    const store = readFileSync(new URL('../src/store/store.ts', import.meta.url), 'utf8')
+    check('…and the store refuses both itself, whatever screen offered them', /loadSample: \(\) => \{\s*\/\/[^\n]*\n\s*if \(!canLoadSample\(get\(\)\.data\)\)/.test(store) && /resetDemo: \(\) => \{\s*\/\/[^\n]*\n\s*if \(!canResetDemo\(get\(\)\.data\)\)/.test(store))
+  }
+  {
+    // The preview's switches cannot reach a real firm: nothing the app loads imports the preview, and the app's page loads only its own entry.
+    const list = (dir: string): string[] => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? list(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
+    const importsPreview = list('src').filter((f) => /from ['"][./]*preview[.\w]*['"]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')))
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+    check('no file of the app imports the preview, and index.html loads only src/main.tsx', importsPreview.length === 0 && [...page.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]).join() === '/src/main.tsx', importsPreview.join())
+  }
+  check('on a phone the meeting review names the student once: Change sits on their own row, and the bar above is there only while choosing', (() => { const m = readFileSync(new URL('../src/screens/counselor/Meetings.tsx', import.meta.url), 'utf8'); return m.includes('{!laptop && selected && changing && (') && /change=\{\s*laptop \? undefined/.test(m) })())
   check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
   check('an empty firm has no invented students and is not "all invented"', !hasSampleStudents([]) && !allSampleStudents([]))
@@ -576,7 +592,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     check('…two pages of a PDF and 4,000 characters of text, as the sentence says', /PDF_PAGES = 2\b/.test(server('fileText.ts')) && /TEXT_CHARS = 4_000\b/.test(server('fileText.ts')) && SORTING_SENT.includes('first two pages') && SORTING_SENT.includes('first 4,000 characters'))
     check('…the sentence names each thing sent', ['file’s name', 'a student or a counselor added it', 'a photo', 'folders’ names and descriptions', 'titles of files you recently moved', 'Drive subfolder'].every((part) => SORTING_SENT.includes(part)))
     check('…and with the switch off nothing is sent: every path that asks the model checks the switch first', (sorting.match(/if \(!\(await sortsAutomatically\(/g) ?? []).length === 3 && (sorting.match(/await classifyDocument\(/g) ?? []).length === 5 && (sorting.match(/retrySuggestion\(/g) ?? []).length === 2 && SORTING_OFF === 'With this off, nothing is sent.')
-    check('Settings, Folders says it beside the switch, and /privacy says the same', /data-sorting-facts[\s\S]{0,80}\{SORTING_SENT\} \{SORTING_OFF\}/.test(read('components/files/FolderSettings.tsx')) && read('screens/Legal.tsx').includes('{SORTING_SENT}') && !read('screens/Legal.tsx').includes('the first pages of an imported file'))
+    check('Settings, Folders says it in two lines beside the switch with the full list under “What is sent”, and /privacy says the same', /\{SORTING_SHORT\}[\s\S]{0,160}<Disclosure label="What is sent"[\s\S]{0,160}\{SORTING_SENT\}/.test(read('components/files/FolderSettings.tsx')) && SORTING_SHORT.endsWith(SORTING_OFF) && read('screens/Legal.tsx').includes('{SORTING_SENT}') && !read('screens/Legal.tsx').includes('the first pages of an imported file'))
     const calendar = server('google/calendar.ts')
     check('the Calendar row says "Never invites anyone.", and the server never sends a guest', CALENDAR_NO_GUESTS === 'Never invites anyone.' && read('components/google/GoogleAccount.tsx').includes('${CALENDAR_NO_GUESTS}') && /sendUpdates=\$\{SEND_UPDATES\}/.test(calendar) && calendar.includes('assertQuiet(url, body)') && SEND_UPDATES === 'none' && (() => { try { assertQuiet('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', { summary: 'x', attendees: [{ email: 'guest@example.com' }] }); return false } catch { return true } })())
   }

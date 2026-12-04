@@ -3,14 +3,15 @@
 // firm's data. Screens call the functions here; none of them touch Supabase.
 
 import type { Session } from '@supabase/supabase-js'
+import { create } from 'zustand'
 import { createFirm, myMembership, myStudentAccount } from '../data/repo'
 import { supabase } from '../lib/supabase'
 import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
 import { StudentPageError, studentLinkLoad } from '../services/studentLink'
 import { emptyAppData, useStore, type Account } from './store'
-import { clearDrafts } from '../lib/unsaved'
-import { clearReminderEdits } from '../lib/reminderEdits'
+import { claimDevice, releaseDevice } from '../lib/deviceData'
+import { MIN_PASSWORD } from '../../shared/account'
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.')
 
@@ -45,6 +46,10 @@ const onLink = () => Boolean(useStore.getState().linkToken)
 async function enter(userId: string, email: string): Promise<void> {
   const mine = ++generation
   const current = () => mine === generation
+  // Someone else signed in on this browser: what the last person left here, on the device and in memory, goes first.
+  claimDevice(userId)
+  const before = useStore.getState().account
+  if ('userId' in before && before.userId !== userId && !onLink()) useStore.setState({ data: emptyAppData(), studentLinks: [], load: 'idle' })
   try {
     const membership = await myMembership(userId)
     if (!current()) return
@@ -86,9 +91,40 @@ async function enter(userId: string, email: string): Promise<void> {
   }
 }
 
+/**
+ * A member whose session ended by itself, while a page of theirs was open. The
+ * page stays where it is, with whatever was typed on it, behind a screen that
+ * asks the same person to sign in again (components/SessionLapsed.tsx). Kept
+ * apart from the main store so nothing that loads the firm changes shape.
+ */
+export const useSessionLapse = create<{ lapsed: boolean; email: string }>(() => ({ lapsed: false, email: '' }))
+
+/** Set by signOut() and signOutEverywhere(): the next end of the session was asked for, and the page goes with it. */
+let leaving = false
+
+/**
+ * What to do when the session is gone. Signing out on purpose, a student
+ * link's page, or anything that is not a member's open workspace: everything
+ * goes, as before. A member's workspace that lost its session by itself (it
+ * expired, or they signed out of every device from somewhere else) keeps the
+ * page and its typed text, and asks for the password again.
+ */
+export function whenSessionEnds(account: Account, how: { onPurpose: boolean; onLink: boolean }): 'keep_page' | 'sign_out' {
+  if (how.onPurpose || how.onLink) return 'sign_out'
+  return account.status === 'ready' ? 'keep_page' : 'sign_out'
+}
+
 function onSession(session: Session | null): void {
   const { account } = useStore.getState()
   if (!session) {
+    const onPurpose = leaving
+    leaving = false
+    if (whenSessionEnds(account, { onPurpose, onLink: onLink() }) === 'keep_page' && account.status === 'ready') {
+      // Nothing is cleared and nothing is loaded: the same person signing back in carries on from here.
+      useSessionLapse.setState({ lapsed: true, email: account.email })
+      return
+    }
+    useSessionLapse.setState({ lapsed: false, email: '' })
     // Whatever was being looked up is no longer wanted.
     generation++
     if (account.status === 'signed_out') return
@@ -97,7 +133,12 @@ function onSession(session: Session | null): void {
     return
   }
   // Token refreshes and tab focus fire this again for the same person: nothing to do.
-  if ('userId' in account && account.userId === session.user.id) return
+  // After a lapse, that same person is back: the page they left is still there.
+  if ('userId' in account && account.userId === session.user.id) {
+    if (useSessionLapse.getState().lapsed) useSessionLapse.setState({ lapsed: false, email: '' })
+    return
+  }
+  useSessionLapse.setState({ lapsed: false, email: '' })
   // At startup Supabase reports the same session twice in a row; load once.
   if (entering === session.user.id) return
   entering = session.user.id
@@ -124,6 +165,8 @@ export function startSession(): void {
   let last = 0
   const refresh = () => {
     if (document.visibilityState !== 'visible' || Date.now() - last < 5_000) return
+    // With no session there is nothing to fetch; the page waits for the person to sign back in.
+    if (useSessionLapse.getState().lapsed) return
     last = Date.now()
     const { account, mode, load } = useStore.getState()
     if (account.status === 'ready' && mode === 'firm' && load === 'ready') void useStore.getState().reload(true)
@@ -163,8 +206,17 @@ export async function signUp(email: string, password: string): Promise<'signed_i
  * second request to a real address): only having no connection is reported.
  */
 export async function sendPasswordReset(email: string): Promise<void> {
+  const started = Date.now()
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` })
+  // The answer takes the same time whether or not the address has an account, so the wait gives nothing away either.
+  await new Promise((done) => setTimeout(done, resetWait(Date.now() - started)))
   if (error && (error.name === 'AuthRetryableFetchError' || !error.status)) throw new Error('There is no connection right now. Try again in a moment.')
+}
+
+/** How long to wait after a reset request took `took` ms, so every request takes at least RESET_MIN_MS, plus a little jitter. */
+export const RESET_MIN_MS = 1_500
+export function resetWait(took: number, jitter = Math.random()): number {
+  return Math.max(0, RESET_MIN_MS - took) + Math.round(jitter * 250)
 }
 
 /** Sets a new password for the signed-in person (who arrived through a reset link). */
@@ -174,10 +226,53 @@ export async function setPassword(password: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  // Signing out on purpose leaves no unsaved meeting notes behind on this device. An expired session keeps them.
-  clearDrafts()
-  clearReminderEdits()
-  await supabase.auth.signOut()
+  // Signing out on purpose leaves nothing of the firm's or the person's behind on this device, or in memory
+  // (lib/deviceData.ts). An expired session keeps the unsaved notes, for the same person to sign back in to.
+  leaving = true
+  releaseDevice()
+  const { error } = await supabase.auth.signOut()
+  // No session to end (it had already lapsed): the page still goes, as asked.
+  if (error || useSessionLapse.getState().lapsed) {
+    useSessionLapse.setState({ lapsed: false, email: '' })
+    onSession(null)
+  }
+}
+
+/**
+ * Ends every session this person has, on every device and browser, then signs
+ * this one out as signOut() does. Other devices find out the next time they
+ * renew their session (within the hour at most) and are asked to sign in again.
+ */
+export async function signOutEverywhere(): Promise<void> {
+  leaving = true
+  const { error } = await supabase.auth.signOut({ scope: 'global' })
+  if (error && (error.name === 'AuthRetryableFetchError' || !error.status)) {
+    leaving = false
+    throw new Error('There is no connection right now. Nothing was signed out. Try again in a moment.')
+  }
+  releaseDevice()
+  // The global sign-out also ended this session; make sure this tab lets go of it even if no event comes.
+  if (useStore.getState().account.status !== 'signed_out') onSession(null)
+}
+
+/**
+ * Changes the signed-in person's password. The current one is asked for and
+ * checked first, so a browser left signed in cannot be used to take the
+ * account over. The new one must meet the same rule as at sign-up.
+ */
+export async function changePassword(current: string, next: string): Promise<void> {
+  const { account } = useStore.getState()
+  const email = 'email' in account ? account.email : ''
+  if (!email) throw new Error('Sign in again first.')
+  if (next.length < MIN_PASSWORD) throw new Error(`Use a password of at least ${MIN_PASSWORD} characters.`)
+  if (next === current) throw new Error('Choose a password different from the one you have now.')
+  const checked = await supabase.auth.signInWithPassword({ email, password: current })
+  if (checked.error) {
+    if (checked.error.name === 'AuthRetryableFetchError' || !checked.error.status) throw new Error('There is no connection right now. Try again in a moment.')
+    throw new Error('That is not your current password.')
+  }
+  const { error } = await supabase.auth.updateUser({ password: next })
+  if (error) throw new Error(error.message || 'The password was not changed. Try again.')
 }
 
 /**

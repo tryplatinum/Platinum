@@ -3,7 +3,10 @@
 
 import type { StudentFacts } from '../../shared/contract.js'
 import { fastModelName, runFeature } from '../claude.js'
+import { takeAi } from '../aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { profileBlock } from '../profilePrompt.js'
+import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
 
 function daysBetween(a: string, b: string): number {
@@ -11,8 +14,9 @@ function daysBetween(a: string, b: string): number {
   return Math.round(ms / 86_400_000)
 }
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
+/** Today in the firm's time zone: the turn's own date, never the server's UTC one. */
+function todayISO(ctx: Pick<AgentContext, 'today'>): string {
+  return ctx.today ?? dayIn(DEFAULT_TIME_ZONE)
 }
 
 function addDays(iso: string, days: number): string {
@@ -46,7 +50,7 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
   ])
   if (!student) return { ok: false, error: 'Student not found.' }
 
-  const today = todayISO()
+  const today = todayISO(ctx)
   const previous = (pastMeetings ?? []).find((m) => m.id !== meeting.id && m.date < meeting.date)
   const since = (previous?.date as string | undefined) ?? addDays(today, -30)
   const open = (tasks ?? []).filter((t) => t.status === 'todo' || t.status === 'in_progress')
@@ -126,6 +130,8 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
     ? [lastRecap.summary, ...(lastRecap.nextSteps ?? [])].filter(Boolean).join('\n')
     : undefined
 
+  // One unit of the firm's daily AI allowance, as the counselor asking (server/aiBudget.ts).
+  if (!(await takeAi(ctx.firmId, ctx.counselorId, { client: ctx.service }))) return { ok: false, error: AI_BUDGET_MESSAGE }
   try {
     const { draft, model } = await runFeature(
       'preMeetingBrief',
@@ -141,7 +147,7 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
         counselorNotes: student.counselor_notes || undefined,
         lastRecap: lastRecapText,
       },
-      { maxTokens: 4_000, model: fastModelName() || undefined, profile: ctx.profile ? profileBlock(ctx.profile, 'brief', { studentId }) : undefined },
+      { maxTokens: 4_000, model: fastModelName() || undefined, profile: ctx.profile ? profileBlock(ctx.profile, 'brief', { studentId, today: ctx.today }) : undefined },
     )
     return {
       ok: true,

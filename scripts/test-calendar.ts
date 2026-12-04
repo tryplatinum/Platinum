@@ -305,5 +305,15 @@ check('…and a write that would notify', await fakeGoogle('https://www.googleap
   delete process.env.GOOGLE_FAKE
 }
 
+// ── A refused event id does not leave the meeting saying it is not on the calendar ──
+{
+  const { onCalendar } = await import('../src/lib/calendarState.js')
+  check('a meeting the server put on the calendar is on it, with its id saved or without it', onCalendar({ googleEventId: 'abc', googleSync: 'synced' }) && onCalendar({ googleSync: 'synced' }) && onCalendar({ googleSync: 'linked' }))
+  check('…and is not when it failed or was never tried', !onCalendar({ googleSync: 'failed' }) && !onCalendar({ googleEventId: 'abc', googleSync: 'failed' }) && !onCalendar({}))
+  const sync = readFileSync(new URL('../src/lib/calendarSync.ts', import.meta.url), 'utf8')
+  check('the answer is saved quietly, and when the id is refused the state alone is saved', /const saved = await attempt\(\(\) => useStore\.getState\(\)\.setMeetingCalendar\(meetingId, \{ googleEventId: eventId, googleSync: sync \}\)\)/.test(sync) && /if \(!saved\.ok\) await attempt\(\(\) => useStore\.getState\(\)\.setMeetingCalendar\(meetingId, \{ googleSync: sync \}\)\)/.test(sync))
+  check('the calendar line reads that rule', readFileSync(new URL('../src/components/google/CalendarBits.tsx', import.meta.url), 'utf8').includes('const there = onCalendar(meeting)'))
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed')
 process.exit(failed ? 1 : 0)

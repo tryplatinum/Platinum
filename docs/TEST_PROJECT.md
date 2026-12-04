@@ -60,13 +60,13 @@ Open `http://localhost:5173/signup`, start a firm, then Settings â†’ Demo data â
 
 ## 5. The checks that need a database
 
-These create and remove their own rows. Run them only against the test project:
+These create and remove their own rows. Run them only against the test project. Each stops unless `ALLOW_LINKED_WRITES=1` is set for that run, and first says which project it would touch: check that it names the test project's ref.
 
 ```
-npm run test:isolation
-npm run test:phone:db
+ALLOW_LINKED_WRITES=1 npm run test:isolation
+ALLOW_LINKED_WRITES=1 npm run test:phone:db
 ```
 
-`test:ai` and `test:agent` also call Anthropic and cost money.
+`test:ai` and `test:agent` also call Anthropic and cost money, and need the same setting. So do `import:colleges` (its `--dry-run` too) and `build:programs`.
 
 Then follow `docs/CLICK_THROUGH.md`.

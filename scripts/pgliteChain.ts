@@ -56,6 +56,9 @@ grant usage on schema storage to anon, authenticated, service_role;
 grant select, insert, update, delete on table storage.objects to authenticated;
 grant all on all tables in schema storage to service_role;
 grant usage on schema public to anon, authenticated, service_role;
+-- A hosted project may carry this grant from its own set-up. The migrations
+-- remove it, and scripts/test-isolation-offline.ts checks they do.
+grant create on schema public to anon, authenticated;
 `
 
 export const MIGRATIONS = resolve(import.meta.dirname, '../supabase/migrations')

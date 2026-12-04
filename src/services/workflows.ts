@@ -7,19 +7,9 @@ import { STUDENT_LINK_PLACEHOLDER } from '../../shared/dispatch'
 import { WEEKLY_NOTE_ROOM, weeklyTextFacts } from '../lib/reminders'
 import { useStore } from '../store/store'
 import type { ID } from '../types'
-import { draftFromMeeting, draftTasksOnly, preMeetingBrief, reminderDraft, weeklyText } from './ai'
+import { preMeetingBrief, reminderDraft, weeklyText } from './ai'
 
 export type DraftMode = 'full' | 'tasks'
-
-/** Reads a completed meeting's notes and stores the drafts for review. Throws AiFailure for the screen to show. */
-export async function draftMeeting(meetingId: ID, mode: DraftMode = 'full'): Promise<void> {
-  const { data } = useStore.getState()
-  const meeting = data.meetings.find((m) => m.id === meetingId)
-  const student = data.students.find((s) => s.id === meeting?.studentId)
-  if (!meeting || !student) return
-  const drafts = mode === 'tasks' ? await draftTasksOnly(data, meeting, student) : await draftFromMeeting(data, meeting, student)
-  useStore.getState().setMeetingDrafts(meetingId, drafts)
-}
 
 /** Prepares the AI part of a pre-meeting brief and keeps it on the meeting. */
 export async function prepareBrief(meetingId: ID): Promise<void> {

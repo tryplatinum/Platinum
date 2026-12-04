@@ -5,12 +5,12 @@
 // ever makes a pending row for the counselor to decide: nothing here sends,
 // saves a record, or writes a calendar.
 
-import type Anthropic from '@anthropic-ai/sdk'
 import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskChangePayload, slotWords, taskChangeWords } from '../../shared/agent.js'
 import { classifyAttention, needsAttention } from '../../shared/attention.js'
 import { CALENDAR_SCOPE } from '../../shared/calendar.js'
 import { withoutStudentLinks } from '../../shared/dispatch.js'
 import { loadCaseload } from '../../shared/caseload.js'
+import { describePatch, readProfilePatch } from '../../shared/profilePatch.js'
 import { PLACEHOLDERS, parseTemplateContent, planDates, planNeedsDate, type MessageContent, type TaskPlanContent } from '../../shared/templates.js'
 import { inboxContents, inboxGroups } from '../../src/lib/inbox.js'
 import { REPEAT_AFTER_DAYS, reminderQueue } from '../../src/lib/reminders.js'
@@ -20,12 +20,18 @@ import { googleAvailable, scopesOf } from '../google/connection.js'
 import { channelsFor, pickSendable, transportCaps } from './channels.js'
 import { prepareMeetingBrief } from './brief.js'
 import { essayBrainstorm } from './essay.js'
+import { takeAi } from '../aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
-import { DRAFT_WORD_LIMIT, draftTooLong, signMessage } from './text.js'
+import { draftTooLong, signMessage } from './text.js'
+import { AGENT_TOOLS } from './toolDefinitions.js'
+import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
+import { log } from '../log.js'
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
+/** Today in the firm's time zone: the turn's own date, never the server's UTC one. */
+function todayISO(ctx: Pick<AgentContext, 'today'>): string {
+  return ctx.today ?? dayIn(DEFAULT_TIME_ZONE)
 }
 
 function daysBetween(a: string, b: string): number {
@@ -42,339 +48,8 @@ function assertStudent(ctx: AgentContext, studentId: string | undefined): ToolRe
 
 const scopeStudent = (ctx: AgentContext, studentId?: string): string | undefined => studentId ?? ctx.studentId ?? undefined
 
-const SOURCES = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: { type: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } },
-    required: ['type', 'label'],
-  },
-} as const
-
-/** Anthropic tool definitions for the assistant loop. */
-export const AGENT_TOOLS = [
-  {
-    name: 'get_student',
-    description: 'Load one student’s profile and parents (language and channel).',
-    input_schema: {
-      type: 'object',
-      properties: { studentId: { type: 'string', description: 'Student uuid. Defaults to this thread’s student.' } },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'list_tasks',
-    description: 'List tasks for a student. Filter by open, overdue, and/or owner.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        openOnly: { type: 'boolean' },
-        overdueOnly: { type: 'boolean' },
-        owner: { type: 'string', enum: ['student', 'parent', 'counselor'] },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'list_deadlines',
-    description: 'Upcoming task due dates and college application deadlines for a student.',
-    input_schema: {
-      type: 'object',
-      properties: { studentId: { type: 'string' }, withinDays: { type: 'number' } },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'search_meetings',
-    description: 'Search meeting notes, transcript and recap by keyword or date.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        keyword: { type: 'string' },
-        onOrAfter: { type: 'string', description: 'ISO date YYYY-MM-DD' },
-        onOrBefore: { type: 'string', description: 'ISO date YYYY-MM-DD' },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'list_recent_messages',
-    description: 'Recent outbox rows for a student: status, kind, date.',
-    input_schema: {
-      type: 'object',
-      properties: { studentId: { type: 'string' }, limit: { type: 'number' } },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'get_notes_to_remember',
-    description: 'Things to remember (personal_notes) the counselor approved for this student.',
-    input_schema: {
-      type: 'object',
-      properties: { studentId: { type: 'string' } },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'list_students_needing_attention',
-    description: 'Roster view only: students who are behind or slipping (overdue, stalled, no meeting in a while).',
-    input_schema: { type: 'object', properties: {}, additionalProperties: false },
-  },
-  {
-    name: 'find_students',
-    description: 'General thread only. Find students by name: matches first, last and local name. With no query, lists every active student. Returns id, name, class year and status. Always use this to turn a name into an id before any other tool; if two students match, ask the counselor which one.',
-    input_schema: { type: 'object', properties: { query: { type: 'string' } }, additionalProperties: false },
-  },
-  {
-    name: 'list_pending_review',
-    description: 'What is waiting in the Inbox for the counselor to decide, for one student or the whole firm: assistant proposals, meeting drafts, report drafts, template message drafts, weekly text drafts, reminders that are due, and files to file or check. The same list the Inbox shows.',
-    input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
-  },
-  {
-    name: 'list_meetings',
-    description: 'Meetings in a date range across the caseload (or for one student): status and whether notes are logged. In the general thread also lists active students with no meeting scheduled.',
-    input_schema: {
-      type: 'object',
-      properties: { studentId: { type: 'string' }, from: { type: 'string', description: 'YYYY-MM-DD. Today when left out.' }, to: { type: 'string', description: 'YYYY-MM-DD. 14 days after `from` when left out.' } },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'list_reminders_due',
-    description: 'The reminder queue as the Messages screen works it out: each reminder due now with its rule, its mode (waiting for approval, or sent without asking when the firm has turned on "Send reminders automatically"), the task and who it goes to; and which tasks already had a reminder go out in the last few days.',
-    input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
-  },
-  {
-    name: 'list_files',
-    description: 'A student’s stored files: title, folder, who added it, and the date; and the tasks that expect a document and have none. Titles and folders only. File contents are never returned.',
-    input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
-  },
-  {
-    name: 'list_college_list',
-    description: 'A student’s college list: each college with its plan, deadline, status and band, and its directory id when it has one.',
-    input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
-  },
-  {
-    name: 'list_essays',
-    description: 'A student’s essays: prompt, word limit, status, how many drafts are saved, and whether feedback is waiting for approval. Never the essay text.',
-    input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
-  },
-  {
-    name: 'list_templates',
-    description: 'The firm’s active templates by kind (task plan, message, handout), with what each needs filled in: the blanks in a message, or whether a plan counts back from a date.',
-    input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['task_plan', 'message', 'handout'] } }, additionalProperties: false },
-  },
-  {
-    name: 'list_calendar',
-    description: 'The counselor’s own Google Calendar events in a date range, for finding a free time. Only when Calendar is connected: when it is not, the result says so, and you say so rather than guess.',
-    input_schema: {
-      type: 'object',
-      properties: { from: { type: 'string', description: 'YYYY-MM-DD. Today when left out.' }, to: { type: 'string', description: 'YYYY-MM-DD. 7 days after `from` when left out.' } },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_message',
-    description: `Draft a message for the Inbox. Never sends. Put the full message only in body. Keep body to ${DRAFT_WORD_LIMIT.text} words or fewer for a text, LINE or WeChat message, and ${DRAFT_WORD_LIMIT.email} or fewer for email (in Chinese, about twice that many characters); the server refuses a longer one. Do not write the message, a translation, or a summary in your reply. Channel is optional; omit it and the server picks a channel that can send. Call this once. If the record says no sendable channel, do not call this.`,
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        recipient: {
-          type: 'object',
-          properties: {
-            kind: { type: 'string', enum: ['student', 'parent'] },
-            parentId: { type: 'string' },
-          },
-          required: ['kind'],
-        },
-        channel: { type: 'string', enum: ['email', 'wechat', 'line', 'text'] },
-        language: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'] },
-        body: { type: 'string' },
-        taskId: { type: 'string', description: 'The task this message is about, when it is about one. The server refuses a second draft to the same person about the same task while one is waiting.' },
-        rationale: { type: 'string' },
-        sources: SOURCES,
-      },
-      required: ['recipient', 'language', 'body', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_parent_update',
-    description: `Draft a parent update for the Inbox. Never sends. Put the full message only in body. Keep body to ${DRAFT_WORD_LIMIT.text} words or fewer for a text, LINE or WeChat message, and ${DRAFT_WORD_LIMIT.email} or fewer for email (in Chinese, about twice that many characters); the server refuses a longer one. Do not write a translation. Channel is optional; omit it and the server picks a channel that can send.`,
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        parentId: { type: 'string' },
-        channel: { type: 'string', enum: ['email', 'wechat', 'line', 'text'] },
-        language: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'] },
-        body: { type: 'string' },
-        rationale: { type: 'string' },
-        sources: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: { type: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } },
-            required: ['type', 'label'],
-          },
-        },
-      },
-      required: ['parentId', 'language', 'body', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_task',
-    description: 'Draft a new task for the Inbox. Never writes the task list directly.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        title: { type: 'string' },
-        owner: { type: 'string', enum: ['student', 'parent', 'counselor'] },
-        ownerParentId: { type: 'string' },
-        dueDate: { type: 'string' },
-        detail: { type: 'string' },
-        rationale: { type: 'string' },
-        sources: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: { type: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } },
-            required: ['type', 'label'],
-          },
-        },
-      },
-      required: ['title', 'owner', 'dueDate', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_profile_change',
-    description: 'Draft a profile field change for the Inbox. Never edits the profile directly.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        field: { type: 'string' },
-        from: { type: 'string' },
-        to: { type: 'string' },
-        patch: { type: 'object' },
-        rationale: { type: 'string' },
-        sources: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: { type: { type: 'string' }, id: { type: 'string' }, label: { type: 'string' } },
-            required: ['type', 'label'],
-          },
-        },
-      },
-      required: ['field', 'from', 'to', 'patch', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_schedule_meeting',
-    description: 'Propose a meeting for the Inbox, with one to three times for the counselor to choose from. Never writes the calendar: approving the card schedules the one they pick. Use list_calendar and list_meetings first so the times are free. Dates are YYYY-MM-DD and times are 24-hour HH:MM in the counselor’s own clock.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        title: { type: 'string' },
-        durationMin: { type: 'number', description: 'Length in minutes. 45 when left out.' },
-        location: { type: 'string' },
-        slots: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: { date: { type: 'string' }, time: { type: 'string' }, reason: { type: 'string' } },
-            required: ['date', 'time'],
-          },
-        },
-        rationale: { type: 'string' },
-        sources: SOURCES,
-      },
-      required: ['title', 'slots', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_apply_template',
-    description: 'Propose using one of the firm’s templates on a student. templateId comes from list_templates. A task plan’s dates are worked out by the server and shown on the card; give `date` when the plan counts back from one. A message template makes a draft the counselor still approves. Never sends.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        templateId: { type: 'string' },
-        date: { type: 'string', description: 'YYYY-MM-DD. The date a plan counts back from, or the due date a message mentions.' },
-        rationale: { type: 'string' },
-        sources: SOURCES,
-      },
-      required: ['templateId', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_task_change',
-    description: 'Propose a change to one existing task: a new title, owner or due date, or marking it done. taskId comes from list_tasks. Never edits the task directly.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        taskId: { type: 'string' },
-        title: { type: 'string' },
-        owner: { type: 'string', enum: ['student', 'parent', 'counselor'] },
-        ownerParentId: { type: 'string' },
-        dueDate: { type: 'string', description: 'YYYY-MM-DD' },
-        markDone: { type: 'boolean' },
-        rationale: { type: 'string' },
-        sources: SOURCES,
-      },
-      required: ['taskId', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'propose_add_college',
-    description: 'Propose adding a college to a student’s list, by its id in the shared directory (unitid). The name and every figure come from the directory; never type a college’s figures yourself. Plan and deadline are optional.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        studentId: { type: 'string' },
-        unitid: { type: 'number' },
-        plan: { type: 'string', enum: ['ED', 'ED2', 'EA', 'REA', 'RD', 'Rolling', 'UC'] },
-        deadline: { type: 'string', description: 'YYYY-MM-DD' },
-        rationale: { type: 'string' },
-        sources: SOURCES,
-      },
-      required: ['unitid', 'rationale'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'prepare_meeting_brief',
-    description: 'Prepare a pre-meeting brief. Call this alone, with the meeting id from the record. The tool result is the reply. Not a proposal.',
-    input_schema: {
-      type: 'object',
-      properties: { meetingId: { type: 'string' } },
-      required: ['meetingId'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'essay_brainstorm',
-    description: 'Brainstorm essay angles. Call this alone. The tool result is the reply. Never writes essay text. The tool adds activities, interests and majors from the record.',
-    input_schema: {
-      type: 'object',
-      properties: { prompt: { type: 'string' }, notes: { type: 'string' } },
-      required: ['prompt'],
-      additionalProperties: false,
-    },
-  },
-] as unknown as Anthropic.Tool[]
+/** Anthropic tool definitions for the assistant loop (server/agent/toolDefinitions.ts). */
+export { AGENT_TOOLS }
 
 type SourceIn = { type: string; id?: string; label: string }
 
@@ -433,6 +108,8 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {
+        // One unit of the firm's daily AI allowance, as the counselor asking (server/aiBudget.ts).
+        if (!(await takeAi(ctx.firmId, ctx.counselorId, { client: ctx.service }))) return { ok: false, error: AI_BUDGET_MESSAGE }
         const record = ctx.studentId ? await essayRecord(ctx, ctx.studentId) : undefined
         const result = await essayBrainstorm({
           prompt: String(input.prompt ?? ''),
@@ -499,7 +176,7 @@ async function getStudent(ctx: AgentContext, studentId: string | undefined): Pro
 async function listTasks(ctx: AgentContext, studentId: string | undefined, input: Record<string, unknown>): Promise<ToolResult> {
   const bad = assertStudent(ctx, studentId)
   if (bad) return bad
-  const today = todayISO()
+  const today = todayISO(ctx)
   let q = ctx.user.from('tasks').select('*').eq('student_id', studentId!)
   if (input.owner) q = q.eq('owner', String(input.owner))
   const { data, error } = await q.order('due_date')
@@ -527,7 +204,7 @@ async function listTasks(ctx: AgentContext, studentId: string | undefined, input
 async function listDeadlines(ctx: AgentContext, studentId: string | undefined, withinDays: number): Promise<ToolResult> {
   const bad = assertStudent(ctx, studentId)
   if (bad) return bad
-  const today = todayISO()
+  const today = todayISO(ctx)
   const [{ data: tasks }, { data: colleges }] = await Promise.all([
     ctx.user.from('tasks').select('id, title, due_date, owner, status').eq('student_id', studentId!),
     ctx.user.from('colleges').select('id, name, deadline, status, plan').eq('student_id', studentId!),
@@ -657,7 +334,7 @@ interface RosterRow {
 
 /** Every active student of the firm with the same status the Students screen shows. */
 async function roster(ctx: AgentContext): Promise<RosterRow[] | ToolResult> {
-  const today = todayISO()
+  const today = todayISO(ctx)
   const [students, tasks, meetings] = await Promise.all([
     ctx.user.from('students').select('id, first_name, last_name, local_name, grad_year, onboarded_on, archived').eq('firm_id', ctx.firmId),
     ctx.user.from('tasks').select('student_id, due_date, status').eq('firm_id', ctx.firmId),
@@ -858,19 +535,27 @@ async function proposeTask(ctx: AgentContext, input: Record<string, unknown>): P
 async function proposeProfile(ctx: AgentContext, input: Record<string, unknown>): Promise<ToolResult> {
   const studentId = await resolveStudentId(ctx, input)
   if (typeof studentId !== 'string') return studentId
+  // The patch is what would be applied. It must fit the schema, and the card's words are worked
+  // out from it and the record here (shared/profilePatch.ts), never taken from the model's own field/from/to.
+  const patch = readProfilePatch(input.patch)
+  if (!patch) {
+    return {
+      ok: false,
+      error:
+        'patch must be one of: {kind:"score",field:"sat"|"act"|"toefl"|"gpa",value:number}, {kind:"addActivity",activity:{name,role,detail?}}, {kind:"setMajors",value:string[]}, {kind:"addInterest",value:string}, with the value in range.',
+    }
+  }
+  const student = (await caseload(ctx)).students.find((s) => s.id === studentId)
+  if (!student) return { ok: false, error: 'That student is not on this counselor’s record.' }
+  const { field, from, to } = describePatch(patch, student)
   const { confirmation } = await insertProposal(ctx, {
     kind: 'profile_change',
     studentId,
     rationale: String(input.rationale ?? ''),
     sources: sourcesOf(input),
-    payload: {
-      field: String(input.field ?? ''),
-      from: String(input.from ?? ''),
-      to: String(input.to ?? ''),
-      patch: input.patch,
-    },
+    payload: { field, from, to, patch },
   })
-  return { ok: true, data: { confirmation } }
+  return { ok: true, data: { confirmation, change: `${field}: ${from ? `${from} → ` : ''}${to}` } }
 }
 
 async function resolveChannel(
@@ -1009,7 +694,7 @@ async function alreadyWaiting(ctx: AgentContext, studentId: string, toName: stri
 async function listMeetings(ctx: AgentContext, input: Record<string, unknown>): Promise<ToolResult> {
   const scope = lockedTo(ctx, input.studentId as string | undefined)
   if ('ok' in scope) return scope
-  const today = todayISO()
+  const today = todayISO(ctx)
   const from = typeof input.from === 'string' && ISO_DATE.test(input.from) ? input.from : today
   const to = typeof input.to === 'string' && ISO_DATE.test(input.to) ? input.to : addDays(from, 14)
   let q = ctx.user.from('meetings').select('id, student_id, title, date, time, duration_min, location, status, transcript, ai').eq('firm_id', ctx.firmId).gte('date', from).lte('date', to)
@@ -1063,7 +748,7 @@ async function listRemindersDue(ctx: AgentContext, asked: string | undefined): P
   const data = await caseload(ctx)
   const mine = (studentId: string) => !scope.studentId || studentId === scope.studentId
   const name = new Map(data.students.map((s) => [s.id, `${s.firstName} ${s.lastName}`.trim()]))
-  const today = todayISO()
+  const today = todayISO(ctx)
   const due = reminderQueue(data)
     .filter((r) => mine(r.studentId))
     .map((r) => ({
@@ -1185,7 +870,7 @@ async function listCalendar(ctx: AgentContext, input: Record<string, unknown>): 
     return off
   }
   if (!scopes.includes(CALENDAR_SCOPE)) return off
-  const from = typeof input.from === 'string' && ISO_DATE.test(input.from) ? input.from : todayISO()
+  const from = typeof input.from === 'string' && ISO_DATE.test(input.from) ? input.from : todayISO(ctx)
   const to = typeof input.to === 'string' && ISO_DATE.test(input.to) ? input.to : addDays(from, 7)
   if (to < from || daysBetween(from, to) > 62) return { ok: false, error: 'Ask for a range of up to two months, with `to` on or after `from`.' }
   try {
@@ -1200,7 +885,7 @@ async function listCalendar(ctx: AgentContext, input: Record<string, unknown>): 
       },
     }
   } catch (error) {
-    console.error('[agent] list_calendar failed:', error instanceof Error ? error.message : 'unknown')
+    log.error('agent list_calendar failed', {}, error)
     return { ok: false, error: 'Google Calendar could not be read just now. Say so, and do not guess what is on it.' }
   }
 }
@@ -1218,7 +903,7 @@ async function proposeScheduleMeeting(ctx: AgentContext, input: Record<string, u
     chosen: 0,
   })
   if (!payload.success) return { ok: false, error: 'Give a title and one to three slots, each with a date (YYYY-MM-DD) and a time (24-hour HH:MM).' }
-  const today = todayISO()
+  const today = todayISO(ctx)
   if (payload.data.slots.some((slot) => slot.date < today)) return { ok: false, error: `Every slot has to be today (${today}) or later.` }
   const { confirmation } = await insertProposal(ctx, { kind: 'schedule_meeting', studentId, rationale: String(input.rationale ?? ''), sources: sourcesOf(input), payload: payload.data })
   const n = payload.data.slots.length
@@ -1250,7 +935,7 @@ async function proposeApplyTemplate(ctx: AgentContext, input: Record<string, unk
     const content: TaskPlanContent = plan.value
     if (planNeedsDate(content) && !date) return { ok: false, error: `This plan counts back from a date (${content.dateLabel ?? 'the date'}). Ask the counselor for it, then call again with \`date\`.` }
     // The dates are worked out here, by the same code the "From a template" window uses. The model types none of them.
-    const tasks = planDates(content, todayISO(), date).flatMap((t) => (t.dueDate ? [{ title: t.title, owner: t.owner, dueDate: t.dueDate, detail: t.note }] : []))
+    const tasks = planDates(content, todayISO(ctx), date).flatMap((t) => (t.dueDate ? [{ title: t.title, owner: t.owner, dueDate: t.dueDate, detail: t.note }] : []))
     const checked = ApplyTemplatePayload.safeParse({ templateKind: 'task_plan', ...common, anchor: date, tasks })
     if (!checked.success) return { ok: false, error: 'That plan has no tasks that can be dated.' }
     payload = checked.data

@@ -5,6 +5,8 @@
 
 import { ACCOUNT_ENDPOINT, type AccountErrorCode, type AccountRequest, type FirmOverview, type InvitationKind, type InvitationPreview, type NewInvitation, type RemovalSummary, type StudentSignIn } from '../../shared/account'
 import { supabase } from '../lib/supabase'
+import { withRef } from '../lib/requestRef'
+import { readReply } from '../lib/reply'
 
 /** A refusal from /api/account. Screens choose their words from `code`. */
 export class AccountFailure extends Error {
@@ -14,8 +16,6 @@ export class AccountFailure extends Error {
     this.code = code
   }
 }
-
-type Reply<T> = { ok: true; data: T } | { ok: false; code: AccountErrorCode; message: string }
 
 async function call<T>(body: AccountRequest, signedIn = true): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json', 'content-type': 'application/json' }
@@ -31,8 +31,8 @@ async function call<T>(body: AccountRequest, signedIn = true): Promise<T> {
     throw new AccountFailure('server', 'There is no connection right now. Try again in a moment.')
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new AccountFailure('server', 'This is not available right now.')
-  const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new AccountFailure(reply.code, reply.message)
+  const reply = await readReply<T>(res)
+  if (!reply.ok) throw new AccountFailure(reply.code as AccountErrorCode, withRef(reply.message, res))
   return reply.data
 }
 
@@ -56,3 +56,7 @@ export const setStudentSignIn = (studentId: string, on: boolean) => call<Student
 
 /** A student deletes their own sign-in. The firm's record of them stays. */
 export const deleteMySignIn = () => call<null>({ action: 'delete_my_signin' })
+/** The signed-in person's own account. `confirm` is their name as the firm shows it, or their email address when in no firm. */
+export const deleteAccount = (confirm: string) => call<null>({ action: 'delete_account', confirm })
+/** Owners, as the firm's last member: the firm and everything it holds. `confirm` is the firm's name. */
+export const deleteFirm = (confirm: string) => call<null>({ action: 'delete_firm', confirm })

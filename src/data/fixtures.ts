@@ -480,7 +480,7 @@ export const KEVIN_ESSAY_PROMPT =
 
 export const KEVIN_ESSAY_TEXT = `The robot stopped moving eleven seconds into the match. I knew before anyone else did, because I wrote the code that was supposed to keep it moving.
 
-I joined the robotics team in ninth grade. In tenth grade I became software lead. I taught myself computer vision, reached Gold in USACO, and built a path-planning library that three other teams now use. Junior year I led six programmers and we won the Innovation in Control award at our regional. I also served as treasurer of the math club and tutored students in Python.
+I joined the robotics team in ninth grade. In tenth grade I became software lead. I taught myself computer vision, reached the top division of a computing olympiad, and built a path-planning library that three other teams now use. Junior year I led six programmers and we won the Innovation in Control award at our regional. I also served as treasurer of the math club and tutored students in Python.
 
 At the regional qualifier, a null pointer in my autonomous routine froze the robot in front of four hundred people. We lost the match and did not qualify. It was the worst day of my high school career.
 

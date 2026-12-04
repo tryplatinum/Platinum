@@ -49,15 +49,6 @@ export type Control = (typeof CONTROLS)[number]
 
 export const CONTROL_LABEL: Record<Control, string> = { public: 'Public', private_nonprofit: 'Private nonprofit', private_for_profit: 'Private for-profit' }
 
-/** 'not_required' is the Scorecard's "Neither required nor recommended". */
-export const TEST_POLICY_LABEL: Record<TestPolicy, string> = {
-  required: 'Required',
-  optional: 'Optional',
-  not_required: 'Not required or recommended',
-  blind: 'Not considered',
-  unknown: 'Not known',
-}
-
 /** What searchColleges accepts. Every filter is optional; they are combined with "and". */
 export interface CollegeSearchFilters {
   /** Part of a name or an alias ("MIT", "berkeley"). Every word must appear. */

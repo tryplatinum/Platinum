@@ -9,5 +9,8 @@ export const SORTING_SENT =
 
 export const SORTING_OFF = 'With this off, nothing is sent.'
 
+/** The second line beside the switch; the full list is one press away under "What is sent". */
+export const SORTING_SHORT = `The AI is sent what it needs to choose a folder. ${SORTING_OFF}`
+
 /** Google Calendar: Platinum's events never carry a guest and Google is told to notify nobody. */
 export const CALENDAR_NO_GUESTS = 'Never invites anyone.'

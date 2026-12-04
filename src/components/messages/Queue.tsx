@@ -115,7 +115,7 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
           ))}
           {waiting.length > 0 && (
             <li className="flex min-h-12 items-center border-b border-line py-2">
-              <button type="button" className="nums text-label min-h-8 text-accent hover:underline pointer-coarse:min-h-11" onClick={onApprove}>
+              <button type="button" className="nums text-label min-h-8 text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={onApprove}>
                 {waiting.length} {waiting.length === 1 ? 'needs' : 'need'} approval
               </button>
             </li>

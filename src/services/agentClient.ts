@@ -3,9 +3,12 @@
 // client for offline UI work. The assistant proposes. This client never approves.
 
 import { AGENT_ENDPOINT } from '../../shared/constants'
-import type { AgentHistory, AgentResponse, AgentPage } from '../../shared/agent'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract'
+import { AgentHistorySchema, AgentResponseSchema, type AgentHistory, type AgentResponse, type AgentPage } from '../../shared/agent'
+import { z } from 'zod'
 import { accessToken } from '../store/session'
 import { mockAgentClient } from './agentClient.mock'
+import { withRef } from '../lib/requestRef'
 
 export type { AgentHistory, AgentHistoryMessage, AgentHistoryProposal, AgentProposalKind, AgentProposalOut, AgentProposalStatus, AgentResponse, AgentTurnSource } from '../../shared/agent'
 
@@ -69,14 +72,19 @@ async function readJson(response: Response): Promise<unknown> {
 
 function messageOf(status: number, body: unknown): string {
   if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string' && body.message.trim()) return body.message
-  if (status === 429) return 'Daily assistant limit reached.'
+  if (status === 429) return AI_BUDGET_MESSAGE
   if (status === 401) return 'Sign in again to use the assistant.'
   return 'Something went wrong in the assistant. Please try again.'
 }
 
-function asOk<T extends { ok: true }>(status: number, body: unknown): T {
-  if (body && typeof body === 'object' && 'ok' in body && body.ok === true) return body as T
-  throw new AgentRequestError(status, messageOf(status, body))
+/** The answer when it is a success of the expected shape; otherwise the sentence for the failure. */
+function asOk<T extends { ok: true }>(status: number, body: unknown, schema: z.ZodType<T>): T {
+  if (body && typeof body === 'object' && 'ok' in body && body.ok === true) {
+    // Checked against the schema, then handed on as it came, so a field the schema does not name is not lost.
+    if (schema.safeParse(body).success) return body as T
+    throw new AgentRequestError(status, 'The assistant answered in a shape the app cannot read. Try again.')
+  }
+  throw new AgentRequestError(status, withRef(messageOf(status, body), { status, headers: new Headers() }, body))
 }
 
 const realAgentClient: AgentClient = {
@@ -90,7 +98,7 @@ const realAgentClient: AgentClient = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )
-    return asOk<AgentResponse>(response.status, await readJson(response))
+    return asOk(response.status, await readJson(response), AgentResponseSchema)
   },
 
   async progress(requestId) {
@@ -100,7 +108,7 @@ const realAgentClient: AgentClient = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )
-    const body = asOk<{ ok: true; step: string | null }>(response.status, await readJson(response))
+    const body = asOk(response.status, await readJson(response), z.object({ ok: z.literal(true), step: z.string().nullable() }))
     return body.step
   },
 
@@ -112,16 +120,17 @@ const realAgentClient: AgentClient = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )
-    return asOk<AgentHistory>(response.status, await readJson(response))
+    return asOk(response.status, await readJson(response), AgentHistorySchema)
   },
 }
 
-/** `VITE_AGENT_MOCK=true` keeps the canned client for offline UI work. */
-const agentClient: AgentClient = import.meta.env.VITE_AGENT_MOCK === 'true' ? mockAgentClient : realAgentClient
+/** `VITE_AGENT_MOCK=true` keeps the canned client for offline UI work. Never in a production build. */
+export const AGENT_MOCK = import.meta.env.VITE_AGENT_MOCK === 'true' && !import.meta.env.PROD
+const agentClient: AgentClient = AGENT_MOCK ? mockAgentClient : realAgentClient
 
 /** English for one approval card. The server reuses a stored translation when it has one. */
 export async function translateProposal(proposalId: string): Promise<string> {
-  if (import.meta.env.VITE_AGENT_MOCK === 'true') return 'English translation.'
+  if (AGENT_MOCK) return 'English translation.'
   const response = await withToken((token) =>
     fetch('/api/translate', {
       method: 'POST',
@@ -130,7 +139,7 @@ export async function translateProposal(proposalId: string): Promise<string> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     }),
   )
-  const body = asOk<{ ok: true; bodyEn: string }>(response.status, await readJson(response))
+  const body = asOk(response.status, await readJson(response), z.object({ ok: z.literal(true), bodyEn: z.string() }))
   return body.bodyEn
 }
 

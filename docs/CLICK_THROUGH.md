@@ -12,6 +12,7 @@ On the deployment, check these are set (names only here; the values live in Verc
 - `ANTHROPIC_API_KEY`, so a meeting's drafts and the assistant are written by the model.
 - How email leaves: `TRANSPORT_EMAIL=gmail` sends an approved email from the Gmail of the counselor who approved it (step 5 connects it). With no transport set, the default one only logs, and a message reaches "Sent" in Messages without leaving when `ALLOW_LOG_TRANSPORT=true`.
 - `VITE_CONTACT_EMAIL`, if "Report a problem" should show (step 23).
+- The `20261215` migrations are pushed (`docs/DEPLOY.md`), if you will run "After tonight's changes" below. Without them the app still works, as the steps say.
 
 Use an email address you can read that has **no firm yet**, a laptop, and a second browser window in private mode (steps 19 and 20). Download nothing beforehand: step 6 gets the example sheet from the app.
 
@@ -98,8 +99,38 @@ Open it with the Assistant button or Cmd/Ctrl+J. On a student's page it is that 
     *Afterwards:* Settings lists Phone only when the server texts through a phone, and Google only when the server has Google; no section says anything is "not set up". Data has Download my data and Delete all data, and no Reset demo (that shows only on a firm of invented students). The account menu ends with Sign out, then Report a problem when `VITE_CONTACT_EMAIL` is set; pressing it opens an email with the page's address and the version in it.
 24. **On a phone.** Open the site on a phone, or narrow the window under 640px.
     *Afterwards:* the bar at the bottom is Today, Inbox, Students, Meetings, More. New is a "+" beside the search icon at the top of every page. A header with several buttons shows its filled one and "More". A row of tabs that does not fit scrolls sideways and no word is cut. Notifications are one small line above the bottom bar, and above the row of buttons on a page that has one at the bottom.
-25. **Clean up.** Open the student from step 22 → Profile → "Archive or delete" → Delete and their first name. Type DELETE and press Delete student (only the firm's owner has this; a counselor can archive). Then, to leave an empty firm: Settings → Data → Delete all data, and type the word it asks for.
+25. **Clean up.** Open the student from step 22 → Profile → "Archive or delete" → Delete and their first name. Type the student's full name exactly as the box asks and press Delete student (only the firm's owner has this; a counselor can archive). Then, to leave an empty firm: Settings → Data → Delete all data, and type the word it asks for.
     *Afterwards:* the student is gone from Students with everything about them; after Delete all data, Today shows Getting started again with nothing ticked.
+
+## After tonight's changes
+
+About 30 minutes more, after the main path. These are the parts of the security and reliability work that only the live site can show. Keep the browser's console open (View → Developer → JavaScript Console) for the whole section.
+
+26. **Sign in with the console open. (live)** Sign out, sign in, then open Today, Settings → Google, Documents (pick a file with the Drive Picker and open a stored PDF and a picture), the student link page, and the assistant.
+    *Afterwards:* every page works, and the console shows no line that says "Content Security Policy" or "Refused to". If one does, copy it: it names what was blocked. The fix for that one host goes in `vercel.json` and `public/_headers`.
+27. **Change password, then sign out of all devices.** Settings → You → Change password. Your current password, a new one twice. Then press Sign out of all devices and confirm.
+    *Afterwards:* the change says it was saved. After "Sign out everywhere" this window is at sign-in, and a second browser where you were signed in is signed out the next time it does anything. Sign in again with the new password.
+28. **A session ending in the middle of an edit. (live)** In one window open Log a meeting and type a few lines. In the second window press Sign out of all devices. Back in the first, press Draft follow-ups.
+    *Afterwards:* a full-window "Sign in again" with your address and "what you typed is still here". Enter the password: the form is there with your lines. "Not you? Sign out" leaves instead.
+29. **The student link, old and new.** On a student's page, More → Student link → Create link → Copy link. Open it in a private window.
+    *Afterwards:* the address is `/s#…` and the student's page opens; a moment later the address bar shows only `/s`. Now change `#` to `/` in the copied link and open that.
+    *Afterwards:* "This page is not available… Ask your counselor for a new one." It does not say whether the link was ever good. Revoke the link from the student page: the `/s#…` address now gives the same page.
+30. **A removed member's open tab. (live)** With the counselor from step 19 signed in in the private window, remove them in your window (Firm → Team → Remove). In the private window, press anything that saves or reloads.
+    *Afterwards:* they see nothing of the firm: the save is refused and a reload shows no students.
+31. **The AI allowance. (live, optional)** Only if you can set `AI_DAILY_LIMIT=1` on a preview deployment: draft one meeting, then ask for any other AI draft.
+    *Afterwards:* "The firm has used today’s AI allowance. Drafts and suggestions start again tomorrow; everything else works as usual." on the second, in the same words on every AI screen. Put the setting back.
+32. **Consent and the stop list.** Open the parent from step 4: in their form, and on the student's Profile, there is a "Texts and stop list" part. Press Record consent, then press Stop email beside the parent's address.
+    *Afterwards:* the consent shows with who recorded it and when; the address reads "Stopped: … asked not to be contacted". Take it off the stop list. (With `TEXT_CONSENT=required` set on a preview deployment, a text to a contact with no recorded consent ends "Not sent to …" with the reason, and nothing leaves; leave it unset in production until the allowlist is about to be lifted.)
+33. **Download my data, with files.** Settings → Data → Download my data. Then on a student's Profile press "Download this student's data".
+    *Afterwards:* two zips. The firm's holds spreadsheets of every record, the stored files and `read-me.txt`; the student's holds only that student. Activity has a line for each download, naming you.
+34. **Delete my account and Delete the firm, on a throwaway firm.** Sign up a second time with another address you can read and make a firm called "Throwaway". Settings → Data → Delete the firm: type the firm's name. Then Delete my account: type your name.
+    *Afterwards:* the firm is gone, and after the account is deleted that address can sign up again as new. Your real firm is untouched. Never do this on the firm you keep.
+35. **The health check.** Open `/api/health` in the browser.
+    *Afterwards:* a short answer with `"database":true`, five true or false settings (`email` and `text` should both be true in production) and the deployed commit. No names, no values.
+36. **Two people editing one student.** Open the same student's Profile in two browsers signed in as two members. Change the city in the first and save; change it in the second and save.
+    *Afterwards:* the second says someone else changed it just before, shows their version, and keeps what you typed so you can save again over it.
+37. **Activity names each member.** Open More → Activity after steps 19 to 36.
+    *Afterwards:* each line reads as a sentence and names the member who did it, not you, for the counselor's actions; a removed member's lines read "A former member".
 
 ## If something is off
 
@@ -107,8 +138,8 @@ Open it with the Assistant button or Cmd/Ctrl+J. On a student's page it is that 
 - "The drafts could not be written." means the model was not reached or took too long. The meeting and its notes are saved; `Try again` writes the drafts.
 - "Not sent to (name)" in red, with `See why`, stays until you press or close it: the address is not in `SEND_ALLOWLIST`, the counselor who approved it has no Gmail connected, or the dispatcher did not run. See why opens the conversation, where the message shows the reason. A message that stays "Queued" past 10 seconds is the same fault.
 - After `Undo`, a message should be a draft again in the Inbox (and in the meeting's review, for a parent update or recap). If it is not, write down what kind of message it was.
-- With "Send reminders automatically" on, a reminder goes only while someone in the firm has Platinum open, on load and once an hour. A reminder on WeChat or LINE is never sent this way: it stays a draft to send by hand.
+- With "Send reminders automatically" on, a reminder goes only while the firm's owner has Platinum open, on load and once an hour, from the owner's account. A counselor's open Platinum sends nothing by itself. A reminder on WeChat or LINE is never sent this way: it stays a draft to send by hand.
 - "Platinum was updated. Reload to continue." with `Reload` means the tab was opened before a deploy. Nothing was approved by the press that showed it.
-- The assistant answering "Daily assistant limit reached" is the firm's budget (`AGENT_DAILY_LIMIT`).
-- "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before.
+- "The firm has used today’s AI allowance…" on any AI feature is the firm's daily allowance (`AI_DAILY_LIMIT`, and `AGENT_DAILY_LIMIT` for the assistant); in a firm of several members one person may use `AI_MEMBER_SHARE` percent of it. It starts again at midnight UTC.
+- "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before. A failed request's sentence ends with "(ref …)": write that down too; it finds the line in the server's log.
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.

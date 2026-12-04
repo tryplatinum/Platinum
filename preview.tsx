@@ -14,7 +14,8 @@
 //   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
 //   reminders=auto                                  "Send reminders automatically" is on: every rule that is on is stored as automatic, as after a reload with the switch on
-//   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
+//   student=new                                     the student's own page (/s#x, or account=student on /me) for a student with nothing yet
+//   size=large                                      a large invented firm for measuring speed (preview.large.ts): 300 students, 3,000 tasks, 1,500 meetings, 5,000 messages
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
 //   profile=sample|empty|off                        The counselor's own profile. Default: a few learned values and enough invented history that Today has something to say (a meeting that is due, a quiet record, a meeting with no parent update, students who share a deadline).
@@ -27,6 +28,7 @@
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
 // Every person, firm and address here is invented.
+import './src/lib/zodConfig'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
@@ -36,6 +38,7 @@ import '@fontsource-variable/newsreader/wght.css'
 import '@fontsource-variable/newsreader/wght-italic.css'
 import './src/index.css'
 import App from './src/App'
+import { buildLarge } from './preview.large'
 import { ToastProvider } from './src/components/ui'
 import { stableId, withFreshIds } from './src/data/ids'
 import { buildSeed } from './src/data/seed'
@@ -50,6 +53,8 @@ import { emptyAppData, useStore } from './src/store/store'
 import { notify } from './src/lib/notify'
 import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
+import { setConsentBackend, type ConsentState } from './src/services/consent'
+import { setTimeZoneBackend } from './src/services/firmTimeZone'
 import { shownKey } from './src/lib/profile/shown'
 import { OBSERVATION_KINDS, emptyStated, type CounselorProfile, type Observation, type ObservationKind } from './src/lib/profile/types'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
@@ -197,6 +202,14 @@ function accountApi(body: Record<string, unknown>): Response {
     }
     case 'delete_my_signin':
       return reply(null)
+    // As server/account.ts answers them, so the two rows in Settings, Data can be pressed here.
+    // Nothing is deleted from this page's memory: the preview has no database to delete from.
+    case 'delete_firm':
+      if (members.length > 1) return refuse('members_remain', 'Remove the other members first. Then the firm can be deleted.', 409)
+      return reply(null)
+    case 'delete_account':
+      if (members.length === 1) return refuse('members_remain', 'You are the firm’s last member. Delete the firm first, in Settings, Data. Then delete your account.', 409)
+      return reply(null)
     default:
       return refuse('invalid', 'The request was not valid.')
   }
@@ -270,7 +283,7 @@ if (profileMode !== 'off') {
       return made
     },
     updateObservation: async (id, patch) => {
-      observations = observations.map((o) => (o.id === id ? { ...o, status: patch.status, snoozeUntil: patch.snoozeUntil ?? undefined, decidedAt: patch.decidedAt ?? o.decidedAt } : o))
+      observations = observations.map((o) => (o.id === id ? { ...o, status: patch.status, snoozeUntil: patch.snoozeUntil ?? undefined, decidedAt: patch.decidedAt === undefined ? o.decidedAt : (patch.decidedAt ?? undefined) } : o))
       return true
     },
     removeObservations: async (ids) => {
@@ -285,6 +298,34 @@ if (profileMode !== 'off') {
     },
   }
   setProfileBackend(memory)
+  {
+    let zone = 'America/Los_Angeles'
+    if (params.get('consent') !== 'off') setTimeZoneBackend({ load: async () => zone, save: async (_f, z) => ((zone = z), true) })
+  }
+  // Consent to texts and the stop list, kept in the page. `&consent=off` is a server without the tables.
+  if (params.get('consent') !== 'off') {
+    const kept: ConsentState = { consents: [], stops: [] }
+    setConsentBackend({
+      load: async (_firm, studentId) => ({ consents: kept.consents.filter((c) => !studentId || c.student_id === studentId), stops: kept.stops }),
+      record: async (_firm, c) => {
+        kept.consents.unshift({ id: crypto.randomUUID(), student_id: c.studentId, contact_kind: c.contactKind, parent_id: c.contactKind === 'parent' ? (c.parentId ?? null) : null, agreed_by: c.agreedBy, agreed_on: c.agreedOn, wording_version: c.wordingVersion, recorded_at: new Date().toISOString(), withdrawn_at: null, note: null })
+        return true
+      },
+      withdraw: async (_firm, id) => {
+        const c = kept.consents.find((x) => x.id === id)
+        if (c) c.withdrawn_at = new Date().toISOString()
+        return true
+      },
+      addStop: async (_firm, channel, value) => {
+        if (!kept.stops.some((x) => x.channel === channel && x.value === value)) kept.stops.push({ id: crypto.randomUUID(), channel, value, added_at: new Date().toISOString() })
+        return true
+      },
+      removeStop: async (_firm, id) => {
+        kept.stops = kept.stops.filter((x) => x.id !== id)
+        return true
+      },
+    })
+  }
   // With no `profile` named, the two small notifications count as already said today, so they do not
   // show on every page of every preview. `&profile=sample` shows them.
   if (!params.get('profile')) {
@@ -386,7 +427,7 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
 } else if (who === 'student' || who === 'off') {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
 } else {
-  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed) })
+  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : params.get('size') === 'large' ? { ...buildLarge(), documentTypes: seed.documentTypes, templates: seed.templates } : seed) })
 }
 ;(window as never as { seed: unknown }).seed = seed
 // `&crash=1`: the firm's activity (or, on a student's page, their tasks) is not a list, so the Activity page

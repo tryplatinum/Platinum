@@ -14,6 +14,8 @@ import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
 import { AUTH_URL, DRIVE_API, REVOKE_URL, TOKEN_URL, clientId, clientSecret, fakeMode, google, googleConfigured, redirectUri, repliesEnabled, tokenKey } from './config.js'
 import { FAKE_ADDRESS } from './fakeDrive.js'
 import { STATE_SECONDS, decryptToken, encryptToken, newNonce, signState, verifyState } from './secrets.js'
+import { platform } from '../env.js'
+import { log } from '../log.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
 
@@ -89,7 +91,7 @@ export async function connectionStatus(caller: SignedIn): Promise<GoogleStatus> 
 export const STATE_COOKIE = 'google_state'
 
 const cookie = (request: Request, value: string, maxAge: number) =>
-  `${STATE_COOKIE}=${value}; Path=/api/google; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' || process.env.VERCEL ? '; Secure' : ''}`
+  `${STATE_COOKIE}=${value}; Path=/api/google; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' || platform.onVercel() ? '; Secure' : ''}`
 
 export function readCookie(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
@@ -208,7 +210,7 @@ export async function finishConnect(request: Request): Promise<{ outcome: Connec
     last_error: null,
   })
   if (error) {
-    console.error('[google] the connection was not saved:', error.message)
+    log.error('google connection not saved', {}, error)
     return done('failed')
   }
   cached.delete(claims.userId)
@@ -227,12 +229,7 @@ export async function disconnect(caller: SignedIn): Promise<GoogleStatus> {
   requireAvailable()
   const row = await rowOf(caller.userId)
   if (row) {
-    try {
-      const refresh = decryptToken(row.refresh_token_encrypted, caller.userId, tokenKey())
-      await google.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }) })
-    } catch {
-      // Already revoked, unreadable, or Google is unreachable: our copy is deleted all the same.
-    }
+    await revokeAtGoogle(row.refresh_token_encrypted, caller.userId)
     const { error } = await connections().delete().eq('user_id', caller.userId)
     if (error) throw new Error(`deleting the Google connection failed: ${error.message}`)
     cached.delete(caller.userId)
@@ -252,10 +249,26 @@ export async function disconnectMember(who: Who): Promise<void> {
   try {
     const row = await rowOf(who.userId)
     if (!row || row.firm_id !== who.firmId) return
-    const refresh = decryptToken(row.refresh_token_encrypted, who.userId, tokenKey())
-    await google.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }) })
+    await revokeAtGoogle(row.refresh_token_encrypted, who.userId)
   } catch {
-    // Already revoked, unreadable, or Google is unreachable.
+    // The row could not be read: removing the member deletes it all the same.
+  }
+}
+
+/** How long Google has to answer a revocation before the local delete goes ahead without it. */
+export const REVOKE_TIMEOUT_MS = 5_000
+
+/**
+ * Asks Google to revoke a stored grant. Never throws and never waits longer
+ * than REVOKE_TIMEOUT_MS, so a slow or unreachable Google can never keep the
+ * row from being deleted: the delete that follows is what matters here.
+ */
+async function revokeAtGoogle(stored: string, userId: string): Promise<void> {
+  try {
+    const refresh = decryptToken(stored, userId, tokenKey())
+    await google.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }), signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS) })
+  } catch {
+    // Already revoked, unreadable, made with another key, or Google is slow or unreachable.
   }
 }
 
@@ -304,8 +317,14 @@ export async function scopesOf(caller: SignedIn): Promise<string[]> {
 /** Access tokens, in this instance's memory only, until a minute before they expire. */
 const cached = new Map<string, { token: string; until: number; scopes: string[]; connectedAt: string }>()
 
+/** Drive-only tokens handed to the browser for the Picker, kept apart from the server's own. */
+const pickerCached = new Map<string, { token: string; until: number; connectedAt: string }>()
+
 /** For tests. */
-export const forgetAccessTokens = () => cached.clear()
+export const forgetAccessTokens = () => {
+  cached.clear()
+  pickerCached.clear()
+}
 
 /**
  * A fresh access token for one user in one firm, for one scope. When Google
@@ -320,6 +339,20 @@ export const forgetAccessTokens = () => cached.clear()
  * still a member of that firm.
  */
 export async function accessTokenFor(who: Who, scope: string = DRIVE_SCOPE): Promise<string> {
+  return tokenFor(who, scope, false)
+}
+
+/**
+ * The token the browser gets to open the Google Picker. It is asked of Google for the
+ * Drive scope alone, so even if a script in the page read it, it could not send or read
+ * mail or touch the calendar. When Google's answer does not say it is Drive-only, it is
+ * not handed over.
+ */
+export async function pickerTokenFor(who: Who): Promise<string> {
+  return tokenFor(who, DRIVE_SCOPE, true)
+}
+
+async function tokenFor(who: Who, scope: string, driveOnly: boolean): Promise<string> {
   requireAvailable()
   const { userId } = who
   const row = await rowOf(userId)
@@ -333,8 +366,13 @@ export async function accessTokenFor(who: Who, scope: string = DRIVE_SCOPE): Pro
     throw new GoogleError('reconnect', message, 409)
   }
 
-  const hit = cached.get(userId)
-  if (hit && hit.until > Date.now() && hit.scopes.includes(scope) && hit.connectedAt === row.connected_at) return hit.token
+  if (driveOnly) {
+    const kept = pickerCached.get(userId)
+    if (kept && kept.until > Date.now() && kept.connectedAt === row.connected_at) return kept.token
+  } else {
+    const hit = cached.get(userId)
+    if (hit && hit.until > Date.now() && hit.scopes.includes(scope) && hit.connectedAt === row.connected_at) return hit.token
+  }
 
   // Someone who has left the firm keeps no working connection in it.
   const member = await serviceClient().from('firm_members').select('user_id').eq('user_id', userId).eq('firm_id', who.firmId).maybeSingle()
@@ -355,7 +393,8 @@ export async function accessTokenFor(who: Who, scope: string = DRIVE_SCOPE): Pro
     res = await google.fetch(TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret(), refresh_token: refresh, grant_type: 'refresh_token' }),
+      // A refresh may ask for fewer scopes than were granted (RFC 6749, section 6): the Picker's token asks for Drive alone.
+      body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret(), refresh_token: refresh, grant_type: 'refresh_token', ...(driveOnly ? { scope: DRIVE_SCOPE } : {}) }),
     })
   } catch {
     throw new GoogleError('google', 'Google could not be reached. Try again in a moment.', 502)
@@ -371,11 +410,20 @@ export async function accessTokenFor(who: Who, scope: string = DRIVE_SCOPE): Pro
   }
   const tokens = tokenReply.safeParse(body)
   if (!tokens.success) throw new GoogleError('google', 'Google gave an answer that could not be read. Try again in a moment.', 502)
-  cached.set(userId, { token: tokens.data.access_token, until: Date.now() + (tokens.data.expires_in - 60) * 1000, scopes: row.scopes, connectedAt: row.connected_at })
+  const until = Date.now() + (tokens.data.expires_in - 60) * 1000
+  if (driveOnly) {
+    // Handed to the browser only when Google says it carries Drive and nothing else.
+    const given = (tokens.data.scope ?? '').split(/\s+/).filter(Boolean)
+    if (given.length === 0 || given.some((s) => s !== DRIVE_SCOPE)) throw new GoogleError('google', 'Choosing from Drive is not available right now. Try again later.', 502)
+    pickerCached.set(userId, { token: tokens.data.access_token, until, connectedAt: row.connected_at })
+    return tokens.data.access_token
+  }
+  cached.set(userId, { token: tokens.data.access_token, until, scopes: row.scopes, connectedAt: row.connected_at })
   return tokens.data.access_token
 }
 
 /** Google refused a token it gave us a moment ago (revoked in between): the next call asks again. */
 export function dropAccessToken(userId: string): void {
   cached.delete(userId)
+  pickerCached.delete(userId)
 }

@@ -14,24 +14,41 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '../src/lib/database.types.js'
+import { env } from './env.js'
+import { STORAGE_CALL_MS, SUPABASE_CALL_MS, timedFetch } from './timeouts.js'
 
 // The URL and anon key are public values; the server reuses the browser's settings.
-const url = () => process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || ''
-const anonKey = () => process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || ''
-const serviceKey = () => process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+const url = () => env.supabaseUrl()
+const anonKey = () => env.supabaseAnonKey()
+const serviceKey = () => env.serviceRoleKey()
 
+// Every call to the database, storage or auth gives up after SUPABASE_CALL_MS, and a read that
+// failed fast is tried at most twice more (server/timeouts.ts). A write is sent once.
+const timedDatabase = timedFetch(SUPABASE_CALL_MS)
+// Moving a stored file (up to 25 MB, read to sort it or copied from Drive) gets the longer limit.
+const timedStorage = timedFetch(STORAGE_CALL_MS)
+const timed: typeof fetch = (input, init) => (String(input instanceof Request ? input.url : input).includes('/storage/v1/') ? timedStorage : timedDatabase)(input, init)
 const serverOnly = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
 
 export const authConfigured = () => Boolean(url() && anonKey())
 export const serviceConfigured = () => Boolean(url() && serviceKey())
 
 function asUser(token: string): SupabaseClient<Database> {
-  return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { headers: { Authorization: `Bearer ${token}` } } })
+  return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { headers: { Authorization: `Bearer ${token}` }, fetch: timed } })
+}
+
+/**
+ * Someone not signed in: the public key only, under row level security, so it reads no row.
+ * Used by /api/health to see whether the database answers. `limitMs` is that route's own
+ * shorter limit.
+ */
+export function publicClient(limitMs: number = SUPABASE_CALL_MS): SupabaseClient<Database> {
+  return createClient<Database>(url(), anonKey(), { ...serverOnly, global: { fetch: timedFetch(limitMs) } })
 }
 
 let service: SupabaseClient<Database> | undefined
 export function serviceClient(): SupabaseClient<Database> {
-  service ??= createClient<Database>(url(), serviceKey(), serverOnly)
+  service ??= createClient<Database>(url(), serviceKey(), { ...serverOnly, global: { fetch: timed } })
   return service
 }
 
@@ -46,13 +63,16 @@ export type Caller =
     }
   | { ok: false; reason: 'unauthorized' | 'no_firm' }
 
+/** The access token a request carries as `Authorization: Bearer <token>`, or undefined. */
+export const bearerToken = (request: Request): string | undefined => request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+
 /**
  * Who is making this request. The access token is verified with Supabase (not
  * just decoded), then the person's firm is read as them, through row level
  * security.
  */
 export async function identify(request: Request): Promise<Caller> {
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+  const token = bearerToken(request)
   if (!token) return { ok: false, reason: 'unauthorized' }
   const client = asUser(token)
   const { data, error } = await client.auth.getUser(token)
@@ -71,7 +91,7 @@ export type Person = { ok: true; userId: string; email: string; emailConfirmed: 
  * and whether it is confirmed are what Supabase reports, never the request's word.
  */
 export async function signedIn(request: Request): Promise<Person> {
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+  const token = bearerToken(request)
   if (!token) return { ok: false }
   const { data, error } = await asUser(token).auth.getUser(token)
   if (error || !data.user) return { ok: false }

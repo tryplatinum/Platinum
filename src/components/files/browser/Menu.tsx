@@ -3,8 +3,10 @@
 // Escape and a click elsewhere close it and give focus back to what opened it.
 
 import { Check } from 'lucide-react'
+import { menuClosed, rememberMenuOpener } from '../../../lib/menuOpener'
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { safeHref } from '../../../../shared/safeUrl'
 import { cx } from '../../ui'
 
 export interface MenuItem {
@@ -39,6 +41,7 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
   }, [at])
 
   useEffect(() => {
+    if (ref.current) rememberMenuOpener(ref.current, opener.current)
     const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose()
     // The menu's own list can scroll when it is long.
     const gone = (e: Event) => !(e.target instanceof Node && ref.current?.contains(e.target)) && onClose()
@@ -50,6 +53,7 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
       document.removeEventListener('pointerdown', away, true)
       window.removeEventListener('resize', gone)
       window.removeEventListener('scroll', gone, true)
+      menuClosed(from)
       // Focus goes back to what opened the menu, unless choosing an item moved it somewhere on purpose.
       queueMicrotask(() => (!document.activeElement || document.activeElement === document.body) && from?.isConnected && from.focus())
     }
@@ -94,10 +98,12 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
             {item.current && <Check size={16} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />}
           </>
         )
-        const look = cx('text-label flex min-h-9 w-full items-center gap-3 rounded-control px-3 py-1 text-left focus:bg-surface-2 focus:outline-none pointer-coarse:min-h-11', item.disabled ? 'cursor-not-allowed text-muted' : item.danger ? 'text-bad hover:bg-surface-2' : 'text-ink hover:bg-surface-2')
+        const look = cx('text-label flex min-h-9 w-full items-center gap-3 rounded-control px-3 py-1 text-left focus:bg-surface-2 focus:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11', item.disabled ? 'cursor-not-allowed text-muted' : item.danger ? 'text-bad hover:bg-surface-2' : 'text-ink hover:bg-surface-2')
         const rule = item.divide && i > 0 ? <div key={`rule:${i}`} role="separator" className="mx-3 my-1 h-px bg-line" /> : null
-        const row = item.href && !item.disabled ? (
-          <a key={`${i}:${item.label}`} role="menuitem" tabIndex={-1} href={item.href} target={item.href.startsWith('mailto:') ? undefined : '_blank'} rel="noreferrer" className={look} onClick={onClose}>
+        // A link in a menu goes only where a saved address may go; anything else is not a link.
+        const href = item.href ? safeHref(item.href) : undefined
+        const row = href && !item.disabled ? (
+          <a key={`${i}:${item.label}`} role="menuitem" tabIndex={-1} href={href} target={href.startsWith('mailto:') ? undefined : '_blank'} rel="noopener noreferrer" className={look} onClick={onClose}>
             {body}
           </a>
         ) : (

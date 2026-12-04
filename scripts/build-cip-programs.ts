@@ -9,6 +9,7 @@
 // what the preferences form searches. It reads the directory with the service
 // role and writes nothing to the database.
 
+import './linkedGuard.js'
 import { writeFileSync } from 'node:fs'
 import { adminClient, requireSettings } from './testAccounts.js'
 

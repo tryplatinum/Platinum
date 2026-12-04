@@ -8,7 +8,7 @@
 // What is NOT checked here: row level security (who may read which row). That
 // is the database's job and needs the real project.
 
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient } from '@supabase/supabase-js'
@@ -16,7 +16,7 @@ import { MAX_FILE_BYTES, MIME } from '../shared/files.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE, REASON, SYNC_BUDGET_MS, driveKind, planSync, takeBatch, type ListedFile } from '../shared/google.js'
 import { deleteStoredFiles, sorter } from '../server/documentSorting.js'
 import { fakeMode, google } from '../server/google/config.js'
-import { GoogleError, STATE_COOKIE, accessTokenFor, connectionStatus, disconnect, finishConnect, forgetAccessTokens, startConnect } from '../server/google/connection.js'
+import { GoogleError, REVOKE_TIMEOUT_MS, STATE_COOKIE, accessTokenFor, pickerTokenFor, connectionStatus, disconnect, disconnectMember, finishConnect, forgetAccessTokens, startConnect } from '../server/google/connection.js'
 import { browseDrive } from '../server/google/drive.js'
 import { importDriveFile, importRemovedAgain, isDuplicate, linkFolder, listFolders, syncClock, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
@@ -148,6 +148,14 @@ const KEY = process.env.GOOGLE_TOKEN_KEY
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), u: OTHER_USER })).toString('base64url')
   check('…not with the user changed', verifyState(`${forged}.${signature}`, nonce, KEY, now) === undefined)
   check('nonsense is refused', verifyState('abc', nonce, KEY) === undefined && verifyState('', nonce, KEY) === undefined && verifyState('a.b.c', nonce, KEY) === undefined)
+  const otherFirm = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), f: 'another-firm' })).toString('base64url')
+  check('…not with the firm changed', verifyState(`${otherFirm}.${signature}`, nonce, KEY, now) === undefined)
+  const later = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), e: Math.floor(now / 1000) + 86_400 })).toString('base64url')
+  check('…not with its expiry pushed back', verifyState(`${later}.${signature}`, nonce, KEY, now + 601_000) === undefined)
+  // The callback clears the one-time cookie however it ends; with it gone the same state is refused.
+  check('…not a second time, once the cookie is cleared', verifyState(state, '', KEY, now) === undefined)
+  const callback = readFileSync(new URL('../api/google.ts', import.meta.url), 'utf8')
+  check('the callback clears the cookie on every way out', (callback.match(/return back\(/g) ?? []).length >= 3 && (callback.match(/return back\([^)]*clear\)/g) ?? []).length === (callback.match(/return back\(/g) ?? []).length)
 }
 
 // ── 3. The invented Drive is for the dev server only ────────────────────────
@@ -365,6 +373,15 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
   db.table('student_drive_folders')[0].lease_until = new Date(Date.now() + 60_000).toISOString()
   const busy = await syncFolder(colleague, { id: folder.id })
   check('two syncs of one folder never run together', busy.busy && kevinDocs().length === 2)
+  // A sync whose function was cut off leaves its lease behind; once that time has passed the next call goes ahead.
+  db.table('student_drive_folders')[0].lease_until = new Date(Date.now() - 1_000).toISOString()
+  const leaseSync = google.fetch
+  google.fetch = async () => new Response('{}', { status: 503 })
+  const afterCutOff = await syncFolder(colleague, { id: folder.id })
+  google.fetch = leaseSync
+  check('a sync cut off part-way does not hold the folder once its lease has run out', !afterCutOff.busy && db.table('student_drive_folders')[0].lease_until === null)
+  db.table('student_drive_folders')[0].status = 'syncing'
+  db.table('student_drive_folders')[0].last_error = null
   db.table('student_drive_folders')[0].lease_until = null
 
   // Interrupted: the next file's row was made and the call died before the file was stored and checked.
@@ -431,6 +448,32 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
   await finishConnect(request(`/api/google?code=fake-code&state=${new URL(again.url).searchParams.get('state')}`, cookieOf(again.setCookie)))
   check('reconnecting lets the folder sync again', (await connectionStatus(owner)).reconnect === false && (await syncFolder(owner, { id: folder.id })).folder.status === 'idle')
 
+  // The Picker's token is asked of Google for Drive alone, and handed over only when Google says so.
+  {
+    const real = google.fetch
+    const asked: (string | null)[] = []
+    google.fetch = (url, init) => {
+      if (String(url).includes('oauth2.googleapis.com/token')) asked.push(new URLSearchParams(String(init?.body ?? '')).get('scope'))
+      return real(url, init)
+    }
+    forgetAccessTokens()
+    const token = await pickerTokenFor(ME)
+    check('the Picker’s token is asked of Google for the Drive scope alone', asked.length === 1 && asked[0] === 'https://www.googleapis.com/auth/drive.file', JSON.stringify(asked))
+    check('…and it is that Drive-only token that is handed to the browser, not the server’s own', token === 'fake-access-token-narrow' && (await accessTokenFor(ME)) === 'fake-access-token')
+    google.fetch = async (url, init) =>
+      String(url).includes('oauth2.googleapis.com/token') ? new Response(JSON.stringify({ access_token: 'too-wide', expires_in: 3600, token_type: 'Bearer', scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send' }), { status: 200, headers: { 'content-type': 'application/json' } }) : real(url, init)
+    forgetAccessTokens()
+    check('a token Google says carries more than Drive is not handed to the browser', await throwsWith(() => pickerTokenFor(ME), 'google'))
+    google.fetch = async (url, init) =>
+      String(url).includes('oauth2.googleapis.com/token') ? new Response(JSON.stringify({ access_token: 'unsaid', expires_in: 3600, token_type: 'Bearer' }), { status: 200, headers: { 'content-type': 'application/json' } }) : real(url, init)
+    forgetAccessTokens()
+    check('…nor one whose scope Google does not state', await throwsWith(() => pickerTokenFor(ME), 'google'))
+    google.fetch = real
+    forgetAccessTokens()
+    const route = readFileSync(new URL('../api/google.ts', import.meta.url), 'utf8')
+    check('the Picker action gives the browser the Drive-only token', /picker:[\s\S]{0,200}pickerTokenFor\(/.test(route) && !/picker:[\s\S]{0,200}accessTokenFor\(/.test(route))
+  }
+
   // The person who linked the folder leaves the firm.
   const members = db.table('firm_members')
   const mine = members.splice(members.findIndex((m) => m.user_id === USER), 1)[0]
@@ -475,6 +518,66 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
   const status = await disconnect(owner)
   check('disconnect revokes the grant at Google, then deletes the row', revokes() === before + 1 && db.table('google_connections').length === 0 && status.connected === false)
   check('…after which Drive cannot be read', await throwsWith(() => browseDrive(ME, { parent: 'kevin' }), 'not_connected'))
+}
+
+// ── 12b. Revoking never holds up the delete, and the token never leaves the server ──
+
+{
+  const connectAgain = async () => {
+    const started = startConnect(owner, request('/api/google'), {})
+    await finishConnect(request(`/api/google?code=fake-code&state=${new URL(started.url).searchParams.get('state')}`, cookieOf(started.setCookie)))
+    return db.table('google_connections').find((r) => r.user_id === USER)
+  }
+  const stored = await connectAgain()
+  const status = await connectionStatus(owner)
+  const said = JSON.stringify(status)
+  check('the status the browser is sent holds no token, stored or plain', Boolean(stored) && !said.includes(String(stored?.refresh_token_encrypted)) && !said.includes(decryptToken(String(stored?.refresh_token_encrypted), USER, process.env.GOOGLE_TOKEN_KEY!)) && !/token/i.test(Object.keys(status).join(' ')))
+
+  // Google never answers a revocation, unless the request is given up.
+  const real = google.fetch
+  let revokeSignal: AbortSignal | null | undefined
+  google.fetch = (url, init) => {
+    if (!url.endsWith('/revoke')) return real(url, init)
+    revokeSignal = init?.signal
+    return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('given up'))))
+  }
+  const limit = REVOKE_TIMEOUT_MS + 3_000
+  const within = <T,>(work: Promise<T>) => Promise.race([work.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), limit))])
+  const started = Date.now()
+  const finished = await within(disconnect(owner))
+  check('a revocation Google never answers is given up, and the row is deleted all the same', finished && Boolean(revokeSignal) && db.table('google_connections').length === 0 && Date.now() - started < limit)
+
+  await connectAgain()
+  revokeSignal = undefined
+  const memberDone = await within(disconnectMember(ME))
+  check('removing a member does not wait on Google for more than the revocation limit either', memberDone && Boolean(revokeSignal))
+  db.table('google_connections').splice(0)
+
+  // Google refusing the revocation outright does not keep the row either.
+  google.fetch = (url, init) => (url.endsWith('/revoke') ? Promise.resolve(new Response('{"error":"invalid_token"}', { status: 400 })) : real(url, init))
+  await connectAgain()
+  await disconnect(owner)
+  check('a revocation Google refuses still deletes the row', db.table('google_connections').length === 0)
+  google.fetch = real
+}
+
+// ── 12c. Where the stored token can go, read from the code ──────────────────
+
+{
+  const files = (dir: string): string[] =>
+    readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []))
+  const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+  const serverFiles = [...files('server'), ...files('api'), ...files('shared')]
+  const naming = serverFiles.filter((f) => source(f).includes('refresh_token_encrypted'))
+  check('only the connection module reads or writes the stored token', naming.length === 1 && naming[0] === 'server/google/connection.ts', naming.join(', '))
+  const selectsElsewhere = serverFiles
+    .filter((f) => f !== 'server/google/connection.ts')
+    .flatMap((f) => [...source(f).matchAll(/from\('google_connections'\)\s*\.select\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`))
+  check("every other read of a connection names its columns, and none is the token", selectsElsewhere.length > 0 && selectsElsewhere.every((s) => !/\*|refresh/.test(s)), selectsElsewhere.join(' | '))
+  const logLines = serverFiles.flatMap((f) => source(f).split('\n').filter((l) => /console\.(log|info|warn|error|debug)/.test(l)).map((l) => `${f}: ${l.trim()}`))
+  check('no log line in the server prints a token', logLines.every((l) => !/refresh|access_token|tokens\.data|decryptToken|\btoken\b(?!s? )/i.test(l.replace(/'[^']*'/g, "''"))), logLines.filter((l) => /refresh|access_token|tokens\.data|decryptToken/i.test(l)).join(' | '))
+  const migrations = readdirSync(new URL('../supabase/migrations/', import.meta.url)).map((f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8')).join('\n')
+  check('no migration gives the signed-in or anonymous roles any right on the connections table', !/grant[^;]*on\s+(table\s+)?(public\.)?google_connections[^;]*to[^;]*(authenticated|anon|public)\b/i.test(migrations))
 }
 
 // ── 13. What was asked of Google, over the whole run ────────────────────────

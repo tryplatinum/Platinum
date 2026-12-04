@@ -10,6 +10,8 @@
 import { studentLinkExpiry } from '../../shared/dispatch'
 import { activityFrom, collegeFrom, listDraftFrom, listDraftItemFrom, loadCaseload, outboxFrom, reminderSkipFrom, stamp } from '../../shared/caseload'
 import type { QueuePayload } from '../../shared/outbox'
+import { ROW_CONTRACTS, keepRows } from '../../shared/rowContracts'
+import { expectedFor, forgetVersions, sawRows, sawSaved } from './versions'
 import type { Database, Json } from '../lib/database.types'
 import { supabase } from '../lib/supabase'
 import type {
@@ -47,13 +49,23 @@ type DataTable = 'students' | 'parents' | 'meetings' | 'tasks' | 'colleges' | 'd
 export class RepoError extends Error {
   /** True when the server refused because the session is no longer good. */
   session?: boolean
+  /** True when the same reminder is already queued or being sent, from this browser or another one. */
+  alreadyQueued?: boolean
+  /** True when someone else changed a record this save changes, since this page read it (save_changes). */
+  conflict?: boolean
 }
+
+/** The database's refusal of a second live message with one reminder key (migration 20261215000003_outbox_once). */
+export const isAlreadyQueued = (error: { message?: string; code?: string } | null | undefined): boolean =>
+  error?.code === '23505' && /outbox_dedupe_in_flight/.test(error.message ?? '')
 
 function fail(error: { message: string; code?: string } | null, doing: string): never {
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false
   const reason = offline || /failed to fetch|networkerror|load failed/i.test(error?.message ?? '') ? 'There is no connection to the server.' : (error?.message ?? 'Unknown error.')
   const failure = new RepoError(`${doing}: ${reason}`)
   failure.session = error?.code === 'PGRST301' || error?.code === 'PGRST302' || /\bJWT\b/i.test(error?.message ?? '')
+  failure.alreadyQueued = isAlreadyQueued(error)
+  failure.conflict = error?.code === 'PT409'
   throw failure
 }
 
@@ -290,6 +302,8 @@ const activityRow = (e: ActivityEvent): Out<'activity'> => ({
   actor: e.actor,
   text: e.text,
   actor_user: n(e.actorUser),
+  // Only the database writes a kind (a line about who can reach the firm's data).
+  kind: null,
 })
 
 const weeklyTextRow = (w: WeeklyText): Out<'weekly_texts'> => ({
@@ -470,7 +484,10 @@ export async function applyChanges(firmId: ID, changes: Changes): Promise<void> 
 export { ACTIVITY_LIMIT, documentFrom, documentTypeFrom, firstNameOf, listDraftFrom, listDraftItemFrom } from '../../shared/caseload'
 
 /** Everything the firm has, in the shape the store holds. */
-export const loadAll = (firmId: ID, userId: ID): Promise<AppData> => loadCaseload(supabase, firmId, userId, fail, { replies: true })
+export const loadAll = (firmId: ID, userId: ID): Promise<AppData> => {
+  forgetVersions()
+  return loadCaseload(supabase, firmId, userId, fail, { replies: true, seen: sawRows })
+}
 
 /** Marks one reply as seen. Quiet when it cannot be: the reply simply shows as new again after a reload. */
 export async function markReplySeen(id: ID): Promise<void> {
@@ -528,6 +545,13 @@ export async function decideAgentProposal(id: ID, status: 'approved' | 'discarde
   if (error) fail(error, 'Could not update the proposal')
 }
 
+/** One message's status as the database has it now. Used before an assistant draft is recorded as approved. */
+export async function outboxStatus(id: ID): Promise<OutboxMessage['status']> {
+  const { data, error } = await supabase.from('outbox').select('status').eq('id', id).single()
+  if (error || !data) fail(error ?? { message: 'Not found' }, 'Could not read the message')
+  return (data as { status: OutboxMessage['status'] }).status
+}
+
 /** Records a skip for a reminder dedupe key. Replaces any existing skip for that key. */
 export async function skipReminder(firmId: ID, dedupeKey: string, userId: ID, until: string | null): Promise<ReminderSkip> {
   await supabase.from('reminder_skips').delete().eq('firm_id', firmId).eq('dedupe_key', dedupeKey)
@@ -537,6 +561,7 @@ export async function skipReminder(firmId: ID, dedupeKey: string, userId: ID, un
     .select('*')
     .single()
   if (error) fail(error, 'Could not skip the reminder')
+  if (!ROW_CONTRACTS.reminder_skips.safeParse(data).success) throw new RepoError('Could not skip the reminder: the server returned an unexpected result.')
   return reminderSkipFrom(data)
 }
 
@@ -609,9 +634,12 @@ interface Queued {
 }
 
 function queuedFrom(data: Json): Queued {
-  const body = data as { message?: Row<'outbox'>; activity?: Row<'activity'> }
-  if (!body?.message || !body.activity) throw new RepoError('Could not queue the message: the server returned an unexpected result.')
-  return { message: outboxFrom(body.message), activity: activityFrom(body.activity) }
+  // Both rows are checked as the caseload checks them before the screens see them.
+  const body = data && typeof data === 'object' && !Array.isArray(data) ? (data as { message?: unknown; activity?: unknown }) : undefined
+  if (!body || !ROW_CONTRACTS.outbox.safeParse(body.message).success || !ROW_CONTRACTS.activity.safeParse(body.activity).success) {
+    throw new RepoError('Could not queue the message: the server returned an unexpected result.')
+  }
+  return { message: outboxFrom(body.message as Row<'outbox'>), activity: activityFrom(body.activity as Row<'activity'>) }
 }
 
 /** The only insert into the outbox. The database records the approver and the 10-second hold. */
@@ -619,6 +647,34 @@ export async function queueMessage(payload: QueuePayload): Promise<Queued> {
   const { data, error } = await supabase.rpc('queue_message', { payload: payload as unknown as Json })
   if (error) fail(error, 'Could not queue the message')
   return queuedFrom(data)
+}
+
+/** What one press saved: the messages it queued, and the ids of those the same reminder already on its way stood in for. */
+export interface SavedTogether {
+  queued: Queued[]
+  already: ID[]
+}
+
+/**
+ * Saves a press's edits and queues its messages in one transaction
+ * (save_changes, migration 20261215000010): all of it lands, or none of it.
+ * Undefined when the database does not have the function yet; the caller then
+ * makes the separate calls it always made.
+ */
+export async function saveTogether(firmId: ID, changes: Changes | undefined, messages: QueuePayload[]): Promise<SavedTogether | undefined> {
+  // The version of each record this page read, for the ones two people may edit at once.
+  const expect = changes ? expectedFor(changes.upsert) : undefined
+  const sent = changes && expect ? { ...changes, expect } : changes
+  const { data, error, status } = await supabase.rpc('save_changes', { firm: firmId, changes: (sent ?? null) as unknown as Json, messages: messages as unknown as Json })
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883' || status === 404) return undefined
+    fail(error, messages.length > 0 ? 'Could not queue the message' : 'Could not save')
+  }
+  // A database that has the function always answers with both lists; anything else is a stand-in that does not.
+  const body = data as unknown as { queued?: Json[]; already?: unknown[]; versions?: unknown } | null
+  if (!body || !Array.isArray(body.queued) || !Array.isArray(body.already)) return undefined
+  sawSaved(body.versions)
+  return { queued: body.queued.map(queuedFrom), already: body.already.map(String) }
 }
 
 /** Undoes a queued message while its send time is still in the future. */
@@ -632,7 +688,21 @@ export async function cancelMessage(id: ID): Promise<Queued> {
 export async function logMeetingDraftsReady(meetingId: ID): Promise<ActivityEvent> {
   const { data, error } = await supabase.rpc('log_meeting_drafts_ready', { meeting: meetingId })
   if (error) fail(error, 'Could not record the drafts in the activity log')
+  if (!ROW_CONTRACTS.activity.safeParse(data).success) throw new RepoError('Could not record the drafts in the activity log: the server returned an unexpected result.')
   return activityFrom(data as unknown as Row<'activity'>)
+}
+
+/**
+ * Records in the firm's Activity log that this person downloaded the firm's data (or one
+ * student's). The database writes the line, from who is signed in. Never throws: the
+ * download has already happened, and a missing function or a lost connection must not undo it.
+ */
+export async function recordExport(studentId?: ID): Promise<void> {
+  try {
+    await supabase.rpc('record_export', studentId ? { student: studentId } : {})
+  } catch {
+    // Nothing to tell the counselor: the file is theirs either way.
+  }
 }
 
 export async function revokeStudentLink(id: ID): Promise<void> {
@@ -653,7 +723,8 @@ export async function loadListDraft(draftId: ID): Promise<{ draft: CollegeListDr
   ])
   if (draft.error) fail(draft.error, 'Could not load the draft list')
   if (items.error) fail(items.error, 'Could not load the draft list')
-  return { draft: listDraftFrom(draft.data), items: items.data.map(listDraftItemFrom) }
+  if (!ROW_CONTRACTS.college_list_drafts.safeParse(draft.data).success) throw new RepoError('Could not load the draft list: the server returned an unexpected result.')
+  return { draft: listDraftFrom(draft.data), items: keepRows('college_list_draft_items', items.data).map(listDraftItemFrom) }
 }
 
 /**
@@ -677,5 +748,6 @@ export async function loadAfterListApproval(studentId: ID, draftId: ID): Promise
   if (colleges.error) fail(colleges.error, 'Could not load the college list')
   if (draft.error) fail(draft.error, 'Could not load the draft list')
   if (activity.error) fail(activity.error, 'Could not load the activity log')
-  return { colleges: colleges.data.map(collegeFrom), draft: listDraftFrom(draft.data), activity: activity.data.map(activityFrom) }
+  if (!ROW_CONTRACTS.college_list_drafts.safeParse(draft.data).success) throw new RepoError('Could not load the draft list: the server returned an unexpected result.')
+  return { colleges: keepRows('colleges', colleges.data).map(collegeFrom), draft: listDraftFrom(draft.data), activity: keepRows('activity', activity.data).map(activityFrom) }
 }

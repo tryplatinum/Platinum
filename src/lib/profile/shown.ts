@@ -43,6 +43,17 @@ export function readShown(raw: string | null | undefined, today: ISODate): Shown
   return { day: today, ids: strings(parsed.ids), told: strings(parsed.told) as ObservationKind[], waiting }
 }
 
+/**
+ * How many Part D things this counselor has met today, on this device and from
+ * the assistant: Today's lines, small notifications, and observations the
+ * assistant brought up (shown, with today's time). One budget for all three, so
+ * the app never says more than `NOTICE.perDay` a day however it is said.
+ */
+export function saidToday(s: ShownDay, observations: readonly { id: ID; status: ObservationStatus; decidedAt?: string }[], today: ISODate, dayOf: (at: string) => ISODate): number {
+  const mentioned = observations.filter((o) => o.status === 'shown' && o.decidedAt && dayOf(o.decidedAt) === today && !s.ids.includes(o.id)).length
+  return s.ids.length + s.told.length + mentioned
+}
+
 export const withShown = (s: ShownDay, id: ID): ShownDay => (s.ids.includes(id) ? s : { ...s, ids: [...s.ids, id] })
 export const withTold = (s: ShownDay, kind: ObservationKind): ShownDay => (s.told.includes(kind) ? s : { ...s, told: [...s.told, kind] })
 export const withWaiting = (s: ShownDay, w: WaitingResponse): ShownDay => ({ ...s, waiting: [...s.waiting.filter((x) => x.id !== w.id), w] })

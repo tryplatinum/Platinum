@@ -177,7 +177,7 @@ export function SeasonLine({ season, className }: { season: Season; className?: 
               onBlur={() => setHover((k) => (k === stop.key ? undefined : k))}
               onKeyDown={(e) => move(e, i)}
               onClick={() => setOpen(open === stop.key ? undefined : stop.key)}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full"
+              className="relative flex h-6 w-6 cursor-pointer items-center justify-center rounded-full pointer-coarse:before:absolute pointer-coarse:before:-inset-[10px] pointer-coarse:before:content-['']"
             >
               <span
                 aria-hidden
@@ -233,6 +233,16 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
     if (!el) return
     ;(el.querySelector<HTMLElement>('[data-season-row]') ?? el).focus({ preventScroll: true })
     const key = (e: globalThis.KeyboardEvent) => {
+      // The sheet covers the page on a phone, so Tab stays inside it, as in every other dialog.
+      if (e.key === 'Tab' && sheet) {
+        const stops = [...el.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        e.preventDefault()
+        if (stops.length === 0) return el.focus()
+        const at = stops.indexOf(document.activeElement as HTMLElement)
+        const to = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === -1 || at === stops.length - 1 ? 0 : at + 1
+        stops[to].focus()
+        return
+      }
       if (e.key !== 'Escape') return
       e.stopPropagation()
       onClose()
@@ -243,11 +253,19 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
       if (el.contains(target) || target.closest?.('[data-season-dot]')) return
       onClose('free')
     }
+    // On a laptop the popover is not modal: when Tab takes the focus out of it, it closes, so it never sits over what has the focus.
+    const left = (e: FocusEvent) => {
+      const to = e.relatedTarget as HTMLElement | null
+      if (sheet || !to || el.contains(to) || to.closest?.('[data-season-dot]')) return
+      onClose('none')
+    }
     document.addEventListener('keydown', key, true)
     document.addEventListener('pointerdown', away, true)
+    el.addEventListener('focusout', left)
     return () => {
       document.removeEventListener('keydown', key, true)
       document.removeEventListener('pointerdown', away, true)
+      el.removeEventListener('focusout', left)
     }
     // Opened once for this dot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -292,7 +310,7 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
       {students.length > 0 && (
         <p className="pt-3">
           {/* Students has no filter for a set of people yet: it opens in deadline order, where these come first, and carries who was asked for. */}
-          <Link to={`/app/students?sort=deadline&ids=${students.join(',')}`} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
+          <Link to={`/app/students?sort=deadline&ids=${students.join(',')}`} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             See these students
           </Link>
         </p>

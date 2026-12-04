@@ -126,7 +126,7 @@ export default function Students() {
           <p className="text-body -mt-2 max-w-[44ch] text-muted">Each student you add shows here as a row, with what they are waiting on and their next deadline.</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button onClick={() => setAdding(true)}>Add student</Button>
-            <Link to="/app/students/import" className="text-label text-accent hover:underline">
+            <Link to="/app/students/import" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
               or import a spreadsheet
             </Link>
           </div>
