@@ -25,7 +25,7 @@ import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT, SORTING_SHORT } from '../src/lib/sortingFacts.js'
 import { SEND_UPDATES, assertQuiet } from '../shared/calendar.js'
 import { CHOOSE_STUDENT, startingStudent } from '../src/lib/logMeeting.js'
-import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
+import { allSampleStudents, canLoadSample, canResetDemo, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
@@ -533,6 +533,13 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     check('Hide ends it, finished or not', gettingStartedView(open, { hidden: true, seen: true, finished: false }) === 'none' && gettingStartedView(shut, { hidden: true, seen: true, finished: false }) === 'none')
   }
 
+  {
+    const real = { students: [{ firstName: 'Nora', lastName: 'Vale', email: 'nora.vale@example.com' }], meetings: [], tasks: [] }
+    check('the sample loads only into a firm with nothing of its own', canLoadSample({ students: [], meetings: [], tasks: [] }) && !canLoadSample(real) && !canLoadSample({ students: [], meetings: [{}], tasks: [] }) && !canLoadSample({ students: [], meetings: [], tasks: [{}] }))
+    check('Reset demo is allowed only while every student is invented', canResetDemo({ students: seed.students }) && !canResetDemo(real) && !canResetDemo({ students: [...seed.students, real.students[0]] }) && !canResetDemo({ students: [] }))
+    const store = readFileSync(new URL('../src/store/store.ts', import.meta.url), 'utf8')
+    check('…and the store refuses both itself, whatever screen offered them', /loadSample: \(\) => \{\s*\/\/[^\n]*\n\s*if \(!canLoadSample\(get\(\)\.data\)\)/.test(store) && /resetDemo: \(\) => \{\s*\/\/[^\n]*\n\s*if \(!canResetDemo\(get\(\)\.data\)\)/.test(store))
+  }
   check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
   check('an empty firm has no invented students and is not "all invented"', !hasSampleStudents([]) && !allSampleStudents([]))

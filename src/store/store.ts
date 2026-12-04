@@ -65,7 +65,7 @@ import type {
   WeeklyText,
 } from '../types'
 import { CATEGORY_FOR_KIND, migrate } from './migrate'
-import { isSampleStudent } from '../lib/sample'
+import { RESET_REFUSED, SAMPLE_REFUSED, canLoadSample, canResetDemo, isSampleStudent } from '../lib/sample'
 import { clearStoredFiles, clearStudentFiles, fileActions, type FileActions } from './files'
 import { listDraftActions, type ListDraftActions } from './listDrafts'
 import { templateActions, type TemplateActions } from './templates'
@@ -922,12 +922,22 @@ export const useStore = create<State & Actions>()((set, get) => {
     // caseload first removes every stored file through the server (objects, then rows):
     // apply_changes removes rows only and would leave the objects behind.
     loadSample: () => {
+      // Never into a firm that has anything of its own: whatever screen offered it.
+      if (!canLoadSample(get().data)) {
+        notify(SAMPLE_REFUSED)
+        return
+      }
       const data = sample()
       install(data, false)
       void writes.then(() => get().addSampleFiles(data.students))
     },
-    resetDemo: () =>
-      clearStoredFiles(get()).then(
+    resetDemo: () => {
+      // It deletes everything: refused unless every student is an invented one, whatever screen offered it.
+      if (!canResetDemo(get().data)) {
+        notify(RESET_REFUSED)
+        return Promise.resolve(false)
+      }
+      return clearStoredFiles(get()).then(
         () => {
           const data = sample()
           install(data, true)
@@ -938,7 +948,8 @@ export const useStore = create<State & Actions>()((set, get) => {
           notify(notCleared(error))
           return false
         },
-      ),
+      )
+    },
     startEmpty: () =>
       clearStoredFiles(get()).then(
         () => {
