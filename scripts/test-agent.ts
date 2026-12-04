@@ -7,6 +7,7 @@
 // eight cases, then deletes the firm. Do not run unless the task says so.
 // Credentials are read from the environment and never printed.
 
+import './linkedGuard.js'
 import './loadEnv.js'
 import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'

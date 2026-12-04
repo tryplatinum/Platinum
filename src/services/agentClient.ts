@@ -116,12 +116,13 @@ const realAgentClient: AgentClient = {
   },
 }
 
-/** `VITE_AGENT_MOCK=true` keeps the canned client for offline UI work. */
-const agentClient: AgentClient = import.meta.env.VITE_AGENT_MOCK === 'true' ? mockAgentClient : realAgentClient
+/** `VITE_AGENT_MOCK=true` keeps the canned client for offline UI work. Never in a production build. */
+export const AGENT_MOCK = import.meta.env.VITE_AGENT_MOCK === 'true' && !import.meta.env.PROD
+const agentClient: AgentClient = AGENT_MOCK ? mockAgentClient : realAgentClient
 
 /** English for one approval card. The server reuses a stored translation when it has one. */
 export async function translateProposal(proposalId: string): Promise<string> {
-  if (import.meta.env.VITE_AGENT_MOCK === 'true') return 'English translation.'
+  if (AGENT_MOCK) return 'English translation.'
   const response = await withToken((token) =>
     fetch('/api/translate', {
       method: 'POST',

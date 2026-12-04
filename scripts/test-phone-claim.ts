@@ -12,6 +12,7 @@
 // and a few jobs for it to an invented number. Nothing is sent: a job only
 // leaves the server when a phone with the key claims it, and there is none.
 
+import './linkedGuard.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '../src/lib/database.types.js'

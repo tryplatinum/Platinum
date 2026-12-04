@@ -155,7 +155,20 @@ export const env = {
   textViaPhone: () => setting('TRANSPORT_TEXT').toLowerCase() === 'phone',
   /** Exactly on. */
   gmailReplies: () => setting('GMAIL_REPLIES') === 'on',
-  logTransportAllowed: () => setting('ALLOW_LOG_TRANSPORT').toLowerCase() === 'true',
+  /**
+   * Development only: the log transport counts as able to send. Never on Vercel's production
+   * deployment, where it would mark a message sent that never left: there it is refused, and the
+   * name is logged once.
+   */
+  logTransportAllowed: () => {
+    if (setting('ALLOW_LOG_TRANSPORT').toLowerCase() !== 'true') return false
+    if (!platform.production()) return true
+    if (!warned.has('ALLOW_LOG_TRANSPORT:production')) {
+      warned.add('ALLOW_LOG_TRANSPORT:production')
+      console.warn('[env] ALLOW_LOG_TRANSPORT is ignored on the production deployment.')
+    }
+    return false
+  },
   phoneWakeFake: () => setting('PHONE_WAKE_FAKE') === '1',
   /** Without a trailing slash. Empty when not set. */
   publicAppUrl: () => setting('PUBLIC_APP_URL').replace(/\/$/, ''),
