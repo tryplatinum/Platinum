@@ -27,9 +27,9 @@
 //                     the firm's owner only, and only while the switch is off
 
 import type { AppData, Approval, ID, Meeting, Student, Task } from '../../types'
-import { addDays, daysBetween, formatDate, toISODate, type ISODate } from '../dates'
-import { reminderSwitch } from '../reminders'
-import { normalizeTitle } from './learn'
+import { addDays, daysBetween, formatDate, toISODate, type ISODate } from '../dates.js'
+import { reminderSwitch } from '../reminders.js'
+import { normalizeTitle } from './learn.js'
 import type { CounselorProfile, NewObservation, Observation, ObservationKind, StatedProfile, StoppedKind } from './types'
 
 // ── The numbers ─────────────────────────────────────────────────────────────

@@ -22,6 +22,7 @@ import { useData, useStore } from '../../store/store'
 import { runNew } from '../actions'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
 import { HowIWorkOffer, useHowIWorkOffer } from '../HowIWork'
+import { noticedForAssistant } from '../../services/noticing'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
 import { Button, Skeleton, Thinking, cx } from '../ui'
@@ -450,7 +451,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       messages: retry ? withoutRetry(current.messages, body) : [...current.messages, { id: nextId(), role: 'user', text: body }],
     }))
     void agentClient
-      .send(scope, body, requestId, pageNow())
+      .send(scope, body, requestId, pageNow(), noticedForAssistant())
       .then((response) => {
         const seconds = (Date.now() - startedAt.current) / 1000
         console.debug(`[agent] reply in ${seconds.toFixed(1)}s`)

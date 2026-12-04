@@ -62,7 +62,17 @@ export default function Overview({ student }: { student: Student }) {
 
 function Tasks({ student }: { student: Student }) {
   const data = useData()
-  const [adding, setAdding] = useState(false)
+  // `?task=new` opens the form: where an observation's "Add a task" lands. The address is cleaned once it is read.
+  const [taskParams, setTaskParams] = useSearchParams()
+  const [adding, setAdding] = useState(taskParams.get('task') === 'new')
+  useEffect(() => {
+    if (taskParams.get('task') !== 'new') return
+    setAdding(true)
+    showTasks()
+    const next = new URLSearchParams(taskParams)
+    next.delete('task')
+    setTaskParams(next, { replace: true })
+  }, [taskParams, setTaskParams])
   const [picking, setPicking] = useState(false)
   const [applying, setApplying] = useState<Template>()
   const [menu, setMenu] = useState<ReturnType<typeof under>>()

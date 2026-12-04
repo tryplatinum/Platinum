@@ -73,6 +73,8 @@ export const AgentRequestSchema = z.object({
   /** Panel poll key. Optional so older clients still work. */
   requestId: z.string().uuid().optional(),
   page: AgentPageSchema.optional(),
+  /** The caller's own observations the assistant may know of, by id (at most three). The server reads them from the caller's rows; nothing else from the browser reaches the prompt. */
+  noticed: z.array(z.string().uuid()).max(3).optional(),
 })
 export type AgentRequest = z.infer<typeof AgentRequestSchema>
 

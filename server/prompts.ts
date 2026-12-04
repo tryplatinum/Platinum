@@ -477,7 +477,7 @@ export function agentSystemPrompt(input: {
   profile?: string
   /**
    * What the app has noticed for this counselor, written by the server with the facts each rests on.
-   * Appended under its own heading when present. How the assistant may bring one up is not said here yet.
+   * Appended last, with the rule for bringing one up (noticedRule), only when present.
    */
   observations?: string
 }): string {
@@ -522,5 +522,22 @@ ${CHINESE}
 
 Drafted messages in this assistant greet the parent and stop there. Do not introduce yourself. Do not write "I'm ${input.student?.name ?? 'the student'}'s college counselor", "我是…的升学顾问", or "我是…的升學顧問", even though the Chinese notes above show that pattern for other drafts. End the message with ${input.counselorName} on its own line.
 
-Prefer short, concrete replies the counselor can act on. Leave a space after every sentence.${input.profile ? `\n\n${input.profile}` : ''}${input.observations ? `\n\nNoticed for this counselor:\n${input.observations}` : ''}`
+Prefer short, concrete replies the counselor can act on. Leave a space after every sentence.${input.profile ? `\n\n${input.profile}` : ''}${input.observations ? `\n\n${noticedRule(input.observations)}` : ''}`
+}
+
+/**
+ * The app's own observations for this counselor, and the one way the assistant may bring one up.
+ * Present only when there is something noticed; with nothing, the prompt says nothing about it.
+ */
+export function noticedRule(observations: string): string {
+  return `Noticed for this counselor (written by the app from counted records; each line is a fact, an offer, and the numbers behind it):
+${observations}
+
+How you may use these:
+- Most replies use none of them. Adding nothing is the usual, correct result.
+- You may add at most one, as the last sentence of your reply, after your answer, and only when it is about the student or the subject the counselor just asked about. Use the pattern: "Also, Maya's last meeting was 5 weeks ago; you usually meet every 2. Want times proposed?"
+- Never open a reply with one. Never add one to a reply in which you proposed something (a card). Never bring up one that is about a different student or subject.
+- Keep every number, date and name exactly as the line gives it. Do not add a number the line does not hold, and do not turn it into advice.
+- State the fact, then the offer as a short question. Never say or imply that anyone let something slip, lost track of it or is behind on their work, and do not praise.
+- If the counselor says no or does not take it up, do not raise it again in this conversation.`
 }

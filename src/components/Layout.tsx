@@ -11,6 +11,7 @@
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
+import { watchNoticing } from '../services/noticing'
 import { watchProfile } from '../services/profile'
 import { watchReplies } from '../services/replies'
 import { watchSentNotices } from '../services/sentNotices'
@@ -121,6 +122,8 @@ export function CounselorLayout() {
   useEffect(() => watchSentNotices(), [])
   // The counselor's own profile: loaded once the firm is, counted again at most once a day. Quiet when its tables are not there.
   useEffect(() => watchProfile(), [])
+  // What is worth saying to this counselor, looked at when the records change. Silent, and nothing without a profile.
+  useEffect(() => watchNoticing(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])

@@ -27,8 +27,8 @@
 // nothing on it names anyone (older records, and anything only discarded).
 
 import type { AppData, Approval, ID, Meeting } from '../../types'
-import { addDays, daysBetween, toISODate, type ISODate } from '../dates'
-import { DRAFT_KINDS, type Counted, type DraftKind, type DraftOutcome, type DraftTally, type Forgotten, type LearnedKey, type LearnedProfile, type ReminderDecision, type StudentRhythm, type Touch, type UsualTask } from './types'
+import { addDays, daysBetween, toISODate, type ISODate } from '../dates.js'
+import { DRAFT_KINDS, type Counted, type DraftKind, type DraftOutcome, type DraftTally, type Forgotten, type LearnedKey, type LearnedProfile, type ReminderDecision, type StudentRhythm, type Touch, type UsualTask } from './types.js'
 
 export const MIN = {
   /** Held meetings with one student before a usual gap is given. */

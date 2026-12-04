@@ -27,6 +27,7 @@ import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
+import { NoticedLine } from '../../components/today/NoticedLine'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
@@ -115,6 +116,8 @@ export default function Today() {
           </HeaderActions>
         </div>
         <InventedLine className="mt-2" />
+        {/* One thing worth saying, when there is one. Not on an empty firm, and not during the first hour's list. */}
+        {!none && !starting && <NoticedLine className="mt-3" />}
       </header>
 
       <SeasonLine season={season} />

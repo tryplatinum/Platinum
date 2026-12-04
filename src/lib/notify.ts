@@ -5,7 +5,7 @@ import { countdowns, type Queued } from './notices'
 
 /** The one thing a notification offers: a page to open, or something to do. It is drawn as a text link. */
 export interface NoticeAction {
-  label: 'Undo' | 'Review' | 'View' | 'See why' | 'Try again' | 'Reload'
+  label: 'Undo' | 'Review' | 'View' | 'See why' | 'Try again' | 'Reload' | 'Open it' | 'Prepare briefs'
   to?: string
   run?: () => void
 }

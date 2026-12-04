@@ -192,7 +192,7 @@ function Learned() {
     setBusy(key)
     const ok = await forget(key)
     setBusy(undefined)
-    if (!ok) setProblem('That was not forgotten. Check your connection and try again.')
+    if (!ok) setProblem('That was not removed. Check your connection and try again.')
   }
   const forgetAll = async () => {
     setProblem(undefined)
@@ -200,8 +200,8 @@ function Learned() {
     setBusy('all')
     const ok = await forgetEverything()
     setBusy(undefined)
-    if (ok) toast('Forgotten.')
-    else setProblem('Nothing was forgotten. Check your connection and try again.')
+    if (ok) toast('Removed.')
+    else setProblem('Nothing was removed. Check your connection and try again.')
   }
 
   return (
@@ -263,7 +263,11 @@ function Stopped({ stopped }: { stopped: StoppedKind[] }) {
           const text = `Stopped: ${OBSERVATION_LABEL[item.kind]}${item.studentId ? ` (${student ? student.firstName : 'a student no longer here'})` : ''}`
           return (
             <li key={`${item.kind}:${item.studentId ?? ''}`} className="flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line py-2">
-              <span className="text-body min-w-0 flex-1 basis-56">{text}</span>
+              <span className="text-body min-w-0 flex-1 basis-56">
+                {text}
+                {/* Nobody pressed "Stop these" for this one: say why it is here. */}
+                {item.auto && <span className="text-caption block text-muted">It stopped by itself after you dismissed it three times in a row.</span>}
+              </span>
               <Button variant="text" onClick={() => void turnOn(item)} aria-label={`Turn back on: ${OBSERVATION_LABEL[item.kind]}`}>
                 Turn back on
               </Button>
