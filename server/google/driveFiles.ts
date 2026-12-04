@@ -44,6 +44,7 @@ import { serviceClient, type Caller } from '../supabase.js'
 import { syncBatchLimit } from './config.js'
 import { GoogleError, type Who } from './connection.js'
 import { downloadDriveFile, getDriveFile, listFolderTree } from './drive.js'
+import { log } from '../log.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
 type FolderRow = Database['public']['Tables']['student_drive_folders']['Row']
@@ -315,7 +316,7 @@ export async function syncFolder(caller: SignedIn, input: { id: string; today?: 
         // Google needing a reconnect, or being unreachable, stops the sync where it is. Anything else is this one
         // file's problem: it is listed as left out and the sync moves on, so one bad file never blocks a folder.
         if (error instanceof GoogleError) throw error
-        console.error('[google] one file could not be imported:', error instanceof Error ? error.message : 'unknown')
+        log.error('google drive file not imported', {}, error)
         outcome = { skipped: REASON.failed }
       }
       done++
@@ -336,7 +337,7 @@ export async function syncFolder(caller: SignedIn, input: { id: string; today?: 
       await save({ status: 'reconnect', last_error: 'Reconnect Google to sync.' }).catch(() => undefined)
     } else {
       // What was saved stays, so the next call carries on from there.
-      if (!(error instanceof GoogleError)) console.error('[google] a sync stopped:', error instanceof Error ? error.message : 'unknown')
+      if (!(error instanceof GoogleError)) log.error('google drive sync stopped', {}, error)
       await save({ status: 'error', last_error: error instanceof GoogleError || error instanceof FileError ? error.message.slice(0, 300) : 'The sync stopped. Try “Sync now” again.' }).catch(() => undefined)
     }
   } finally {

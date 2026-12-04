@@ -22,6 +22,7 @@
 // (SCRIPT_ONLY). scripts/test-front-door.ts fails when the two drift apart.
 
 import { z } from 'zod'
+import { log } from './log.js'
 
 /** What each setting is for. `secret` ones must never reach the browser or a log. */
 export const SETTINGS = {
@@ -86,7 +87,7 @@ function read(name: SettingName | PlatformName | (typeof FALLBACK)[keyof typeof 
   if (!warned.has(name)) {
     warned.add(name)
     // The name only. The value may be a secret.
-    console.warn(`[env] ${name} is not a valid value and is treated as not set.`)
+    log.warn('setting is not a valid value and is treated as not set', { setting: name })
   }
   return ''
 }

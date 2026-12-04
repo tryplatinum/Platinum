@@ -7,6 +7,7 @@
 import { AI_ENDPOINT } from '../../shared/constants'
 import type { AiErrorCode, AiResponse, AiStatus, Feature, FeatureInput, FeatureOutput } from '../../shared/contract'
 import { accessToken } from '../store/session'
+import { withRef } from '../lib/requestRef'
 
 const TIMEOUT_MS = 120_000
 
@@ -76,5 +77,5 @@ export async function callAi<F extends Feature>(feature: F, input: FeatureInput<
   const body = (await res.json()) as AiResponse<F>
   if (body.ok) return { draft: body.draft, model: body.model }
   if (body.code === 'no_key' || body.code === 'not_configured') throw new AiUnavailable(body.message)
-  throw new AiFailure(body.code, body.message)
+  throw new AiFailure(body.code, withRef(body.message, res, body))
 }

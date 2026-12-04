@@ -27,6 +27,7 @@ import { browseDrive } from '../server/google/drive.js'
 import { importDriveFile, importRemovedAgain, linkFolder, listFolders, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
 import { HttpError, failure, member, ok, route, type Ctx, type Member } from '../server/http.js'
 import { limited } from '../server/rateLimit.js'
+import { log } from '../server/log.js'
 
 export const config = { maxDuration: 60 }
 
@@ -152,7 +153,7 @@ export const GET = route(
       const { outcome } = await finishConnect(request)
       return back(outcome, clear)
     } catch (error) {
-      console.error(`[google] ${ctx.requestId}: the connection could not be finished:`, error instanceof Error ? error.message : 'unknown')
+      log.error('google connection not finished', {}, error)
       return back('failed', clear)
     }
   },

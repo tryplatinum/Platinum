@@ -12,6 +12,7 @@ import { COLLEGES_ENDPOINT, type CollegeSearchFilters, type CollegeSearchResult,
 import { onDeviceCleared, scopedKey } from '../lib/deviceData'
 import { accessToken } from '../store/session'
 import type { CollegeFit, CollegeListPreferences, FitBasis, ID } from '../types'
+import { withRef } from '../lib/requestRef'
 
 const TIMEOUT_MS = 20_000
 
@@ -44,7 +45,7 @@ async function call<T>(body: Record<string, unknown>, timeoutMs = TIMEOUT_MS): P
   // A static host answers with the app's HTML (or a 404): there is no endpoint.
   if (!res.headers.get('content-type')?.includes('application/json')) throw new DirectoryFailure(NO_ENDPOINT)
   const answer = (await res.json()) as { ok: true; data: T } | { ok: false; message: string }
-  if (!answer.ok) throw new DirectoryFailure(answer.message)
+  if (!answer.ok) throw new DirectoryFailure(withRef(answer.message, res, answer))
   return answer.data
 }
 

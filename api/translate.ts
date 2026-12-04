@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { Json } from '../src/lib/database.types.js'
 import { translateForCounselor } from '../server/agent/translate.js'
 import { HttpError, failure, member, ok, route } from '../server/http.js'
+import { log } from '../server/log.js'
 
 export const config = { maxDuration: 60 }
 
@@ -48,7 +49,7 @@ export const POST = route(
     try {
       bodyEn = await translateForCounselor(message, language)
     } catch (err) {
-      console.error(`[translate] ${ctx.requestId}:`, err instanceof Error ? err.message : 'unknown')
+      log.error('translate failed', {}, err)
       return failure(502, 'upstream', 'The English could not be written. Please try again.')
     }
     const saved = await caller.client.rpc('edit_agent_proposal', { proposal: data.id, payload: { ...payload, bodyEn } as Json })

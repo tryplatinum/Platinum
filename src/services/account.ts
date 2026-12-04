@@ -5,6 +5,7 @@
 
 import { ACCOUNT_ENDPOINT, type AccountErrorCode, type AccountRequest, type FirmOverview, type InvitationKind, type InvitationPreview, type NewInvitation, type RemovalSummary, type StudentSignIn } from '../../shared/account'
 import { supabase } from '../lib/supabase'
+import { withRef } from '../lib/requestRef'
 
 /** A refusal from /api/account. Screens choose their words from `code`. */
 export class AccountFailure extends Error {
@@ -32,7 +33,7 @@ async function call<T>(body: AccountRequest, signedIn = true): Promise<T> {
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new AccountFailure('server', 'This is not available right now.')
   const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new AccountFailure(reply.code, reply.message)
+  if (!reply.ok) throw new AccountFailure(reply.code, withRef(reply.message, res, reply))
   return reply.data
 }
 

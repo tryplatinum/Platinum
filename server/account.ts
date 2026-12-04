@@ -19,6 +19,7 @@ import { GUARDIAN_CONSENT, STUDENT_AGE, maskEmail, maySignIn, type AccountErrorC
 import { disconnectMember } from './google/connection.js'
 import { serviceClient, type Caller, type Person } from './supabase.js'
 import { personMessage } from './http.js'
+import { log } from './log.js'
 
 type Member = Extract<Caller, { ok: true }>
 type Known = Extract<Person, { ok: true }>
@@ -357,7 +358,7 @@ export async function deleteMySignIn(person: Known): Promise<void> {
   const gone = await db.auth.admin.deleteUser(person.userId)
   if (gone.error) throw new Error(`deleting the sign-in failed: ${gone.error.message}`)
   const row = await db.from('student_accounts').delete().eq('user_id', person.userId)
-  if (row.error) console.error('[account] sign-in row not removed:', row.error.message)
+  if (row.error) log.error('account sign-in row not removed', {}, row.error)
   const line = await db.from('activity').insert({ firm_id: account.data.firm_id, student_id: account.data.student_id, actor: 'student', actor_user: null, text: `${student.data?.first_name ?? 'The student'} deleted their sign-in.` })
-  if (line.error) console.error('[account] activity not written:', line.error.message)
+  if (line.error) log.error('account activity not written', {}, line.error)
 }

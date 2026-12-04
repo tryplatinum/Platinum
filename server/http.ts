@@ -45,10 +45,10 @@
 // Methods a route does not export are refused by the platform (and by the dev
 // server in vite.config.ts) before this file runs; route() refuses them again.
 
-import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { z } from 'zod'
 import { MissingSetting } from './env.js'
+import { currentRequest, log, setAction, setCaller, withRequest } from './log.js'
 import { DEFAULT_WINDOW_SECONDS, addressOf, limited } from './rateLimit.js'
 import { authConfigured, identify, serviceConfigured, signedIn, type Caller, type Person } from './supabase.js'
 
@@ -56,12 +56,10 @@ export type Method = 'GET' | 'POST'
 export type Member = Extract<Caller, { ok: true }>
 export type SignedInPerson = Extract<Person, { ok: true }>
 
-const store = new AsyncLocalStorage<{ requestId: string; route: string }>()
-
 /** The id of the request being handled, for a log line. */
-export const requestId = (): string | undefined => store.getStore()?.requestId
+export const requestId = (): string | undefined => currentRequest()?.requestId
 /** The route being handled, for a log line. */
-export const routeName = (): string | undefined => store.getStore()?.route
+export const routeName = (): string | undefined => currentRequest()?.route
 
 /** A refusal with a status, a code the screens read, and a sentence for a person. */
 export class HttpError extends Error {
@@ -213,7 +211,7 @@ export function route(spec: RouteSpec, handler: (ctx: Ctx) => Promise<Response>)
 
   return (request: Request) => {
     const id = randomUUID()
-    return store.run({ requestId: id, route: spec.name }, async () => {
+    return withRequest({ requestId: id, route: spec.name }, async () => {
       const response = await (async (): Promise<Response> => {
         try {
           if (request.method !== spec.method) {
@@ -230,6 +228,7 @@ export function route(spec: RouteSpec, handler: (ctx: Ctx) => Promise<Response>)
           const url = new URL(request.url)
           const query: Record<string, string> = {}
           for (const [key, value] of url.searchParams) query[key] = value
+          setAction(query.action)
           if (spec.query) {
             const parsed = spec.query.safeParse(query)
             if (!parsed.success || (!spec.looseQuery && unknownKeys(query, parsed.data).length)) return refuse(messages.invalid, 400)
@@ -247,6 +246,7 @@ export function route(spec: RouteSpec, handler: (ctx: Ctx) => Promise<Response>)
             if (kind !== 'ignore') {
               try {
                 raw = JSON.parse(text)
+                if (raw && typeof raw === 'object' && !Array.isArray(raw)) setAction((raw as { action?: unknown }).action)
               } catch {
                 return refuse(messages.badJson, 400)
               }
@@ -274,11 +274,15 @@ export function route(spec: RouteSpec, handler: (ctx: Ctx) => Promise<Response>)
           if (error instanceof MissingSetting) return failure(503, messages.notConfigured[0], error.message)
           const mapped = spec.errors?.(error)
           if (mapped) return mapped
-          // The real error stays on the server, by its message only: never a body, a token or an address.
-          console.error(`[${spec.name}] ${id}:`, error instanceof Error ? error.message : 'unknown')
+          // The real error stays on the server, scrubbed by log.ts: never a body, a token or an address.
+          log.error('unhandled', {}, error)
           return refuse(messages.server, 500)
         }
       })()
+      // One line for every request: what was asked, by whom (ids only), how it ended and how long it took.
+      const started = currentRequest()?.started ?? Date.now()
+      const status = response.status
+      log.info('request', { status, ms: Date.now() - started, outcome: status < 400 ? 'ok' : status < 500 ? 'refused' : 'failed' })
       return finish(response, id)
     })
   }
@@ -307,6 +311,7 @@ export async function member(ctx: Ctx, options: MemberOptions = {}): Promise<Mem
     if (caller.reason === 'no_firm') throw new HttpError(403, options.codes?.noFirm ?? 'no_firm', options.noFirm ?? 'Your account does not belong to a firm yet.')
     throw new HttpError(401, options.codes?.unauthorized ?? 'unauthorized', options.unauthorized ?? 'Sign in again.')
   }
+  setCaller(caller.firmId, caller.userId)
   if (options.perUser) await limit(ctx, `${options.userKey ?? `${routeName()}-user`}:${caller.userId}`, options.perUser, options.window)
   return caller
 }
@@ -322,6 +327,7 @@ export async function owner(ctx: Ctx, options: MemberOptions & { forbidden?: str
 export async function person(ctx: Ctx, options: { perUser?: number; userKey?: string; window?: number; unauthorized?: string; code?: string } = {}): Promise<SignedInPerson> {
   const who = await signedIn(ctx.request)
   if (!who.ok) throw new HttpError(401, options.code ?? 'unauthorized', options.unauthorized ?? 'Sign in first.')
+  setCaller(undefined, who.userId)
   if (options.perUser) await limit(ctx, `${options.userKey ?? `${routeName()}-user`}:${who.userId}`, options.perUser, options.window)
   return who
 }

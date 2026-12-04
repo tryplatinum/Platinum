@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { ipAddress } from '@vercel/functions'
 import { platform } from './env.js'
 import { serviceClient, serviceConfigured } from './supabase.js'
+import { log } from './log.js'
 
 /** The window every route used before windows could differ: five minutes. */
 export const DEFAULT_WINDOW_SECONDS = 300
@@ -63,7 +64,7 @@ export const limiter = {
         missingSince = Date.now()
         if (!warned) {
           warned = true
-          console.warn('[rate-limit] the take_rate_limit function is not in the database yet; counting in memory.')
+          log.warn('rate limit counting in memory: take_rate_limit is not in the database yet')
         }
       }
       return undefined

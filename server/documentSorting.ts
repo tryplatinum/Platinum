@@ -47,6 +47,7 @@ import { SORT_PROMPT, type SortPromptInput } from './prompts.js'
 import { rememberRemovedHere } from './google/removedHere.js'
 import { serviceClient, serviceConfigured, type Caller } from './supabase.js'
 import { personMessage } from './http.js'
+import { log } from './log.js'
 
 type Db = SupabaseClient<Database>
 export type DocumentRow = Database['public']['Tables']['documents']['Row']
@@ -72,7 +73,7 @@ const failed = (doing: string, error: { message: string }) => new Error(`${doing
 const pending = new Set<Promise<unknown>>()
 
 export function inBackground(work: Promise<unknown>): void {
-  const safe = work.catch((error) => console.error('[documents] background work failed:', error instanceof Error ? error.message : 'unknown'))
+  const safe = work.catch((error) => log.error('documents background work failed', {}, error))
   pending.add(safe)
   void safe.finally(() => pending.delete(safe))
   try {
@@ -110,7 +111,7 @@ export async function removeObjects(db: Db, paths: string[]): Promise<void> {
 export async function logEvent(db: Db, row: Pick<DocumentRow, 'id' | 'firm_id'>, actor: { kind: 'counselor' | 'student_link' | 'system'; user?: string }, action: DocumentAction, detail: Record<string, unknown> = {}): Promise<void> {
   const { error } = await db.from('document_events').insert({ firm_id: row.firm_id, document_id: row.id, actor_kind: actor.kind, actor_user: actor.user ?? null, action, detail: detail as Json })
   // The log never blocks the work it describes.
-  if (error) console.error('[documents] event not written:', action, error.message)
+  if (error) log.error('documents event not written', { kind: action }, error)
 }
 
 /** An event with no signed-in person behind it. Needs the service role; without it the event is skipped. */
@@ -730,7 +731,7 @@ export async function settleFiles(caller: SignedIn, input: { ids?: unknown }): P
   const db = serviceConfigured() ? serviceClient() : caller.client
   await removeAbandonedUploads(db, caller.firmId)
   // Objects left behind by rows deleted another way. Never in the way of loading documents.
-  if (serviceConfigured()) await removeLeftBehind(db, caller.firmId).catch((error: unknown) => console.error('[documents] files left behind were not removed:', error instanceof Error ? error.message : 'unknown'))
+  if (serviceConfigured()) await removeLeftBehind(db, caller.firmId).catch((error: unknown) => log.error('documents files left behind not removed', {}, error))
   const stuck = await db.from('documents').select('id, firm_id, uploaded_by_kind').eq('firm_id', caller.firmId).eq('file_status', 'sorting').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - STUCK_SORTING_MS).toISOString()).limit(200)
   if (stuck.error) throw failed('reading unfinished files failed', stuck.error)
   if (stuck.data.length) {

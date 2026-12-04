@@ -24,6 +24,7 @@ import { serviceClient } from '../supabase.js'
 import { GmailTransport } from '../transport/gmail.js'
 import { onAllowlist, type Device } from './config.js'
 import { env, platform } from '../env.js'
+import { log } from '../log.js'
 
 export type WakeEmail = { to: string; subject: string; body: string; senderUserId: string }
 export type WakeOutcome = 'sent' | 'recent' | 'not_allowed' | 'failed'
@@ -63,7 +64,7 @@ export async function wakeDevice(device: Pick<Device, 'id' | 'wake_email'>, coun
     return 'sent'
   } catch (error) {
     // The Gmail transport's messages are short plain sentences with no token and no address.
-    console.error('[phone] wake not sent:', error instanceof Error ? error.message : 'unknown')
+    log.error('[phone] wake not sent', {}, error)
     return 'failed'
   }
 }

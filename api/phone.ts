@@ -29,6 +29,7 @@ import { cancelWaiting, connectPhone, disconnectPhone, pairWithCode, phoneStatus
 import { claimNext, deviceForKey, pairAgainBody, report } from '../server/phoneGateway/device.js'
 import { HttpError, failure, limit, member, ok, route, type Ctx, type Member } from '../server/http.js'
 import { limited } from '../server/rateLimit.js'
+import { log } from '../server/log.js'
 
 export const config = { maxDuration: 60 }
 
@@ -131,7 +132,7 @@ export const POST = route(
     } catch (error) {
       // The phone is always answered with a flat object it can read.
       if (action === 'claim' && !(error instanceof HttpError)) {
-        console.error(`[phone] ${ctx.requestId}:`, error instanceof Error ? error.message : 'unknown')
+        log.error('phone request failed', {}, error)
         return ok({ next: 'none' }, 500)
       }
       throw error

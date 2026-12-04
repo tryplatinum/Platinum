@@ -21,6 +21,7 @@ import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
 import { env } from './env.js'
+import { log } from './log.js'
 
 type OutboxRow = {
   id: string
@@ -63,7 +64,7 @@ async function activity(firmId: string, studentId: string, text: string): Promis
     actor: 'system',
     text,
   })
-  if (error) console.error('[dispatch] activity not written:', error.message)
+  if (error) log.error('[dispatch] activity not written', {}, error)
 }
 
 async function markFailed(row: OutboxRow, error: string, detail?: string): Promise<void> {
@@ -72,7 +73,7 @@ async function markFailed(row: OutboxRow, error: string, detail?: string): Promi
     .update({ status: 'failed', error, ...(detail ? { delivery_detail: detail } : {}) })
     .eq('id', row.id)
     .eq('status', 'sending')
-  if (updateError) console.error('[dispatch] fail update:', updateError.message)
+  if (updateError) log.error('[dispatch] fail update', {}, updateError)
   await activity(row.firm_id, row.student_id, `Failed to send a ${kindLabel(row.kind)} to ${row.to_name}: ${error}`)
 }
 
@@ -82,7 +83,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
     .update({ status: 'sent', provider_message_id: providerMessageId, error: null, sent_at: new Date().toISOString() })
     .eq('id', row.id)
     .eq('status', 'sending')
-  if (error) console.error('[dispatch] sent update:', error.message)
+  if (error) log.error('[dispatch] sent update', {}, error)
   await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
@@ -93,7 +94,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
  */
 async function markWaiting(row: OutboxRow): Promise<void> {
   const { error } = await serviceClient().from('outbox').update({ delivery_detail: 'phone_waiting', error: null }).eq('id', row.id).eq('status', 'sending')
-  if (error) console.error('[dispatch] waiting update:', error.message)
+  if (error) log.error('[dispatch] waiting update', {}, error)
   await activity(row.firm_id, row.student_id, `Waiting for your phone to send a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
@@ -138,7 +139,7 @@ async function markSentByHand(row: OutboxRow): Promise<void> {
     .update({ status: 'sent', provider_message_id: `hand_${randomUUID()}`, error: null, sent_at: new Date().toISOString(), note: row.note?.trim() ? row.note : HAND_SENT_NOTE })
     .eq('id', row.id)
     .eq('status', 'sending')
-  if (error) console.error('[dispatch] sent-by-hand update:', error.message)
+  if (error) log.error('[dispatch] sent-by-hand update', {}, error)
   await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
@@ -225,7 +226,7 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     // LogTransport and allowlist refusal never throw into here for the allowlist
     // case; a thrown error means the transport or link step failed. Do not log
     // the body (it may contain a raw student-link token).
-    console.error('[dispatch] send error:', message)
+    log.error('[dispatch] send error', {}, message)
     await markFailed(row, message, detail)
     return 'failed'
   }
@@ -243,7 +244,7 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   try {
     swept = await sweepJobs()
   } catch (error) {
-    console.error('[dispatch] phone sweep:', error instanceof Error ? error.message : 'unknown')
+    log.error('[dispatch] phone sweep', {}, error)
   }
   const allowlist = parseAllowlist(env.sendAllowlist())
   const now = new Date().toISOString()

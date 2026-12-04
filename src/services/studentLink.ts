@@ -10,6 +10,7 @@ import { STUDENT_ENDPOINT, STUDENT_TOKEN_HEADER } from '../../shared/constants'
 import type { StudentErrorCode, StudentWrite } from '../../shared/student'
 import { supabase } from '../lib/supabase'
 import type { AppData } from '../types'
+import { withRef } from '../lib/requestRef'
 
 export type { StudentWrite }
 
@@ -53,7 +54,7 @@ async function call(linkToken: string | undefined, write?: StudentWrite): Promis
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new StudentPageError('This page is not available right now.')
   const body = (await res.json()) as Reply
-  if (!body.ok) throw new StudentPageError(body.message, body.code, res.status)
+  if (!body.ok) throw new StudentPageError(withRef(body.message, res, body), body.code, res.status)
   return body.data
 }
 

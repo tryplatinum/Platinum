@@ -5,6 +5,7 @@
 import { PHONE_ENDPOINT, type PhoneStatus } from '../../shared/phoneGateway'
 import { useEffect, useState } from 'react'
 import { accessToken } from '../store/session'
+import { withRef } from '../lib/requestRef'
 
 /** A failure with a message fit to show. */
 export class PhoneFailure extends Error {
@@ -38,7 +39,7 @@ export async function callPhone<T = PhoneStatus>(action: string, body: Record<st
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new PhoneFailure('The server did not answer as expected. Please try again.', 404)
   const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new PhoneFailure(reply.message, res.status)
+  if (!reply.ok) throw new PhoneFailure(withRef(reply.message, res, reply), res.status)
   return reply.data
 }
 

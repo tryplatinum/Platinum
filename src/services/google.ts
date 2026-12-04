@@ -7,6 +7,7 @@ import { GOOGLE_ENDPOINT, type GoogleStatus } from '../../shared/google'
 import { isGoogleConsentUrl } from '../../shared/safeUrl'
 import { accessToken } from '../store/session'
 import { useStore } from '../store/store'
+import { withRef } from '../lib/requestRef'
 
 /** A failure with a message fit to show. `code` is 'reconnect' when Google has ended the connection. */
 export class GoogleFailure extends Error {
@@ -45,7 +46,7 @@ export async function callGoogle<T>(action: string, body: Record<string, unknown
   if (!reply.ok) {
     // Google ended the connection: every screen switches to "Reconnect Google".
     if (reply.code === 'reconnect' && status?.connected && !status.reconnect) setStatus({ ...status, reconnect: true })
-    throw new GoogleFailure(reply.message, reply.code, res.status)
+    throw new GoogleFailure(withRef(reply.message, res, reply), reply.code, res.status)
   }
   return reply.data
 }

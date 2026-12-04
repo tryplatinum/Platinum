@@ -15,6 +15,7 @@ import { AUTH_URL, DRIVE_API, REVOKE_URL, TOKEN_URL, clientId, clientSecret, fak
 import { FAKE_ADDRESS } from './fakeDrive.js'
 import { STATE_SECONDS, decryptToken, encryptToken, newNonce, signState, verifyState } from './secrets.js'
 import { platform } from '../env.js'
+import { log } from '../log.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
 
@@ -209,7 +210,7 @@ export async function finishConnect(request: Request): Promise<{ outcome: Connec
     last_error: null,
   })
   if (error) {
-    console.error('[google] the connection was not saved:', error.message)
+    log.error('google connection not saved', {}, error)
     return done('failed')
   }
   cached.delete(claims.userId)

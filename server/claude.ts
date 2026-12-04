@@ -6,6 +6,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { OUTPUTS, type AiErrorCode, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
 import { PROMPTS, withProfile } from './prompts.js'
 import { env } from './env.js'
+import { log } from './log.js'
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 
@@ -107,10 +108,10 @@ function toAiError(error: unknown, model: string, setting: string): AiError {
     return new AiError('upstream', 'The server could not reach Claude. Please try again.')
   }
   if (error instanceof Anthropic.APIError) {
-    console.error('[ai] Claude API error', error.status, error.message)
+    log.error('claude api error', {}, error)
     return new AiError('upstream', `Claude returned an error (${error.status ?? 'unknown'}). Please try again.`)
   }
-  console.error('[ai] unexpected error', error instanceof Error ? error.message : 'unknown')
+  log.error('ai unexpected error', {}, error)
   return new AiError('server', 'Something went wrong while drafting. Please try again.', 500)
 }
 

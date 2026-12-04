@@ -6,6 +6,7 @@ import { AGENT_ENDPOINT } from '../../shared/constants'
 import type { AgentHistory, AgentResponse, AgentPage } from '../../shared/agent'
 import { accessToken } from '../store/session'
 import { mockAgentClient } from './agentClient.mock'
+import { withRef } from '../lib/requestRef'
 
 export type { AgentHistory, AgentHistoryMessage, AgentHistoryProposal, AgentProposalKind, AgentProposalOut, AgentProposalStatus, AgentResponse, AgentTurnSource } from '../../shared/agent'
 
@@ -76,7 +77,7 @@ function messageOf(status: number, body: unknown): string {
 
 function asOk<T extends { ok: true }>(status: number, body: unknown): T {
   if (body && typeof body === 'object' && 'ok' in body && body.ok === true) return body as T
-  throw new AgentRequestError(status, messageOf(status, body))
+  throw new AgentRequestError(status, withRef(messageOf(status, body), { status, headers: new Headers() }, body))
 }
 
 const realAgentClient: AgentClient = {

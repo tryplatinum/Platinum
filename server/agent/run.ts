@@ -19,6 +19,7 @@ import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
 import type { AgentContext, CreatedProposal, Db } from './types.js'
 import { env } from '../env.js'
+import { log } from '../log.js'
 
 export class AgentHttpError extends Error {
   status: number
@@ -35,7 +36,7 @@ export const AGENT_SERVER_MESSAGE = 'Something went wrong. Try again.'
 
 /** Logs what failed and returns the fixed error for the browser. Database text never reaches the caller. */
 export function agentServerError(doing: string, error?: { message?: string } | null): AgentHttpError {
-  console.error(`[agent] ${doing}:`, error?.message ?? 'unknown')
+  log.error(`agent ${doing}`, {}, error ?? undefined)
   return new AgentHttpError('server', AGENT_SERVER_MESSAGE, 500)
 }
 
@@ -341,11 +342,11 @@ export async function runAgent(args: {
       // not fit in the short cap, so it arrives cut off with fields missing and
       // the tool refuses it, round after round. Ask again with room to finish.
       if (shortCap && cutOffInToolCall(response)) {
-        console.debug('[agent] a tool call was cut off by the short cap; asking again with the full one')
+        log.debug('agent tool call cut off by the short cap; asking again with the full one')
         response = await ask(FULL_REPLY_TOKENS)
       }
     } catch (error) {
-      console.error('[agent] Claude error', error instanceof Error ? error.message : error)
+      log.error('agent claude error', {}, error)
       throw new AgentHttpError('upstream', 'The assistant could not reach Claude. Please try again.', 502)
     }
     const modelMs = Date.now() - modelStarted
@@ -355,7 +356,7 @@ export async function runAgent(args: {
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
     })
-    console.debug(`[agent] model round=${round + 1} ms=${modelMs} in=${response.usage.input_tokens} out=${response.usage.output_tokens}`)
+    log.debug('agent model round', { round: round + 1, ms: modelMs, tokensIn: response.usage.input_tokens, tokensOut: response.usage.output_tokens })
 
     // Thinking is never saved: a later turn could not send it back (see withoutThinking).
     await saveMessage(args.service, {
@@ -395,7 +396,7 @@ export async function runAgent(args: {
     const toolResults: Anthropic.ToolResultBlockParam[] = []
     for (const { use, result, ms } of settled) {
       timing.tools.push({ name: use.name, ms })
-      console.debug(`[agent] tool name=${use.name} ms=${ms}${result.ok ? '' : ` error=${result.error}`}`)
+      log.debug('agent tool', { tool: use.name, ms, outcome: result.ok ? 'ok' : 'failed' })
       if (result.ok) turnSources.push(...sourcesFromTool(use.name, result.data))
       const body = result.ok ? result.data : { error: result.error }
       toolResults.push({
@@ -463,7 +464,7 @@ export async function runAgent(args: {
 
   const modelMs = timing.models.reduce((sum, row) => sum + row.ms, 0)
   const toolMs = timing.tools.reduce((sum, row) => sum + row.ms, 0)
-  console.debug(`[agent] timing rounds=${timing.rounds} modelMs=${modelMs} toolMs=${toolMs} tools=${timing.tools.map((row) => row.name).join(',')}`)
+  log.debug('agent timing', { round: timing.rounds, modelMs, toolMs, tools: timing.tools.map((row) => row.name) })
 
   await args.service.from('agent_threads').update({ updated_at: new Date().toISOString() }).eq('id', threadId)
 

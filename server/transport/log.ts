@@ -5,11 +5,12 @@
 import { randomUUID } from 'node:crypto'
 import { maskRecipient } from '../../shared/dispatch.js'
 import type { Transport, TransportResult, TransportSend } from './types.js'
+import { log } from '../log.js'
 
 export class LogTransport implements Transport {
   async send(input: TransportSend): Promise<TransportResult> {
     const providerMessageId = `log_${randomUUID()}`
-    console.log('[transport:log]', {
+    log.info('[transport:log]', {
       providerMessageId,
       outboxId: input.outboxId ?? null,
       channel: input.channel,

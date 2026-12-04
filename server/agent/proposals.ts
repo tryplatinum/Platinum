@@ -1,6 +1,7 @@
 import type { AgentProposalKind, AgentProposalSource } from '../../shared/agent.js'
 import type { Json } from '../../src/lib/database.types.js'
 import type { AgentContext, CreatedProposal } from './types.js'
+import { log } from '../log.js'
 
 /**
  * Inserts a pending proposal with the service role, after the student has been
@@ -22,7 +23,7 @@ export async function insertProposal(
   }
   const student = await ctx.user.from('students').select('id').eq('id', args.studentId).eq('firm_id', ctx.firmId).maybeSingle()
   if (student.error) {
-    console.error('[agent] proposal student lookup failed:', student.error.message)
+    log.error('agent proposal student lookup failed', {}, student.error)
     throw new Error('Could not check that student. Nothing was saved.')
   }
   if (!student.data) throw new Error('That student is not in this firm. Nothing was saved.')
@@ -42,7 +43,7 @@ export async function insertProposal(
     .select('id')
     .single()
   if (error || !data) {
-    console.error('[agent] proposal insert failed:', error?.code ?? '', error?.message ?? 'no row')
+    log.error('agent proposal insert failed', {}, error ?? 'no row')
     // 23514: the database's check on kind refused it, so this database has not had the migration
     // that added the kind (20261211000001_agent_proposal_kinds). Trying again cannot help.
     if (error?.code === '23514') {

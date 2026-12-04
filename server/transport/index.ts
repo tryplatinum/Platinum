@@ -16,6 +16,7 @@ import { LogTransport } from './log.js'
 import { PhoneGatewayTransport } from './phoneGateway.js'
 import type { Transport } from './types.js'
 import { env } from '../env.js'
+import { log } from '../log.js'
 
 export type { Transport, TransportResult, TransportSend } from './types.js'
 
@@ -26,6 +27,6 @@ export function getTransport(channel?: QueueChannel): Transport {
   if (name === 'log' || name === '') return new LogTransport()
   // M1 will add resend / twilio here. Unknown values stay on the log path so a
   // mis-set env does not invent a live send.
-  console.warn(`[transport] unknown TRANSPORT="${name}", using log`)
+  log.warn('unknown TRANSPORT setting, using log', { transport: name })
   return new LogTransport()
 }

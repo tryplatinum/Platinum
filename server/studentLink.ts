@@ -16,6 +16,7 @@ import type { StudentUpload, StudentUploadTicket, StudentWrite } from '../shared
 import type { AppData, Attachment, CollegeApp, EssayFeedback, Meeting, Recap, StudentDocument, Task } from '../src/types.js'
 import { FileError, checkDeclared, confirmUpload, removeAbandonedUploads, removeObjects, sortStudentDrop, uploadingRow } from './documentSorting.js'
 import { serviceClient } from './supabase.js'
+import { log } from './log.js'
 
 export interface Link {
   firmId: string
@@ -347,7 +348,7 @@ export async function finishStudentUpload(link: Link, documentId: string): Promi
     db.from('document_events').insert({ firm_id: link.firmId, document_id: row.id, actor_kind: 'student_link', action: 'uploaded', detail: { by: 'student_link' } }),
     db.from('activity').insert({ firm_id: link.firmId, student_id: link.studentId, at: new Date().toISOString(), actor: 'student', text: `${student.data?.first_name ?? 'The student'} added a file` }),
   ])
-  if (event.error ?? activity.error) console.error('[student] upload log not written:', (event.error ?? activity.error)!.message)
+  if (event.error ?? activity.error) log.error('student upload log not written', {}, event.error ?? activity.error)
 
   return { name: row.original_filename ?? row.name, sort: () => sortStudentDrop(link.firmId, row.id, bytes) }
 }

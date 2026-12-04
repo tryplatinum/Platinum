@@ -15,6 +15,7 @@ import type { Database } from '../lib/database.types'
 import { todayISO } from '../lib/dates'
 import { accessToken } from '../store/session'
 import { studentHeaders } from './studentLink'
+import { withRef } from '../lib/requestRef'
 
 export type DocumentRow = Database['public']['Tables']['documents']['Row']
 
@@ -55,7 +56,7 @@ export async function callDocuments<T>(action: string, body: Record<string, unkn
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new FileFailure('The server did not answer as expected. Please try again.', 404)
   const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new FileFailure(reply.message, res.status)
+  if (!reply.ok) throw new FileFailure(withRef(reply.message, res, reply), res.status)
   return reply.data
 }
 
@@ -173,7 +174,7 @@ async function studentCall(token: string | undefined, body: Record<string, unkno
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new FileFailure('Files cannot be added right now.')
   const reply = (await res.json()) as StudentReply
-  if (!reply.ok) throw new FileFailure(reply.message, res.status)
+  if (!reply.ok) throw new FileFailure(withRef(reply.message, res, reply), res.status)
   return reply
 }
 

@@ -22,6 +22,7 @@ import { insertProposal } from './proposals.js'
 import { draftTooLong, signMessage } from './text.js'
 import { AGENT_TOOLS } from './toolDefinitions.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
+import { log } from '../log.js'
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10)
@@ -867,7 +868,7 @@ async function listCalendar(ctx: AgentContext, input: Record<string, unknown>): 
       },
     }
   } catch (error) {
-    console.error('[agent] list_calendar failed:', error instanceof Error ? error.message : 'unknown')
+    log.error('agent list_calendar failed', {}, error)
     return { ok: false, error: 'Google Calendar could not be read just now. Say so, and do not guess what is on it.' }
   }
 }
