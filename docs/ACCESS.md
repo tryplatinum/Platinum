@@ -60,6 +60,8 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/account invite_student` | yes | yes | — | — | — | Any member, for a student of their firm. Decided by `functions.invite_student`. |
 | `POST /api/account student_signin` | yes | yes | — | — | — | Any member, for a student of their firm. |
 | `POST /api/account set_student_signin` | yes | yes | — | — | — | Any member, for a student of their firm. Decided by `functions.set_student_account_disabled`. |
+| `POST /api/account delete_account` | yes | yes | yes | — | — | Anyone signed in, about their own account, after typing their name (or a student their email address). A member leaves the firm first under Leave’s rules. |
+| `POST /api/account delete_firm` | yes | — | — | — | — | An owner, after typing the firm’s name; the database refuses unless they are the firm’s last member. Decided by `functions.delete_firm`. |
 | `GET /api/agent` | yes | yes | — | — | — | The caller’s own conversation only. |
 | `GET /api/agent progress` | yes | yes | — | — | — | The caller’s own request only. |
 | `POST /api/agent` | yes | yes | — | — | — | Proposes only; nothing is written to a record or sent. |
@@ -121,6 +123,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `cancel_message` | yes | yes | — | — | — | Undo inside the 10 seconds, for any queued message of the firm. |
 | `create_firm` | — | — | — | — | — | Only for someone signed in who belongs to no firm and is not a student. |
 | `decide_agent_proposal` | yes | yes | — | — | — | Approve or dismiss an assistant draft of the firm. |
+| `delete_firm` | see note | — | — | — | — | Deletes the caller’s firm and everything it holds, after the firm’s name is typed. Only an owner who is the firm’s last member. |
 | `document_is_owner_only` | about self | about self | about self | — | — | A test on the values it is given; reads no row. |
 | `document_is_readable` | about self | about self | about self | — | — | True only for a file of the caller’s firm that they may open. |
 | `document_type_is_open` | about self | about self | about self | — | — | True only for a folder of the caller’s firm that is not owner-only. |
@@ -180,6 +183,9 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `reminder_edits_follow` | database | database | database | database | — | Clears a reworded reminder when the task or parent it was about is deleted (a trigger). |
 | `take_ai_budget` | server | server | server | server | — | The server, before every model call: takes one unit of the firm’s daily allowance and the member’s share, or refuses. |
 | `agent_proposal_recipient_on_record` | database | database | database | database | — | Refuses a pending draft that names someone not already on that student’s record (a trigger). |
+| `consent_written_` | database | database | database | database | — | Sets who recorded or withdrew a consent from who is signed in; once written, only the withdrawal may change, and only once (a trigger). |
+| `membership_ended_` | database | database | database | database | — | When a member leaves or is removed, deletes the messages of their own assistant conversations and clears the titles (a trigger). |
+| `stop_added_` | database | database | database | database | — | Sets who added an entry to the stop list from who is signed in (a trigger). |
 
 ## Tables
 
@@ -197,6 +203,8 @@ Each cell is select / insert / update / delete.
 | `college_list_drafts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `college_programs` | yes / — / — / — | yes / — / — / — | yes / — / — / — | — / — / — / — | — / — / — / — | As college_directory. |
 | `colleges` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `contact_consents` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | A record that a student or parent agreed to texts, kept for the firm. Members add and update (withdraw) a record; no one deletes one. Who recorded it comes from who is signed in. |
+| `contact_stops` | firm / firm / — / firm | firm / firm / — / firm | — / — / — / — | — / — / — / — | — / — / — / — | The firm’s list of numbers and addresses not to contact. Members add and remove entries; an entry is never edited. |
 | `counselor_profiles` | own / own / own / own | own / own / own / own | — / — / — / — | — / — / — / — | — / — / — / — | Visible to that member alone, not to the firm’s owner. |
 | `counselor_touches` | own / own / own / own | own / own / own / own | — / — / — / — | — / — / — / — | — / — / — / — | As counselor_profiles. Written through record_touches. |
 | `document_events` | firm / as self / — / — | firm, open folders / as self / — / — | — / — / — / — | — / — / — / — | — / — / — / — | A member reads the history of files they can open, and writes lines only as themselves. |

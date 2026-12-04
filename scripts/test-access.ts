@@ -219,6 +219,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   outbox: () => ({ to_kind: 'parent', status: 'queued', trigger: 'approved', send_after: new Date(Date.now() + 3_600_000).toISOString() }),
   agent_proposals: () => ({ status: 'pending' }),
   // The path must begin with the row's own firm.
+  // A consent to a parent's texts names that parent, and a parent agrees for themselves.
+  contact_consents: () => ({ contact_kind: 'parent', agreed_by: 'self' }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
@@ -422,6 +424,8 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   cancel_message: (w) => q1(w, `select public.cancel_message($1)`, [seeded.outbox.id]),
   create_firm: (w) => q1(w, `select public.create_firm('Another firm', 'Someone')`),
   decide_agent_proposal: (w) => q1(w, `select public.decide_agent_proposal($1, 'discarded') v`, [seeded.agent_proposals.id]),
+  // Rolled back like every call here, so the firm the other checks use is never really deleted.
+  delete_firm: (w) => q1(w, `select public.delete_firm('Firm A')`),
   document_is_owner_only: (w) => q1(w, `select public.document_is_owner_only('filed', null, 'essay', null) v`),
   document_is_readable: (w) => q1(w, `select public.document_is_readable($1) v`, [seeded.documents.id]),
   document_type_is_open: (w) => q1(w, `select public.document_type_is_open($1) v`, [seeded.document_types.id]),
@@ -540,6 +544,20 @@ const RULES: Record<string, () => Promise<{ name: string; pass: boolean; detail?
       { name: 'a message queued as automatic: a counselor is refused by the database', pass: !byCounselor.ok },
     ]
   },
+}
+RULES.delete_firm_last_member_only = async () => {
+  // A firm of one, made and deleted inside a transaction that is rolled back.
+  const lone = await person(`lone-owner-${randomUUID()}@firm.example`)
+  const sole: Who = { role: 'owner', name: 'the owner and only member of a firm', user: lone }
+  const makeFirm = (tx: Db) => tx.query(`select public.create_firm('Lone firm', 'Lone owner')`)
+  const deleted = await act(sole, async (tx) => (await tx.query(`select public.delete_firm('Lone firm')`)).rows, makeFirm)
+  const wrongName = await act(sole, async (tx) => (await tx.query(`select public.delete_firm('Another name')`)).rows, makeFirm)
+  const withOthers = await q1(W.owner, `select public.delete_firm('Firm A')`)
+  return [
+    { name: 'delete_firm: an owner who is the firm’s last member may, after typing its name', pass: deleted.ok, detail: deleted.ok ? '' : deleted.message },
+    { name: 'delete_firm: the wrong name is refused', pass: !wrongName.ok },
+    { name: 'delete_firm: an owner whose firm has other members is refused', pass: !withOthers.ok },
+  ]
 }
 const passedRules = new Set<string>()
 for (const [name, rule] of Object.entries(RULES)) {
@@ -697,6 +715,9 @@ const BODY: Record<string, Record<string, unknown>> = {
   'POST /api/account invite_student': { action: 'invite_student', studentId: F.student, email: 'tessa2@family.example', guardianKnows: true },
   'POST /api/account student_signin': { action: 'student_signin', studentId: F.student },
   'POST /api/account set_student_signin': { action: 'set_student_signin', studentId: F.student, on: true },
+  // A name that does not match, so nothing is deleted: the cell is only whether the route lets the caller that far.
+  'POST /api/account delete_account': { action: 'delete_account', confirm: 'Not my name' },
+  'POST /api/account delete_firm': { action: 'delete_firm', confirm: 'Not the firm' },
 }
 async function sendAs(route: string, role: Role, extraBody?: Record<string, unknown>): Promise<number> {
   reseat()

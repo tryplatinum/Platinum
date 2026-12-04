@@ -332,6 +332,68 @@
       },
       "note": "Firm data: any member of the firm."
     },
+    "contact_consents": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A record that a student or parent agreed to texts, kept for the firm. Members add and update (withdraw) a record; no one deletes one. Who recorded it comes from who is signed in."
+    },
+    "contact_stops": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The firm’s list of numbers and addresses not to contact. Members add and remove entries; an entry is never edited."
+    },
     "counselor_profiles": {
       "select": {
         "owner": "own",
@@ -1459,6 +1521,15 @@
       "anonymous": "refused",
       "note": "Approve or dismiss an assistant draft of the firm."
     },
+    "delete_firm": {
+      "owner": "conditional",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Deletes the caller’s firm and everything it holds, after the firm’s name is typed. Only an owner who is the firm’s last member.",
+      "rule": "delete_firm_last_member_only"
+    },
     "document_is_owner_only": {
       "owner": "harmless",
       "counselor": "harmless",
@@ -1932,6 +2003,30 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Refuses a pending draft that names someone not already on that student’s record (a trigger)."
+    },
+    "consent_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Sets who recorded or withdrew a consent from who is signed in; once written, only the withdrawal may change, and only once (a trigger)."
+    },
+    "membership_ended_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "When a member leaves or is removed, deletes the messages of their own assistant conversations and clears the titles (a trigger)."
+    },
+    "stop_added_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Sets who added an entry to the stop list from who is signed in (a trigger)."
     }
   },
   "routes": {
@@ -2056,6 +2151,23 @@
       "anonymous": "refused",
       "note": "Any member, for a student of their firm.",
       "then": "functions.set_student_account_disabled"
+    },
+    "POST /api/account delete_account": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "allowed",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Anyone signed in, about their own account, after typing their name (or a student their email address). A member leaves the firm first under Leave’s rules."
+    },
+    "POST /api/account delete_firm": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "An owner, after typing the firm’s name; the database refuses unless they are the firm’s last member.",
+      "then": "functions.delete_firm"
     },
     "GET /api/agent": {
       "owner": "allowed",
