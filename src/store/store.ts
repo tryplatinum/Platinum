@@ -15,7 +15,7 @@ import { meetingName } from '../lib/meetingName'
 import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from '../lib/undoSend'
 import { loadPart } from '../lib/updated'
 import { notesText, recapText } from '../lib/profile/learn'
-import { reminderDecided } from '../lib/profile/signals'
+import { notesApproved, reminderDecided } from '../lib/profile/signals'
 import { reminderQueue } from '../lib/reminders'
 import { touch } from '../services/touches'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
@@ -267,6 +267,8 @@ interface Actions {
   // Meeting drafts and their review
   setMeetingDrafts: (meetingId: ID, drafts: MeetingDrafts) => void
   reviewNotes: (meetingId: ID, decision: Decision) => void
+  /** What the approved notes say the counselor would do, as quotes. Stored once a meeting; see src/services/promises.ts. */
+  setMeetingPromises: (meetingId: ID, quotes: string[], askedAt: string) => void
   updateDraftTask: (meetingId: ID, draftId: ID, patch: Partial<DraftTask>) => void
   reviewDraftTask: (meetingId: ID, draftId: ID, decision: Decision) => void
   updateRecap: (meetingId: ID, patch: Partial<Recap>) => void
@@ -1381,10 +1383,22 @@ export const useStore = create<State & Actions>()((set, get) => {
       if (get().data.meetings.some((m) => m.id === meetingId)) afterWrites(() => logMeetingDraftsReady(meetingId), 'The activity log was not updated.')
     },
 
-    reviewNotes: (meetingId, decision) =>
+    reviewNotes: (meetingId, decision) => {
+      const wasPending = get().data.meetings.some((m) => m.id === meetingId && m.ai?.notesReview === 'pending')
       change((data) =>
         patchMeeting(data, meetingId, (m) =>
           m.ai && m.ai.notesReview === 'pending' ? { ...m, ai: { ...m.ai, notesReview: decision, notesApproval: stamp(data, decision) } } : m,
+        ),
+      )
+      // Said after the approval is in place, to whoever listens. It never waits and never fails the approval.
+      if (wasPending && decision === 'approved') notesApproved(meetingId)
+    },
+
+    // Kept with the meeting's drafts. Not a draft: nothing here is reviewed, shown to a family or sent.
+    setMeetingPromises: (meetingId, quotes, askedAt) =>
+      change((data) =>
+        patchMeeting(data, meetingId, (m) =>
+          m.ai && m.ai.notesReview === 'approved' && !m.ai.promisesAsked ? { ...m, ai: { ...m.ai, promisesAsked: true, promises: quotes.slice(0, 3).map((quote) => ({ quote, askedAt })) } } : m,
         ),
       ),
 

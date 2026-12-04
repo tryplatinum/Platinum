@@ -10,9 +10,10 @@
 // Nothing is stored here. The request carries the facts, the response carries
 // the draft, and neither is logged. This function never writes to the database.
 
-import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiErrorCode, type AiStatus, type Feature } from '../shared/contract.js'
+import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiErrorCode, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
 import { AiError, modelName, runFeature } from '../server/claude.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf, profileFor } from '../server/profilePrompt.js'
+import { keepQuotes } from '../server/promisePrompt.js'
 import { addressOf, rateLimited } from '../server/rateLimit.js'
 import { authConfigured, identify } from '../server/supabase.js'
 
@@ -81,7 +82,9 @@ export async function POST(request: Request): Promise<Response> {
     const uses = PROFILE_FEATURE[feature]
     const profile = uses ? profileBlock(await profileFor(caller), uses, profileContextOf(feature, input.data as never)) : ''
     const result = await runFeature(feature, input.data as never, profile ? { profile } : undefined)
-    return json({ ok: true, feature, draft: result.draft, model: result.model })
+    // A promise is a quote from the notes or nothing: anything the notes do not hold word for word is dropped here.
+    const draft = feature === 'promises' ? keepQuotes((input.data as FeatureInput<'promises'>).notes, result.draft as FeatureOutput<'promises'>) : result.draft
+    return json({ ok: true, feature, draft, model: result.model })
   } catch (error) {
     if (error instanceof AiError) return fail(error.code, error.message, error.status)
     console.error('[ai] unhandled', error)

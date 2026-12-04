@@ -23,3 +23,21 @@ export function reminderDecided(signal: ReminderSignal): void {
     // Dropped.
   }
 }
+
+// The same for "a meeting's notes were approved", which is when the one
+// question about promises is asked (src/services/promises.ts).
+
+let notesListener: ((meetingId: string) => void) | undefined
+
+export function onNotesApproved(next: ((meetingId: string) => void) | undefined): void {
+  notesListener = next
+}
+
+/** Never throws, and never waits: the approval is already done. */
+export function notesApproved(meetingId: string): void {
+  try {
+    notesListener?.(meetingId)
+  } catch {
+    // Dropped.
+  }
+}

@@ -651,6 +651,15 @@ export interface MeetingAI {
   profileChanges: ProfileChange[]
   /** "Things to remember". Absent on drafts made before the feature existed. */
   personalNotes?: DraftPersonalNote[]
+  /**
+   * Things the notes say the counselor would do, each an exact quote from the
+   * approved notes. Asked of the model once, when the notes are approved. Read
+   * only by the counselor's own observations: never a draft, never shown to a
+   * family, never sent.
+   */
+  promises?: { quote: string; askedAt: string }[]
+  /** Set once the question was answered, so it is asked once a meeting. */
+  promisesAsked?: true
   source: AiSource
 }
 

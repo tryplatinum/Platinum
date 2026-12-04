@@ -15,6 +15,8 @@ import { useStore } from '../store/store'
 import type { ID } from '../types'
 import { profileBackend, type Who } from './profileBackend'
 import { flushTouches, setTouchesOn, waitingTouches } from './touches'
+// Listens for "a meeting's notes were approved" and asks, once, what the notes say the counselor would do.
+import './promises'
 
 interface ProfileState {
   /** 'idle' until the first load for this counselor has answered. */
