@@ -86,5 +86,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('approving a good patch applies it once', applied === 1)
 }
 
+// ── Approve all shows every message whole before it sends ───────────────────
+{
+  const card = src('src/components/ApprovalCard.tsx')
+  const confirm = card.slice(card.indexOf('export function ApproveAll'), card.indexOf('const OWNER_WORD'))
+  check('the approve-all confirm lists every message it sends', /data-approve-all-messages/.test(confirm) && /approvable\s*\n?\s*\.filter\(\(i\) => i\.isSend\)/.test(confirm))
+  check('…each with who it goes to and its whole text', /To \$\{i\.toName\}/.test(confirm) && /previewStudentLink\(i\.preview\)/.test(confirm) && /whitespace-pre-wrap/.test(confirm))
+  check('both bulk approvals use that one confirm', /<ApproveAll /.test(src('src/components/agent/AgentPanel.tsx')) && /<ApproveAll /.test(src('src/screens/counselor/Approvals.tsx')))
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

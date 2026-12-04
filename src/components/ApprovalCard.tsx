@@ -558,6 +558,25 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
             {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. One Undo covers them for ${UNDO_SECONDS} seconds.` : '. No messages will be queued.'}
             {left > 0 && ` ${leftLine}`}
           </p>
+          {sends > 0 && (
+            // Every message this press sends, whole, with who it goes to: a message's full text is read before it is approved.
+            <ol aria-label="What will be sent" data-approve-all-messages className="mt-3 flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
+              {approvable
+                .filter((i) => i.isSend)
+                .map((i) => (
+                  <li key={i.key} className="border-t border-line pt-3">
+                    <span className="text-caption block text-muted">
+                      {i.toName ? `To ${i.toName}` : 'To the student'}
+                      {i.channel ? ` · ${CHANNEL_LABEL[i.channel]}` : ''}
+                      {i.language && i.language !== 'en' ? ` · ${LANGUAGE_LABEL[i.language]}` : ''}
+                    </span>
+                    <span className="text-body block whitespace-pre-wrap" lang={i.language}>
+                      {previewStudentLink(i.preview)}
+                    </span>
+                  </li>
+                ))}
+            </ol>
+          )}
           <ModalFooter>
             <Button data-autofocus onClick={() => setConfirming(false)}>
               Cancel
