@@ -117,5 +117,32 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('…and it comes before the day’s allowance is spent', route.indexOf('MAX_TRANSLATE_CHARS)') < route.indexOf('takeAi('))
 }
 
+// ── A HEIC photo that is too big, or says nothing of its size, is not decoded ──
+{
+  const { heicDeclaredPixels, reducedPhoto, HEIC_MAX_PIXELS } = await import('../server/fileText.js')
+  /** A made-up HEIC header: an `ispe` box declaring width × height, and nothing to decode. */
+  const declaring = (width: number, height: number) => {
+    const bytes = new Uint8Array(64)
+    bytes.set([0x00, 0x00, 0x00, 0x14, 0x69, 0x73, 0x70, 0x65, 0, 0, 0, 0], 8)
+    const view = new DataView(bytes.buffer)
+    view.setUint32(20, width)
+    view.setUint32(24, height)
+    return bytes
+  }
+  check('the size a HEIC declares is read without decoding it', heicDeclaredPixels(declaring(4000, 3000)) === 12_000_000)
+  check('a file that declares no size reads as unknown', heicDeclaredPixels(new Uint8Array(64)) === undefined)
+  let decoded = false
+  const huge = declaring(60_000, 60_000)
+  check('a HEIC claiming a huge image is past the limit', (heicDeclaredPixels(huge) ?? 0) > HEIC_MAX_PIXELS)
+  const before = Date.now()
+  const out = await reducedPhoto(huge, 'image/heic').then((v) => {
+    decoded = v !== undefined
+    return v
+  })
+  check('…and it is not decoded: the caller falls back to the file name', out === undefined && !decoded && Date.now() - before < 2_000)
+  check('a HEIC that says nothing of its size is not decoded either', (await reducedPhoto(new Uint8Array(64), 'image/heic')) === undefined)
+  check('the size is checked before the decoder is loaded', src('server/fileText.ts').indexOf('declared > HEIC_MAX_PIXELS') < src('server/fileText.ts').indexOf("await import('heic-convert')"))
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
