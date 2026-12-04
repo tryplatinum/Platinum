@@ -166,5 +166,25 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   check('the server’s own writes are not affected', server === undefined, server?.message)
 }
 
+// ── A queued message carries a fingerprint of the address it was approved for ───────
+{
+  const { createHash } = await import('node:crypto')
+  const print = (address: string) => createHash('sha256').update(address.trim().toLowerCase(), 'utf8').digest('hex')
+  const parent = randomUUID()
+  await service(`insert into public.parents (id, firm_id, student_id, name, relationship, language, channel, email, phone) values ($1, $2, $3, 'Mia Chen', 'Mother', 'en', 'email', ' Mia.Chen@Example.com ', '+15550100')`, [parent, firm, student])
+  const queued = await rpc(owner, `select public.queue_message($1::jsonb) as r`, [JSON.stringify({ studentId: student, toKind: 'parent', parentId: parent, toName: 'Mia Chen', channel: 'email', language: 'en', kind: 'parent_report', body: 'An update about Emily.' })])
+  const id = (queued.rows[0] as { r: { message: { id: string } } }).r.message.id
+  const pinned = (await service(`select to_address_hash from public.outbox where id = $1`, [id])).rows[0] as { to_address_hash: string | null }
+  check('a message to a parent by email carries the fingerprint of their email at the moment it was queued', pinned.to_address_hash === print('mia.chen@example.com'), pinned.to_address_hash ?? 'none')
+  const texted = await rpc(owner, `select public.queue_message($1::jsonb) as r`, [JSON.stringify({ studentId: student, toKind: 'parent', parentId: parent, toName: 'Mia Chen', channel: 'text', language: 'en', kind: 'parent_report', body: 'An update about Emily.' })])
+  const textId = (texted.rows[0] as { r: { message: { id: string } } }).r.message.id
+  check('…and a text, of their phone', ((await service(`select to_address_hash from public.outbox where id = $1`, [textId])).rows[0] as { to_address_hash: string }).to_address_hash === print('+15550100'))
+  await rpc(counselor, `update public.parents set email = 'someone.else@example.com' where id = $1`, [parent])
+  check('a later change to the address does not move the fingerprint', ((await service(`select to_address_hash from public.outbox where id = $1`, [id])).rows[0] as { to_address_hash: string }).to_address_hash === print('mia.chen@example.com'))
+  const forged = await refusal(() => service(`insert into public.outbox (firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, status, trigger, send_after, to_address_hash) values ($1, $2, 'parent', 'Mia Chen', $3, 'email', 'en', 'parent_report', 'A forged fingerprint.', 'queued', 'approved', now(), 'forged') returning to_address_hash`, [firm, student, parent]))
+  const stored = (await service(`select to_address_hash from public.outbox where body = 'A forged fingerprint.'`)).rows[0] as { to_address_hash: string } | undefined
+  check('a fingerprint written in the insert is replaced by the database’s own', forged === undefined && stored?.to_address_hash === print('someone.else@example.com'), forged?.message ?? JSON.stringify(stored))
+}
+
 console.log(failed === 0 ? `\nAll ${count} outbox database checks passed.` : `\n${failed} of ${count} outbox database checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

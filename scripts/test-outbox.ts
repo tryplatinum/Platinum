@@ -34,7 +34,7 @@ import { emailSubject } from '../shared/emailSubject.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE } from '../shared/google.js'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { QUEUE_CHANNELS, QUEUE_KINDS, QUEUE_LANGUAGES, UNDO_SECONDS, outboxStatusLabel, validateQueuePayload } from '../shared/outbox.js'
-import { approvedToSendByHand, dispatchFirm } from '../server/dispatch.js'
+import { ADDRESS_CHANGED, addressFingerprint, approvedToSendByHand, dispatchFirm } from '../server/dispatch.js'
 import { google } from '../server/google/config.js'
 import { forgetAccessTokens } from '../server/google/connection.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
@@ -660,6 +660,29 @@ check('every message handed to Gmail carried a bearer token in the header only',
     today,
   )
   check('activeSkipKeys keeps future and permanent skips', keys.has('keep') && keys.has('forever') && !keys.has('gone'))
+}
+
+// A message goes to the address it was approved for. The database fingerprints the address on the
+// row when it is queued (migration 20261215000013); a change before the send is refused, not followed.
+{
+  const parent = db.table('parents').find((p) => p.id === ALLOWED_PARENT)!
+  const sendsBefore = gmailSends.length
+  const pinned = queue({ to_address_hash: addressFingerprint(String(parent.email)) })
+  const moved = queue({ to_address_hash: addressFingerprint(String(parent.email)) })
+  const oldRow = queue({})
+  // Another member changes the parent's email inside the ten seconds, to an address that is also allowed.
+  await dispatch({ allowlist: ALLOW })
+  check('a message whose address is unchanged goes out', rowOf(pinned).status === 'sent' && rowOf(oldRow).status === 'sent', JSON.stringify([rowOf(pinned).status, rowOf(pinned).error, rowOf(oldRow).status, rowOf(oldRow).error]))
+  const changed = queue({ to_address_hash: addressFingerprint('allowed@example.com') })
+  const was = parent.email
+  parent.email = 'second.allowed@example.com'
+  await dispatch({ allowlist: `${ALLOW}, second.allowed@example.com` })
+  parent.email = was
+  check('a message whose address changed after approval is not sent', rowOf(changed).status === 'failed' && rowOf(changed).error === ADDRESS_CHANGED)
+  check('…and it was handed to no transport', !rowOf(changed).provider_message_id && gmailSends.length === sendsBefore)
+  check('…the reason tells the counselor to approve it again', ADDRESS_CHANGED === 'The address changed after this was approved. Approve it again to send it to the new address.')
+  check('the fingerprint ignores case and surrounding spaces, as the database does', addressFingerprint('  Allowed@Example.com ') === addressFingerprint('allowed@example.com'))
+  void moved
 }
 
 if (failed > 0) {

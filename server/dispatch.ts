@@ -2,7 +2,7 @@
 // Uses the service-role client for status updates. The only caller of a
 // transport. The allowlist is checked before every send.
 
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   STUDENT_LINK_PLACEHOLDER,
   allowlistAllows,
@@ -113,6 +113,25 @@ async function loadRecipient(row: OutboxRow): Promise<RecipientContact> {
   return { phone: data?.phone, email: data?.email }
 }
 
+/** What a counselor sees when the address changed after approval. */
+export const ADDRESS_CHANGED = 'The address changed after this was approved. Approve it again to send it to the new address.'
+
+/** The fingerprint queued with a message (migration 20261215000013): sha256 of the trimmed, lower-case address. */
+export const addressFingerprint = (address: string) => createHash('sha256').update(address.trim().toLowerCase(), 'utf8').digest('hex')
+
+/**
+ * The fingerprint of the address this message was approved for, or undefined when
+ * there is none to compare: a row queued before the fingerprint existed, or a
+ * database without the column (that migration not pushed). Then the message is
+ * sent as before.
+ */
+async function pinnedAddressOf(row: OutboxRow): Promise<string | undefined> {
+  const { data, error } = await serviceClient().from('outbox').select('to_address_hash').eq('id', row.id).eq('firm_id', row.firm_id).maybeSingle()
+  if (error) return undefined
+  const pinned = (data as { to_address_hash?: string | null } | null)?.to_address_hash
+  return typeof pinned === 'string' && pinned ? pinned : undefined
+}
+
 /** Someone with every kind of address, so only the channel decides. */
 const ANYONE: RecipientContact = { phone: '+15550100', email: 'someone@example.com' }
 
@@ -196,6 +215,13 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     }
     if (!allowlistAllows(allowlist, address.channel, address.to)) {
       await markFailed(row, 'recipient not on allowlist')
+      return 'failed'
+    }
+    // The address must be the one the message was approved for: a change inside the ten seconds
+    // cannot redirect it. This only refuses; a row with no fingerprint is sent as before.
+    const pinned = await pinnedAddressOf(row)
+    if (pinned && pinned !== addressFingerprint(address.to)) {
+      await markFailed(row, ADDRESS_CHANGED)
       return 'failed'
     }
     // Only with TEXT_CONSENT=required: consent and the stop list. This can only refuse.

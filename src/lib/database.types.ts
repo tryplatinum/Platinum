@@ -1574,6 +1574,7 @@ export type Database = {
           task_id: string | null
           to_kind: string
           to_name: string
+          to_address_hash: string | null
           trigger: string
           updated_at: string
         }
@@ -1604,6 +1605,7 @@ export type Database = {
           task_id?: string | null
           to_kind: string
           to_name: string
+          to_address_hash?: string | null
           trigger: string
           updated_at?: string
         }
@@ -1634,6 +1636,7 @@ export type Database = {
           task_id?: string | null
           to_kind?: string
           to_name?: string
+          to_address_hash?: string | null
           trigger?: string
           updated_at?: string
         }

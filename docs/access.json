@@ -2019,6 +2019,14 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Sets who added an entry to the stop list from who is signed in (a trigger)."
+    },
+    "pin_outbox_address_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Fingerprints the address a queued message was approved for, so the dispatcher can refuse a send whose address changed since (a trigger)."
     }
   },
   "routes": {
