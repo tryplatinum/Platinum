@@ -22,20 +22,39 @@ import { log } from './log.js'
 /** The window every route used before windows could differ: five minutes. */
 export const DEFAULT_WINDOW_SECONDS = 300
 
-const hits = new Map<string, number[]>()
+const hits = new Map<string, { times: number[]; max: number }>()
+/** How many keys the memory count keeps. Past this, the least recently used keys go first, never all at once. */
+export const MEMORY_KEYS = 20_000
+
+/**
+ * Keeps `key` as the most recently used. When there are too many keys, the least recently
+ * used one that is not at its limit goes: a flood of other keys cannot free a key that is
+ * being refused.
+ */
+function remember(key: string, times: number[], max: number): void {
+  hits.delete(key)
+  hits.set(key, { times, max })
+  if (hits.size <= MEMORY_KEYS) return
+  let looked = 0
+  for (const [other, entry] of hits) {
+    if (other !== key && (entry.times.length < entry.max || ++looked > 1_000)) {
+      hits.delete(other)
+      return
+    }
+  }
+}
 
 /** The memory count: true when `key` already made `max` requests in the last `windowSeconds`. Counts this one otherwise. */
 export function rateLimited(key: string, max: number, windowSeconds = DEFAULT_WINDOW_SECONDS): boolean {
   const now = Date.now()
   const windowMs = windowSeconds * 1000
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs)
+  const recent = (hits.get(key)?.times ?? []).filter((t) => now - t < windowMs)
   if (recent.length >= max) {
-    hits.set(key, recent)
+    remember(key, recent, max)
     return true
   }
   recent.push(now)
-  hits.set(key, recent)
-  if (hits.size > 5_000) hits.clear()
+  remember(key, recent, max)
   return false
 }
 

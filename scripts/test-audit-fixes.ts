@@ -9,6 +9,7 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { MEMORY_KEYS, rateLimited } from '../server/rateLimit.js'
 import { STUDENT_FILES_PER_DAY, STUDENT_TOTAL_BYTES } from '../shared/files.js'
 import { asService, asUser, chain, refusal } from './pgliteChain'
 
@@ -18,6 +19,15 @@ function check(name: string, pass: boolean, detail = ''): void {
   count++
   if (!pass) failed++
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
+}
+
+// ── The memory rate limit cannot be emptied by a flood of other keys ────────
+{
+  const victim = `test:${randomUUID()}`
+  for (let i = 0; i < 3; i++) rateLimited(victim, 3)
+  check('a key at its limit is refused', rateLimited(victim, 3))
+  for (let i = 0; i < MEMORY_KEYS + 1_000; i++) rateLimited(`junk:${i}`, 3)
+  check('…and is still refused after more junk keys than the memory keeps', rateLimited(victim, 3))
 }
 
 const { db } = await chain()
