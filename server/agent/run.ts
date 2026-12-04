@@ -76,13 +76,6 @@ async function loadFirmName(user: Db, firmId: string): Promise<string> {
   return data?.name?.trim() || ''
 }
 
-async function loadStudent(user: Db, firmId: string, studentId: string) {
-  const { data, error } = await user.from('students').select('id, first_name, last_name, grad_year, onboarded_on').eq('id', studentId).eq('firm_id', firmId).maybeSingle()
-  if (error) throw agentServerError('loading the student', error)
-  if (!data) throw new AgentHttpError('not_found', 'Student not found.', 404)
-  return data
-}
-
 async function ensureThread(service: Db, firmId: string, counselorId: string, studentId: string | null): Promise<string> {
   let q = service.from('agent_threads').select('id').eq('firm_id', firmId).eq('counselor_id', counselorId)
   q = studentId ? q.eq('student_id', studentId) : q.is('student_id', null)
@@ -234,7 +227,10 @@ export async function runAgent(args: {
     throw new AgentHttpError('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
   }
 
-  // The first model call is taken before anything is written. Every later round takes its own.
+  // The budget is taken before anything is written and before the model is called.
+  // Opening the thread is the first write, and it waits for that reservation.
+  // History needs the thread id, so it waits for the thread and nothing else.
+  const started = Date.now()
   if (!(await reserveCall(args.service, args.firmId))) {
     throw new AgentHttpError('rate_limited', 'Daily assistant limit reached.', 429)
   }
@@ -243,24 +239,30 @@ export async function runAgent(args: {
     if (args.requestId) setProgress(args.requestId, args.counselorId, step)
   }
 
-  const [counselor, firmName, header, page] = await Promise.all([
+  const [counselor, firmName, packed, page, threadId, profile] = await Promise.all([
     loadCounselorName(args.user, args.counselorId),
     loadFirmName(args.user, args.firmId),
-    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId) : Promise.resolve(''),
+    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId) : Promise.resolve(null),
     pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
+    ensureThread(args.service, args.firmId, args.counselorId, args.studentId),
+    profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }),
   ])
   let studentName: string | undefined
   let studentGradYear: number | undefined
   let studentOnboarded: string | undefined
+  let header = ''
   if (args.studentId) {
-    const s = await loadStudent(args.user, args.firmId, args.studentId)
-    studentName = `${s.first_name} ${s.last_name}`
-    studentGradYear = s.grad_year
-    studentOnboarded = s.onboarded_on
+    if (!packed?.student) throw new AgentHttpError('not_found', 'Student not found.', 404)
+    studentName = `${packed.student.first_name} ${packed.student.last_name}`
+    studentGradYear = packed.student.grad_year
+    studentOnboarded = packed.student.onboarded_on
+    header = packed.text
   }
 
-  const threadId = await ensureThread(args.service, args.firmId, args.counselorId, args.studentId)
-  const history = await loadHistory(args.service, threadId)
+  const [history, observations] = await Promise.all([
+    loadHistory(args.service, threadId),
+    observationsFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }, args.noticed, profile),
+  ])
 
   const ctx: AgentContext = {
     firmId: args.firmId,
@@ -285,8 +287,8 @@ export async function runAgent(args: {
   })
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
-  // The profile of the counselor who is asking, read with their own client: never anyone else's.
-  ctx.profile = await profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId })
+  // Read above, with the counselor's own client, in parallel with the other startup reads.
+  ctx.profile = profile
   const system = agentSystemPrompt({
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
@@ -297,9 +299,10 @@ export async function runAgent(args: {
     today: new Date().toISOString().slice(0, 10),
     profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined }),
     // What the app noticed for this counselor: their own rows, read as them, written into lines on the server.
-    observations: await observationsFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }, args.noticed, ctx.profile),
+    observations,
   })
 
+  const startupMs = Date.now() - started
   const client = new Anthropic()
   const model = modelName()
   const rounds = maxRounds()
@@ -456,7 +459,7 @@ export async function runAgent(args: {
 
   const modelMs = timing.models.reduce((sum, row) => sum + row.ms, 0)
   const toolMs = timing.tools.reduce((sum, row) => sum + row.ms, 0)
-  console.debug(`[agent] timing rounds=${timing.rounds} modelMs=${modelMs} toolMs=${toolMs} tools=${timing.tools.map((row) => row.name).join(',')}`)
+  console.debug(`[agent] timing rounds=${timing.rounds} startupMs=${startupMs} modelMs=${modelMs} toolMs=${toolMs} tools=${timing.tools.map((row) => row.name).join(',')}`)
 
   await args.service.from('agent_threads').update({ updated_at: new Date().toISOString() }).eq('id', threadId)
 

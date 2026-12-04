@@ -33,17 +33,23 @@ function parentLine(parent: ParentRow, states: ChannelState[]): string {
   return `${who}. Send on: ${can.join(', ')}.${named}`
 }
 
-/** One block the system prompt can carry. Empty string when there is no such student. */
-export async function buildStudentHeader(user: Db, firmId: string, counselorId: string, studentId: string): Promise<string> {
+/** The header, and the student row it was built from, so the caller does not read that row again. */
+export interface StudentHeader {
+  text: string
+  student: { first_name: string; last_name: string; grad_year: number; onboarded_on: string } | null
+}
+
+/** One block the system prompt can carry. `student` is null when there is no such student. */
+export async function buildStudentHeader(user: Db, firmId: string, counselorId: string, studentId: string): Promise<StudentHeader> {
   const today = todayISO()
   const [student, parents, tasks, meetings, caps] = await Promise.all([
-    user.from('students').select('first_name, last_name, grad_year, school, gpa, activities').eq('id', studentId).eq('firm_id', firmId).maybeSingle(),
+    user.from('students').select('first_name, last_name, grad_year, onboarded_on, school, gpa, activities').eq('id', studentId).eq('firm_id', firmId).maybeSingle(),
     user.from('parents').select('id, name, relationship, language, channel, email, phone, line_id, local_name').eq('student_id', studentId),
     user.from('tasks').select('title, due_date, status').eq('student_id', studentId),
     user.from('meetings').select('id, title, date, status').eq('student_id', studentId).eq('status', 'scheduled').gte('date', today).order('date').limit(1),
     transportCaps(firmId, counselorId),
   ])
-  if (!student.data) return ''
+  if (!student.data) return { text: '', student: null }
 
   const open = (tasks.data ?? []).filter((task) => task.status === 'todo' || task.status === 'in_progress')
   const overdue = open.filter((task) => task.due_date < today).sort((a, b) => a.due_date.localeCompare(b.due_date))
@@ -67,7 +73,15 @@ export async function buildStudentHeader(user: Db, firmId: string, counselorId: 
       ? `Next meeting: ${meetings.data[0].title} on ${meetings.data[0].date}. id ${meetings.data[0].id}. For a meeting prep, call prepare_meeting_brief with this id and no other tool.`
       : 'Next meeting: none scheduled.',
   ]
-  return lines.join('\n')
+  return {
+    text: lines.join('\n'),
+    student: {
+      first_name: student.data.first_name,
+      last_name: student.data.last_name,
+      grad_year: student.data.grad_year,
+      onboarded_on: student.data.onboarded_on,
+    },
+  }
 }
 
 function activityNames(value: unknown): string {

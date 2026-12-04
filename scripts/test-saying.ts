@@ -127,7 +127,7 @@ const row = (id: string, more: Partial<Observation> = {}): Observation => ({ id,
   const server = src('server/observations.ts')
   check('the server writes the line itself: nothing but ids comes from the browser', !/args\.message|body\.data|request\./.test(server) && server.includes('forModel(o, people)'))
   const run = src('server/agent/run.ts')
-  check('the assistant reads them with the caller’s own client and id', /observationsFor\(\{ client: args\.user, firmId: args\.firmId, userId: args\.counselorId \}, args\.noticed, ctx\.profile\)/.test(run))
+  check('the assistant reads them with the caller’s own client and id', /observationsFor\(\{ client: args\.user, firmId: args\.firmId, userId: args\.counselorId \}, args\.noticed, (?:ctx\.)?profile\)/.test(run))
   check('the request carries ids only, at most three', /noticed: z\.array\(z\.string\(\)\.uuid\(\)\)\.max\(3\)\.optional\(\)/.test(src('shared/agent.ts')))
 
   const input = { counselorName: 'Sarah Lindqvist', counselorFirstName: 'Sarah', student: null, today: TODAY }
