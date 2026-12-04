@@ -246,6 +246,17 @@ check('no encoded word is longer than 75 characters', (buildMessage({ fromName: 
 check('a long subject is not cut inside a character', readMessage(buildMessage({ fromName: 'A', fromAddress: 'a@example.com', to: 'b@example.com', subject: '會議紀要😊'.repeat(20), body: 'x' })).headers.subject === '會議紀要😊'.repeat(20))
 const injected = buildMessage({ fromName: 'Dana\r\nBcc: someone@example.com', fromAddress: 'a@example.com', to: 'b@example.com', subject: 'Hello\r\nBcc: other@example.com', body: 'x' })
 check('a line break in a name or subject cannot add a header', !/^Bcc:/m.test(injected) && injected.split('\r\n\r\n')[0].split('\r\n').length === 6)
+const separators = buildMessage({ fromName: 'Dana\u2028Bcc: someone@example.com', fromAddress: 'a@example.com', to: 'b@example.com', subject: 'Hello\u2029Bcc: other@example.com\u0085Cc: x@example.com', body: 'x' })
+check('a Unicode line or paragraph separator in a name or subject cannot add a header', !/^(Bcc|Cc):/m.test(separators) && separators.split('\r\n\r\n')[0].replace(/\r\n /g, ' ').split('\r\n').length === 6)
+const refusesAddress = (fromAddress: string, to: string) => {
+  try {
+    buildMessage({ fromName: 'A', fromAddress, to, subject: 'x', body: 'x' })
+    return false
+  } catch {
+    return true
+  }
+}
+check('an address that is more than one plain address builds no message', refusesAddress('a@example.com>, <b@example.com', 'c@example.com') && refusesAddress('a@example.com', 'c@example.com>\r\nBcc: <d@example.com') && refusesAddress('a@example.com', 'c@example.com, d@example.com') && !refusesAddress('a@example.com', 'c@example.com'))
 check('an English name is quoted, not encoded', buildMessage({ fromName: 'Dana "D" Whitfield', fromAddress: 'a@example.com', to: 'b@example.com', subject: 'Progress update', body: 'x' }).startsWith('From: "Dana D Whitfield" <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Progress update\r\n'))
 
 // ── GmailTransport, and the dispatcher in front of it ───────────────────────
