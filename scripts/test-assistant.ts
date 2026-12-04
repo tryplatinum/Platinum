@@ -14,6 +14,7 @@
 // it words a reply). That is scripts/test-agent.ts, which calls Anthropic.
 
 import { createClient } from '@supabase/supabase-js'
+import { DEFAULT_TIME_ZONE, dayIn } from '../shared/consent.js'
 import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { AGENT_PROPOSAL_KINDS, AGENT_ROUTES, AgentRequestSchema, agentItemFor, agentRouteFor, proposalSummary, slotWords } from '../shared/agent.js'
@@ -76,7 +77,8 @@ const KEVIN = randomUUID()
 const EMILY_TWO = randomUUID()
 const ARCHIVED = randomUUID()
 const DAD = randomUUID()
-const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+// The firm's date, as the assistant's tools take it (server/firmTime.ts): not the UTC date, which is a day ahead on a US evening.
+const day = (offset: number) => dayIn(DEFAULT_TIME_ZONE, new Date(Date.now() + offset * 86_400_000))
 const at = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString()
 
 db.table('firms').push({ id: FIRM, name: 'Alder & Vine', weekly_text_day: 0, sort_files_automatically: true })
