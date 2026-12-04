@@ -148,6 +148,14 @@ const KEY = process.env.GOOGLE_TOKEN_KEY
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), u: OTHER_USER })).toString('base64url')
   check('…not with the user changed', verifyState(`${forged}.${signature}`, nonce, KEY, now) === undefined)
   check('nonsense is refused', verifyState('abc', nonce, KEY) === undefined && verifyState('', nonce, KEY) === undefined && verifyState('a.b.c', nonce, KEY) === undefined)
+  const otherFirm = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), f: 'another-firm' })).toString('base64url')
+  check('…not with the firm changed', verifyState(`${otherFirm}.${signature}`, nonce, KEY, now) === undefined)
+  const later = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), e: Math.floor(now / 1000) + 86_400 })).toString('base64url')
+  check('…not with its expiry pushed back', verifyState(`${later}.${signature}`, nonce, KEY, now + 601_000) === undefined)
+  // The callback clears the one-time cookie however it ends; with it gone the same state is refused.
+  check('…not a second time, once the cookie is cleared', verifyState(state, '', KEY, now) === undefined)
+  const callback = readFileSync(new URL('../api/google.ts', import.meta.url), 'utf8')
+  check('the callback clears the cookie on every way out', (callback.match(/return back\(/g) ?? []).length >= 3 && (callback.match(/return back\([^)]*clear\)/g) ?? []).length === (callback.match(/return back\(/g) ?? []).length)
 }
 
 // ── 3. The invented Drive is for the dev server only ────────────────────────

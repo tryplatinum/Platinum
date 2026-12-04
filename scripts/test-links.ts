@@ -102,6 +102,23 @@ check('Connect Google checks where it is sending the browser', Boolean(google &&
 const external = sources.find((s) => s.path.endsWith('components/ExternalLink.tsx'))
 check('ExternalLink shows a refused address as text', Boolean(external && /if \(!safe\) return <span>/.test(external.text) && /rel="noopener noreferrer"/.test(external.text)))
 
+// ── Text that ends up inside a database filter ──────────────────────────────
+// The college searches put states, regions, program codes and ids inside PostgREST filter
+// strings. Each is checked by its schema first; hostile text never reaches the filter.
+
+const { searchCollegesInput } = await import('../server/collegeTools.js')
+const { listPreferencesInput } = await import('../server/collegeListDrafts.js')
+const HOSTILE = ['CA),id.gt.(0', 'CA,name.eq.x', 'C"', '*', '11*,name.eq.x', '11),or(id.gt.0', '%', 'a_b', "1107'", '1107;drop']
+check('a state, region or program code with filter syntax in it is refused (college search)', HOSTILE.every((v) => !searchCollegesInput.safeParse({ states: [v] }).success && !searchCollegesInput.safeParse({ regions: [v] }).success && !searchCollegesInput.safeParse({ cipCodes: [v] }).success))
+check('…and in a list draft’s preferences', HOSTILE.every((v) => !listPreferencesInput.safeParse({ states: [v] }).success && !listPreferencesInput.safeParse({ regions: [v] }).success))
+check('…an id must be a number', !searchCollegesInput.safeParse({ unitids: ['1),id.gt.(0'] }).success && !listPreferencesInput.safeParse({ exclude: [{ unitid: '1)', name: 'x' }] }).success)
+check('…while plain values pass', searchCollegesInput.safeParse({ states: ['CA'], regions: ['Far West'], cipCodes: ['11.07', '11'], unitids: [110635], name: 'St. Mary’s & co' }).success)
+// The phone gateway's wake gate and the Drive lease put only a time the server made into their filters.
+const wake = readFileSync(new URL('../server/phoneGateway/wake.ts', import.meta.url), 'utf8')
+const drive = readFileSync(new URL('../server/google/driveFiles.ts', import.meta.url), 'utf8')
+check('the wake gate’s filter holds only a time the server made', /const cutoff = new Date\(Date\.now\(\) - WAKE_GAP_MS\)\.toISOString\(\)/.test(wake) && /\.or\(`last_wake_at\.is\.null,last_wake_at\.lt\.\$\{cutoff\}`\)/.test(wake))
+check('the Drive lease’s filter holds only a time the server made', /const nowIso = new Date\(startedAt\)\.toISOString\(\)/.test(drive) && /\.or\(`lease_until\.is\.null,lease_until\.lt\.\$\{nowIso\}`\)/.test(drive))
+
 // ── The store's save paths ──────────────────────────────────────────────────
 // The store reads the build's settings (import.meta.env), which only Vite supplies.
 
