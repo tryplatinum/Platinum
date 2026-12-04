@@ -415,6 +415,23 @@ check('text still goes through the log transport', rowOf(text).status === 'sent'
 check('a LINE row a rule queued by itself still fails as not connected', rowOf(line).status === 'failed' && rowOf(line).error === 'channel not connected yet.')
 check('the dispatcher’s count matches', summary.processed === 6 && summary.sent === 2 && summary.failed === 4)
 
+{
+  const taskId = '88888888-8888-4888-8888-888888888881'
+  db.table('tasks').push({ id: taskId, firm_id: FIRM, student_id: STUDENT, title: 'The essay' })
+  const goneParent = queue({ parent_id: '88888888-8888-4888-8888-888888888882' })
+  const goneTask = queue({ task_id: '88888888-8888-4888-8888-888888888883' })
+  const goneStudent = queue({ student_id: '88888888-8888-4888-8888-888888888884', to_kind: 'student', parent_id: null })
+  const goneSender = queue({ approved_by: '88888888-8888-4888-8888-888888888885' })
+  const kept = queue({ task_id: taskId })
+  const sendsBefore = gmailSends.length
+  await dispatch({ allowlist: ALLOW })
+  check('a parent removed during the hold is not sent', rowOf(goneParent).status === 'failed' && rowOf(goneParent).error === 'The parent was removed before this could be sent.')
+  check('a task removed during the hold is not sent', rowOf(goneTask).status === 'failed' && rowOf(goneTask).error === 'The task was removed before this could be sent.')
+  check('a student removed during the hold is not sent', rowOf(goneStudent).status === 'failed' && rowOf(goneStudent).error === 'The student was removed before this could be sent.')
+  check('a sender who has been removed is not sent, by any transport', rowOf(goneSender).status === 'failed' && rowOf(goneSender).error === 'The sender is no longer in this firm.' && gmailSends.length === sendsBefore)
+  check('a message whose task is still there is sent', rowOf(kept).status === 'sent' && String(rowOf(kept).provider_message_id).startsWith('log_'))
+}
+
 // A counselor approved it with Copy on a channel with no transport: it was sent by hand, it did not fail.
 check('by hand: approved on WeChat or LINE only', approvedToSendByHand({ channel: 'wechat', trigger: 'approved' }) && approvedToSendByHand({ channel: 'line', trigger: 'approved' }) && !approvedToSendByHand({ channel: 'line', trigger: 'automatic' }) && !approvedToSendByHand({ channel: 'line' }) && !approvedToSendByHand({ channel: 'email', trigger: 'approved' }) && !approvedToSendByHand({ channel: 'text', trigger: 'approved' }) && !approvedToSendByHand({ channel: 'pigeon', trigger: 'approved' }))
 {
