@@ -151,9 +151,8 @@ export function ApprovalCard({
     }
     void run(() => work, 'approved', 'Could not approve.')
       .then(() => {
-        // A message that was queued says so itself, with its Undo: one toast, not two.
+        // A message that was queued says so itself, with its Undo. Anything else approved leaves the list: that is the sign.
         if (copied && item.channel) toast(`Copied. Paste it into ${CHANNEL_LABEL[item.channel]}${item.toName ? ` to ${item.toName}` : ''}.`)
-        else if (!item.isSend) toast('Approved.')
       })
       .catch(() => undefined)
   }
@@ -176,7 +175,7 @@ export function ApprovalCard({
   const onDiscard = () => {
     setDiscarding(false)
     void run(() => discardItem(item), 'discarded', weekly ? 'Could not skip the text.' : 'Could not discard.')
-      .then(() => toast(weekly ? 'Skipped this week.' : 'Discarded.'))
+      // Nothing is said: the row leaving is the sign.
       .catch(() => undefined)
   }
 
@@ -540,18 +539,9 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
     })
     setWorking(false)
     const failed = results.filter((r) => r.status === 'rejected')
-    const sent = approvable.filter((item, i) => item.isSend && results[i]?.status === 'fulfilled').length
-    toast(
-      [
-        `Approved ${approvable.length - failed.length}.`,
-        sent > 0 && `${sent} ${sent === 1 ? 'message is' : 'messages are'} queued.`,
-        left > 0 && leftLine,
-        failed.length > 0 && `${failed.length} could not be approved. ${reasonOf(failed[0]?.reason, '')}`,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim(),
-    )
+    // The rows leaving and the one countdown are the sign. Only what did not happen is said.
+    const unsaid = [left > 0 && leftLine, failed.length > 0 && `${failed.length} could not be approved. ${reasonOf(failed[0]?.reason, '')}`].filter(Boolean).join(' ').trim()
+    if (unsaid) toast(unsaid)
   }
 
   return (

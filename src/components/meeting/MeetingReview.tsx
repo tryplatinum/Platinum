@@ -474,7 +474,6 @@ function EditCard({ item, bar }: { item: ApprovalItem; bar?: boolean }) {
 
 /** Approve, Edit, Discard for one row that changes the record, at its far right. The main one is a quiet button, the others are text, the destructive one last. */
 function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; onEdit: () => void }) {
-  const toast = useToast()
   const confirm = useConfirm()
   const home = (el: HTMLElement) => {
     const at = el.closest<HTMLElement>('[data-focus-home]')
@@ -490,7 +489,6 @@ function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; 
         onClick={(e) => {
           home(e.currentTarget)
           void approveItem(item)
-          toast('Approved.')
         }}
       >
         Approve
@@ -507,7 +505,6 @@ function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; 
             if (!yes) return
             home(el)
             void discardItem(item)
-            toast('Discarded.')
           })
         }}
       >
@@ -522,7 +519,6 @@ function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; 
 function NotesBody({ meeting }: { meeting: Meeting }) {
   const ai = meeting.ai!
   const item = useApproval(meeting, 'notes')
-  const toast = useToast()
   const confirm = useConfirm()
   const [editing, setEditing] = useState(false)
   const [more, setMore] = useState<'full' | 'source'>()
@@ -568,7 +564,6 @@ function NotesBody({ meeting }: { meeting: Meeting }) {
             aria-keyshortcuts="Meta+Enter Control+Enter"
             onClick={() => {
               void approveItem(item)
-              toast('Approved.')
             }}
           >
             Approve
@@ -582,7 +577,6 @@ function NotesBody({ meeting }: { meeting: Meeting }) {
               void confirm({ title: 'Discard this draft?', body: 'It leaves the Inbox and will not be saved.', action: 'Discard' }).then((yes) => {
                 if (!yes) return
                 void discardItem(item)
-                toast('Discarded.')
               })
             }
           >

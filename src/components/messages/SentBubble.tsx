@@ -11,7 +11,6 @@
 import { Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { previewStudentLink } from '../../../shared/dispatch'
-import { UNDO_SECONDS } from '../../../shared/outbox'
 import { HAND_SENT_NOTE, NOT_CONFIRMED, canSendByHand } from '../../../shared/phoneGateway'
 import { useApprovalSends } from '../../lib/approvalSends'
 import { answeredByHand, kindLabelOf } from '../../lib/conversations'
@@ -63,7 +62,6 @@ export function SentBubble({ message: m, marked, dated }: { message: OutboxMessa
     })
   const retry = () => {
     again(m.note)
-    toast('Queued again. Undo is on the toast.')
   }
 
   // ── A text that went to the counselor's own phone ──
@@ -95,7 +93,6 @@ export function SentBubble({ message: m, marked, dated }: { message: OutboxMessa
   const sendAgain = async () => {
     if (!(await askPhone('resolve', { outboxId: m.id, sent: false, again: true }))) return
     again(m.note)
-    toast('Queued again. Undo is on the toast.')
   }
   const copy = () => {
     setHandError(undefined)
@@ -211,7 +208,7 @@ export function SentBubble({ message: m, marked, dated }: { message: OutboxMessa
               onOpen={() => {
                 setHandError(undefined)
                 again(HAND_SENT_NOTE)
-                toast(`Opening your Messages app. You can undo the queued message for ${UNDO_SECONDS} seconds.`)
+                toast('Opening your Messages app.')
               }}
             />
           )}

@@ -1401,7 +1401,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Shown[]>([])
   const close = useCallback((id: number) => {
     setToasts((all) => all.map((t) => (t.id === id ? { ...t, leaving: true } : t)))
-    setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), reducedMotion() ? 0 : TOAST_LEAVE_MS)
+    // Kept for the moment it takes to leave. With reduced motion that is a plain fade, not a slide.
+    setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), TOAST_LEAVE_MS)
   }, [])
   const push = useCallback((notice: Notice) => {
     const id = Date.now() + Math.random()

@@ -767,6 +767,17 @@ input[type='radio'] {
   animation: sink-out var(--duration-exit) var(--ease-exit) forwards;
 }
 
+/* A notification with reduced motion: no slide, a plain fade in and out. The rule that
+   stops every animation (at the end of this file) is answered here by name. */
+@media (prefers-reduced-motion: reduce) {
+  [data-notice].motion-toast {
+    animation: fade-in 150ms linear !important;
+  }
+  [data-notice].motion-toast-out {
+    animation: fade-out 120ms linear forwards !important;
+  }
+}
+
 /* A toast on its way out. */
 @utility motion-toast-out {
   animation: sink-out var(--duration-exit) var(--ease-exit) forwards;

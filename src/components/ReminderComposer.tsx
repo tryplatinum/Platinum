@@ -96,7 +96,8 @@ export function ReminderComposer({ student, task, onDone }: { student: Student; 
       taskId: task.id,
       note: d.toKind === 'parent' && to.kind === 'student' ? 'Parent copy of a reminder' : undefined,
     }, d.toKind === 'student' ? d.usedNote : undefined)
-    toast(canDeliver(d.channel) ? `Approved. Sending in ${UNDO_SECONDS} seconds.` : `Copied. Paste it into ${CHANNEL_LABEL[d.channel]} to ${d.toName}.`)
+    // One that Platinum sends says so itself, with its countdown and Undo.
+    if (!canDeliver(d.channel)) toast(`Copied. Paste it into ${CHANNEL_LABEL[d.channel]} to ${d.toName}.`)
     const left = drafts.filter((x, j) => j !== i && !x.sent).length
     if (left === 0 && loading === 0) onDone()
     else setDrafts((all) => all.map((x, j) => (j === i ? { ...x, sent: true } : x)))

@@ -2,7 +2,7 @@
 //
 //   node --import tsx scripts/test-notices.ts
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { NOTICES_AT_ONCE, NOTICE_EDGE, assistantDraftLine, countdownLine, countdowns, draftsReadyLine, noticePlace, remindersLine, replyLine, seesReview, sentLines, showing, type SentRow } from '../src/lib/notices.js'
 import { asOneNotice, notifyQueued, onNotify, queuedInThisTab, settleQueued, type Notice } from '../src/lib/notify.js'
 
@@ -186,6 +186,29 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
     check('…and then let go', !queuedInThisTab().has('q1'))
     break seenIds
   }
+}
+
+// ── C6: quiet by design ─────────────────────────────────────────────────────
+{
+  const files: string[] = []
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const at = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dir)
+      if (entry.isDirectory()) walk(at)
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(readFileSync(at, 'utf8'))
+    }
+  }
+  walk(new URL('../src/', import.meta.url))
+  const all = files.join('\n')
+  check('nothing leaves the page: no browser notification and no permission prompt', !/Notification\.requestPermission|new Notification\(|serviceWorker\.register|showNotification\(/.test(all))
+  check('no sound', !/new Audio\(|AudioContext|\.play\(\)/.test(all))
+  check('"Approved." and "Discarded." are not said: the row leaving is the sign', !/toast\(\s*'(Approved|Discarded)\.'\s*\)/.test(all) && !all.includes("'Skipped this week.'"))
+  check('…and an approval that queues says nothing beside its countdown', !/toast\([^)\n]*Approved\. Sending in/.test(all) && !all.includes('Queued again. Undo is on the toast.'))
+  check('the Inbox’s "Approve all" says only what did not happen', /if \(unsaid\) toast\(unsaid\)/.test(src('components/ApprovalCard.tsx')) && !src('components/ApprovalCard.tsx').includes('`Approved ${'))
+  const css = src('index.css')
+  const reduced = css.slice(css.indexOf('A notification with reduced motion'), css.indexOf('/* A toast on its way out. */'))
+  check('with reduced motion a notification fades in and out and does not slide', /prefers-reduced-motion: reduce/.test(reduced) && /\[data-notice\]\.motion-toast \{\s*animation: fade-in 150ms linear !important;/.test(reduced) && /\[data-notice\]\.motion-toast-out \{\s*animation: fade-out 120ms linear forwards !important;/.test(reduced))
+  check('…and it is kept on the page for the moment the fade takes', !/reducedMotion\(\) \? 0 : TOAST_LEAVE_MS/.test(src('components/ui.tsx')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} notification checks passed.` : `\n${failed} of ${count} notification checks FAILED.`)
