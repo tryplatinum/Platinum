@@ -125,8 +125,16 @@ export function returnToDraft(data: AppData, cancelled: Message): AppData {
     case 'weekly_parent':
       return { ...data, weeklyTexts: data.weeklyTexts.map((w) => (w.id === origin.weeklyId && w.parentCopy ? { ...w, parentCopy: { ...w.parentCopy, status: 'draft', approval: undefined } } : w)) }
     case 'essay':
-      // Approving moved the essay on to "revising"; it is the counselor's turn again.
-      return { ...data, documents: data.documents.map((d) => (d.id === origin.docId && d.feedback ? { ...d, status: 'needs_feedback', feedback: { ...d.feedback, review: 'pending', approval: undefined } } : d)) }
+      // Approving moved the essay on to "revising"; it goes back to where it was. Feedback approved before
+      // that was recorded has nothing to go back to, and it is the counselor's turn again.
+      return {
+        ...data,
+        documents: data.documents.map((d) => {
+          if (d.id !== origin.docId || !d.feedback) return d
+          const { statusBefore, ...feedback } = d.feedback
+          return { ...d, status: statusBefore ?? 'needs_feedback', feedback: { ...feedback, review: 'pending', approval: undefined } }
+        }),
+      }
     case 'proposal':
       return { ...data, agentProposals: data.agentProposals.map((p) => (p.id === origin.proposalId ? { ...p, status: 'pending', decidedBy: undefined, decidedAt: undefined } : p)) }
   }

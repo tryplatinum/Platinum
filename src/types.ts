@@ -285,6 +285,8 @@ export interface EssayFeedback {
   draftN?: number
   source: AiSource
   approval?: Approval
+  /** The essay's status when the feedback was approved, so Undo can put it back. Cleared by Undo. */
+  statusBefore?: EssayStatus
 }
 
 /**

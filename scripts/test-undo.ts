@@ -242,6 +242,22 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   check('Remind reminder: Skip lets it go for good', typed() === undefined)
 }
 
+// ── Essay feedback ──────────────────────────────────────────────────────────
+// Approving moves the essay on to "revising"; Undo puts it back where it was.
+{
+  const essay = data().documents.find((d) => d.kind === 'essay' && d.studentId === student.id) ?? data().documents.find((d) => d.kind === 'essay')!
+  store().updateDocument(essay.id, { status: 'drafting' })
+  store().setEssayFeedback(essay.id, { overall: 'Clear opening; the middle wanders.', strengths: ['A real voice'], points: [], review: 'pending', generatedOn: new Date().toISOString().slice(0, 10), source: { kind: 'ai', model: 'x', at: new Date().toISOString() } as never })
+  await saved()
+  const doc = () => data().documents.find((d) => d.id === essay.id)!
+  await roundTrip('essay feedback', () => store().reviewEssayFeedback(essay.id, 'approved'), () => doc().feedback?.review === 'pending', () => `${doc().feedback?.overall}`)
+  check('essay feedback: approved, the essay is being revised', doc().status === 'revising')
+  const last = newest()
+  await store().cancelQueued(last.id)
+  await saved()
+  check('essay feedback: after Undo the essay is back at the status it had before, not "needs feedback"', doc().status === 'drafting' && doc().feedback?.review === 'pending', { status: doc().status })
+}
+
 // ── A template message and a typed message: both are message drafts ─────────
 const parent = student.parents[0]
 for (const [kind, templateId] of [['template message', data().templates.find((t) => t.kind === 'message')?.id], ['typed message', undefined]] as const) {

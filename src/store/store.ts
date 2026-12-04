@@ -1352,7 +1352,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           documents: patchById(data.documents, docId, (d) => ({
             ...d,
             status: decision === 'approved' ? 'revising' : d.status,
-            feedback: { ...d.feedback!, review: decision, approval: stamp(data, decision) },
+            feedback: { ...d.feedback!, review: decision, approval: stamp(data, decision), ...(decision === 'approved' ? { statusBefore: d.status } : {}) },
           })),
         }
         if (decision === 'approved') {
