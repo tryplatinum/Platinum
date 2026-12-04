@@ -157,3 +157,21 @@ Never pass `--yes` or any flag that skips the confirmation.
   ```
 
   Run them against staging. Against production only when the task says so.
+
+## Before lifting the allowlist
+
+Today every send goes only to the addresses and numbers in `SEND_ALLOWLIST`, which are the founders' own. Before that list is ever widened to real families, all of these must be true:
+
+1. **Migration `20261215000011_consent` is pushed.** It adds consent to texts (`contact_consents`), the firm's stop list (`contact_stops`) and the firm's time zone (`firms.time_zone`). Read-only check: `select to_regclass('public.contact_consents'), to_regclass('public.contact_stops');` returns two nulls before the push and the two table names after.
+2. **`TEXT_CONSENT=required` is set** in the production environment, then redeploy. With it set, the dispatcher:
+   - refuses a text to anyone with no recorded consent, and for a student still in high school also with no parent or guardian's consent, with the reason shown in Messages;
+   - refuses a text or an email to a number or address on the firm's stop list;
+   - leaves a text queued between 9 PM and 9 AM in the firm's time zone, so the first run after 9 AM sends it;
+   - refuses rather than sends when it cannot read the consent records or the stop list.
+
+   Without it none of this applies and sending is exactly as it was. It is off by default only so that the tested sending path did not change in the same release as these rules.
+3. **Each firm's owner has set the firm's time zone** in Settings, You. Every firm starts in Pacific time.
+4. **Consent has been recorded** for every family the firm texts: the student's Profile, Texts and stop list, and each parent's form. The wording they agreed to is `TEXT_CONSENT` in `shared/consent.ts`; change its version whenever the words change.
+5. **`/privacy` and `/terms` are reviewed by a lawyer.** Both pages say "Draft". The marked blanks (the operating company's legal name and postal address, the AI provider's training and retention terms, the database backup period) are filled in.
+
+Check it on the live site with the click-through: with `TEXT_CONSENT=required`, a text to a parent with no consent shows "No consent to texts is recorded for this parent." in Messages; recording consent and approving again sends it; putting the number on the stop list refuses the next one.

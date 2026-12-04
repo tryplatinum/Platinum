@@ -1,10 +1,14 @@
 // /privacy and /terms: plain public pages, readable without signing in. Google
 // asks for both before an app that connects Google accounts can be published.
 //
-// FIRST DRAFT, written by the founders and not reviewed by a lawyer. What the
-// privacy page says about Google data is taken from the code: server/google/
-// (connection.ts, driveFiles.ts, calendar.ts, replies.ts), server/transport/gmail.ts and
-// server/documentSorting.ts. Change this page when any of those change.
+// DRAFT, written by the founders and not reviewed by a lawyer; both pages say
+// so at the top. What they say is taken from the code: server/google/
+// (connection.ts, driveFiles.ts, calendar.ts, replies.ts), server/transport/gmail.ts,
+// server/documentSorting.ts, server/dispatch.ts and server/consentRules.ts (texts
+// need consent, the stop list, quiet hours: true once TEXT_CONSENT=required is
+// set, which docs/DEPLOY.md requires before the allowlist is lifted), server/log.ts,
+// server/rateLimit.ts, the export and the deletions. Change this page when any of
+// those change. A <Blank> is something only the founders or a lawyer can fill in.
 //
 // The contact address is VITE_CONTACT_EMAIL, so it is set in the deployment and
 // no address is written in this public repository.
@@ -16,7 +20,7 @@ import { Logo } from '../components/Logo'
 import { usePageTitle } from '../components/ui'
 import { SORTING_SENT } from '../lib/sortingFacts'
 
-const UPDATED = 'November 30, 2026'
+const UPDATED = 'December 4, 2026'
 const CONTACT = (import.meta.env.VITE_CONTACT_EMAIL as string | undefined)?.trim()
 
 function Contact() {
@@ -40,7 +44,8 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
         <article className="flex flex-col gap-5 rounded-card border border-line bg-surface p-6 text-sm leading-relaxed text-ink sm:p-8">
           <header>
             <h1 className="text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>
-            <p className="mt-1 text-[13px] text-muted">Last updated {UPDATED}</p>
+            <p className="mt-1 text-[13px] text-muted">Last updated {UPDATED}. Effective {UPDATED}.</p>
+            <p className="mt-2 text-[13px] font-medium text-warn">Draft: not yet reviewed by a lawyer.</p>
           </header>
           {children}
         </article>
@@ -71,27 +76,62 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const list = 'flex list-disc flex-col gap-1.5 pl-5'
 
+/** Something only the founders or a lawyer can fill in. Shown as it is, so nothing is made up. */
+function Blank({ children }: { children: ReactNode }) {
+  return <span className="rounded-sm bg-accent-soft px-1 text-ink">[To be filled in: {children}]</span>
+}
+
 export function Privacy() {
   return (
     <Page title="Privacy policy">
       <Section title="Who we are">
         <p>
-          {PRODUCT_NAME} is a workspace for college counselors. It is in early development and is run by its two founders. It is not yet a registered company. “We” on this page means the founders. To reach us, write to <Contact />.
+          {PRODUCT_NAME} is a workspace for college counselors. It is in early development and is run by its two founders. <Blank>Legal name and postal address of the company that operates {PRODUCT_NAME}</Blank>. “We” on this page means the founders. To reach us, write to <Contact />.
         </p>
       </Section>
 
       <Section title="What we keep">
         <ul className={list}>
           <li>Your account: your name, email address and firm. Passwords are handled by our sign-in provider and we never see them.</li>
-          <li>What a counselor enters about their students and families: names, contact details, tasks, meetings, notes, college lists, essays and files.</li>
-          <li>Messages a counselor approves, and a record of who approved each one and when.</li>
+          <li>What a counselor enters about their students and families: names, contact details, tasks, meetings and their notes, college lists, essays, files and parent updates.</li>
+          <li>Messages a counselor approves, whether each was sent, and a record of who approved each one and when.</li>
+          <li>Whether a student or parent agreed to get texts: who agreed, on what day, to which wording, and who recorded it; and the firm’s list of numbers and addresses that asked not to be contacted.</li>
+          <li>An Activity record of what was done in the firm and by whom. Members cannot change or delete it.</li>
+          <li>
+            Technical records our server keeps to run and protect the service: for each request, which part of the service was asked, whether it worked, how long it took, and which firm and account asked. These records never hold a name, an address, a phone number, a message, notes or
+            anything a counselor typed. Counts used to slow down repeated requests are kept as one-way fingerprints, not as addresses.
+          </li>
         </ul>
-        <p>Each firm’s data is kept apart from every other firm’s and can be read only by the people in that firm.</p>
+        <p>Each firm’s data is kept apart from every other firm’s and can be read only by the people in that firm. Some things are narrower still: a file the firm marks for its owner only, and each counselor’s own assistant conversations and “How I work”.</p>
         <p>
           <strong>How a counselor works.</strong> So the assistant can fit the way you work, {PRODUCT_NAME} counts a little about how you use it. For each student and each day it keeps one of five words (opened, met, messaged, task, file) and a
           count, and nothing else: no page text and no time finer than a day. From your firm’s own records it works out a few habits, such as how often you meet a student and how long a draft waits for you, and from those it may point out
           one thing on Today. This, with anything you type or paste under “How I work”, is visible to you alone: the owner of your firm cannot see it. What you type and paste there, and the habits counted, are given to the AI that drafts
           for you. You can delete what was counted in Settings, How I work, with “Forget this” or “Forget everything”, and clear what you typed there yourself.
+        </p>
+      </Section>
+
+      <Section title="Who handles it for us">
+        <ul className={list}>
+          <li>
+            <strong>Supabase</strong> keeps the database, the sign-ins and the stored files.
+          </li>
+          <li>
+            <strong>Vercel</strong> runs the website and our server, and holds the technical records described above.
+          </li>
+          <li>
+            <strong>Anthropic</strong> is our AI provider. It writes the drafts a counselor reviews. <Blank>Confirm, from Anthropic’s commercial terms in force, that it does not use what we send to train its models, and say how long it keeps it</Blank>.
+          </li>
+          <li>
+            <strong>Google</strong>, only for a counselor who connects their Google account, as the next section describes.
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="What is sent to the AI">
+        <p>
+          To draft follow-up after a meeting, a reminder, a weekly text or a parent update, the AI is sent the records that draft needs: the meeting’s notes, the student’s name, class, school, grades and scores, tasks, dates and colleges, the parent’s name and language, and the counselor’s own words from “How I work”. When a counselor asks the
+          assistant something, it is sent the question and the records it looks up to answer, which can include any of these. To file an uploaded file, when automatic filing is on: {SORTING_SENT} Replies from families are never sent to the AI. A student’s password, a sign-in link and a Google token never are.
         </p>
       </Section>
 
@@ -115,7 +155,7 @@ export function Privacy() {
           <strong>How it is stored.</strong> To stay connected, we store your Google address and a refresh token. The token is encrypted and can be read only by our server. Files you import are stored with the rest of the firm’s documents.
         </p>
         <p>
-          <strong>Who else handles it.</strong> Our hosting and database providers store and process data for us. If a firm has automatic filing turned on, our AI provider suggests a folder and a title for each file that is uploaded or imported. {SORTING_SENT} That provider processes it for us for that purpose only. With automatic filing turned off in Settings, nothing from a file is sent to it.
+          <strong>Filing files.</strong> If a firm has automatic filing turned on, our AI provider suggests a folder and a title for each file that is uploaded or imported. {SORTING_SENT} With automatic filing turned off in Settings, nothing from a file is sent to it.
         </p>
         <p>
           <strong>What we never do.</strong> We do not sell Google user data. We do not use it for advertising. We do not use it to develop, improve or train generalized AI or machine learning models. No person on our side reads it, unless you ask us to for support, it is needed for security, or the law requires it.
@@ -128,26 +168,46 @@ export function Privacy() {
           , including the Limited Use requirements.
         </p>
         <p>
-          <strong>Disconnecting.</strong> Press “Disconnect” under Google account in Settings. We revoke the permission at Google and delete the stored token. You can also remove {PRODUCT_NAME} at any time from your Google Account’s third-party access page. Files you already imported stay in the firm’s documents until they are deleted there.
+          <strong>Disconnecting.</strong> Press “Disconnect” under Google account in Settings. We revoke the permission at Google and delete the stored token. Leaving a firm, being removed from it, deleting your account and deleting the firm do the same. You can also remove {PRODUCT_NAME} at any time from your Google Account’s third-party access page. Files you already imported stay in the firm’s documents until they are deleted there.
         </p>
       </Section>
 
       <Section title="How we use what we keep">
-        <p>Only to run the product for you: to show your data to your firm, to draft follow-up for a counselor to review, and to send the messages a counselor approves. Drafts are written by an AI provider from what the counselor supplied. Nothing is sent to a student or parent without a counselor’s approval.</p>
+        <p>
+          Only to run the product for you: to show your data to your firm, to draft follow-up for a counselor to review, and to send the messages a counselor approves. Drafts are written by an AI provider from what the counselor supplied. Nothing is sent to a student or parent without a counselor’s approval,
+          except reminders from rules the firm’s owner chose to send automatically. Texts go only to people whose agreement the firm has recorded, never to a number on the firm’s stop list, and never between 9 PM and 9 AM in the firm’s time zone.
+        </p>
       </Section>
 
-      <Section title="Keeping and deleting">
+      <Section title="Seeing, correcting, taking and deleting your data">
+        <ul className={list}>
+          <li>Anyone in a firm can see and correct its records in the product.</li>
+          <li>“Download my data” in Settings, Data gives one file with everything the firm keeps, its files included, and your own “How I work”. “Download this student’s data” on a student’s Profile does the same for one student.</li>
+          <li>An owner can delete a student, with everything about them and their files. An owner who is the firm’s last member can delete the firm and everything in it.</li>
+          <li>You can leave a firm, and delete your account, in Settings. Deleting your account disconnects Google and your phone and deletes your assistant conversations and “How I work”. What you approved keeps your name in the firm’s record.</li>
+          <li>Or write to <Contact />, and we will do any of these within 30 days.</li>
+        </ul>
+      </Section>
+
+      <Section title="How long we keep it">
         <p>
-          We keep a firm’s data while the firm uses {PRODUCT_NAME}. An owner can delete students, files and the firm’s whole caseload in the product. To have your account, your Google connection data or your firm’s data deleted, write to <Contact />. We will do it within 30 days.
+          We keep a firm’s data while the firm uses {PRODUCT_NAME}, until a person deletes it in the product or asks us to. Nothing is deleted by age on its own. What is deleted leaves the live database and file storage at once; our database provider’s backups may hold it for <Blank>the backup period of the plan in use</Blank> before it is gone from them too.
         </p>
       </Section>
 
       <Section title="Students and families">
-        <p>Counselors enter information about students, some of whom are under 18, and their parents. The firm decides what to enter and is responsible for having the family’s agreement. Students and parents can ask their counselor, or us, to see, correct or delete what is held about them.</p>
+        <p>
+          Counselors enter information about students, most of whom are under 18, and their parents. The firm decides what to enter and is responsible for having the family’s agreement. A student must be at least 13 and in 9th grade or above, with a parent or guardian’s knowledge, to have their own sign-in; a younger student is reached
+          through their counselor or a link the counselor shares. For a student still in high school, a parent or guardian’s agreement to texts is recorded as well as the student’s own. Students and parents can ask their counselor, or us, to see, correct or delete what is held about them.
+        </p>
+      </Section>
+
+      <Section title="Do Not Track">
+        <p>{PRODUCT_NAME} does not follow you across other websites, shows no advertising and uses no tracking cookies, so it treats every visitor the same whether or not their browser sends a Do Not Track signal.</p>
       </Section>
 
       <Section title="Changes">
-        <p>If this policy changes, we will change the date at the top and, for a change that matters, tell the firm’s owner by email.</p>
+        <p>If this policy changes, we will change the date at the top and, for a change that matters, tell each firm’s owner by email before it takes effect.</p>
       </Section>
     </Page>
   )
@@ -158,24 +218,37 @@ export function Terms() {
     <Page title="Terms of service">
       <Section title="The service">
         <p>
-          {PRODUCT_NAME} is a workspace for college counselors, run by its two founders. It is in early development and is not yet a registered company. By creating an account or using {PRODUCT_NAME} you agree to these terms. To reach us, write to <Contact />.
+          {PRODUCT_NAME} is a workspace for college counselors, run by its two founders. <Blank>Legal name and postal address of the company that operates {PRODUCT_NAME}</Blank>. By creating an account or using {PRODUCT_NAME} you agree to these terms. To reach us, write to <Contact />.
         </p>
       </Section>
 
       <Section title="An early product">
-        <p>{PRODUCT_NAME} is provided as it is, without warranties of any kind. It may change, be unavailable, or lose data. Keep your own copy of anything you cannot afford to lose. It is free during this period.</p>
+        <p>{PRODUCT_NAME} is provided as it is, without warranties of any kind. It may change, be unavailable, or lose data. Keep your own copy of anything you cannot afford to lose: “Download my data” in Settings makes one. It is free during this period.</p>
       </Section>
 
       <Section title="Your account and your firm’s data">
         <ul className={list}>
           <li>Keep your sign-in to yourself, and tell us if you think someone else has used it.</li>
           <li>Your firm’s data is yours. We use it only to run the product for you, as the privacy policy describes.</li>
-          <li>You are responsible for what you enter and for having the right to enter it, including the agreement of the students and parents it is about.</li>
+          <li>You are responsible for what you enter and for having the right to enter it.</li>
         </ul>
       </Section>
 
+      <Section title="Families’ agreement">
+        <p>
+          The firm is responsible for having the agreement of the students and parents it enters, and for their agreement before it contacts them: by email, and by text in particular. Record a person’s agreement to texts in {PRODUCT_NAME} before texting them, put a number or an address on the stop list as soon as its owner asks
+          not to be contacted, and follow the laws on email and text messages that apply to you.
+        </p>
+      </Section>
+
       <Section title="Messages and AI drafts">
-        <p>Drafts are written by AI and can be wrong. Nothing is sent until a counselor approves it, and the counselor who approves a message is responsible for it. Send messages only to people who have agreed to hear from you that way, and follow the laws on email and text messages that apply to you.</p>
+        <p>
+          Drafts are written by AI and can be wrong. Read each one before you approve it. Nothing is sent until a counselor approves it, except reminders from rules the firm’s owner chose to send automatically, and the counselor who approves a message, or the owner who turned those reminders on, is responsible for it.
+        </p>
+      </Section>
+
+      <Section title="Essays">
+        <p>{PRODUCT_NAME} helps a counselor give feedback on a student’s essay. It does not write essays for students to submit, and you may not use it to do so.</p>
       </Section>
 
       <Section title="Connected accounts">
@@ -187,7 +260,7 @@ export function Terms() {
       </Section>
 
       <Section title="Ending">
-        <p>You can stop using {PRODUCT_NAME} and ask us to delete your data at any time. We may suspend an account that breaks these terms or puts others at risk.</p>
+        <p>You can stop using {PRODUCT_NAME} at any time, and delete your account or your firm in Settings, or ask us to. We may suspend an account that breaks these terms or puts others at risk.</p>
       </Section>
 
       <Section title="Liability">
@@ -195,7 +268,7 @@ export function Terms() {
       </Section>
 
       <Section title="Changes">
-        <p>If these terms change, we will change the date at the top. Continuing to use {PRODUCT_NAME} after a change means you accept it.</p>
+        <p>If these terms change, we will change the date at the top and, for a change that matters, tell each firm’s owner by email before it takes effect. Continuing to use {PRODUCT_NAME} after a change means you accept it.</p>
       </Section>
     </Page>
   )

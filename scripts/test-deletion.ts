@@ -12,6 +12,7 @@ import { POST as account } from '../api/account.js'
 import { google } from '../server/google/config.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
 import { encryptToken } from '../server/google/secrets.js'
+import { readFileSync } from 'node:fs'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
 let failed = 0
@@ -151,6 +152,16 @@ db.rpc('leave_firm', () => {
   check('the owner’s sign-in is kept', db.people.has(OWNER))
   const after = await call({ action: 'delete_account', confirm: 'avery@northgate.example' }, 'owner-token')
   check('…and then they can delete it, by their email, since they are in no firm', after.status === 200 && !db.people.has(OWNER))
+}
+
+// ── What /privacy and /terms say about it ──────────────────────────────────
+{
+  const legal = readFileSync(new URL('../src/screens/Legal.tsx', import.meta.url), 'utf8')
+  check('both pages say they are a draft', legal.includes('Draft: not yet reviewed by a lawyer.'))
+  check('no company name or address is made up: it is a marked blank on both pages', (legal.match(/<Blank>Legal name and postal address/g) ?? []).length === 2)
+  check('the AI provider not training on the data is marked for confirmation, not asserted', /<Blank>Confirm, from Anthropic’s commercial terms/.test(legal) && !/Anthropic[^.]*does not (use|train)/.test(legal.replace(/<Blank>[^<]*<\/Blank>/g, '')))
+  check('the privacy page names the processors, export and deletion, retention, Do Not Track, the minimum age and a contact', ['Supabase', 'Vercel', 'Anthropic', 'Download my data', 'delete your account', 'Nothing is deleted by age', 'Do Not Track', 'at least 13', '<Contact />', 'Limited Use'].every((t) => legal.includes(t)))
+  check('the terms put the families’ agreement on the firm, say drafts can be wrong, and that no essay is written for submission', ['The firm is responsible for having the agreement', 'Drafts are written by AI and can be wrong', 'does not write essays for students to submit'].every((t) => legal.includes(t)))
 }
 
 console.log(failed === 0 ? `\nAll ${count} deletion checks passed.` : `\n${failed} of ${count} deletion checks FAILED.`)
