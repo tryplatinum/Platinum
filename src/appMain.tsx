@@ -6,6 +6,9 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ToastProvider } from './components/ui'
 import { startSession } from './store/session'
+// Hands scheduleMeeting to the store before any screen can approve. Approving
+// must not fetch this file later: after a deploy the old name is gone.
+import './lib/meetings'
 
 startSession()
 
