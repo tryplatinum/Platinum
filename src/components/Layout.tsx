@@ -11,6 +11,7 @@
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
+import { watchProfile } from '../services/profile'
 import { watchReplies } from '../services/replies'
 import { watchSentNotices } from '../services/sentNotices'
 import { fetchStatus } from '../services/aiClient'
@@ -118,6 +119,8 @@ export function CounselorLayout() {
   useEffect(() => watchDraftNotices(), [])
   // "Sent to …" once a message queued here has gone, and "Not sent to …" when it has not.
   useEffect(() => watchSentNotices(), [])
+  // The counselor's own profile: loaded once the firm is, counted again at most once a day. Quiet when its tables are not there.
+  useEffect(() => watchProfile(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])

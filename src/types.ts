@@ -34,7 +34,14 @@ export interface Approval {
  * 'placeholder' = prepared sample text, used when the endpoint is unreachable
  * or has no key. The interface labels placeholders clearly.
  */
-export type AiSource = { kind: 'claude'; model: string } | { kind: 'placeholder'; reason: string }
+export type AiSource = ({ kind: 'claude'; model: string } | { kind: 'placeholder'; reason: string }) & {
+  /**
+   * On a parent report or a weekly text: the text as it was drafted, kept from the
+   * first time the counselor changes it. Only used to count how often their drafts
+   * are approved as written. Never shown to a family and never sent.
+   */
+  original?: string
+}
 
 // ── People ──────────────────────────────────────────────────────────────────
 
@@ -569,6 +576,8 @@ export interface DraftTask {
   dueDateBasis?: 'stated' | 'inferred'
   review: Review
   approval?: Approval
+  /** The title as it was drafted, kept from the first time the counselor changes it. Never shown or sent. */
+  original?: string
 }
 
 /** A change to a student's profile that the AI suggests. Plain data so it can be persisted. */
@@ -611,6 +620,8 @@ export interface DraftParentUpdate {
   bodyLocal?: string
   review: Review
   approval?: Approval
+  /** The text as it was drafted (the parent's language when there is one), kept from the first change. Never shown or sent. */
+  original?: string
 }
 
 export interface Recap {
@@ -619,6 +630,8 @@ export interface Recap {
   /** The student sees the recap only once this is 'approved'. */
   review: Review
   approval?: Approval
+  /** The summary and next steps as they were drafted, kept from the first change. Never shown or sent. */
+  original?: string
 }
 
 /** Everything the AI drafted from one meeting. Each part is reviewed by the counselor. */
@@ -631,6 +644,8 @@ export interface MeetingAI {
   notes: string[]
   notesReview: Review
   notesApproval?: Approval
+  /** The three lists and the notes as they were drafted, kept from the first change. Never shown or sent. */
+  notesOriginal?: string
   draftTasks: DraftTask[]
   parentUpdates: DraftParentUpdate[]
   profileChanges: ProfileChange[]
