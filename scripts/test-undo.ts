@@ -258,6 +258,27 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   check('essay feedback: after Undo the essay is back at the status it had before, not "needs feedback"', doc().status === 'drafting' && doc().feedback?.review === 'pending', { status: doc().status })
 }
 
+// ── A thing to remember that a message mentioned ────────────────────────────
+// Sending marks it as mentioned, so it is not said twice. Undo un-marks it.
+{
+  const note = data().personalNotes[0]
+  if (!note) throw new Error('The sample has no thing to remember.')
+  const task = data().tasks.find((t) => t.status !== 'done' && t.owner === 'student' && t.studentId === note.studentId) ?? data().tasks.find((t) => t.status !== 'done' && t.owner === 'student')!
+  const who = data().students.find((s) => s.id === task.studentId)!
+  const uses = () => data().personalNotes.find((n) => n.id === note.id)!.uses.length
+  const before = uses()
+  store().sendMessage({ studentId: who.id, toKind: 'student', toName: `${who.firstName} ${who.lastName}`, channel: 'email', language: 'en', kind: 'reminder_upcoming', body: `Hi ${who.firstName}, good luck this weekend. Also “${task.title}”.`, trigger: 'approved', taskId: task.id }, { id: note.id, text: note.text, stage: 'ahead' })
+  await saved()
+  const sent = newest()
+  check('a thing to remember: a message that mentions it marks it as mentioned', uses() === before + 1)
+  await store().cancelQueued(sent.id)
+  await saved()
+  check('a thing to remember: Undo un-marks it, so a later message may still mention it', uses() === before, { uses: uses(), was: before })
+  const back = reminderQueue(data()).find((r) => r.typed && r.key === `typed:${sent.id}`)
+  if (back) await store().skipReminder(back.key, 'once', who.id, task.title).catch(() => undefined)
+  await saved()
+}
+
 // ── A template message and a typed message: both are message drafts ─────────
 const parent = student.parents[0]
 for (const [kind, templateId] of [['template message', data().templates.find((t) => t.kind === 'message')?.id], ['typed message', undefined]] as const) {

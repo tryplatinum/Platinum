@@ -140,6 +140,8 @@ export interface NoteUse {
   /** 'ahead' = before the event ("good luck"), 'after' = once it happened ("how did it go?"), 'undated' = a note with no date. */
   stage: 'ahead' | 'after' | 'undated'
   in: 'weekly_text' | 'reminder'
+  /** The message that mentioned it. Undo in its 10 seconds takes the mention away again. */
+  messageId?: ID
 }
 
 /** The note a draft drew on, as it read at the time. Shown beside the draft as "Used: …". */

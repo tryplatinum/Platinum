@@ -42,7 +42,7 @@ type Origin =
   | { type: 'essay'; docId: string }
   | { type: 'proposal'; proposalId: string }
 
-type Message = Pick<OutboxMessage, 'studentId' | 'toKind' | 'parentId' | 'kind' | 'body' | 'bodyEn'>
+type Message = Pick<OutboxMessage, 'studentId' | 'toKind' | 'parentId' | 'kind' | 'body' | 'bodyEn'> & { id?: string }
 
 /**
  * What a message was made from, looking for it in the state named: `approved`
@@ -99,7 +99,8 @@ function originOf(data: AppData, m: Message, state: 'approved' | 'pending'): Ori
  * student's Parent reports tab; that report is taken away with it, because
  * nothing was sent. Approving again makes a new one.
  */
-export function returnToDraft(data: AppData, cancelled: Message): AppData {
+export function returnToDraft(given: AppData, cancelled: Message): AppData {
+  const data = unmention(given, cancelled.id)
   const origin = originOf(data, cancelled, 'approved')
   if (!origin) return data
   switch (origin.type) {
@@ -138,6 +139,12 @@ export function returnToDraft(data: AppData, cancelled: Message): AppData {
     case 'proposal':
       return { ...data, agentProposals: data.agentProposals.map((p) => (p.id === origin.proposalId ? { ...p, status: 'pending', decidedBy: undefined, decidedAt: undefined } : p)) }
   }
+}
+
+/** A thing to remember that the cancelled message mentioned is not mentioned after all, so a later message may still bring it up. */
+function unmention(data: AppData, messageId: string | undefined): AppData {
+  if (!messageId || !data.personalNotes.some((n) => n.uses.some((u) => u.messageId === messageId))) return data
+  return { ...data, personalNotes: data.personalNotes.map((n) => (n.uses.some((u) => u.messageId === messageId) ? { ...n, uses: n.uses.filter((u) => u.messageId !== messageId) } : n)) }
 }
 
 /**

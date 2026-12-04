@@ -405,9 +405,9 @@ function deliver(data: AppData, message: OutgoingMessage, id: ID = newId()): App
  * twice. It goes by what the draft said it used: if the counselor cut the
  * personal line by hand before sending, the note still counts as mentioned.
  */
-function markNoteUsed(data: AppData, used: UsedNote | undefined, via: NoteUse['in']): AppData {
+function markNoteUsed(data: AppData, used: UsedNote | undefined, via: NoteUse['in'], messageId: ID): AppData {
   if (!used?.stage || !data.personalNotes.some((n) => n.id === used.id)) return data
-  const use: NoteUse = { at: nowTimestamp(), stage: used.stage, in: via }
+  const use: NoteUse = { at: nowTimestamp(), stage: used.stage, in: via, messageId }
   return { ...data, personalNotes: patchById(data.personalNotes, used.id, (n) => ({ ...n, uses: [...n.uses, use] })) }
 }
 
@@ -1845,8 +1845,9 @@ export const useStore = create<State & Actions>()((set, get) => {
         const student = data.students.find((s) => s.id === text?.studentId)
         if (!text || !student || text.status !== 'draft' || !text.body.trim()) return data
         let next: AppData = { ...data, weeklyTexts: patchById(data.weeklyTexts, id, (w) => ({ ...w, status: 'sent', approval: approvalBy(data), sentVia: via })) }
-        next = deliver(next, { ...toStudent(student), channel: 'text', kind: 'weekly_text', body: text.body, trigger: 'approved', note: 'Sent from your own phone' })
-        return markNoteUsed(next, text.usedNote, 'weekly_text')
+        const messageId = newId()
+        next = deliver(next, { ...toStudent(student), channel: 'text', kind: 'weekly_text', body: text.body, trigger: 'approved', note: 'Sent from your own phone' }, messageId)
+        return markNoteUsed(next, text.usedNote, 'weekly_text', messageId)
       }),
 
     skipWeeklyText: (studentId, weekStart) =>
@@ -1921,7 +1922,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         const drafted = reminderQueue(get().data).find((r) => r.key === message.dedupeKey)
         if (drafted && !drafted.typed) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
       }
-      change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder'))
+      change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder', id))
       return id
     },
 
