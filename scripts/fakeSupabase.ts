@@ -152,6 +152,11 @@ export function fakeSupabase() {
     const matching = (n: string, params: URLSearchParams) => matchingAll(n, params).filter((row) => reachable(n, row, firms))
     const single = headers.get('accept')?.includes('vnd.pgrst.object')
     const reply = (rows: Row[], status = 200) => {
+      // `select(…, { count: 'exact' })` reads the total from Content-Range, as PostgREST sends it.
+      if (!single && headers.get('prefer')?.includes('count=exact')) {
+        const range = rows.length ? `0-${rows.length - 1}/${rows.length}` : `*/0`
+        return new Response(method === 'HEAD' ? null : JSON.stringify(rows), { status, headers: { 'content-type': 'application/json', 'content-range': range } })
+      }
       if (!single) return json(rows, status)
       if (rows.length === 1) return json(rows[0], status)
       return json({ code: 'PGRST116', details: `The result contains ${rows.length} rows`, hint: null, message: 'JSON object requested, multiple (or no) rows returned' }, 406)

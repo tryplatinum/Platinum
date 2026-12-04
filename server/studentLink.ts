@@ -222,6 +222,10 @@ function categoryFor(task: { expects_document: string | null; category: string }
 }
 
 /** One of the three writes, checked against the link's student. Mirrors the store's actions for actor 'student'. */
+/** At most this many links and files on one task, and this many links a student adds through the page in a day. */
+export const STUDENT_LINKS_PER_TASK = 20
+export const STUDENT_LINKS_PER_DAY = 30
+
 export async function studentWrite(link: Link, write: StudentWrite): Promise<void> {
   const db = serviceClient()
   const [task, student] = await Promise.all([
@@ -259,7 +263,20 @@ export async function studentWrite(link: Link, write: StudentWrite): Promise<voi
       activity += `: ${write.progressNote}`
     }
   } else {
-    const attachments = [...((t.attachments ?? []) as unknown as Attachment[]), { id: randomUUID(), kind: 'link', name: write.name, url: write.url, addedOn: today, addedBy: 'student' } satisfies Attachment]
+    const before = (t.attachments ?? []) as unknown as Attachment[]
+    if (before.length >= STUDENT_LINKS_PER_TASK) throw new StudentLinkError(`This task already has ${STUDENT_LINKS_PER_TASK} links and files, which is the limit. Send the rest to your counselor.`, 429)
+    // Links the student added through the page in the last day, across every task.
+    const lately = await db
+      .from('documents')
+      .select('id', { count: 'exact', head: true })
+      .eq('firm_id', link.firmId)
+      .eq('student_id', link.studentId)
+      .eq('added_by', 'student')
+      .not('url', 'is', null)
+      .gte('created_at', new Date(Date.now() - 86_400_000).toISOString())
+    if (lately.error) throw new Error(`student link count failed: ${lately.error.message}`)
+    if ((lately.count ?? 0) >= STUDENT_LINKS_PER_DAY) throw new StudentLinkError(`You have added ${STUDENT_LINKS_PER_DAY} links today, which is the limit. Add the rest tomorrow, or send them to your counselor.`, 429)
+    const attachments = [...before, { id: randomUUID(), kind: 'link', name: write.name, url: write.url, addedOn: today, addedBy: 'student' } satisfies Attachment]
     patch = { status: t.status === 'todo' ? 'in_progress' : t.status, attachments }
     activity = `${who} linked “${write.name}” on “${t.title}”`
     document = { name: write.name, url: write.url, category: categoryFor(t) }

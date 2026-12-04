@@ -144,5 +144,41 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('the size is checked before the decoder is loaded', src('server/fileText.ts').indexOf('declared > HEIC_MAX_PIXELS') < src('server/fileText.ts').indexOf("await import('heic-convert')"))
 }
 
+// ── A student adds a limited number of links ────────────────────────────────
+{
+  const { studentWrite, StudentLinkError, STUDENT_LINKS_PER_TASK, STUDENT_LINKS_PER_DAY } = await import('../server/studentLink.js')
+  const FIRM = randomUUID()
+  const KIT = randomUUID()
+  const TASK = randomUUID()
+  const FULL = randomUUID()
+  db.table('students').push({ id: KIT, firm_id: FIRM, first_name: 'Kit', last_name: 'Lee', grad_year: 2027 })
+  const link = { firmId: FIRM, studentId: KIT }
+  const attachment = (i: number) => ({ id: randomUUID(), kind: 'link', name: `Draft ${i}`, url: 'https://docs.example.com/d', addedOn: '2026-12-04', addedBy: 'student' })
+  db.table('tasks').push(
+    { id: TASK, firm_id: FIRM, student_id: KIT, owner: 'student', title: 'Essay', status: 'todo', category: 'application', attachments: [] },
+    { id: FULL, firm_id: FIRM, student_id: KIT, owner: 'student', title: 'Full', status: 'todo', category: 'application', attachments: Array.from({ length: STUDENT_LINKS_PER_TASK }, (_, i) => attachment(i)) },
+  )
+  let wrote = 0
+  db.rpc('student_link_write', (args) => {
+    wrote++
+    if (args.p_document) db.table('documents').push({ id: randomUUID(), firm_id: FIRM, student_id: KIT, added_by: 'student', url: (args.p_document as { url: string }).url, created_at: new Date().toISOString() })
+    return null
+  })
+  const write = (taskId: string, i: number) => studentWrite(link, { action: 'attach_link', taskId, name: `Link ${i}`, url: 'https://docs.example.com/x', today: new Date().toISOString().slice(0, 10) })
+  const refused = async (work: () => Promise<void>) => {
+    try {
+      await work()
+      return false
+    } catch (error) {
+      return error instanceof StudentLinkError && error.status === 429
+    }
+  }
+  check(`a task that already holds ${STUDENT_LINKS_PER_TASK} links and files takes no more`, (await refused(() => write(FULL, 0))) && wrote === 0)
+  for (let i = 0; i < STUDENT_LINKS_PER_DAY; i++) await write(TASK, i)
+  check(`${STUDENT_LINKS_PER_DAY} links in a day are taken`, wrote === STUDENT_LINKS_PER_DAY, wrote)
+  db.table('tasks').find((t) => t.id === TASK)!.attachments = []
+  check('…and the next is refused until tomorrow', (await refused(() => write(TASK, 99))) && wrote === STUDENT_LINKS_PER_DAY)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
