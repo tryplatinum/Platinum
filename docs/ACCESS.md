@@ -190,6 +190,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `documents_no_orphan_takeover_` | database | database | database | database | — | Refuses a member’s new file record while a stored file from a deleted one still sits under its id, and a change of a file’s id (a trigger). |
 | `pin_list_draft_approver_` | database | database | database | database | — | Records who approved a draft list as the person signed in (a trigger). |
 | `pin_skipper_` | database | database | database | database | — | Records who skipped a reminder as the person signed in (a trigger). |
+| `student_upload_limits_` | database | database | database | database | — | Holds a student’s daily file count and total room under a lock on the student, for uploads through a student link (a trigger). |
 
 ## Tables
 

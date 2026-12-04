@@ -212,3 +212,52 @@ create trigger reminder_skips_pin_skipper
 
 drop policy if exists student_links_delete on public.student_links;
 revoke delete on table public.student_links from authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6. A student's daily file limit and room hold when uploads start at once.
+--
+-- The server counts a student's uploads before it adds one, but two requests
+-- at the same moment could both pass that count. The database now takes a
+-- lock on the student while it counts, so the tenth file of a day is the last
+-- and the student's total stays within their room, however many requests
+-- arrive together. The numbers match shared/files.ts (STUDENT_FILES_PER_DAY,
+-- STUDENT_TOTAL_BYTES); a check fails if they drift apart.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.student_upload_limits_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  files_per_day constant integer := 10;
+  total_bytes constant bigint := 200 * 1024 * 1024;
+  today_count integer;
+  stored bigint;
+begin
+  if new.uploaded_by_kind is distinct from 'student_link' then
+    return new;
+  end if;
+  perform 1 from public.students s where s.id = new.student_id and s.firm_id = new.firm_id for update;
+  select count(*) into today_count from public.documents d
+    where d.firm_id = new.firm_id and d.student_id = new.student_id
+      and d.uploaded_by_kind = 'student_link' and d.created_at > now() - interval '1 day';
+  if today_count >= files_per_day then
+    raise exception 'You have added % files today, which is the limit. Add the rest tomorrow, or send them to your counselor.', files_per_day using errcode = 'PL429';
+  end if;
+  select coalesce(sum(d.size_bytes), 0) into stored from public.documents d
+    where d.firm_id = new.firm_id and d.student_id = new.student_id and d.storage_path is not null;
+  if stored + coalesce(new.size_bytes, 0) > total_bytes then
+    raise exception 'There is no room left for more files. Ask your counselor to make space.' using errcode = 'PL413';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.student_upload_limits_() from public, anon, authenticated;
+
+drop trigger if exists documents_student_upload_limits on public.documents;
+create trigger documents_student_upload_limits
+  before insert on public.documents
+  for each row execute function public.student_upload_limits_();

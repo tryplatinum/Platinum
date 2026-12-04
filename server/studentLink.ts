@@ -332,6 +332,9 @@ export async function startStudentUpload(link: Link, upload: Extract<StudentUplo
   // The cap above is per student. Which link the file came through is recorded for the counselor to see.
   const row = { ...uploadingRow({ firmId: link.firmId, studentId: link.studentId, ...declared, by: 'student_link', today: day }), student_link_id: link.id ?? null }
   const made = await db.from('documents').insert(row)
+  // The database holds the same limits under a lock, so uploads started at once cannot pass them together.
+  if (made.error?.code === 'PL429') throw new StudentLinkError(`You have added ${STUDENT_FILES_PER_DAY} files today, which is the limit. Add the rest tomorrow, or send them to your counselor.`, 429)
+  if (made.error?.code === 'PL413') throw new StudentLinkError('There is no room left for more files. Ask your counselor to make space.', 413)
   if (made.error) throw new Error(`student upload row failed: ${made.error.message}`)
   // Supabase Storage takes no expiry for an upload URL; it lasts the project's fixed time. finishStudentUpload enforces STUDENT_UPLOAD_SECONDS.
   const signed = await db.storage.from(DOCUMENTS_BUCKET).createSignedUploadUrl(row.storage_path)

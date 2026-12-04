@@ -2059,6 +2059,14 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Records who skipped a reminder as the person signed in (a trigger)."
+    },
+    "student_upload_limits_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Holds a student’s daily file count and total room under a lock on the student, for uploads through a student link (a trigger)."
     }
   },
   "routes": {

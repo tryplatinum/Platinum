@@ -8,6 +8,8 @@
 // limit even when nothing before it counted.
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { STUDENT_FILES_PER_DAY, STUDENT_TOTAL_BYTES } from '../shared/files.js'
 import { asService, asUser, chain, refusal } from './pgliteChain'
 
 let failed = 0
@@ -119,6 +121,39 @@ await svc(`insert into public.students (id, firm_id, first_name, last_name, grad
   check('a member cannot delete a student link', erased?.code === '42501' && left === 1, erased?.message ?? `deleted, ${left} left`)
   const off = await refusal(() => as(owner, `update public.student_links set revoked_at = now() where id = $1`, [linkId]))
   check('…but can still turn it off', off === undefined, off?.message)
+}
+
+// ── A student's daily file limit holds in the database ──────────────────────
+{
+  const learner = randomUUID()
+  await svc(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Leo', 'Park', 2027)`, [learner, firm])
+  const upload = (size: number) =>
+    refusal(() => {
+      const id = randomUUID()
+      return svc(`insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, title, storage_path, file_status, mime_type, uploaded_by_kind, size_bytes) values ('student', $1, $2, $3, 'file.pdf', 'other', 'other', 'A file', $4, 'uploading', 'application/pdf', 'student_link', $5)`, [id, firm, learner, `${firm}/${learner}/${id}/file.pdf`, size])
+    })
+  const results = []
+  for (let i = 0; i < STUDENT_FILES_PER_DAY + 3; i++) results.push(await upload(1000))
+  const passed = results.filter((r) => r === undefined).length
+  if (passed === 0) console.log('first refusal:', results[0]?.message)
+  check(`the database lets ${STUDENT_FILES_PER_DAY} student files a day in, and no more, even when nothing counted first`, passed === STUDENT_FILES_PER_DAY, String(passed))
+  check('…and refuses the next with the limit’s own code', results.slice(STUDENT_FILES_PER_DAY).every((r) => r?.code === 'PL429'))
+  const roomy = randomUUID()
+  await svc(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Ana', 'Ruiz', 2027)`, [roomy, firm])
+  // The room is full from files a counselor added (25 MB each, the most one file may be), so a small student file does not fit.
+  for (let i = 0; i < 8; i++) {
+    const id = randomUUID()
+    await svc(`insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, title, storage_path, file_status, mime_type, uploaded_by_kind, size_bytes) values ('counselor', $1, $2, $3, 'scan.pdf', 'other', 'other', 'A scan', $4, 'uploading', 'application/pdf', 'counselor', 26214400)`, [id, firm, roomy, `${firm}/${roomy}/${id}/scan.pdf`])
+  }
+  const big = await refusal(() => {
+    const id = randomUUID()
+    return svc(`insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, title, storage_path, file_status, mime_type, uploaded_by_kind, size_bytes) values ('student', $1, $2, $3, 'note.pdf', 'other', 'other', 'One more', $4, 'uploading', 'application/pdf', 'student_link', 1000000)`, [id, firm, roomy, `${firm}/${roomy}/${id}/note.pdf`])
+  })
+  check('…and a file past the student’s room is refused with its own code', big?.code === 'PL413', big?.message)
+  const migration = readFileSync(new URL('../supabase/migrations/20261215000013_audit_fixes.sql', import.meta.url), 'utf8')
+  check('the database’s numbers are the app’s', migration.includes(`files_per_day constant integer := ${STUDENT_FILES_PER_DAY};`) && STUDENT_TOTAL_BYTES === 200 * 1024 * 1024 && migration.includes('total_bytes constant bigint := 200 * 1024 * 1024;'))
+  const server = readFileSync(new URL('../server/studentLink.ts', import.meta.url), 'utf8')
+  check('the student page turns the database’s refusal into the same sentence it gives itself', server.includes("made.error?.code === 'PL429'") && server.includes("made.error?.code === 'PL413'"))
 }
 
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
