@@ -16,6 +16,7 @@ import type {
   ID,
   Language,
   Meeting,
+  OutboxMessage,
   OwnerType,
   Parent,
   ParentReport,
@@ -145,7 +146,32 @@ export function waitingOn(data: AppData, student: Student): WaitingOn | undefine
 
 /** The last time a reminder about this task went out, if ever. */
 export function lastReminder(data: AppData, taskId: ID): string | undefined {
-  return data.outbox.find((m) => m.taskId === taskId || m.dedupeKey?.includes(`:${taskId}:`))?.sentAt
+  return reminderTimes(data.outbox).get(taskId)
+}
+
+const reminderTimeCache = new WeakMap<readonly OutboxMessage[], Map<ID, string>>()
+
+/**
+ * For each task, when the first message about it in the log was sent: the log is newest
+ * first, so that is the last reminder. A message is about a task when it names the task,
+ * or its reminder key holds the task's id between colons. Made once per log, not once per
+ * task asked about.
+ */
+function reminderTimes(outbox: readonly OutboxMessage[]): Map<ID, string> {
+  let found = reminderTimeCache.get(outbox)
+  if (!found) {
+    const made = new Map<ID, string>()
+    for (const m of outbox) {
+      const about = new Set<string>()
+      if (m.taskId) about.add(m.taskId)
+      const parts = m.dedupeKey?.split(':') ?? []
+      for (let i = 1; i < parts.length - 1; i++) about.add(parts[i]!)
+      for (const id of about) if (!made.has(id)) made.set(id, m.sentAt)
+    }
+    found = made
+    reminderTimeCache.set(outbox, found)
+  }
+  return found
 }
 
 // ── Deadlines ───────────────────────────────────────────────────────────────

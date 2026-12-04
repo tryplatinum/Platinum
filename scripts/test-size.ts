@@ -11,7 +11,8 @@
 import { buildLarge, LARGE } from '../preview.large'
 import type { AppData } from '../src/types'
 import { readFileSync } from 'node:fs'
-import { allPendingApprovals, summarizeAll } from '../src/lib/derive'
+import { allPendingApprovals, lastReminder, summarizeAll } from '../src/lib/derive'
+import { followUps } from '../src/lib/today'
 import { inboxContents, inboxGroups } from '../src/lib/inbox'
 import { conversations } from '../src/lib/conversations'
 import { reminderQueue } from '../src/lib/reminders'
@@ -75,6 +76,20 @@ const within = (reads: number, length: number, times: number) => reads <= length
   c.reset()
   conversations(c.data)
   check('Messages reads each student, report and task a few times, not once per message', within(c.reads.students, large.students.length, 8) && within(c.reads.reports, large.reports.length, 4) && within(c.reads.tasks, large.tasks.length, 4) && within(c.reads.outbox, large.outbox.length, 8), c.reads)
+}
+
+// Today's follow-ups say when each student was last reminded: one pass over the log, not one a student.
+{
+  const c = counted(large)
+  const all = summarizeAll(large)
+  c.reset()
+  followUps(c.data, all)
+  check('Today’s follow-ups read the message log about once', within(c.reads.outbox, large.outbox.length, 2), c.reads.outbox)
+  const newest = new Map<string, string>()
+  for (const m of large.outbox) {
+    for (const t of large.tasks) if (!newest.has(t.id) && (m.taskId === t.id || m.dedupeKey?.includes(`:${t.id}:`))) newest.set(t.id, m.sentAt)
+  }
+  check('…and find the same last reminder for every task as a search of the log would', large.tasks.every((t) => lastReminder(large, t.id) === newest.get(t.id)))
 }
 
 // Dates: thousands are written on a large firm's screens. Each used to make a new formatter.
