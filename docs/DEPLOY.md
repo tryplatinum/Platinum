@@ -4,7 +4,80 @@ What production needs that the code cannot set by itself. Each step here is done
 
 ## Authentication settings
 
-(see 3.2)
+Supabase Auth's settings live in the Supabase dashboard (there is no `supabase/config.toml` in this repository), so they are written down here and set by hand. Each one says what to set, where, and why. Check every one before the first real family's data goes in, and again after any change to sign-in in the code.
+
+**Authentication → Sign In / Providers → Email**
+
+| Setting | Set to | Why |
+| --- | --- | --- |
+| Enable email provider | On | The only way counselors and students sign in. |
+| Confirm email | On | An invitation is accepted only by the invited, confirmed address (`claim_invitation_` refuses an unconfirmed one), and the reset link must reach the person who owns the address. With it off, anyone could sign up as an address they do not hold. |
+| Secure email change | On | Changing a sign-in's address needs a confirmation from the old address and the new one, so a borrowed session cannot move an account to another inbox. |
+| Secure password change | On | Supabase then asks for a recent sign-in before a password changes. The app asks for the current password as well (Settings, You). |
+| Minimum password length | 8 | The same as the app's own rule (`MIN_PASSWORD` in `shared/account.ts`), so the screen's hint and Supabase agree. If this is raised, raise `MIN_PASSWORD` with it. |
+| Password requirements | None beyond the length | Length and the leaked-password check below protect more than character rules, and they match what the screen says. |
+| Prevent use of leaked passwords | On | Refuses a password found in a known breach. **Needs the Pro plan.** On the free plan this cannot be turned on; say so in the release notes. |
+| Allow new users to sign up | On | A firm's owner signs up alone. Counselors and students join through invitations, which still need a sign-up. |
+
+**Authentication → Sign In / Providers → other providers**
+
+| Setting | Set to | Why |
+| --- | --- | --- |
+| Anonymous sign-ins | Off | The app has no use for them, and an anonymous session is a signed-in role to the database. |
+| Manual linking | Off | Nothing in the app links identities. |
+| Phone, OAuth and SSO providers | Off | Google is connected by the app's own server for Drive, Calendar and Gmail, not as a way to sign in. |
+
+**Authentication → URL Configuration**
+
+| Setting | Set to | Why |
+| --- | --- | --- |
+| Site URL | The production address, `https://<the production domain>` | Where Supabase sends a link that names no page. |
+| Redirect URLs | `https://<the production domain>/signin` and `https://<the production domain>/reset-password` | The only two addresses the app asks Supabase to send people back to: sign-up confirmation (`emailRedirectTo` in `src/store/session.ts`) and password reset (`redirectTo`). Nothing else. No wildcard on the production project: a wildcard lets a forged link carry a sign-in to any page on any matching host. A staging project lists its own preview addresses instead. |
+
+**Authentication → Sessions** (and Project Settings → JWT Keys)
+
+| Setting | Set to | Why |
+| --- | --- | --- |
+| Access token (JWT) expiry | 3600 seconds (the default) | A signed-in page renews it on its own. Access is not decided by the token alone: every request reads the person's membership again (`identify()` in `server/supabase.ts`, `is_firm_member` in every policy), so a removed member is refused on their next request whatever their token says. |
+| Detect and revoke compromised refresh tokens (refresh token rotation) | On | Each renewal gives a new refresh token; reusing an old one ends the session. "Sign out of all devices" (Settings, You) relies on refresh tokens being revoked. |
+| Refresh token reuse interval | 10 seconds (the default) | Two tabs renewing at once are not mistaken for a stolen token. |
+| Time-box user sessions | Optional, e.g. 30 days. **Pro plan.** | A session then ends even on a device that is used every day. When it ends, the page and what was typed stay; the person signs in again over it. |
+| Inactivity timeout | Optional, e.g. 7 days. **Pro plan.** | A browser left signed in on a shared computer stops working after a week unused. |
+| Single session per user | Off | Counselors use a laptop and a phone. |
+
+**Authentication → Rate Limits**
+
+| Setting | Set to | Why |
+| --- | --- | --- |
+| Emails sent per hour | As high as the custom SMTP sender allows (for example 100) | Confirmation, reset and invitation-acceptance emails all count. The default with Supabase's own sender is a handful an hour, and only to team addresses: production needs custom SMTP (below). |
+| Token refreshes per 5 minutes per IP | 150 (the default) | Several tabs and the phone renew sessions. |
+| Sign-ups and sign-ins per 5 minutes per IP | 30 (the default) | Slows password guessing. The app adds its own limits on invitations, student links and phone pairing (`server/rateLimit.ts`). |
+| Token verifications (OTP and magic link) per 5 minutes per IP | 30 (the default) | Confirmation and reset links. |
+
+**Authentication → Emails → SMTP Settings**
+
+| Setting | Set to | Why |
+| --- | --- | --- |
+| Custom SMTP | On, with a sending service the firm controls, from an address on the production domain | Supabase's built-in sender is for testing: it sends to the project's team only and a few times an hour. Without custom SMTP a counselor who is not on the team never gets their confirmation or reset email. |
+
+**Authentication → Emails → Templates**
+
+| Template | Check |
+| --- | --- |
+| Confirm signup, Reset password | They use `{{ .ConfirmationURL }}` and say plainly what the link does. They do not repeat the person's password or name a student. |
+
+**Authentication → Multi-Factor**
+
+The app has no second-factor screens yet. Leave TOTP and phone factors off: turning them on would ask people for a factor the app cannot collect. Adding them is a separate piece of work.
+
+### What the app does with these
+
+- **Password reset** answers with the same sentence, and takes about the same time, whether or not the address has an account (`sendPasswordReset` in `src/store/session.ts`, checked in `scripts/test-signin.ts`).
+- **Change password** (Settings, You) checks the current password first, then sets the new one with the same minimum as sign-up.
+- **Sign out of all devices** (Settings, You) ends every session of that person. Other devices are asked to sign in again when they next renew, within the access token's hour at most.
+- **A session that ends by itself** (it expired, or the person signed out everywhere from another device) keeps the page and what was typed on it. A sign-in for the same person covers the whole window until they are back; "Not you? Sign out" lets the page go.
+- **A removed member** is refused by every route and every table at once, with a still-valid sign-in (`scripts/test-access.ts`).
+- **Invitations** are kept as a hash only, expire after 7 days, work once, and are accepted only by the invited address once it is confirmed (`scripts/test-accounts-db.ts`).
 
 ## Monitoring
 
