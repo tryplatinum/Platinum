@@ -2,7 +2,7 @@
 // are computed here from the data, and nowhere else, so every screen agrees.
 // The AI is given these facts; it never produces them.
 
-import { rowsOf } from './byStudent.js'
+import { byId, rowsOf } from './byStudent.js'
 import { proposalSummary } from '../../shared/agent.js'
 import { draftProblems } from '../../shared/templates.js'
 import type {
@@ -36,7 +36,7 @@ export const fullName = (s: Student) => `${s.firstName} ${s.lastName}`.trim()
 export const activeStudents = (data: AppData): Student[] => data.students.filter((s) => !s.archived)
 
 export function findStudent(data: AppData, id: ID | undefined): Student | undefined {
-  return data.students.find((s) => s.id === id)
+  return id === undefined ? undefined : byId(data.students).get(id)
 }
 
 export function findParent(student: Student, parentId: ID | undefined): Parent | undefined {
@@ -667,7 +667,7 @@ export function reminderApprovals(data: AppData, drafts: { key: string; mode: st
       toName: r.message.toName,
       channel: r.message.channel,
       language: r.message.language,
-      sortDue: data.tasks.find((t) => t.id === r.taskId)?.dueDate,
+      sortDue: byId(data.tasks).get(r.taskId)?.dueDate,
       sortAt: todayISO(),
       reminderKey: r.key,
     }))

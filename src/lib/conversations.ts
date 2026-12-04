@@ -12,6 +12,7 @@
 // Nothing here is new state, and nothing here sends: the screen calls the same
 // actions the Inbox, the queue and the weekly texts always called.
 
+import { byId as rowById } from './byStudent.js'
 import { HAND_SENT_NOTE, PHONE_REASON } from '../../shared/phoneGateway.js'
 import { previewStudentLink } from '../../shared/dispatch.js'
 import type { AppData, ID, OutboxKind, OutboxMessage, Parent, Reply, Student, WeeklyText } from '../types'
@@ -94,7 +95,7 @@ export const replyMark = (id: ID) => `reply-${id}`
 
 /** Which conversation a reply belongs to: the one the email it answers is in. Undefined when that email is not loaded. */
 export function conversationOfReply(data: AppData, reply: Pick<Reply, 'outboxId'>): string | undefined {
-  const answered = data.outbox.find((m) => m.id === reply.outboxId)
+  const answered = rowById(data.outbox).get(reply.outboxId)
   return answered ? conversationOfMessage(data, answered) : undefined
 }
 
@@ -127,7 +128,7 @@ const parentKey = (studentId: ID, parentId: ID | undefined, name: string) => (pa
 /** Which conversation a logged message belongs to. An older parent row with no parent id is matched by name. */
 export function conversationOfMessage(data: AppData, m: Pick<OutboxMessage, 'studentId' | 'toKind' | 'toName' | 'parentId'>): string {
   if (m.toKind === 'student') return studentKey(m.studentId)
-  const parents = data.students.find((s) => s.id === m.studentId)?.parents ?? []
+  const parents = rowById(data.students).get(m.studentId)?.parents ?? []
   const parent = parents.find((p) => p.id === m.parentId) ?? parents.find((p) => p.name === m.toName)
   return parentKey(m.studentId, parent?.id ?? m.parentId, m.toName)
 }
@@ -139,7 +140,7 @@ export function conversationOfMessage(data: AppData, m: Pick<OutboxMessage, 'stu
  */
 export function conversationOfDraft(data: AppData, item: ApprovalItem, queue: readonly ReminderDraft[]): string | undefined {
   if (!item.isSend || item.kind === 'weekly_text' || item.kind === 'weekly_parent') return undefined
-  const student = data.students.find((s) => s.id === item.studentId)
+  const student = rowById(data.students).get(item.studentId)
   if (!student) return undefined
   if (item.kind === 'reminder') {
     const draft = queue.find((r) => r.key === item.reminderKey)
@@ -147,7 +148,7 @@ export function conversationOfDraft(data: AppData, item: ApprovalItem, queue: re
     return draft.message.toKind === 'parent' ? parentKey(student.id, draft.message.parentId, draft.message.toName) : studentKey(student.id)
   }
   if (item.kind === 'report') {
-    const report = data.reports.find((r) => r.id === item.reportId)
+    const report = (item.reportId === undefined ? undefined : rowById(data.reports).get(item.reportId))
     const parent = student.parents.find((p) => p.id === report?.parentId)
     if (parent) return parentKey(student.id, parent.id, parent.name)
   }
@@ -164,7 +165,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   const open = (id: string, studentId: ID, who: 'student' | 'parent', fallbackName: string, parentId?: ID): Conversation => {
     const found = byId.get(id)
     if (found) return found
-    const student = data.students.find((s) => s.id === studentId)
+    const student = rowById(data.students).get(studentId)
     const parent = who === 'parent' ? student?.parents.find((p) => p.id === parentId) : undefined
     const made: Conversation = {
       id,
@@ -204,7 +205,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
 
   // ── Replies, oldest first, each in the conversation of the email it answers ──
   for (const reply of [...data.replies].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))) {
-    const answered = data.outbox.find((m) => m.id === reply.outboxId)
+    const answered = rowById(data.outbox).get(reply.outboxId)
     if (!answered) continue
     const c = fromId(conversationOfMessage(data, answered), answered.toName)
     c.replies.push(reply)
@@ -238,7 +239,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   for (const weekly of data.weeklyTexts) {
     const copy = weekly.parentCopy
     if (weekly.weekStart !== weekStart || !copy || copy.status !== 'draft' || !active.has(weekly.studentId)) continue
-    const parent = data.students.find((s) => s.id === weekly.studentId)?.parents.find((p) => p.id === copy.parentId)
+    const parent = rowById(data.students).get(weekly.studentId)?.parents.find((p) => p.id === copy.parentId)
     if (!parent) continue
     const c = fromId(parentKey(weekly.studentId, parent.id, parent.name), parent.name)
     c.waiting.push({ type: 'weekly_parent', key: `weekly-parent:${weekly.id}`, text: oneLine(copy.body), weekly })

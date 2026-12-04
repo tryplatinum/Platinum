@@ -11,7 +11,10 @@
 import { buildLarge, LARGE } from '../preview.large'
 import type { AppData } from '../src/types'
 import { readFileSync } from 'node:fs'
-import { summarizeAll } from '../src/lib/derive'
+import { allPendingApprovals, summarizeAll } from '../src/lib/derive'
+import { inboxContents, inboxGroups } from '../src/lib/inbox'
+import { conversations } from '../src/lib/conversations'
+import { reminderQueue } from '../src/lib/reminders'
 import { formatDate, formatDateLong } from '../src/lib/dates'
 
 let failed = 0
@@ -56,6 +59,22 @@ const within = (reads: number, length: number, times: number) => reads <= length
   check('summarizing every student reads each task a few times, not once per student', within(c.reads.tasks, large.tasks.length, 6), c.reads)
   check('…each meeting a few times', within(c.reads.meetings, large.meetings.length, 6), c.reads.meetings)
   check('…each college a few times', within(c.reads.colleges, large.colleges.length, 6), c.reads.colleges)
+}
+
+// The Inbox, Messages and the reminder queue look rows up by id: once per list, not once per row.
+{
+  const c = counted(large)
+  const queue = reminderQueue(c.data)
+  check('the reminder queue reads each student, task and message a few times', within(c.reads.students, large.students.length, 4) && within(c.reads.tasks, large.tasks.length, 4) && within(c.reads.outbox, large.outbox.length, 6), c.reads)
+  c.reset()
+  allPendingApprovals(c.data, queue)
+  check('every waiting draft, with the reminders, reads each task a few times, not once per reminder', within(c.reads.tasks, large.tasks.length, 4) && within(c.reads.students, large.students.length, 4), c.reads)
+  c.reset()
+  inboxGroups(c.data, inboxContents(c.data))
+  check('the Inbox reads each student a few times, not once per row', within(c.reads.students, large.students.length, 6) && within(c.reads.tasks, large.tasks.length, 4), c.reads)
+  c.reset()
+  conversations(c.data)
+  check('Messages reads each student, report and task a few times, not once per message', within(c.reads.students, large.students.length, 8) && within(c.reads.reports, large.reports.length, 4) && within(c.reads.tasks, large.tasks.length, 4) && within(c.reads.outbox, large.outbox.length, 8), c.reads)
 }
 
 // Dates: thousands are written on a large firm's screens. Each used to make a new formatter.

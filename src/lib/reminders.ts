@@ -14,6 +14,7 @@
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
 import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
+import { byId } from './byStudent.js'
 import { canDeliver, canDeliverTo } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
 import { zhGiven, zhGreeting } from './language.js'
@@ -172,6 +173,7 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
   const queue: ReminderDraft[] = []
   const escalated = new Set<ID>()
   const students = activeStudents(data)
+  const studentOf = new Map(students.map((x) => [x.id, x]))
 
   const add = (r: ReminderRule, s: Student, t: Task, message: ReminderDraft['message']) => {
     const key = `${r.id}:${t.id}:${message.parentId ?? 'student'}`
@@ -201,7 +203,7 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
 
   const open = data.tasks.filter(isOpen).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
   for (const t of open) {
-    const s = students.find((x) => x.id === t.studentId)
+    const s = studentOf.get(t.studentId)
     if (!s) continue
     const late = daysLate(t, today)
     const until = daysBetween(today, t.dueDate)
@@ -261,7 +263,7 @@ function typedReminders(data: AppData, today: ISODate, students: readonly Studen
     if (daysBetween(o.sentAt.slice(0, 10), today) > TYPED_REMINDER_DAYS) continue
     const key = `${TYPED_KEY}${o.id}`
     if (skipped.has(key)) continue
-    const task = data.tasks.find((t) => t.id === o.taskId)
+    const task = byId(data.tasks).get(o.taskId)
     const s = students.find((x) => x.id === o.studentId)
     if (!task || !isOpen(task) || !s) continue
     // Approved again, or undone again since: the newer one is what counts.
@@ -461,8 +463,8 @@ export function skippedReminders(data: AppData, today: ISODate = todayISO()): Sk
     .filter((skip) => skipIsActive(skip, today))
     .map((skip) => {
       const [ruleId, taskId, who] = skip.dedupeKey.split(':')
-      const task = data.tasks.find((t) => t.id === taskId)
-      const student = task && data.students.find((s) => s.id === task.studentId)
+      const task = taskId === undefined ? undefined : byId(data.tasks).get(taskId)
+      const student = task && byId(data.students).get(task.studentId)
       const parent = student?.parents.find((p) => p.id === who)
       return {
         skip,

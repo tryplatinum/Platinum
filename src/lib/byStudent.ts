@@ -29,3 +29,17 @@ export function byStudent<T extends { studentId: ID }>(list: readonly T[]): Read
 
 /** One student's rows of `list`, as a new array the caller may sort or change. */
 export const rowsOf = <T extends { studentId: ID }>(list: readonly T[], studentId: ID): T[] => [...(byStudent(list).get(studentId) ?? [])]
+
+const ids = new WeakMap<readonly object[], Map<string, object>>()
+
+/** Each row of `list` by its id, made once per list. The first row wins if two share an id. */
+export function byId<T extends { id: string }>(list: readonly T[]): ReadonlyMap<string, T> {
+  let found = ids.get(list)
+  if (!found) {
+    const made = new Map<string, T>()
+    for (const row of list) if (!made.has(row.id)) made.set(row.id, row)
+    found = made as Map<string, object>
+    ids.set(list, found)
+  }
+  return found as unknown as ReadonlyMap<string, T>
+}
