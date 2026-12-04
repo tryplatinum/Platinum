@@ -70,8 +70,9 @@ export default function Today() {
   const name = data.firm.counselorFirstName.trim()
   // The first hour's list: ticked from the firm's data, gone once it is done or hidden.
   const google = useGoogleStatus()
-  const steps = useMemo(() => gettingStarted(data, google?.available ? google.connected : undefined), [data, google])
-  const [starting, hideStarting] = useGettingStartedShown(steps)
+  const steps = useMemo(() => gettingStarted(data, google === undefined ? 'loading' : google.available ? google.connected : undefined), [data, google])
+  const [startView, hideStarting] = useGettingStartedShown(steps)
+  const starting = startView !== 'none'
 
   const schedule = <ScheduleCard meetings={meetings} onLog={(studentId, meetingId) => setOpen({ kind: 'log', studentId, meetingId })} onSchedule={() => setOpen({ kind: 'schedule' })} />
   const review = <ToReview waiting={waiting} inbox={inbox} />
@@ -118,7 +119,7 @@ export default function Today() {
 
       <SeasonLine season={season} />
 
-      {starting && <GettingStarted steps={steps} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
+      {starting && <GettingStarted steps={steps} done={startView === 'done'} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
 
       {none ? (
         !starting && <NewFirm onAddStudent={() => setOpen({ kind: 'student' })} />

@@ -20,7 +20,7 @@ import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, 
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
-import { gettingStarted } from '../src/lib/gettingStarted.js'
+import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
@@ -510,6 +510,19 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const drafted: Meeting = { ...meeting, transcript: 'Notes', recap: { summary: 'S', nextSteps: [], review: 'pending' } }
   check('a draft waiting does not tick "Approve your first draft"; an approved one does', !gettingStarted({ ...one, meetings: [drafted] }, undefined).steps[3].done && gettingStarted({ ...one, meetings: [{ ...drafted, recap: { ...drafted.recap!, review: 'approved' } }] }, undefined).steps[3].done)
   check('a done list needs every required row: the sample caseload is finished without Google', gettingStarted(seed, false).finished)
+  const listSource = readFileSync(new URL('../src/components/today/GettingStarted.tsx', import.meta.url), 'utf8')
+  // B7: the count waits for Google, the last tick is said once, and a greyed button says why.
+  check('while Google’s state is loading its row is left out and the list says it is waiting, so no count is drawn', gettingStarted(empty, 'loading').waiting && gettingStarted(empty, 'loading').steps.length === 4 && !gettingStarted(empty, false).waiting && !gettingStarted(empty, undefined).waiting)
+  check('…and the screen draws no count then', /count=\{allDone \|\| steps\.waiting \? undefined/.test(listSource))
+  check('with no student, "Add parent" and "Log meeting" say why in text; with one they do not', gettingStarted(empty, false).steps.filter((s) => s.blocked === NEEDS_A_STUDENT).map((s) => s.key).join() === 'parent,meeting' && gettingStarted(one, false).steps.every((s) => !s.blocked) && listSource.includes('aria-describedby') && !listSource.includes('title="Add a student first"'))
+  {
+    const open = { finished: false }
+    const shut = { finished: true }
+    check('the list shows while a required row is open', gettingStartedView(open, { hidden: false, seen: false, finished: false }) === 'steps')
+    check('the last tick shows "You are set up." once, on a device that saw the list unfinished', gettingStartedView(shut, { hidden: false, seen: true, finished: false }) === 'done' && gettingStartedView(shut, { hidden: false, seen: true, finished: true }) === 'none')
+    check('a firm already finished when this device first saw it (the sample) is told nothing', gettingStartedView(shut, { hidden: false, seen: false, finished: false }) === 'none')
+    check('Hide ends it, finished or not', gettingStartedView(open, { hidden: true, seen: true, finished: false }) === 'none' && gettingStartedView(shut, { hidden: true, seen: true, finished: false }) === 'none')
+  }
 
   check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
