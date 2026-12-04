@@ -19,6 +19,7 @@ import { automaticReminders, parentHello, parentText, reminderQueue, reminderSwi
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
 import { AppUpdated, UPDATED_MESSAGE, isStaleChunk, loadPart } from '../src/lib/updated.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
+import { dayIn } from '../shared/consent.js'
 
 let failed = 0
 let count = 0
@@ -282,6 +283,19 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('every line of the sample firm reads as a sentence, with no stored kind in it', written.length > 0 && odd.length === 0, odd.slice(0, 3).join(' | '))
   const page = readFileSync(new URL('../src/screens/counselor/Activity.tsx', import.meta.url), 'utf8')
   check('the Activity page writes each row through that one function, and has no separate name beside it', page.includes('activityLine(event') && !page.includes('whoDidIt'))
+}
+
+// ── The assistant's "today" is the firm's date, not the server's UTC one ─────
+{
+  // 7 PM in Los Angeles on Dec 3 is 3 AM on Dec 4 in UTC, where the server runs.
+  const evening = new Date('2026-12-04T03:00:00Z')
+  check('a firm’s today is its own date: Dec 3 in the Pacific evening, though UTC is already Dec 4', dayIn('America/Los_Angeles', evening) === '2026-12-03' && dayIn('America/New_York', evening) === '2026-12-03' && dayIn('Pacific/Honolulu', evening) === '2026-12-03', dayIn('America/Los_Angeles', evening))
+  check('…an unknown zone counts as the default one, never as UTC', dayIn('Mars/Base', evening) === '2026-12-03')
+  const agentFiles = ['server/agent/run.ts', 'server/agent/tools.ts', 'server/agent/brief.ts', 'server/agent/summary.ts']
+  const utcToday = agentFiles.filter((f) => /new Date\(\)\.toISOString\(\)\.slice\(0, 10\)/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')))
+  check('the assistant never takes today from the server’s clock in UTC', utcToday.length === 0, utcToday.join(", "))
+  const run = readFileSync(new URL('../server/agent/run.ts', import.meta.url), 'utf8')
+  check('…it reads the firm’s date once a turn and hands it to the prompt, the tools and the student’s header', /const today = await firmToday\(args\.firmId\)/.test(run) && /\n {4}today,\n/.test(run) && /buildStudentHeader\([^)]*, today\)/.test(run))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)

@@ -14,6 +14,7 @@ import { dedupeSources, sourcesFromTool } from './sources.js'
 import { MENTION_TOOL, MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../observations.js'
 import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
+import { firmToday } from '../firmTime.js'
 import { formatAnswer } from './format.js'
 import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
@@ -253,10 +254,12 @@ export async function runAgent(args: {
     if (args.requestId) setProgress(args.requestId, args.counselorId, step)
   }
 
+  // The firm's date, not the server's: on a server in UTC a US evening is already tomorrow.
+  const today = await firmToday(args.firmId)
   const [counselor, firmName, header, page] = await Promise.all([
     loadCounselorName(args.user, args.counselorId),
     loadFirmName(args.user, args.firmId),
-    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId) : Promise.resolve(''),
+    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId, today) : Promise.resolve(''),
     pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
   ])
   let studentName: string | undefined
@@ -285,6 +288,7 @@ export async function runAgent(args: {
     user: args.user,
     service: args.service,
     createdProposals: [],
+    today,
   }
 
   await saveMessage(args.service, {
@@ -309,8 +313,8 @@ export async function runAgent(args: {
       ? { name: studentName!, gradYear: studentGradYear!, onboardedOn: studentOnboarded, header }
       : null,
     page,
-    today: new Date().toISOString().slice(0, 10),
-    profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined }),
+    today,
+    profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined, today }),
     observations: noticed.text,
   })
 

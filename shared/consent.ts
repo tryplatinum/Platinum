@@ -87,6 +87,16 @@ export function hourIn(zone: string, at: Date): number {
   return Number(hour) % 24
 }
 
+/**
+ * The date ("2026-12-04") it is in a zone at `at`. The server runs in UTC, so a US
+ * firm's evening is already tomorrow there: "today" for a firm is this, not the UTC date.
+ * An unknown zone counts as the default one.
+ */
+export function dayIn(zone: string, at: Date = new Date()): string {
+  const ok = FIRM_TIME_ZONES.some((z) => z.zone === zone)
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ok ? zone : DEFAULT_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
+}
+
 /** True from 9 PM until 9 AM in the firm's time zone: no text is handed over then. */
 export function inQuietHours(zone: string, at: Date): boolean {
   const hour = hourIn(zone, at)

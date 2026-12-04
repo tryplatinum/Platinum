@@ -21,6 +21,8 @@ export interface AgentContext {
   user: Db
   /** Service role — inserts messages and proposals after membership is known. */
   service: Db
+  /** Today's date in the firm's time zone, read once a turn (server/firmTime.ts). Absent only in checks: then the default zone's date. */
+  today?: string
   /** Proposals created in this request. */
   createdProposals: CreatedProposal[]
   /** How this counselor works, read once a request as them (server/profilePrompt.ts). Absent means nothing is known. */

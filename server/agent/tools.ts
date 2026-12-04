@@ -23,11 +23,13 @@ import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
 import { draftTooLong, signMessage } from './text.js'
 import { AGENT_TOOLS } from './toolDefinitions.js'
+import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
 import { log } from '../log.js'
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
+/** Today in the firm's time zone: the turn's own date, never the server's UTC one. */
+function todayISO(ctx: Pick<AgentContext, 'today'>): string {
+  return ctx.today ?? dayIn(DEFAULT_TIME_ZONE)
 }
 
 function daysBetween(a: string, b: string): number {
@@ -172,7 +174,7 @@ async function getStudent(ctx: AgentContext, studentId: string | undefined): Pro
 async function listTasks(ctx: AgentContext, studentId: string | undefined, input: Record<string, unknown>): Promise<ToolResult> {
   const bad = assertStudent(ctx, studentId)
   if (bad) return bad
-  const today = todayISO()
+  const today = todayISO(ctx)
   let q = ctx.user.from('tasks').select('*').eq('student_id', studentId!)
   if (input.owner) q = q.eq('owner', String(input.owner))
   const { data, error } = await q.order('due_date')
@@ -200,7 +202,7 @@ async function listTasks(ctx: AgentContext, studentId: string | undefined, input
 async function listDeadlines(ctx: AgentContext, studentId: string | undefined, withinDays: number): Promise<ToolResult> {
   const bad = assertStudent(ctx, studentId)
   if (bad) return bad
-  const today = todayISO()
+  const today = todayISO(ctx)
   const [{ data: tasks }, { data: colleges }] = await Promise.all([
     ctx.user.from('tasks').select('id, title, due_date, owner, status').eq('student_id', studentId!),
     ctx.user.from('colleges').select('id, name, deadline, status, plan').eq('student_id', studentId!),
@@ -329,7 +331,7 @@ interface RosterRow {
 
 /** Every active student of the firm with the same status the Students screen shows. */
 async function roster(ctx: AgentContext): Promise<RosterRow[] | ToolResult> {
-  const today = todayISO()
+  const today = todayISO(ctx)
   const [students, tasks, meetings] = await Promise.all([
     ctx.user.from('students').select('id, first_name, last_name, local_name, grad_year, onboarded_on, archived').eq('firm_id', ctx.firmId),
     ctx.user.from('tasks').select('student_id, due_date, status').eq('firm_id', ctx.firmId),
@@ -681,7 +683,7 @@ async function alreadyWaiting(ctx: AgentContext, studentId: string, toName: stri
 async function listMeetings(ctx: AgentContext, input: Record<string, unknown>): Promise<ToolResult> {
   const scope = lockedTo(ctx, input.studentId as string | undefined)
   if ('ok' in scope) return scope
-  const today = todayISO()
+  const today = todayISO(ctx)
   const from = typeof input.from === 'string' && ISO_DATE.test(input.from) ? input.from : today
   const to = typeof input.to === 'string' && ISO_DATE.test(input.to) ? input.to : addDays(from, 14)
   let q = ctx.user.from('meetings').select('id, student_id, title, date, time, duration_min, location, status, transcript, ai').eq('firm_id', ctx.firmId).gte('date', from).lte('date', to)
@@ -735,7 +737,7 @@ async function listRemindersDue(ctx: AgentContext, asked: string | undefined): P
   const data = await caseload(ctx)
   const mine = (studentId: string) => !scope.studentId || studentId === scope.studentId
   const name = new Map(data.students.map((s) => [s.id, `${s.firstName} ${s.lastName}`.trim()]))
-  const today = todayISO()
+  const today = todayISO(ctx)
   const due = reminderQueue(data)
     .filter((r) => mine(r.studentId))
     .map((r) => ({
@@ -857,7 +859,7 @@ async function listCalendar(ctx: AgentContext, input: Record<string, unknown>): 
     return off
   }
   if (!scopes.includes(CALENDAR_SCOPE)) return off
-  const from = typeof input.from === 'string' && ISO_DATE.test(input.from) ? input.from : todayISO()
+  const from = typeof input.from === 'string' && ISO_DATE.test(input.from) ? input.from : todayISO(ctx)
   const to = typeof input.to === 'string' && ISO_DATE.test(input.to) ? input.to : addDays(from, 7)
   if (to < from || daysBetween(from, to) > 62) return { ok: false, error: 'Ask for a range of up to two months, with `to` on or after `from`.' }
   try {
@@ -890,7 +892,7 @@ async function proposeScheduleMeeting(ctx: AgentContext, input: Record<string, u
     chosen: 0,
   })
   if (!payload.success) return { ok: false, error: 'Give a title and one to three slots, each with a date (YYYY-MM-DD) and a time (24-hour HH:MM).' }
-  const today = todayISO()
+  const today = todayISO(ctx)
   if (payload.data.slots.some((slot) => slot.date < today)) return { ok: false, error: `Every slot has to be today (${today}) or later.` }
   const { confirmation } = await insertProposal(ctx, { kind: 'schedule_meeting', studentId, rationale: String(input.rationale ?? ''), sources: sourcesOf(input), payload: payload.data })
   const n = payload.data.slots.length
@@ -922,7 +924,7 @@ async function proposeApplyTemplate(ctx: AgentContext, input: Record<string, unk
     const content: TaskPlanContent = plan.value
     if (planNeedsDate(content) && !date) return { ok: false, error: `This plan counts back from a date (${content.dateLabel ?? 'the date'}). Ask the counselor for it, then call again with \`date\`.` }
     // The dates are worked out here, by the same code the "From a template" window uses. The model types none of them.
-    const tasks = planDates(content, todayISO(), date).flatMap((t) => (t.dueDate ? [{ title: t.title, owner: t.owner, dueDate: t.dueDate, detail: t.note }] : []))
+    const tasks = planDates(content, todayISO(ctx), date).flatMap((t) => (t.dueDate ? [{ title: t.title, owner: t.owner, dueDate: t.dueDate, detail: t.note }] : []))
     const checked = ApplyTemplatePayload.safeParse({ templateKind: 'task_plan', ...common, anchor: date, tasks })
     if (!checked.success) return { ok: false, error: 'That plan has no tasks that can be dated.' }
     payload = checked.data
