@@ -422,6 +422,35 @@ check('with an empty allowlist nothing reaches Gmail', await (async () => {
   return rowOf(blocked).status === 'failed' && rowOf(blocked).error === 'recipient not on allowlist' && gmailSends.length === 2
 })())
 
+// Two dispatch runs at once (two browsers' runDispatch, or a retry overlapping the first) send each row once.
+// The claim is one update: status queued → sending where it is still queued. A run that loses takes nothing.
+check('three dispatcher runs at once send each due row exactly once', await (async () => {
+  const rows = [queue({}), queue({}), queue({}), queue({})]
+  const handed: string[] = []
+  const original = LogTransport.prototype.send
+  LogTransport.prototype.send = async function (input) {
+    handed.push(String(input.outboxId))
+    return original.call(this, input)
+  }
+  delete process.env.TRANSPORT_EMAIL
+  process.env.SEND_ALLOWLIST = ALLOW
+  const { log, error } = console
+  console.log = () => {}
+  console.error = () => {}
+  let summaries: Awaited<ReturnType<typeof dispatchFirm>>[]
+  try {
+    summaries = await Promise.all([dispatchFirm(FIRM), dispatchFirm(FIRM), dispatchFirm(FIRM)])
+  } finally {
+    LogTransport.prototype.send = original
+    console.log = log
+    console.error = error
+    delete process.env.SEND_ALLOWLIST
+  }
+  const processed = summaries.reduce((n, s) => n + s.processed, 0)
+  const skipped = summaries.reduce((n, s) => n + s.skipped, 0)
+  return handed.length === rows.length && new Set(handed).size === rows.length && processed === rows.length && skipped > 0 && rows.every((r) => rowOf(r).status === 'sent')
+})())
+
 // Consent expired (every 7 days while the Google project is in testing).
 writeFileSync(driveState, JSON.stringify({ expired: true }))
 forgetAccessTokens()
