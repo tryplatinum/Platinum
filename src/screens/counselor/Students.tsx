@@ -5,7 +5,7 @@
 
 import { ChevronDown, Search } from 'lucide-react'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { StudentFormModal } from '../../components/forms'
 import { usePeekList } from '../../components/Peek'
@@ -13,7 +13,9 @@ import { Portrait } from '../../components/Portrait'
 import { SORT_WORDS, StudentTable } from '../../components/StudentTable'
 import { ApplyTemplate, TemplatePicker } from '../../components/templates'
 import type { Template } from '../../types'
-import { Button, Empty, PageHeader, Section, Tabs, cx, searchClass, textSelectClass, usePageTitle, useTab } from '../../components/ui'
+import { InventedLine } from '../../components/InventedLine'
+import { PageHelp } from '../../components/PageHelp'
+import { Button, Empty, LinkButton, PageHeader, Section, Tabs, cx, searchClass, textSelectClass, usePageTitle, useTab } from '../../components/ui'
 import { classLabel, fullName, summarizeAll } from '../../lib/derive'
 import { STUDENT_SORTS, firstDir, inView, isStudentSort, sortStudents, studentViews, type SortDir, type StudentSortKey } from '../../lib/studentViews'
 import { useData, useStore } from '../../store/store'
@@ -21,7 +23,7 @@ import { useData, useStore } from '../../store/store'
 export default function Students() {
   const data = useData()
   usePageTitle('Students')
-  const { archiveStudent, loadSample } = useStore.getState()
+  const { archiveStudent } = useStore.getState()
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
@@ -89,20 +91,25 @@ export default function Students() {
     <>
       <PageHeader
         title="Students"
+        help={<PageHelp page="students" />}
+        // Sort and Search stay in sight at every width: on a phone they take a row of their own under the buttons.
+        tools={
+          all.length > 0 && (
+            <>
+              <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
+                Sort
+                <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+              <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
+                <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+            </>
+          )
+        }
         actions={
           <>
-            {all.length > 0 && (
-              <>
-                <button type="button" {...opensMenu((el) => setSorting(under(el)))} aria-expanded={Boolean(sorting)} className={cx(textSelectClass, 'inline-flex shrink-0 items-center gap-1 px-1')}>
-                  Sort
-                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-                </button>
-                <label className="relative block min-w-0 flex-1 sm:w-56 sm:flex-none">
-                  <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                  <input className={searchClass} type="search" placeholder="Search" aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </label>
-              </>
-            )}
+            <LinkButton to="/app/students/import">Import students</LinkButton>
             <Button variant="primary" onClick={() => setAdding(true)}>
               Add student
             </Button>
@@ -112,14 +119,16 @@ export default function Students() {
         // The view tabs sit on the header's line. Sort and Search are on the title's row, left of the one filled button.
         below={all.length > 0 && <Tabs tabs={views} param="view" label="Views" counts="always" />}
       />
+      <InventedLine className="-my-6" />
 
       {all.length === 0 ? (
         <Empty title="No students yet.">
-          <div className="flex flex-wrap gap-2">
+          <p className="text-body -mt-2 max-w-[44ch] text-muted">Each student you add shows here as a row, with what they are waiting on and their next deadline.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button onClick={() => setAdding(true)}>Add student</Button>
-            <Button variant="text" onClick={loadSample}>
-              Load the sample
-            </Button>
+            <Link to="/app/students/import" className="text-label text-accent hover:underline">
+              or import a spreadsheet
+            </Link>
           </div>
         </Empty>
       ) : (

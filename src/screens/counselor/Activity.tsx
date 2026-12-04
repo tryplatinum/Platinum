@@ -4,8 +4,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Line, type LineEntry } from '../../components/Line'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, PageHeader, RuledHeading, Section, textSelectClass, usePageTitle } from '../../components/ui'
-import { loadOlderActivity } from '../../data/repo'
+import { ACTIVITY_LIMIT, loadOlderActivity } from '../../data/repo'
 import { formatDateLong, toISODate, type ISODate } from '../../lib/dates'
 import { activeStudents, findStudent, fullName } from '../../lib/derive'
 import { useData, useStore } from '../../store/store'
@@ -71,6 +72,8 @@ export default function Activity() {
 
   const visible = filtered.slice(0, shown)
   const canShowMoreInMemory = shown < filtered.length
+  // The server can only hold older entries when this page was given as many as it loads at once.
+  const mayHaveOlder = data.activity.length >= ACTIVITY_LIMIT
 
   const loadMore = async () => {
     if (canShowMoreInMemory) {
@@ -111,7 +114,7 @@ export default function Activity() {
 
   return (
     <>
-      <PageHeader title="Activity" />
+      <PageHeader title="Activity" help={<PageHelp page="activity" />} />
       <Section
         label="Log"
         className="max-w-[680px]"
@@ -138,7 +141,7 @@ export default function Activity() {
           </span>
         </div>
         {visible.length === 0 ? (
-          <Empty title={filtering ? 'Nothing matches.' : 'Nothing has happened yet.'}>
+          <Empty title={filtering ? 'Nothing matches.' : 'Nothing has happened yet. What you and your team add, approve and send will be listed here.'}>
             {filtering && (
               <Button
                 onClick={() => {
@@ -161,7 +164,7 @@ export default function Activity() {
             ))}
           </div>
         )}
-        {(canShowMoreInMemory || (!exhausted && firmId)) && visible.length > 0 && (
+        {(canShowMoreInMemory || (mayHaveOlder && !exhausted && firmId)) && visible.length > 0 && (
           <div className="mt-6">
             <Button onClick={() => void loadMore()} busy={busy}>
               Load more
@@ -179,6 +182,8 @@ export default function Activity() {
 }
 
 /** One thing that happened, on one line: the time, who did it and the sentence, the student. */
+const IMPORT_LINE = / imported \d+ students? from a spreadsheet$/
+
 function entryOf(event: ActivityEvent, data: AppData, counselorName: string): LineEntry {
   const student = findStudent(data, event.studentId as ID)
   return {
@@ -191,7 +196,8 @@ function entryOf(event: ActivityEvent, data: AppData, counselorName: string): Li
         {event.text}
       </span>
     ),
-    action: student && (
+    // An import is about many students: it is stored under the first of them, and naming that one here misleads.
+    action: student && !IMPORT_LINE.test(event.text) && (
       <Link to={`/app/students/${student.id}`} className="text-label text-accent hover:underline">
         {fullName(student)}
       </Link>

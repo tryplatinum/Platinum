@@ -26,16 +26,20 @@ import { OnTheirWay } from '../../components/OnTheirWay'
 import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
-import { QuickFind } from '../../components/today/QuickFind'
+import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
-import { Button, Columns, Empty, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { PageHelp } from '../../components/PageHelp'
+import { Button, Columns, HeaderActions, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
 import { formatDateLong, todayISO } from '../../lib/dates'
+import { InventedLine } from '../../components/InventedLine'
+import { gettingStarted } from '../../lib/gettingStarted'
 import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSummary } from '../../lib/derive'
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
 import { assistantReady, caseload, classYears, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
-import { useData, useStore } from '../../store/store'
+import { useGoogleStatus } from '../../services/google'
+import { useData } from '../../store/store'
 import type { ID } from '../../types'
 
 /** Enough to clear a few before the first meeting, and no more than a screen. */
@@ -64,6 +68,10 @@ export default function Today() {
   const none = all.length === 0
   const today = meetings.list.filter((m) => m.when === 'today').length
   const name = data.firm.counselorFirstName.trim()
+  // The first hour's list: ticked from the firm's data, gone once it is done or hidden.
+  const google = useGoogleStatus()
+  const steps = useMemo(() => gettingStarted(data, google?.available ? google.connected : undefined), [data, google])
+  const [starting, hideStarting] = useGettingStartedShown(steps)
 
   const schedule = <ScheduleCard meetings={meetings} onLog={(studentId, meetingId) => setOpen({ kind: 'log', studentId, meetingId })} onSchedule={() => setOpen({ kind: 'schedule' })} />
   const review = <ToReview waiting={waiting} inbox={inbox} />
@@ -74,16 +82,16 @@ export default function Today() {
   return (
     <>
       <header data-page-header>
-        <p className="text-caption mb-1 text-muted max-lg:pr-12">{formatDateLong(todayISO())}</p>
-        {/* One row: the greeting, then the search field and the buttons on its baseline, the filled one last. It wraps under the greeting when there is no room. */}
+        <p className="text-caption mb-1 text-muted max-lg:pr-24">{formatDateLong(todayISO())}</p>
+        {/* One row: the greeting, then the buttons on its baseline, the filled one last. Search is the sidebar's ("/" or ⌘K). */}
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-4">
           {/* Focus lands here when the page changes, so a screen reader says where it is. */}
           <h1 tabIndex={-1} className="text-display min-w-0 focus:outline-none">
             {greeting()}
             {name && `, ${name}`}
           </h1>
-          <div data-page-actions className={cx('flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-lg:basis-full max-lg:justify-start', !none && 'lg:min-w-[37rem]')}>
-            {!none && <QuickFind className="min-w-40 flex-1 max-lg:basis-full lg:max-w-80" />}
+          {/* Below 640px: the filled button and "More". */}
+          <HeaderActions help={<PageHelp page="today" />} className="flex-1 justify-end max-lg:basis-full max-lg:justify-start">
             <Button onClick={() => chooseFiles()} aria-label="Upload files">
               Upload
             </Button>
@@ -103,14 +111,17 @@ export default function Today() {
                 </Button>
               </>
             )}
-          </div>
+          </HeaderActions>
         </div>
+        <InventedLine className="mt-2" />
       </header>
 
       <SeasonLine season={season} />
 
+      {starting && <GettingStarted steps={steps} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
+
       {none ? (
-        <NewFirm />
+        !starting && <NewFirm onAddStudent={() => setOpen({ kind: 'student' })} />
       ) : (
         <>
           <div data-number-row className="grid grid-cols-2 gap-x-6 border-y border-line max-lg:[&_a]:flex-wrap max-lg:[&_a]:gap-y-0 lg:grid-cols-4">
@@ -155,13 +166,13 @@ export default function Today() {
   )
 }
 
-/** A firm with no students yet. "Add student" is in the header; the sample caseload is offered here. */
-function NewFirm() {
-  const loadSample = useStore((s) => s.loadSample)
+/** A firm with no students and the list hidden: say what goes here, with the one button that fills it. */
+function NewFirm({ onAddStudent }: { onAddStudent: () => void }) {
   return (
-    <Empty title="Nothing is waiting for you.">
-      <Button onClick={loadSample}>Load the sample</Button>
-    </Empty>
+    <div data-empty className="flex flex-col items-start gap-4 py-2">
+      <p className="text-lede text-muted">Your students, meetings and drafts will show here.</p>
+      <Button onClick={onAddStudent}>Add student</Button>
+    </div>
   )
 }
 

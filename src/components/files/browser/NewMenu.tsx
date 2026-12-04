@@ -8,7 +8,7 @@
 // Google's Picker, with no window before either.
 //
 // The Drive entry says where Google stands:
-//   * Google is not set up on this server: the entry is not shown;
+//   * the server has no Google, or this build has no Picker: the entry is not shown;
 //   * this person has not connected Google: "Connect Google Drive…", which goes to Settings;
 //   * Google needs reconnecting: the entry is shown with the reconnect line, and goes to Settings;
 //   * ready: "Add from Google Drive". Until it has been used once, the one line about what Platinum can open is under it.
@@ -23,7 +23,7 @@ import { catchAllFolder, openFolders } from '../../../lib/files'
 import { driveReady, useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student } from '../../../types'
-import { DRIVE_FILES_LINE, DrivePicker } from '../../google/DrivePicker'
+import { DRIVE_FILES_LINE, DrivePicker, PICKER_READY } from '../../google/DrivePicker'
 import { ModalFooter, Button, Field, Modal, inputClass, useToast } from '../../ui'
 import { StudentPicker } from '../FilingRow'
 import { FolderForm } from '../FolderSettings'
@@ -52,10 +52,11 @@ export function NewButton({ context, student, onLinked, primary }: { context: Ne
   const folderCount = useStore((s) => s.data.documentTypes.length)
   const toast = useToast()
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
-  const ready = driveReady(google)
+  // No Picker in this build: nothing that would open it is offered.
+  const ready = PICKER_READY && driveReady(google)
   const toSettings = () => navigate('/app/settings?section=google')
 
-  const drive: MenuItem[] = !google?.available
+  const drive: MenuItem[] = !google?.available || !PICKER_READY
     ? []
     : !google.connected || (!google.drive && !google.reconnect)
       ? [{ label: 'Connect Google Drive…', hint: 'In Settings. Then files can be added from Drive here.', onChoose: toSettings }]
@@ -92,7 +93,7 @@ export function NewButton({ context, student, onLinked, primary }: { context: Ne
         Upload
       </Button>
       {/* "Link another Drive folder" on the linked folders card opens the same picker. */}
-      {ready && student && <button type="button" hidden data-new-link-folder onClick={() => setLinkingFolder(true)} />}
+      {ready && student && <button type="button" hidden aria-label="Link a Drive folder" data-new-link-folder onClick={() => setLinkingFolder(true)} />}
       {at && <Menu items={items} at={at} label="Upload" onClose={() => setAt(undefined)} />}
       {linkingFolder && student && <DrivePicker student={student} onClose={() => setLinkingFolder(false)} onLinked={onLinked} />}
       {makingFolder && (

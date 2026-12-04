@@ -38,6 +38,7 @@ import { formatDate } from '../../../lib/dates'
 import { ESSAY_STATUS, currentDraft, essayApproval, essayGroups, wordCount, type EssayGroup } from '../../../lib/derive'
 import { essayFeedback } from '../../../services/ai'
 import { useData, useStore } from '../../../store/store'
+import { notifyUndo } from '../../../lib/notify'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
 import type { EssayFeedback, EssayStatus, Student, StudentDocument, Template } from '../../../types'
 
@@ -394,8 +395,10 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
         variant="danger"
         onClick={async () => {
           if (!(await confirm({ title: 'Delete essay', body: `Delete “${doc.name}” and its drafts?`, action: 'Delete essay' }))) return
+          const at = useStore.getState().data.documents.findIndex((d) => d.id === doc.id)
           removeDocument(doc.id)
           onClose()
+          if (!doc.storagePath) notifyUndo('Essay deleted.', () => useStore.getState().restoreDocument(doc, at))
         }}
       >
         Delete essay

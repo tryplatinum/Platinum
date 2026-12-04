@@ -9,6 +9,7 @@ import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
 import { StudentPageError, studentLinkLoad } from '../services/studentLink'
 import { emptyAppData, useStore, type Account } from './store'
+import { clearDrafts } from '../lib/unsaved'
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.')
 
@@ -172,6 +173,8 @@ export async function setPassword(password: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  // Signing out on purpose leaves no unsaved meeting notes behind on this device. An expired session keeps them.
+  clearDrafts()
   await supabase.auth.signOut()
 }
 

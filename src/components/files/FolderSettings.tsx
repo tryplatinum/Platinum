@@ -90,7 +90,6 @@ export function FolderSettings() {
               <li key={f.id}>
                 {/* What goes in a folder is shown only while it is being edited. */}
                 <SettingRow
-                  compact
                   className="min-h-12 py-1"
                   label={<span title={f.description || undefined}>{f.name}</span>}
                   state={

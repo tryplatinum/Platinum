@@ -10,7 +10,10 @@
 //   signup=confirm                                  sign-up answers "confirm your address first"
 //   signin=none|invited|expired|on|off|young        one student's sign-in, on the student page
 //   lastowner=1                                     the firm page with a single owner
+//   savefail=2                                      the second save of an import is refused (Import students, a failure partway)
+//   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
+//   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
@@ -20,9 +23,9 @@
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
 // Every person, firm and address here is invented.
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/manrope/wght.css'
 import '@fontsource-variable/newsreader/wght.css'
@@ -36,6 +39,8 @@ import { previewBackend } from './preview.backend'
 import { installPreviewFiles, previewFiles } from './preview.files'
 import { addPreviewSample } from './preview.sample'
 import { supabase } from './src/lib/supabase'
+import { allowPreparedDrafts } from './src/services/ai'
+import { setDraftTimeLimit } from './src/services/meetingDrafting'
 import { emptyAppData, useStore } from './src/store/store'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
@@ -70,7 +75,9 @@ const readableIds = [...readable.students.map((s) => s.id), ...readable.tasks.ma
 const path = readableIds.reduce((address, id) => address.replaceAll(id, stableId(id)), params.get('path') ?? '/app')
 const who = params.get('account') ?? 'owner'
 const student = seed.students[0]
-const studentPage = { ...seed, students: [{ ...student, lastName: '', parents: [], counselorNotes: '' }], tasks: seed.tasks.filter((t) => t.studentId === student.id), meetings: seed.meetings.filter((m) => m.studentId === student.id), colleges: seed.colleges.filter((c) => c.studentId === student.id), documents: seed.documents.filter((d) => d.studentId === student.id) }
+const fullStudentPage = { ...seed, students: [{ ...student, lastName: '', parents: [], counselorNotes: '' }], tasks: seed.tasks.filter((t) => t.studentId === student.id), meetings: seed.meetings.filter((m) => m.studentId === student.id), colleges: seed.colleges.filter((c) => c.studentId === student.id), documents: seed.documents.filter((d) => d.studentId === student.id) }
+// `&student=new`: a student who was only just added, so every section of their page is empty.
+const studentPage = new URLSearchParams(location.search).get('student') === 'new' ? { ...emptyAppData(), firm: seed.firm, students: fullStudentPage.students } : fullStudentPage
 
 const day = 86_400_000
 const at = (days: number) => new Date(Date.now() + days * day).toISOString()
@@ -123,7 +130,8 @@ function accountApi(body: Record<string, unknown>): Response {
       return refuse(how, how === 'wrong_email' ? 'This invitation is for another email address.' : how === 'confirm_email' ? 'Confirm your email address first.' : how === 'already_member' ? 'This account already belongs to a firm.' : 'This invitation link does not work.', 403)
     }
     case 'firm':
-      return reply({ members, invitations, students: signIns })
+      // The sign-ins of the students this firm holds now: none on an empty firm, and one row for each student added or imported since.
+      return reply({ members, invitations, students: useStore.getState().data.students.filter((s) => !s.archived).map((s) => signIns.find((row) => row.studentId === s.id) ?? { studentId: s.id, name: `${s.firstName} ${s.lastName}`, state: 'none' as const, tooYoung: !maySignIn(s.gradYear, today) }) })
     case 'invite_counselor': {
       if (invitations.some((i) => i.email === body.email)) return refuse('pending_exists', 'That address already has an invitation waiting. Make a new link for it instead.', 409)
       const made = fresh(String(body.email))
@@ -178,11 +186,32 @@ function accountApi(body: Record<string, unknown>): Response {
   }
 }
 
+// Prepared text may stand in for any student's drafts here, so a meeting can be logged and reviewed with no model.
+allowPreparedDrafts()
+if (params.get('drafthang')) setDraftTimeLimit(4000)
+let draftRequests = 0
+// `&offline=1`, or `__preview.offline = true` from a script: every request to the server fails as it does with no
+// connection, so each write can be seen failing. `__preview.expire()`: the session ends, as it does when it has run out;
+// the next save is refused, and signing in again comes back as the same counselor.
+const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
+;(window as unknown as { __preview: typeof net }).__preview = net
+
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  if (net.offline && (url.includes('/api/') || url.includes('/rest/v1/') || url.includes('/storage/v1/') || url.includes('/functions/v1/'))) throw new TypeError('Failed to fetch')
+  if (net.expired && url.includes('/rest/v1/')) return new Response(JSON.stringify({ code: 'PGRST301', message: 'JWT expired', details: null, hint: null }), { status: 401, headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPage }), { headers: { 'content-type': 'application/json' } })
+  // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
+  if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
+  // `&draftfail=1`: the first request for drafts is refused, the next goes through. `&draftfail=all`: every one.
+  // `&drafthang=1`: none is ever answered, and the time limit is four seconds so the end of the wait can be seen.
+  if (url.includes('/api/ai') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+    if (params.get('drafthang')) return new Promise<Response>(() => {})
+    const fail = params.get('draftfail')
+    if (fail === 'all' || (fail && ++draftRequests === 1)) return new Response(JSON.stringify({ ok: false, code: 'upstream', message: 'The AI service is busy.' }), { headers: { 'content-type': 'application/json' } })
+  }
   // Saving, sending and the hold: answered in memory (preview.backend.ts). Nothing reaches a database or a transport.
   // Stored files and Google Drive: answered in memory (preview.files.ts).
   const files = previewFiles(url, init)
@@ -197,6 +226,13 @@ const emailOf = () => (who === 'student' || who === 'off' ? `${student.firstName
 let session: { access_token: string; user: { id: string; email: string } } | null = who === 'out' ? null : { access_token: 'preview', user: { id: 'u', email: emailOf() } }
 const auth = supabase.auth as unknown as Record<string, unknown>
 auth.getSession = async () => ({ data: { session }, error: null })
+auth.refreshSession = async () => (net.expired || !session ? { data: { session: null, user: null }, error: { name: 'AuthApiError', status: 400, message: 'Invalid Refresh Token' } } : { data: { session, user: session.user }, error: null })
+/** The firm as it was when the session ended, to come back to after signing in again. */
+let ended: ReturnType<typeof useStore.getState>['data'] | undefined
+net.expire = () => {
+  net.expired = true
+  ended = useStore.getState().data
+}
 auth.signOut = async () => {
   session = null
   useStore.setState({ account: { status: 'signed_out' }, mode: 'firm' })
@@ -213,6 +249,14 @@ auth.signUp = async ({ email }: { email: string }) => {
 }
 auth.signInWithPassword = async ({ email, password }: { email: string; password: string }) => {
   if (password === 'wrong') return { data: { session: null }, error: { message: 'Invalid login credentials' } }
+  if (ended) {
+    // Signing in again after the session ended: the same counselor and the same firm.
+    net.expired = false
+    session = { access_token: 'preview', user: { id: 'u', email } }
+    useStore.setState({ account: { status: 'ready', userId: 'u', email, firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: ended })
+    ended = undefined
+    return { data: { session }, error: null }
+  }
   enterAs(email)
   return { data: { session }, error: null }
 }
@@ -231,10 +275,24 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
   useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed })
 }
 ;(window as never as { seed: unknown }).seed = seed
+// `&crash=1`: the firm's activity (or, on a student's page, their tasks) is not a list, so the Activity page
+// and the student's page throw while rendering. For seeing what the error boundary puts in their place.
+if (params.get('crash')) useStore.setState((s) => ({ data: { ...s.data, activity: null as never, ...(s.mode === 'student_link' ? { tasks: null as never } : {}) } }))
+
+// For a script driving the preview: `__go('/app/students')` moves to another page without a reload, so what was
+// added in this session (an import, a student typed in) is still there.
+function Go() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    ;(window as unknown as { __go: (to: string) => void }).__go = (to) => void navigate(to)
+  }, [navigate])
+  return null
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MemoryRouter initialEntries={[path]}>
+      <Go />
       <ToastProvider>
         <App />
       </ToastProvider>

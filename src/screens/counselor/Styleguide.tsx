@@ -3,10 +3,11 @@
 // navigation. Nothing here reads or writes the firm's data: every name is
 // invented and every button only shows itself.
 
-import { Bell, Search, Trash2 } from 'lucide-react'
+import { Bell, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { LOGO_SPARK } from '../../brand'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
+import { InventedLine } from '../../components/InventedLine'
 import { Dot, HorizontalLine, Line, type DotKind, type LineEntry } from '../../components/Line'
 import { Spark } from '../../components/Logo'
 import { HoldRing, MOD_KEY, Reveal, useReveal } from '../../components/motion'
@@ -25,7 +26,9 @@ import {
   ErrorLine,
   Field,
   FilterChips,
+  HeaderActions,
   Help,
+  IconButton,
   KIND,
   KindIcon,
   Late,
@@ -147,6 +150,15 @@ const TABS: TabItem<'all' | 'send' | 'files' | 'lists'>[] = [
   { key: 'send', label: 'To send', count: 12 },
   { key: 'files', label: 'Files', count: 3 },
   { key: 'lists', label: 'College lists', count: 0 },
+]
+
+const LONG_TABS: TabItem[] = [
+  { key: 'all', label: 'All', count: 10 },
+  { key: 'attention', label: 'Behind or slipping', count: 5 },
+  { key: 'parent', label: 'Waiting on a parent', count: 2 },
+  { key: 'student', label: 'Waiting on a student', count: 6 },
+  { key: 'c27', label: 'Class of 2027', count: 6 },
+  { key: 'c28', label: 'Class of 2028', count: 3 },
 ]
 
 const MOTION: [string, string, string, string][] = [
@@ -605,6 +617,11 @@ export default function Styleguide() {
           <div className="flex flex-col gap-4">
             <Tabs tabs={TABS} param="sg" label="Sample tabs" counts="always" />
             <Label>Showing “{tab}”. The underline slides. The count on the selected tab is the one filled pill in the product.</Label>
+            {/* A row that does not fit: it scrolls sideways, the cut edge fades under an arrow, and the chosen tab stays in sight. */}
+            <div className="max-w-[340px]">
+              <Tabs tabs={LONG_TABS} param="sgl" label="Tabs that do not fit" counts="always" />
+            </div>
+            <Label>In 340px. Scroll it, press the arrow, or use the arrow keys. With the first tab chosen the row rests at its start, so the first is never cut.</Label>
             <FilterChips
               label="Sample filters"
               value={filter}
@@ -630,6 +647,43 @@ export default function Styleguide() {
                 <option value="oldest">Oldest first</option>
               </select>
             </Group>
+          </div>
+        </Section>
+
+        <Section title="Page header buttons">
+          <div className="flex flex-col gap-4">
+            <HeaderActions menu={[{ label: 'Student link' }, { label: 'Sign-in' }]} help={<p>How this page works, in three lines at most.</p>}>
+              <Button onClick={() => toast('To review')}>To review (4)</Button>
+              <Button onClick={() => toast('Message')}>Message</Button>
+              <Button variant="primary" onClick={() => toast('Log a meeting')}>
+                Log a meeting
+              </Button>
+            </HeaderActions>
+            <Label>At 640px and wider: quiet buttons, “More” for what is always in a menu, the one filled button last, then “?”.</Label>
+            <HeaderActions fold menu={[{ label: 'Student link' }, { label: 'Sign-in' }]} help={<p>How this page works, in three lines at most.</p>}>
+              <Button onClick={() => toast('To review')}>To review (4)</Button>
+              <Button onClick={() => toast('Message')}>Message</Button>
+              <Button variant="primary" onClick={() => toast('Log a meeting')}>
+                Log a meeting
+              </Button>
+            </HeaderActions>
+            <Label>Below 640px: the filled button, “More” holding the rest, and “?”. One or two buttons that fit stay as they are.</Label>
+            <InventedLine />
+            <Label>Under the header on Today and Students while the firm holds invented students, and not otherwise. “Remove them” asks first and leaves every student the counselor added.</Label>
+            <Group className="gap-0">
+              <IconButton label="New" className="h-11 w-11">
+                <Plus size={20} strokeWidth={1.75} aria-hidden />
+              </IconButton>
+              <IconButton label="Search" className="h-11 w-11">
+                <Search size={20} strokeWidth={1.75} aria-hidden />
+              </IconButton>
+            </Group>
+            <Label>Below 1024px New and Search are icons at the top right of every page. There is no floating button.</Label>
+            <Group className="gap-2">
+              <span className="text-label text-muted">Assistant</span>
+              <span role="img" aria-label="The assistant is off right now. Drafts are not being written by AI." title="The assistant is off right now. Drafts are not being written by AI." className="h-1.5 w-1.5 rounded-full bg-warn" />
+            </Group>
+            <Label>The amber dot beside “Assistant” shows only while the assistant is off, and says so on hover and to a screen reader.</Label>
           </div>
         </Section>
 

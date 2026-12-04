@@ -3,12 +3,12 @@
 // page that is open. Everything else is on one white Page beside it, with a
 // second sheet showing under its left and bottom edges. Search and New sit at
 // the top of the sidebar; the assistant and the account at the bottom. Below
-// 1024px there is no sidebar: the Page fills the window and a bar along the
-// bottom holds five places, with New as a round button above it.
+// 1024px there is no sidebar: the Page fills the window, a bar along the
+// bottom holds five places, and New and Search are icons at the Page's top right.
 //
 // The Inbox count is the only number in the navigation.
 
-import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchReplies } from '../services/replies'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -16,6 +16,8 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, us
 import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
 import { signOut } from '../store/session'
+import { reportProblemHref } from '../lib/report'
+import { PageBoundary } from './ErrorBoundary'
 import { useData, useStore } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
 import { NEW_ACTIONS, NewActions, runNew } from './actions'
@@ -29,11 +31,14 @@ import { Count, MOD_KEY, focusPage, useGo, useIsLaptop, useMarker } from './moti
 import { Peek } from './Peek'
 import { Portrait } from './Portrait'
 import { StudentColumn } from './StudentColumn'
-import { Button, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
+import { Button, IconButton, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+
+/** What the dot beside "Assistant" means. */
+const AI_OFF = 'The assistant is off right now. Drafts are not being written by AI.'
 
 interface Place {
   to: string
@@ -129,6 +134,7 @@ export function CounselorLayout() {
   }
 
   const first = data.firm.counselorFirstName.trim() || data.firm.counselorName
+  const report = reportProblemHref(location.pathname)
   const newItems: MenuItem[] = NEW_ACTIONS.map((a) => ({ label: a.label, icon: <a.icon {...ICON} />, onChoose: () => runNew(a.key) }))
   const moreItems: MenuItem[] = more.map((p) => ({ label: p.label, icon: <p.icon {...ICON} />, current: inMore === p, onChoose: () => go(p.to) }))
   const accountItems: MenuItem[] = [
@@ -138,17 +144,20 @@ export function CounselorLayout() {
     { label: 'Dark', current: appearance === 'dark', onChoose: () => setAppearance('dark') },
     { label: 'Match device', current: appearance === 'auto', onChoose: () => setAppearance('auto') },
     { label: 'Sign out', divide: true, icon: <LogOut {...ICON} />, onChoose: () => void signOut() },
+    // Only when the deployment names an address to write to (VITE_CONTACT_EMAIL).
+    ...(report ? [{ label: 'Report a problem', icon: <LifeBuoy {...ICON} />, href: report }] : []),
   ]
   const assistant = (
     <>
       <Spark size={20} />
       <span className="flex min-w-0 flex-1 items-center gap-2">
         Assistant
-        {aiOff && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
+        {/* The amber dot: the assistant cannot write just now. It says so on hover and to a screen reader. */}
+        {aiOff && <span role="img" aria-label={AI_OFF} title={AI_OFF} data-assistant-off className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
       </span>
     </>
   )
-  const aiTitle = aiOff ? 'AI is off. Drafts are samples.' : undefined
+  const aiTitle = aiOff ? AI_OFF : undefined
 
   return (
     <div className="min-h-full lg:flex">
@@ -216,7 +225,6 @@ export function CounselorLayout() {
               onClick={panel.toggle}
             >
               {assistant}
-              {aiOff && <span className="sr-only">AI is off. Drafts are samples.</span>}
               <span aria-hidden className="text-caption text-muted">
                 {MOD_KEY}J
               </span>
@@ -234,18 +242,26 @@ export function CounselorLayout() {
         id="main"
         tabIndex={-1}
         inert={covered}
-        className="page relative min-w-0 flex-1 px-5 pb-[calc(132px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
+        className="page relative min-w-0 flex-1 px-5 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
       >
+        {/* On a phone New and Search sit at the top right of every page, beside its title. */}
         {!laptop && (
-          <button type="button" aria-label="Search" onClick={openCommandBar} className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-control text-muted">
-            <Search {...NAV_ICON} />
-          </button>
+          <div data-page-quick className="absolute right-2 top-4 z-10 flex items-center">
+            <IconButton label="New" data-new {...opensMenu((el) => setMenu({ kind: 'new', at: under(el) }))} aria-expanded={menu?.kind === 'new'} className="h-11 w-11">
+              <Plus {...NAV_ICON} />
+            </IconButton>
+            <IconButton label="Search" onClick={openCommandBar} className="h-11 w-11">
+              <Search {...NAV_ICON} />
+            </IconButton>
+          </div>
         )}
         <div className="page-content flex max-w-[1040px] flex-col gap-8">
           <LegacyImport />
           {/* A new page rises in. Filters and tabs change only the query, and do not. */}
           <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
-            <Outlet />
+            <PageBoundary>
+              <Outlet />
+            </PageBoundary>
           </div>
         </div>
       </main>
@@ -261,9 +277,6 @@ export function CounselorLayout() {
 
       {!laptop && (
         <>
-          <button type="button" data-new data-new-round aria-label="New" {...opensMenu((el) => setMenu({ kind: 'new', at: above(el) }))} inert={covered} className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-float">
-            <Plus {...NAV_ICON} />
-          </button>
           <nav aria-label="Main" data-bottom-bar inert={covered} className="fixed inset-x-0 bottom-0 z-20 flex h-[calc(56px+env(safe-area-inset-bottom))] items-start border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
             {/* Meetings is where a counselor logs from, so it has the place in the bar. Messages is first under More. */}
             {[places[0], places[1], places[2], places[3]].map((p) => {
@@ -307,6 +320,12 @@ export function CounselorLayout() {
                 <LogOut {...NAV_ICON} className="text-muted" />
                 Sign out
               </button>
+              {report && (
+                <a href={report} className="text-label flex min-h-12 w-full items-center gap-3 px-2 text-left text-heading">
+                  <LifeBuoy {...NAV_ICON} className="text-muted" />
+                  Report a problem
+                </a>
+              )}
             </Sheet>
           )}
         </>

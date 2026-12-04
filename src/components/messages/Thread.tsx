@@ -44,8 +44,11 @@ export function Thread({
   heading,
   scrolls,
   onWrite,
+  unread = false,
 }: {
   conversation: Conversation
+  /** The thread was opened for the counselor, not by them: its replies stay new until they do something in it. */
+  unread?: boolean
   /** A message to scroll to and mark for a moment (`?message=`). */
   messageId?: string
   /** One column: the thread has taken the list's place, and this goes back to it. */
@@ -82,8 +85,8 @@ export function Thread({
   const markRepliesSeen = useStore((s) => s.markRepliesSeen)
   const unseen = c.replies.filter((r) => !r.seenAt).map((r) => r.id).join(' ')
   useEffect(() => {
-    if (unseen) markRepliesSeen(unseen.split(' '))
-  }, [unseen, markRepliesSeen])
+    if (unseen && !unread) markRepliesSeen(unseen.split(' '))
+  }, [unseen, unread, markRepliesSeen])
   const repliesOn = Boolean(useGoogleStatusQuietly()?.replies)
   const entries = timeline(c)
   /** The email addresses Platinum holds for this person. */

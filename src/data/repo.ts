@@ -44,12 +44,35 @@ type Out<T extends keyof Tables> = Omit<Row<T>, 'firm_id' | 'seq' | 'created_at'
 type DataTable = 'students' | 'parents' | 'meetings' | 'tasks' | 'colleges' | 'documents' | 'reports' | 'outbox' | 'activity' | 'weekly_texts' | 'personal_notes' | 'college_list_drafts'
 
 /** A failed read or write, with a message fit to show the counselor. */
-export class RepoError extends Error {}
+export class RepoError extends Error {
+  /** True when the server refused because the session is no longer good. */
+  session?: boolean
+}
 
 function fail(error: { message: string; code?: string } | null, doing: string): never {
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false
   const reason = offline || /failed to fetch|networkerror|load failed/i.test(error?.message ?? '') ? 'There is no connection to the server.' : (error?.message ?? 'Unknown error.')
-  throw new RepoError(`${doing}: ${reason}`)
+  const failure = new RepoError(`${doing}: ${reason}`)
+  failure.session = error?.code === 'PGRST301' || error?.code === 'PGRST302' || /\bJWT\b/i.test(error?.message ?? '')
+  throw failure
+}
+
+/**
+ * Whether there is still a session, asked after a write failed. With
+ * `refused` (the server said the session was no good) a new one is asked for
+ * first. When there is none the local session is dropped, which is what tells
+ * the rest of the app the person is signed out. Offline is not signed out.
+ */
+export async function stillSignedIn(refused: boolean): Promise<boolean> {
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) return false
+  if (!refused) return true
+  const { data: renewed, error } = await supabase.auth.refreshSession()
+  if (renewed.session) return true
+  // No answer at all is a connection problem, not the end of the session.
+  if (error && (error.name === 'AuthRetryableFetchError' || !error.status)) return true
+  await supabase.auth.signOut({ scope: 'local' })
+  return false
 }
 
 // ── Mapping helpers ─────────────────────────────────────────────────────────

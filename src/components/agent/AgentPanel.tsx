@@ -17,6 +17,7 @@ import { useApprovalSends } from '../../lib/approvalSends'
 import { findStudent, fullName, proposalApproval } from '../../lib/derive'
 import agentClient, { AgentNetworkError, AgentRequestError } from '../../services/agentClient'
 import { useData, useStore } from '../../store/store'
+import { runNew } from '../actions'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
@@ -226,6 +227,8 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const threadKey = studentId ?? 'all'
   const title = student ? `Assistant · ${fullName(student)}` : 'Assistant · All students'
   const prompts = assistantPrompts(pathname, student?.firstName)
+  /** An empty firm: the three requests have nobody to be about. */
+  const noStudents = !data.students.some((s) => !s.archived)
 
   const [threads, setThreads] = useState<Record<string, ThreadUi>>({})
   const thread = threads[threadKey] ?? EMPTY_THREAD
@@ -519,8 +522,22 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
               <Skeleton className="h-4 w-4/5" />
             </div>
           )}
-          {showSuggestions && (
-            <div className="flex flex-col gap-2">
+          {showSuggestions && noStudents && (
+            // With nobody in the firm there is nothing to ask about yet: say what comes first, with the button that does it.
+            <div data-assistant-start="empty" className="flex flex-col items-start gap-3">
+              <p className="text-lede text-muted">Add a student first. Then ask about them here.</p>
+              <Button
+                onClick={() => {
+                  onClose()
+                  runNew('student')
+                }}
+              >
+                Add student
+              </Button>
+            </div>
+          )}
+          {showSuggestions && !noStudents && (
+            <div data-assistant-start className="flex flex-col gap-2">
               <p className="text-lede text-muted">{student ? `Ask about ${student.firstName}.` : 'Ask about your students.'}</p>
               <div className="flex w-full flex-col">
                 {prompts.map((prompt) => (

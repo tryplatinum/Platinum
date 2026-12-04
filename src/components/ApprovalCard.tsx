@@ -24,17 +24,17 @@ import { translateProposal } from '../services/agentClient'
 import { ProposalNotDecided, useData, useStore } from '../store/store'
 import { formatDate } from '../lib/dates'
 import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, ProfileChange, ProfilePatch } from '../types'
+import { SidesNote } from './Bilingual'
 import { approvalKind } from './InboxLine'
 import { HoldRing, MOD_KEY, focusPage, useLeaving } from './motion'
 import { WeeklyTextSend, WeeklyTextSendNote, weeklyNote, weeklyTextLength, weeklyTextTooLong } from './WeeklyTextSend'
-import { Button, DecisionBar, Field, KindIcon, Modal, ModalFooter, Paper, SendLabel, cx, inputBase, inputClass, paperEditClass, textareaClass, useToast } from './ui'
+import { Button, DecisionBar, TypedInput, TypedTextarea, Field, KindIcon, Modal, ModalFooter, Paper, SendLabel, cx, inputBase, inputClass, paperEditClass, textareaClass, useToast } from './ui'
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
 
 /** Tall enough to read the whole message while editing it. */
 const rowsFor = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.length / 60) + text.split('\n').length - 1))
 
-const TwoSides = () => <p className="text-caption text-muted">Change both sides to match.</p>
 
 /** Words written to someone: these are read, and edited, on Paper. Everything else is a change to the record. */
 const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']>(['notes', 'parent_update', 'recap', 'report', 'essay', 'weekly_text', 'weekly_parent', 'reminder', 'agent_message', 'agent_parent_update', 'template_message'])
@@ -752,7 +752,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       <EditBox onClose={onClose}>
         {fields.map(([label, key, rows]) => (
           <Field key={key} label={label}>
-            <textarea className={textareaClass} rows={rows} value={lines(ai[key])} onChange={(e) => store.updateMeetingNotes(meeting.id, { [key]: parse(e.target.value) })} />
+            <TypedTextarea className={textareaClass} rows={rows} value={lines(ai[key])} onChange={(e) => store.updateMeetingNotes(meeting.id, { [key]: parse(e.target.value) })} />
           </Field>
         ))}
       </EditBox>
@@ -772,7 +772,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose} row>
         <Field label="Task" className="min-w-[14rem] flex-1">
-          <input className={inputClass} value={draft.title} onChange={(e) => patch({ title: e.target.value })} />
+          <TypedInput className={inputClass} value={draft.title} onChange={(e) => patch({ title: e.target.value })} />
         </Field>
         <Field label="Owner">
           <select
@@ -796,7 +796,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
           <input className={inputBase} type="date" value={draft.dueDate} onChange={(e) => e.target.value && patch({ dueDate: e.target.value, dueDateBasis: 'stated' })} />
         </Field>
         <Field label="Detail" className="w-full">
-          <textarea className={textareaClass} rows={2} value={draft.detail ?? ''} onChange={(e) => patch({ detail: e.target.value })} />
+          <TypedTextarea className={textareaClass} rows={2} value={draft.detail ?? ''} onChange={(e) => patch({ detail: e.target.value })} />
         </Field>
       </EditBox>
     )
@@ -810,13 +810,13 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       <EditBox onClose={onClose}>
         {draft.bodyLocal !== undefined && (
           <Field label={`${local}, as ${item.toName ?? 'the parent'} will receive it`}>
-            <textarea lang={item.language} className={paperEditClass} rows={rowsFor(draft.bodyLocal)} value={draft.bodyLocal} onChange={(e) => patch({ bodyLocal: e.target.value })} />
+            <TypedTextarea lang={item.language} className={paperEditClass} rows={rowsFor(draft.bodyLocal)} value={draft.bodyLocal} onChange={(e) => patch({ bodyLocal: e.target.value })} />
           </Field>
         )}
         <Field label={draft.bodyLocal === undefined ? 'Message' : 'English, for your records'}>
-          <textarea className={paperEditClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
+          <TypedTextarea className={paperEditClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
         </Field>
-        {draft.bodyLocal !== undefined && <TwoSides />}
+        {draft.bodyLocal !== undefined && <SidesNote language={item.language ?? 'en'} local={draft.bodyLocal} en={draft.bodyEn} recipient={item.toName} />}
       </EditBox>
     )
   }
@@ -826,10 +826,10 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label="Recap">
-          <textarea className={paperEditClass} rows={4} value={recap.summary} onChange={(e) => store.updateRecap(meeting.id, { summary: e.target.value })} />
+          <TypedTextarea className={paperEditClass} rows={4} value={recap.summary} onChange={(e) => store.updateRecap(meeting.id, { summary: e.target.value })} />
         </Field>
         <Field label="Next steps, one per line">
-          <textarea
+          <TypedTextarea
             className={textareaClass}
             rows={Math.max(3, recap.nextSteps.length + 1)}
             value={recap.nextSteps.join('\n')}
@@ -847,7 +847,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose} row>
         <Field label="Note to self" className="min-w-[14rem] flex-1">
-          <input className={inputClass} maxLength={300} value={note.text} onChange={(e) => store.updateDraftNote(meeting.id, note.id, { text: e.target.value })} />
+          <TypedInput className={inputClass} maxLength={300} value={note.text} onChange={(e) => store.updateDraftNote(meeting.id, note.id, { text: e.target.value })} />
         </Field>
         <Field label="Date of the event, if there is one">
           <input type="date" className={inputBase} value={note.eventDate ?? ''} onChange={(e) => store.updateDraftNote(meeting.id, note.id, { eventDate: e.target.value || undefined, eventDateApprox: undefined })} />
@@ -862,17 +862,17 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label="Subject">
-          <input className={inputClass} value={report.subject} onChange={(e) => store.updateReport(report.id, { subject: e.target.value })} />
+          <TypedInput className={inputClass} value={report.subject} onChange={(e) => store.updateReport(report.id, { subject: e.target.value })} />
         </Field>
         {report.bodyLocal !== undefined && (
           <Field label={`${local}, as ${item.toName ?? 'the parent'} will receive it`}>
-            <textarea lang={item.language} className={paperEditClass} rows={rowsFor(report.bodyLocal)} value={report.bodyLocal} onChange={(e) => store.updateReport(report.id, { bodyLocal: e.target.value })} />
+            <TypedTextarea lang={item.language} className={paperEditClass} rows={rowsFor(report.bodyLocal)} value={report.bodyLocal} onChange={(e) => store.updateReport(report.id, { bodyLocal: e.target.value })} />
           </Field>
         )}
         <Field label={report.bodyLocal === undefined ? 'Message' : 'English, for your records'}>
-          <textarea className={paperEditClass} rows={rowsFor(report.bodyEn)} value={report.bodyEn} onChange={(e) => store.updateReport(report.id, { bodyEn: e.target.value })} />
+          <TypedTextarea className={paperEditClass} rows={rowsFor(report.bodyEn)} value={report.bodyEn} onChange={(e) => store.updateReport(report.id, { bodyEn: e.target.value })} />
         </Field>
-        {report.bodyLocal !== undefined && <TwoSides />}
+        {report.bodyLocal !== undefined && <SidesNote language={item.language ?? 'en'} local={report.bodyLocal} en={report.bodyEn} recipient={item.toName} />}
       </EditBox>
     )
   }
@@ -886,10 +886,10 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label="Overall">
-          <textarea className={paperEditClass} rows={4} value={feedback.overall} onChange={(e) => store.updateEssayFeedback(doc.id, { overall: e.target.value })} />
+          <TypedTextarea className={paperEditClass} rows={4} value={feedback.overall} onChange={(e) => store.updateEssayFeedback(doc.id, { overall: e.target.value })} />
         </Field>
         <Field label="What works, one per line">
-          <textarea
+          <TypedTextarea
             className={textareaClass}
             rows={Math.max(2, feedback.strengths.length + 1)}
             value={feedback.strengths.join('\n')}
@@ -904,10 +904,10 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
               {p.location && ` · ${p.location}`}
             </legend>
             <Field label={`Question ${i + 1}`}>
-              <textarea className={textareaClass} rows={2} value={p.question} onChange={(e) => patchPoint(i, { question: e.target.value })} />
+              <TypedTextarea className={textareaClass} rows={2} value={p.question} onChange={(e) => patchPoint(i, { question: e.target.value })} />
             </Field>
             <Field label={`Observation ${i + 1}`}>
-              <textarea className={textareaClass} rows={2} value={p.observation} onChange={(e) => patchPoint(i, { observation: e.target.value })} />
+              <TypedTextarea className={textareaClass} rows={2} value={p.observation} onChange={(e) => patchPoint(i, { observation: e.target.value })} />
             </Field>
           </fieldset>
         ))}
@@ -921,7 +921,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label={`Text to ${student?.firstName ?? 'the student'}`} hint={`${weeklyTextLength(text.body)} of ${WEEKLY_TEXT_MAX} characters.`}>
-          <textarea
+          <TypedTextarea
             className={paperEditClass}
             rows={4}
             value={previewStudentLink(text.body)}
@@ -939,13 +939,14 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     return (
       <EditBox onClose={onClose}>
         <Field label={copy.bodyEn === undefined ? 'Message' : `${local}, as ${item.toName ?? 'the parent'} will receive it`}>
-          <textarea lang={copy.language} className={paperEditClass} rows={rowsFor(copy.body)} value={copy.body} onChange={(e) => store.updateWeeklyParentCopy(text.id, { body: e.target.value })} />
+          <TypedTextarea lang={copy.language} className={paperEditClass} rows={rowsFor(copy.body)} value={copy.body} onChange={(e) => store.updateWeeklyParentCopy(text.id, { body: e.target.value })} />
         </Field>
         {copy.bodyEn !== undefined && (
           <Field label="English, for your records">
-            <textarea className={paperEditClass} rows={rowsFor(copy.bodyEn)} value={copy.bodyEn} onChange={(e) => store.updateWeeklyParentCopy(text.id, { bodyEn: e.target.value })} />
+            <TypedTextarea className={paperEditClass} rows={rowsFor(copy.bodyEn)} value={copy.bodyEn} onChange={(e) => store.updateWeeklyParentCopy(text.id, { bodyEn: e.target.value })} />
           </Field>
         )}
+        {copy.bodyEn !== undefined && <SidesNote language={copy.language} local={copy.body} en={copy.bodyEn} recipient={item.toName} />}
       </EditBox>
     )
   }
@@ -957,11 +958,11 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       <EditBox onClose={onClose}>
         {draft.subject !== undefined && (
           <Field label="Subject">
-            <input className={inputClass} value={draft.subject} onChange={(e) => store.updateMessageDraft(draft.id, { subject: e.target.value })} />
+            <TypedInput className={inputClass} value={draft.subject} onChange={(e) => store.updateMessageDraft(draft.id, { subject: e.target.value })} />
           </Field>
         )}
         <Field label={`Message, as ${item.toName ?? 'they'} will receive it`}>
-          <textarea lang={draft.language} className={paperEditClass} rows={rowsFor(draft.body)} value={draft.body} onChange={(e) => store.updateMessageDraft(draft.id, { body: e.target.value })} />
+          <TypedTextarea lang={draft.language} className={paperEditClass} rows={rowsFor(draft.body)} value={draft.body} onChange={(e) => store.updateMessageDraft(draft.id, { body: e.target.value })} />
         </Field>
       </EditBox>
     )
@@ -976,13 +977,14 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       return (
         <EditBox onClose={onClose}>
           <Field label={typeof payload.bodyEn === 'string' ? `${local}, as ${item.toName ?? 'they'} will receive it` : 'Message'}>
-            <textarea lang={item.language} className={paperEditClass} rows={rowsFor(String(payload.body ?? ''))} value={String(payload.body ?? '')} onChange={(e) => save({ ...payload, body: e.target.value })} />
+            <TypedTextarea lang={item.language} className={paperEditClass} rows={rowsFor(String(payload.body ?? ''))} value={String(payload.body ?? '')} onChange={(e) => save({ ...payload, body: e.target.value })} />
           </Field>
           {typeof payload.bodyEn === 'string' && (
             <Field label="English, for your records">
-              <textarea className={paperEditClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value })} />
+              <TypedTextarea className={paperEditClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value })} />
             </Field>
           )}
+          {typeof payload.bodyEn === 'string' && <SidesNote language={item.language ?? 'en'} local={String(payload.body ?? '')} en={payload.bodyEn} recipient={item.toName} />}
         </EditBox>
       )
     }
@@ -990,13 +992,13 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
       return (
         <EditBox onClose={onClose} row>
           <Field label="Task" className="min-w-[14rem] flex-1">
-            <input className={inputClass} value={String(payload.title ?? '')} onChange={(e) => save({ ...payload, title: e.target.value })} />
+            <TypedInput className={inputClass} value={String(payload.title ?? '')} onChange={(e) => save({ ...payload, title: e.target.value })} />
           </Field>
           <Field label="Due date">
             <input className={inputBase} type="date" value={String(payload.dueDate ?? '')} onChange={(e) => save({ ...payload, dueDate: e.target.value })} />
           </Field>
           <Field label="Detail" className="w-full">
-            <textarea className={textareaClass} rows={2} value={String(payload.detail ?? '')} onChange={(e) => save({ ...payload, detail: e.target.value })} />
+            <TypedTextarea className={textareaClass} rows={2} value={String(payload.detail ?? '')} onChange={(e) => save({ ...payload, detail: e.target.value })} />
           </Field>
         </EditBox>
       )
@@ -1035,10 +1037,10 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
           {slots.map((slot, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-2">
               <Field label={`Time ${i + 1}`}>
-                <input className={inputClass} value={slot.when} onChange={(e) => save({ ...payload, slots: slots.map((s, j) => (j === i ? { ...s, when: e.target.value } : s)) })} />
+                <TypedInput className={inputClass} value={slot.when} onChange={(e) => save({ ...payload, slots: slots.map((s, j) => (j === i ? { ...s, when: e.target.value } : s)) })} />
               </Field>
               <Field label="Why this time">
-                <input className={inputClass} value={slot.reason} onChange={(e) => save({ ...payload, slots: slots.map((s, j) => (j === i ? { ...s, reason: e.target.value } : s)) })} />
+                <TypedInput className={inputClass} value={slot.reason} onChange={(e) => save({ ...payload, slots: slots.map((s, j) => (j === i ? { ...s, reason: e.target.value } : s)) })} />
               </Field>
             </div>
           ))}
@@ -1097,7 +1099,7 @@ function ProfileChangeEditor({ meetingId, change, onClose }: { meetingId: string
     return (
       <EditBox onClose={onClose}>
         <Field label="Interest to add">
-          <input className={inputClass} value={change.to} onChange={(e) => save({ to: e.target.value, patch: { kind: 'addInterest', value: e.target.value.trim() } })} />
+          <TypedInput className={inputClass} value={change.to} onChange={(e) => save({ to: e.target.value, patch: { kind: 'addInterest', value: e.target.value.trim() } })} />
         </Field>
       </EditBox>
     )

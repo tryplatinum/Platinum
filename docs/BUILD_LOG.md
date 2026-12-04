@@ -1,5 +1,66 @@
 # Build log
 
+## A stranger's first hour (branch `first-hour`, from `main` at `ea95ae4`)
+
+The goal: on Dec 6 a counselor who has never seen Platinum signs up alone on an empty firm, brings in students, logs a meeting, reviews and approves the drafts, and sees the parent update go out, with no dead end. Eight parts, one commit each. The driven path, its pictures, the records table and the 26-route sweep are in `docs/first-hour/README.md`; the founders' script for the live site is `docs/CLICK_THROUGH.md`. No migration, no new dependency. Sending is untouched: nothing changed in the dispatcher, the transports, the outbox, the allowlist or the phone gateway.
+
+**Part 1, the empty firm**
+- `GettingStarted` (`src/components/today/GettingStarted.tsx`, rules in `src/lib/gettingStarted.ts`) replaces `NewFirm` on Today: five rows that tick from the firm's data. Row 1: any student not archived. Row 2: any such student has a parent (the button opens `/app/students/<id>?parent=new`, which the Overview's Family section reads). Row 3: this counselor's Google is connected; optional, and left out when the server has no Google. Row 4: a meeting with notes. Row 5: anything approved. The list shows until rows 1, 2, 4 and 5 are ticked or `Hide` is pressed (`localStorage`, `platinum.getting-started.hidden.<firmId>`).
+- **Sample or real** (`src/lib/sample.ts`): a student is invented when first name, last name and email all match one of the ten seed students. Ids cannot be used because the sample is saved with fresh ones. A renamed sample student counts as real, which only hides `Reset demo`. A check fails if the list and the seed disagree.
+- Settings, Data: `Reset demo` is on the page only while every student is invented; `Start empty` is `Delete all data` with its typed confirmation.
+- Sign-up and firm set-up link `/terms` and `/privacy` and say this is a free early version.
+
+**Part 2, import** (`/app/students/import`, `src/screens/counselor/ImportStudents.tsx`, `src/lib/csv.ts`, `src/lib/importStudents.ts`)
+- A CSV or TSV file or pasted rows, parsed in the browser. Match the columns (by header, no model), review every row in a table, import. The file is never uploaded and nothing goes to a model.
+- It saves through `addImportedStudents` in the store, which calls the store's own `addStudent`, `updateStudent` and `addParent` inside `batch()`, ten students a call, and waits for the write queue. One Activity line a run (`logImport`). `Undo import` (`removeImportedStudents`) is for the firm's owner, because the database lets only an owner delete a student.
+- Nothing is drafted, queued or sent: reminders, weekly texts and the Inbox come from tasks and meetings, which an imported student does not have.
+- A grade becomes a graduation year with the school year turning in August. Phones are stored as typed, as the app's forms do. `&savefail=2` in the preview refuses the second save.
+- The example sheet is `docs/first-hour/sample-caseload.csv`, imported by the screen with `?raw`, so there is one copy.
+
+**Part 3, faults from the live site**
+- `withoutCounselorIntro` (`server/agent/text.ts`) keeps each sentence's own space and the line breaks.
+- `kindLabelOf` (`src/lib/conversations.ts`) labels a stored `reminder_upcoming` with no task and no rule, and a typed message, "Message". No migration. The email subject for these is unchanged.
+- A Settings section the server has off is not listed (Phone, Google), and the Picker entries are not offered without a Picker key. The preview has no `/api/phone`, so Settings there has no Phone.
+- Calendar Retry: `putEvent` (`server/google/calendar.ts`) looks for an event already carrying the meeting's mark before making one, and the browser runs one request a meeting at a time (`src/lib/oneAtATime.ts`). Proved against the invented calendar only.
+- Reminders (`src/lib/reminders.ts`): a Chinese reminder names the kind of task in Chinese and puts an English title after it in brackets; a rule reminder greets by first name. Editing one language of a two-language message shows which side was left behind (a warning; nothing can re-translate).
+
+**Part 4, nothing lost**
+- Log meeting keeps its notes on the device (`src/lib/unsaved.ts`, key `platinum.unsaved.<firm>.meeting.<student>.<meeting or new>`), written 400ms after a change, cleared when the save lands, on Discard, on sign-out, and after 30 days. Closing Log meeting, Write a message, the template editor or the import review with unsaved text asks first. `useBlocker` is not usable with this router, so the import guard holds the router's push and replace; the browser's Back is not held.
+- Drafting (`src/services/meetingDrafting.ts`, `src/lib/drafting.ts`): one path, one request a meeting, 150 seconds at most, state on the device under the meeting's id. A failure shows "The drafts could not be written." with `Try again`. **A real student no longer gets the fixed stand-in drafts when the model cannot be reached**; only invented students do, marked Sample. The preview calls `allowPreparedDrafts()` so a typed student can be reviewed there.
+- `attempt(work)` in the store runs store actions, waits for the write queue and answers `{ ok }` or `{ ok: false, reason }` with a finished sentence. The student, parent, schedule and Log meeting forms use it and stay open with what was typed. One-press actions get a toast that names what did not happen, with `Try again` (never for a save that would queue a message). `&offline=1` in the preview turns the network off.
+- A save refused for an ended session signs the counselor out locally; the gate sends them to sign in and back to the same `/app` path (`src/lib/returnPath.ts`).
+- `ErrorBoundary` around each page inside the sidebar, around the signed-in app, and around `/s` and `/me`. `Report a problem` (`src/lib/report.ts`) is a `mailto:` to `VITE_CONTACT_EMAIL` with the path (no query, nothing after `/s`) and the version; not shown when the variable is unset.
+- The first load shows a skeleton shaped by the address.
+
+**Part 5, screens**
+- `ScrollRow` (`ui.tsx`) is the row that scrolls sideways with a faded edge and an arrow; `Tabs`, Settings' sections, Documents' places and Messages' filters use it. `HeaderActions` folds a header's buttons on a phone into the filled one and "More"; `PageHeader` takes `tools` (never folded) and `menu` (always under More).
+- Below 1024px the round New button is gone; "+" and Search sit at the top right of every page. Bottom padding is 88px.
+- `Reveal` now removes closed content from the page 240ms after closing (Today reported ten unnamed buttons: they were named buttons inside closed rows).
+- Today has no header search; "/" opens the command bar, which now finds parents. A zero in a `StatTile` is muted.
+- Students: `Remind` is drawn on rows whose waited-on task is past due, on hover and focus elsewhere, always on touch. The name column is 280px at most; rows stack below 784px of table width.
+- Meetings: `Log meeting` and `Schedule` are in the header only and act on the student open in the pane. Messages opens the first conversation that needs attention when there is room for two panes (about 1110px of window, not 1024px); a reply opened that way stays new until the pane is used. A parent's row shows the parent's initials. Row states are a dot and a word.
+- Student page: "n late tasks" is one link; a college row keeps status and `Edit`, the rest under "…". Buttons and links on the sample student's page at 1440px: 93 before, 84 after (the 71 in the brief could not be reproduced).
+- Documents' "All students" has "Student" and "Files". Firm uses `Columns`.
+
+**Part 6, the first week**
+- `Download my data` (Settings, Data, any member): `src/lib/exportData.ts` and a store-only `src/lib/zip.ts`. Six CSV files; `students.csv` imports back through Part 2 and a check proves it. Left out: drafts, unsent messages, unapproved recaps, replies from families, ids.
+- Records: the table of add, edit, delete and undo is in `docs/first-hour/README.md`. New: delete a student (owner, Profile, typed DELETE, refused while a message about them is in its 10 seconds), Undo toasts after archiving a student or deleting a task, college, parent, thing to remember or essay, `Edit` on a thing to remember and on a held meeting's name and day, and "Skipped reminders" in Settings. The gaps that need a migration are listed there.
+- `InventedLine`: "These are invented students." with `Remove them` (owner), on Today and Students; `removeSampleStudents` removes only them.
+- The assistant's empty thread has three requests that fill the box. `src/lib/pageHelp.ts` holds every page's "?" in three lines; a check fails on a fourth.
+- The student's page names the firm and counselor at the top and every empty section says what will show there. What the page receives did not change.
+
+**Part 7:** `addressOf` uses the platform's client address when deployed.
+
+**Part 8, the path driven** (`docs/first-hour/README.md`, pictures in `docs/first-hour/path/`)
+- Run A (one student by hand) and run B (the sample sheet), each at 1440px and 390px, reach "Sent" for the parent update in the preview. The preview has no model and no real send: drafts there are prepared text marked Sample.
+- Fixed on the way: `Add student` lands on the Overview with "(name) was added."; the student's contact choice follows what was typed until chosen; the prepared drafts carry one parent update so the preview can finish the path; the recap notice reads "with 1 next step" (this is the text of a message that is sent); empty states on Inbox, Students, Meetings, Messages, Queue, Documents, Activity and Firm say what goes there; "Load the sample" is gone from the empty Students page.
+- `window.__preview` gained `__go(path)` (move without a reload), `offline`, `expire()`; switches `&savefail=`, `&offline=1`, `&draftfail=`, `&drafthang=1`, `&crash=1`, `&student=new`.
+- **Left for a founder:** `Undo` on a meeting's parent update stops the send, but the update still reads Approved in the review and does not return to the Inbox (as on `main`; in the sending code this run did not touch). A parent, task or meeting deleted while its message is queued does not stop that message. The other open points are under "What is left" in the README.
+
+**Next agent:** nothing is half done. The six gaps that need a migration are listed in the README's Records section; none is written.
+
+**Not run:** `test:ai`, `test:agent`, `test:isolation`, anything against the linked database, a real model, a real Google, a real send. **Checks:** `typecheck`, `lint`, `test:notes` (now with `test-import`, `test-faults`, `test-unsaved`, `test-saves`, `test-export`, `test-records`) and `test:outbox` pass.
+
 ## Structure, lines and placement fix (branch `structure-fix`, from `main` at `64ae062`)
 
 Front end only. Nothing changed under `api/`, `server/`, `shared/`, `supabase/`, `src/store/` or `src/services/`; no migration; no new dependency. It fixes what an audit of the redesign found: headings and facts with nothing to anchor them, Meetings as a wall of text, and buttons for the same job in different places. Before and after pictures of the 26 routes and the numbers are in `docs/redesign/structure-fix/`.

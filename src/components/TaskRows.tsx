@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { formatDate } from '../lib/dates'
 import { DOC_CATEGORIES, daysLate, isLate, isOpen, ownerLabel } from '../lib/derive'
 import { useData, useStore } from '../store/store'
+import { notifyUndo } from '../lib/notify'
 import type { Actor, DocCategory, Student, Task } from '../types'
 import { ReminderComposer, reminderRecipient } from './ReminderComposer'
 import { Button, CheckCircle, Late, SectionLabel, cx, inputBase, inputClass, useConfirm } from './ui'
@@ -233,6 +234,7 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
               if (!(await confirm({ title: 'Delete task', body: `Delete “${task.title}”?`, action: 'Delete task' }))) return
               deleteTask(task.id)
               onDeleted()
+              notifyUndo('Task deleted.', () => useStore.getState().restoreTask(task))
             }}
           >
             Delete task

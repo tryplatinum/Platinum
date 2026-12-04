@@ -26,6 +26,7 @@ import { GET as studentGet, POST as studentPost } from '../api/student.js'
 import { POST as translatePost } from '../api/translate.js'
 import { DEAD_INVITATION } from '../server/account.js'
 import { google } from '../server/google/config.js'
+import { addressOf, rateLimited } from '../server/rateLimit.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
 import { encryptToken } from '../server/google/secrets.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
@@ -512,6 +513,33 @@ const LINK_TOKEN = 'L'.repeat(43)
   check('a body that is not JSON is refused', bad.status === 400)
   const big = await call(JSON.stringify({ action: 'preview', secret: 'x'.repeat(5000) }))
   check('an oversized body is refused before it is read', big.status === 413)
+}
+
+// ── The per-address limit uses the platform's client address ────────────────
+{
+  const before = { VERCEL: process.env.VERCEL, NODE_ENV: process.env.NODE_ENV }
+  const ask = (headers: Record<string, string>) => new Request('http://localhost/api/student', { headers })
+  try {
+    process.env.VERCEL = '1'
+    const seen = new Set(Array.from({ length: 10 }, (_, i) => addressOf(ask({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': `198.51.100.${i + 1}, 203.0.113.7` }))))
+    check('deployed: ten requests with ten different x-forwarded-for values are one address', seen.size === 1 && seen.has('203.0.113.7'), [...seen].join(' '))
+    const key = `addr-check:${Date.now()}`
+    const refused = Array.from({ length: 10 }, (_, i) => rateLimited(`${key}:${addressOf(ask({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': `198.51.100.${i + 1}` }))}`, 5))
+    check('deployed: those ten count against one limit', refused.filter(Boolean).length === 5 && refused.slice(0, 5).every((r) => !r))
+    check('deployed: two platform addresses are two addresses', addressOf(ask({ 'x-real-ip': '203.0.113.7' })) !== addressOf(ask({ 'x-real-ip': '203.0.113.8' })))
+    const none = new Set(Array.from({ length: 10 }, (_, i) => addressOf(ask({ 'x-forwarded-for': `198.51.100.${i + 1}` }))))
+    check('deployed: with no platform address every caller is one address', none.size === 1 && !/198\.51/.test([...none][0]!))
+    delete process.env.VERCEL
+    process.env.NODE_ENV = 'production'
+    check('NODE_ENV=production counts as deployed', addressOf(ask({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '198.51.100.1' })) === '203.0.113.7')
+    delete process.env.NODE_ENV
+    check('local development: the first x-forwarded-for value, as before', addressOf(ask({ 'x-forwarded-for': '198.51.100.1, 10.0.0.1' })) === '198.51.100.1' && addressOf(ask({})) === 'local')
+  } finally {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
 }
 
 console.log(failed === 0 ? `\nAll ${count} account checks passed.` : `\n${failed} of ${count} account checks FAILED.`)

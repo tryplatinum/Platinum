@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { PHONE_NOTICE, jobsCsv, secondsBetween, type JobStatus, type PhoneStatus } from '../../../shared/phoneGateway'
-import { callPhone, phoneReason } from '../../services/phone'
+import { callPhone, phoneOffered, phoneReason } from '../../services/phone'
 import { Button, Facts, Field, RuledHeading, Section, SectionFooter, StateDot, cx, inputBase, inputClass, useConfirm, useToast, type Fact, type Tone } from '../ui'
 
 const JOB_LABEL: Record<JobStatus, string> = {
@@ -73,13 +73,9 @@ export function YourPhone() {
     }
   }, [])
 
-  // Said once, as a caption: the server has no phone gateway.
-  if (!status?.available)
-    return (
-      <Section title="Phone">
-        <Facts facts={[{ label: 'iPhone', value: 'Texting from a phone is not set up on this server.' }]} />
-      </Section>
-    )
+  // The server has no phone texting and no phone is connected: nothing to show.
+  // Settings does not list the section then, so this is only the moment before it knows.
+  if (!status || !phoneOffered(status)) return null
 
   /** Runs one action and shows the phone as the server now has it. */
   const run = async (work: () => Promise<PhoneStatus>, done?: string) => {
@@ -142,7 +138,7 @@ export function YourPhone() {
         </span>
       ),
     },
-    { label: 'Texting', value: <span className="text-warn">Texting from a phone is off on this server.</span>, hide: status.on },
+    { label: 'Texting', value: <span className="text-warn">Paused. Texts you approve are sent by hand.</span>, hide: status.on },
     { label: 'Texts', value: 'Texts you approve are sent by hand.', hide: !status.on || Boolean(device) },
     { label: 'Needs a test', value: <span className="text-warn">Three texts got no answer.</span>, hide: !status.on || device?.state !== 'stopped' },
     { label: 'Wakes by', value: <span className="break-all">Email to {device?.wakeEmail}</span>, hide: !device },

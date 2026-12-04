@@ -1,4 +1,4 @@
-// Quick find on Today: students, parents, open tasks, meetings and file names,
+// Quick find, used by the command bar (⌘K or "/"): students, parents, open tasks, meetings and file names,
 // searched in the data already loaded. Nothing is asked of the server and
 // nothing a counselor types leaves the page.
 

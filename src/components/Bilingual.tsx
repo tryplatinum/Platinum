@@ -2,15 +2,45 @@
 // in English, or side by side. Used for parent reports, parent updates from a
 // meeting, and reminders.
 
-import { useState } from 'react'
-import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE } from '../lib/language'
+import { useRef, useState } from 'react'
+import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE, staleSide } from '../lib/language'
 import type { Language, Parent } from '../types'
-import { SectionLabel, SegmentedControl, cx, paperEditClass } from './ui'
+import { SectionLabel, TypedTextarea, SegmentedControl, cx, paperEditClass } from './ui'
 
 /** "To Zhang Wei · WeChat · Simplified Chinese" */
 export const recipientLine = (parent: Parent) => `To ${parent.name} · ${CHANNEL_LABEL[parent.channel]} · ${LANGUAGE_LABEL[parent.language]}`
 
 type View = 'local' | 'en' | 'both'
+
+/**
+ * Under a message that is being edited in two languages. Nothing translates
+ * here, so when only one side has been changed since the editor opened it
+ * says which side was left behind. The parent's own language is what is sent:
+ * English changed alone is the case that matters, and it is said as a warning.
+ */
+export function SidesNote({ language, local, en, recipient = 'The parent' }: { language: Language; local: string; en: string; /** Who receives the message, to start a sentence. */ recipient?: string }) {
+  // The two sides as they were when the editor opened.
+  const start = useRef({ local, en }).current
+  const stale = staleSide(start, { local, en })
+  const name = LANGUAGE_LABEL[language]
+  if (stale === 'local')
+    return (
+      <p role="status" data-stale="local" className="text-caption text-warn">
+        You changed the English only. {recipient} receives the {name}, which still says what it said before. Change it to match.
+      </p>
+    )
+  if (stale === 'en')
+    return (
+      <p role="status" data-stale="en" className="text-caption text-warn">
+        You changed the {name} only. The English no longer matches it. Change it to match, so your records say what was sent.
+      </p>
+    )
+  return (
+    <p role="status" className="text-caption text-muted">
+      {recipient} receives the {name}. The English is for your records. Change both sides to match.
+    </p>
+  )
+}
 
 export function Bilingual({
   language,
@@ -41,7 +71,7 @@ export function Bilingual({
     <div className="min-w-0">
       <SectionLabel className="mb-1.5">{label}</SectionLabel>
       {editable ? (
-        <textarea lang={lang} aria-label={label} className={paperEditClass} rows={rows} value={value} onChange={(e) => onChange?.(e.target.value)} />
+        <TypedTextarea lang={lang} aria-label={label} className={paperEditClass} rows={rows} value={value} onChange={(e) => onChange?.(e.target.value)} />
       ) : (
         <p lang={lang} data-received={received} className="text-letter whitespace-pre-wrap text-ink">
           {value}
@@ -71,8 +101,7 @@ export function Bilingual({
         {view !== 'en' && pane(LANGUAGE_NATIVE[language], local!, onChangeLocal, language, true)}
         {view !== 'local' && <div className={cx('min-w-0', view === 'both' && 'border-t border-paper-edge pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0')}>{pane('English', en, onChangeEn, 'en', false)}</div>}
       </div>
-      {/* TODO: re-translate the other side when one side is edited. */}
-      {editable && <p className="text-caption text-muted">Change both sides to match.</p>}
+      {editable && <SidesNote language={language} local={local!} en={en} recipient={recipient === 'the parent' ? 'The parent' : recipient} />}
     </div>
   )
 }

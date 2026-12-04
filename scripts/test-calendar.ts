@@ -7,6 +7,7 @@
 // The first group is the one that must never go red: an event Platinum writes
 // has no guest and lets Google notify nobody.
 
+import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { CALENDAR_SCOPE, MADE_BY_KEY, alreadyKept, assertQuiet, eventPayload, googleChange, suggestStudent, toCalendarEvent, wallEnd, wallFromGoogle } from '../shared/calendar.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE } from '../shared/google.js'
@@ -17,6 +18,7 @@ import { FAKE_CALENDAR_ZONE, fakeCalendarEvents, fakeGoogle, resetFakeCalendar }
 import { encryptToken } from '../server/google/secrets.js'
 import type { Caller } from '../server/supabase.js'
 import type { Database } from '../src/lib/database.types.js'
+import { oneAtATime } from '../src/lib/oneAtATime.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
 let failed = 0
@@ -214,6 +216,63 @@ const real = google.fetch
 google.fetch = async (url, init) => (url.includes('/calendar/v3/') ? new Response('{}', { status: 503 }) : real(url, init))
 check('when Google is down the call fails with a plain reason, and the meeting row is untouched', (await refused(() => putEvent(me, request, M2))) === 'google' && db.table('meetings').some((m) => m.id === M2 && m.time === '10:00'))
 google.fetch = real
+
+// Retry on a meeting that is "Not on your calendar yet": one event, however often it is pressed.
+{
+  const M3 = '77777777-7777-4777-8777-000000000003'
+  db.table('meetings').push({ id: M3, firm_id: FIRM, student_id: DANIEL, title: 'Made before the fix', date: iso(3), time: '09:00', duration_min: 30, location: null, google_event_id: null, google_sync: 'failed' })
+  const row = db.table('meetings').find((m) => m.id === M3)!
+  const eventsFor = () => fakeCalendarEvents().filter((e) => e.status === 'confirmed' && e.private?.[MADE_BY_KEY] === M3)
+  calls.length = 0
+  const first = await putEvent(me, request, M3)
+  check('Retry: one press makes exactly one event', eventsFor().length === 1 && writes().length === 1 && writes()[0].method === 'POST' && first.sync === 'synced')
+  // The line shows while there is no event id or the sync failed; the browser puts this answer on the meeting.
+  check('…and its answer is what clears "Not on your calendar yet": an event id, and "synced"', Boolean(first.eventId) && first.sync === 'synced')
+
+  // A second press before the browser has saved the id: the meeting row still has none.
+  calls.length = 0
+  const second = await putEvent(me, request, M3)
+  check('Retry: a second press before the id is saved makes no second event', eventsFor().length === 1 && second.eventId === first.eventId && writes().every((w) => w.method === 'PATCH'), `${eventsFor().length} events`)
+  // An answer lost on the way back: the meeting is marked failed with no id, and Retry is pressed again.
+  row.google_sync = 'failed'
+  const third = await putEvent(me, request, M3)
+  check('Retry: after an answer that was lost, still one event', eventsFor().length === 1 && third.eventId === first.eventId)
+  // The id saved, as the browser does.
+  row.google_event_id = first.eventId
+  row.google_sync = 'synced'
+  calls.length = 0
+  await putEvent(me, request, M3)
+  check('Retry: with the id saved, the same event is brought up to date', eventsFor().length === 1 && writes().length === 1 && writes()[0].method === 'PATCH')
+  check('…and nothing is looked up by mark when the meeting already says which event is its own', !calls.some((c) => c.url.includes('privateExtendedProperty')))
+
+  // Two presses at once in the browser are one request (src/lib/oneAtATime.ts, which syncMeetingToCalendar is built on).
+  let started = 0
+  const finish = new Map<string, () => void>()
+  const press = oneAtATime(async (id: string) => {
+    started++
+    await new Promise<void>((done) => finish.set(id, done))
+  })
+  const a = press(M3)
+  const b = press(M3)
+  const other = press(M2)
+  check('two presses at once start one request for that meeting', started === 2 && a === b && other !== a)
+  finish.get(M3)!()
+  finish.get(M2)!()
+  await Promise.all([a, b, other])
+  const again = press(M3)
+  check('once it has answered, a later press may ask again', started === 3 && again !== a)
+  finish.get(M3)!()
+  await again
+  const source = readFileSync(new URL('../src/lib/calendarSync.ts', import.meta.url), 'utf8')
+  check('the Retry button’s call is the one-at-a-time one', /export const syncMeetingToCalendar[^\n]*= oneAtATime\(putMeetingOnCalendar\)/.test(source))
+
+  // Another meeting's event is never taken for this one's.
+  const M4 = '77777777-7777-4777-8777-000000000004'
+  db.table('meetings').push({ id: M4, firm_id: FIRM, student_id: DANIEL, title: 'Another', date: iso(4), time: '09:00', duration_min: 30, location: null, google_event_id: null, google_sync: null })
+  calls.length = 0
+  await putEvent(me, request, M4)
+  check('a meeting with no event of its own still gets a new one', writes().length === 1 && writes()[0].method === 'POST' && eventsFor().length === 1 && fakeCalendarEvents().filter((e) => e.private?.[MADE_BY_KEY] === M4).length === 1)
+}
 
 // Every write in the whole run was quiet.
 check('every calendar write in this run passed sendUpdates=none and held no guest', calls.filter((c) => c.method !== 'GET' && c.url.includes('/calendar/v3/')).every((c) => { try { assertQuiet(c.url, c.body); return true } catch { return false } }))

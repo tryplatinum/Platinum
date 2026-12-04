@@ -2,9 +2,10 @@
 // colleges. Side: the next meeting with its brief, what is coming up as a
 // line, what to remember, and the family's contact details.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { MeetingFormModal, ParentFormModal } from '../../../components/forms'
-import { BriefCard, NOTE_ROW, NoMeeting } from '../../../components/meeting/BriefCard'
+import { BriefCard, NOTE_ROW, NoMeeting, TASKS_ID, showTasks } from '../../../components/meeting/BriefCard'
 import { AddTaskForm, TaskItem } from '../../../components/TaskRows'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
 import { MotionList } from '../../../components/motion'
@@ -16,6 +17,7 @@ import { formatDate, formatDateLong, formatTimestamp } from '../../../lib/dates'
 import { eventWhen, isNotResponding, isOpen, isSlipping, nextMeeting, noteStatusLine, personalNotesByLife, sortByUrgency, summarize, tasksFor } from '../../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../../lib/language'
 import { useData, useStore } from '../../../store/store'
+import { notifyUndo } from '../../../lib/notify'
 import { CollegeList } from './CollegeList'
 import type { Parent, ParentCopySetting, PersonalNote, Student, Template } from '../../../types'
 
@@ -68,9 +70,16 @@ function Tasks({ student }: { student: Student }) {
   const open = tasks.filter(isOpen)
   const done = tasks.filter((t) => !isOpen(t))
   const { progress } = summarize(data, student)
+  // "3 late tasks" on another page or tab lands here.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === `#${TASKS_ID}`) showTasks()
+  }, [hash])
 
   return (
     <Section
+      id={TASKS_ID}
+      className="scroll-mt-4 focus:outline-none"
       title="Tasks"
       count={
         tasks.length > 0 ? (
@@ -155,21 +164,55 @@ function Tasks({ student }: { student: Student }) {
  */
 function Remember({ student }: { student: Student }) {
   const data = useData()
-  const { addPersonalNote, deletePersonalNote } = useStore.getState()
+  const { addPersonalNote, deletePersonalNote, updatePersonalNote, restorePersonalNote } = useStore.getState()
+  const [editing, setEditing] = useState<{ id: string; text: string; date: string }>()
   const { live, finished } = personalNotesByLife(data, student.id)
   const [text, setText] = useState('')
   const [date, setDate] = useState('')
-  const row = (note: PersonalNote) => (
-    <div key={note.id} className="flex min-h-12 items-center justify-between gap-3 border-b border-line py-1" title={`${noteStatusLine(data, note)} · ${note.source === 'meeting' ? 'From a meeting' : 'Added by hand'}, ${note.approval.by}, ${formatTimestamp(note.approval.at)}`}>
-      <p className="text-body min-w-0 break-words">
-        {note.text}
-        {note.eventDate && <span className="text-caption ml-2 whitespace-nowrap text-muted">{note.eventDateApprox ? `around ${formatDate(note.eventDate)}` : `${formatDateLong(note.eventDate)}, ${eventWhen(note.eventDate)}`}</span>}
-      </p>
-      <Button variant="danger" className="shrink-0" aria-label={`Delete: ${note.text}`} onClick={() => deletePersonalNote(note.id)}>
-        Delete
-      </Button>
-    </div>
-  )
+  const row = (note: PersonalNote) =>
+    editing?.id === note.id ? (
+      <form
+        key={note.id}
+        className="flex flex-wrap items-center gap-2 border-b border-line py-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!editing.text.trim()) return
+          updatePersonalNote(note.id, { text: editing.text, eventDate: editing.date || undefined })
+          setEditing(undefined)
+        }}
+      >
+        <input autoFocus className={cx(inputBase, 'min-w-[10rem] flex-1 basis-full')} maxLength={300} aria-label="The thing to remember" value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
+        <input type="date" className={cx(inputBase, 'min-w-0 flex-1')} aria-label="Date of the event, if there is one" value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} />
+        <Button type="submit" disabled={!editing.text.trim()}>
+          Save
+        </Button>
+        <Button variant="text" onClick={() => setEditing(undefined)}>
+          Cancel
+        </Button>
+      </form>
+    ) : (
+      <div key={note.id} className="flex min-h-12 items-center justify-between gap-3 border-b border-line py-1" title={`${noteStatusLine(data, note)} · ${note.source === 'meeting' ? 'From a meeting' : 'Added by hand'}, ${note.approval.by}, ${formatTimestamp(note.approval.at)}`}>
+        <p className="text-body min-w-0 break-words">
+          {note.text}
+          {note.eventDate && <span className="text-caption ml-2 whitespace-nowrap text-muted">{note.eventDateApprox ? `around ${formatDate(note.eventDate)}` : `${formatDateLong(note.eventDate)}, ${eventWhen(note.eventDate)}`}</span>}
+        </p>
+        <span className="flex shrink-0 items-center gap-x-3">
+          <Button variant="text" aria-label={`Edit: ${note.text}`} onClick={() => setEditing({ id: note.id, text: note.text, date: note.eventDate ?? '' })}>
+            Edit
+          </Button>
+          <Button
+            variant="danger"
+            aria-label={`Delete: ${note.text}`}
+            onClick={() => {
+              deletePersonalNote(note.id)
+              notifyUndo('Note deleted.', () => restorePersonalNote(note))
+            }}
+          >
+            Delete
+          </Button>
+        </span>
+      </div>
+    )
   return (
     <Section title="Remember" count={live.length || undefined}>
       <div className="-mt-4 flex flex-col">
@@ -230,7 +273,17 @@ function ParentCopyRow({ student }: { student: Student }) {
 }
 
 function Family({ student }: { student: Student }) {
-  const [editing, setEditing] = useState<Parent | 'new'>()
+  // `?parent=new` opens the form: where Today's "Add a parent to them" lands. The address is cleaned when it closes.
+  const [params, setParams] = useSearchParams()
+  const [editing, setEditing] = useState<Parent | 'new' | undefined>(params.get('parent') === 'new' ? 'new' : undefined)
+  const closeForm = () => {
+    setEditing(undefined)
+    if (params.has('parent')) {
+      const next = new URLSearchParams(params)
+      next.delete('parent')
+      setParams(next, { replace: true })
+    }
+  }
   const line = (parts: (string | undefined | false)[]) => parts.filter(Boolean).join(' · ')
   return (
     <Section
@@ -265,7 +318,7 @@ function Family({ student }: { student: Student }) {
       </div>
       {student.parents.length > 0 && <ParentCopyRow student={student} />}
       </div>
-      {editing && <ParentFormModal studentId={student.id} parent={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
+      {editing && <ParentFormModal studentId={student.id} parent={editing === 'new' ? undefined : editing} onClose={closeForm} />}
     </Section>
   )
 }

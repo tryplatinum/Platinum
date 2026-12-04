@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { homeOf, leaveStudentLink, retrySession, signOut } from '../store/session'
 import { useStore } from '../store/store'
+import { PageBoundary } from './ErrorBoundary'
 import { Logo } from './Logo'
 import { Button, Skeleton, SkeletonRows } from './ui'
 
@@ -53,8 +54,16 @@ function Problem({ message, onRetry }: { message: string; onRetry: () => void })
   )
 }
 
-/** The desk, the sidebar and the Page, before there is anything to put in them. */
-function WorkspaceLoading() {
+/** What the page at this address is made of, roughly: a list of people, two columns, or a list beside a reading pane. */
+function shapeOf(path: string): 'today' | 'split' | 'rows' {
+  if (/^\/app\/today/.test(path)) return 'today'
+  if (/^\/app\/?$/.test(path) || /^\/app\/(meetings|messages)/.test(path)) return 'split'
+  return 'rows'
+}
+
+/** The desk, the sidebar and the Page, before there is anything to put in them. The Page has the shape of the page asked for. */
+function WorkspaceLoading({ path }: { path: string }) {
+  const shape = shapeOf(path)
   return (
     <div role="status" aria-label="Loading your workspace…" className="min-h-full lg:flex">
       <div className="hidden h-dvh w-[232px] shrink-0 flex-col gap-6 p-5 pr-4 lg:flex">
@@ -66,10 +75,30 @@ function WorkspaceLoading() {
         </span>
       </div>
       <div className="page flex min-h-dvh flex-1 flex-col gap-8 px-5 pt-6 max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pt-12 xl:px-14">
-        <Skeleton className="h-8 w-48" />
-        <div className="max-w-[1040px]">
-          <SkeletonRows rows={6} />
+        <div className="flex max-w-[1040px] items-center justify-between gap-4">
+          <Skeleton className={shape === 'today' ? 'h-10 w-72 max-w-[60%]' : 'h-8 w-48'} />
+          <Skeleton className="h-10 w-28" />
         </div>
+        {shape === 'today' ? (
+          <div className="grid max-w-[1040px] gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <SkeletonRows rows={5} />
+            <div className="max-lg:hidden">
+              <SkeletonRows rows={3} portrait={false} />
+            </div>
+          </div>
+        ) : shape === 'split' ? (
+          <div className="grid max-w-[1040px] gap-x-8 gap-y-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+            <SkeletonRows rows={6} />
+            <div className="flex flex-col gap-4 max-lg:hidden">
+              <Skeleton className="h-6 w-1/2" />
+              <Skeleton className="h-40 w-full" />
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-[1040px]">
+            <SkeletonRows rows={6} />
+          </div>
+        )}
       </div>
     </div>
   )
@@ -95,21 +124,20 @@ export function RequireFirm() {
     if (mode === 'student_link') leaveStudentLink()
   }, [mode])
 
-  const loading = (
-    <Splash>
-      <p role="status" className="text-body text-muted">
-        Loading your workspace…
-      </p>
-    </Splash>
-  )
-
-  if (account.status === 'loading') return loading
+  // Not yet known who this is: the shape of the workspace all the same, so the first paint is never an empty Page.
+  // Someone who turns out to be signed out is sent to sign-in from here a moment later.
+  if (account.status === 'loading') return <WorkspaceLoading path={location.pathname} />
   if (account.status === 'signed_out') return <Navigate to="/signin" replace state={{ from }} />
   // A student's home is their own page; someone with no firm is asked what they came for.
   if (account.status === 'student' || account.status === 'needs_firm') return <Navigate to={homeOf(account)!} replace />
   if (account.status === 'error') return <Problem message={account.message} onRetry={() => void retrySession()} />
   if (load === 'error') return <Problem message={loadError ?? 'Unknown error.'} onRetry={() => void reload()} />
   // Signed in, and the rows are on their way: the shape of the page, so nothing jumps when they arrive.
-  if (load !== 'ready' || mode !== 'firm') return <WorkspaceLoading />
-  return <Outlet />
+  if (load !== 'ready' || mode !== 'firm') return <WorkspaceLoading path={location.pathname} />
+  // Each page has its own boundary inside the sidebar (Layout.tsx). This one is for a failure in the frame itself.
+  return (
+    <PageBoundary frame={(content) => <Splash><div className={SPLASH_PAGE}>{content}</div></Splash>}>
+      <Outlet />
+    </PageBoundary>
+  )
 }

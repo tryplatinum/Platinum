@@ -27,7 +27,7 @@ import { useData, useStore } from '../../../store/store'
 import type { ID, Student, StudentDocument } from '../../../types'
 import { DriveFolders, goneFromDrive, useLinkedFolders } from '../../google/DriveFolders'
 import { MotionList, useRoomFor } from '../../motion'
-import { Button, Empty, Field, Modal, ModalFooter, RuledHeading, cx, inputClass, searchClass, useConfirm, useToast } from '../../ui'
+import { Button, Empty, Field, Modal, ModalFooter, RuledHeading, ScrollRow, cx, inputClass, searchClass, useConfirm, useToast } from '../../ui'
 import { FilingRow } from '../FilingRow'
 import { addFiles } from '../Tray'
 import { FileDetails } from './DetailsPanel'
@@ -446,7 +446,7 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
         {/* ── Places: a column at laptop width, a row on a phone ── */}
         <nav aria-label="Places" className="flex shrink-0 flex-col gap-4 lg:w-[220px]">
-          <ul className="flex gap-x-4 overflow-x-auto lg:flex-col lg:overflow-visible">
+          <ScrollRow as="ul" watch={`${current}:${places.length}`} className="gap-x-4 lg:flex-col lg:overflow-visible">
             {places.map((p) => (
               <li key={p.key} className="shrink-0">
                 <Link to={p.to} aria-current={current === p.key ? 'page' : undefined} data-selected={current === p.key} className={cx('row text-label flex h-10 items-center gap-2 whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', current === p.key ? 'text-heading' : 'text-muted hover:text-heading')}>
@@ -459,7 +459,7 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
                 </Link>
               </li>
             ))}
-          </ul>
+          </ScrollRow>
           {reconnect && (
             <p role="status" className="text-caption text-warn">
               Reconnect Google in{' '}
@@ -646,5 +646,12 @@ function PlaceEmpty({ place, student, folderName, lockedOut, query, hasFolders }
             : student
               ? `No files for ${student.firstName} yet.`
               : 'No files yet.'
-  return <Empty title={title}>{place === 'student' && !hasFolders && <p className="text-caption text-warn">The firm has no folders yet. An owner adds them in Settings.</p>}</Empty>
+  // With nothing uploaded anywhere yet, say what the page is for; Upload is in the header.
+  const first = (place === 'recent' || place === 'all') && !student
+  return (
+    <Empty title={title}>
+      {first && <p className="text-body -mt-2 max-w-[44ch] text-muted">Transcripts, score reports and essays you upload show here, filed under each student. Press Upload, or drop files on the page.</p>}
+      {place === 'student' && !hasFolders && <p className="text-caption text-warn">The firm has no folders yet. An owner adds them in Settings.</p>}
+    </Empty>
+  )
 }

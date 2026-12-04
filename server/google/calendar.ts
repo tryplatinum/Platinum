@@ -108,6 +108,28 @@ async function eventNow(caller: SignedIn, id: string): Promise<GoogleEvent | und
 
 const madeFor = (event: GoogleEvent | undefined, meetingId: string) => event?.extendedProperties?.private?.[MADE_BY_KEY] === meetingId
 
+/**
+ * The event Platinum already made for this meeting, found by the mark it
+ * carries. Asked only when the meeting itself does not point at a live event:
+ * the id is saved by the browser after the event is made, so a second request
+ * can arrive before it is there (Retry pressed again, or an answer that was
+ * lost on the way back). It then brings that event up to date instead of
+ * making another.
+ */
+async function eventMadeFor(caller: SignedIn, meetingId: string): Promise<GoogleEvent | undefined> {
+  const query = { privateExtendedProperty: `${MADE_BY_KEY}=${meetingId}`, maxResults: '10', fields: 'timeZone,items(id,status,summary,location,updated,start,end,extendedProperties/private)' }
+  const res = await call(caller, `${EVENTS}?${new URLSearchParams(query)}`)
+  if (!res.ok) throw unreachable()
+  const list = googleEventList.safeParse(await res.json().catch(() => undefined))
+  if (!list.success) throw new GoogleError('google', 'Google Calendar gave an answer that could not be read.', 502)
+  for (const raw of list.data.items) {
+    const parsed = googleEvent.safeParse(raw)
+    // The mark is checked again here: the filter is Google's, the decision is ours.
+    if (parsed.success && parsed.data.status !== 'cancelled' && madeFor(parsed.data, meetingId)) return parsed.data
+  }
+  return undefined
+}
+
 /** Where "back to the meeting in Platinum" points. No student name, no notes: an id in an address that needs a sign-in. */
 function meetingLink(request: Request, studentId: string): string {
   const base = (process.env.PUBLIC_APP_URL || new URL(request.url).origin).replace(/\/$/, '')
@@ -132,7 +154,7 @@ export async function putEvent(caller: SignedIn, request: Request, meetingId: st
   const zone = await calendarZone(caller)
   const payload = eventPayload({ id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time, durationMin: meeting.duration_min, location: meeting.location }, student.data.first_name, meetingLink(request, meeting.student_id), zone)
 
-  const existing = meeting.google_event_id ? await eventNow(caller, meeting.google_event_id) : undefined
+  const existing = (meeting.google_event_id ? await eventNow(caller, meeting.google_event_id) : undefined) ?? (await eventMadeFor(caller, meeting.id))
   if (existing && !madeFor(existing, meeting.id)) {
     // Made in Google and tied to this meeting: move it, change nothing else.
     const end = wallEnd(meeting.date, meeting.time, meeting.duration_min)

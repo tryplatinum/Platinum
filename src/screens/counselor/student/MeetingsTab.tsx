@@ -7,19 +7,37 @@ import { LogMeetingModal, MeetingFormModal } from '../../../components/forms'
 import { BriefCard, NoMeeting } from '../../../components/meeting/BriefCard'
 import { MeetingReport, meetingHeading } from '../../../components/meeting/MeetingReport'
 import { MeetingReview } from '../../../components/meeting/MeetingReview'
-import { removeMeeting } from '../../../lib/meetings'
+import { changeMeeting, removeMeeting } from '../../../lib/meetings'
 import { Line } from '../../../components/Line'
-import { Button, Columns, Empty, Section, useConfirm } from '../../../components/ui'
-import { formatDate, formatDateLong, formatTime } from '../../../lib/dates'
+import { Button, Columns, Empty, Field, Modal, ModalFooter, Section, inputClass, useConfirm } from '../../../components/ui'
+import { formatDate, formatDateLong, formatTime, todayISO } from '../../../lib/dates'
 import { meetingBuckets, meetingOneLine, pendingInMeeting, taskProgress, tasksFromMeeting } from '../../../lib/derive'
-import { useData } from '../../../store/store'
-import type { Student } from '../../../types'
+import { attempt, useData } from '../../../store/store'
+import type { Meeting, Student } from '../../../types'
 
 export default function MeetingsTab({ student }: { student: Student }) {
   const data = useData()
   const confirm = useConfirm()
   const [modal, setModal] = useState<'log' | 'schedule'>()
   const [viewing, setViewing] = useState<string>()
+  const [editing, setEditing] = useState<Meeting>()
+  // A meeting that was held: its name and day can be corrected, and it can be deleted. Nothing is sent by either.
+  const held = (m: Meeting) => (
+    <>
+      <Button variant="text" aria-label={`Edit the ${formatDate(m.date)} meeting`} onClick={() => setEditing(m)}>
+        Edit
+      </Button>
+      <Button
+        variant="danger"
+        aria-label={`Delete the ${formatDate(m.date)} meeting`}
+        onClick={async () => {
+          if (await confirm({ title: 'Delete meeting', body: `Delete “${m.title}” and its notes? Drafts from it that are still waiting go with it. Tasks that came from it are kept, and nothing already sent is changed.`, action: 'Delete meeting' })) removeMeeting(m)
+        }}
+      >
+        Delete
+      </Button>
+    </>
+  )
   const [showAll, setShowAll] = useState(false)
   const { upcoming, later, recent, past } = meetingBuckets(data, student.id)
   const needsDrafting = recent && !recent.ai && !recent.recap
@@ -37,6 +55,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
                 {recent.ai?.notesApproval && ` · notes approved by ${recent.ai.notesApproval.by}, ${formatDate(recent.ai.notesApproval.at.slice(0, 10))}`}
               </>
             }
+            action={held(recent)}
           >
             {reviewing ? <MeetingReview meeting={recent} student={student} /> : <MeetingReport meeting={recent} student={student} />}
           </Section>
@@ -87,17 +106,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
                   children: open ? (
                     <div className="motion-rise mt-3 flex flex-col gap-3">
                       {waiting > 0 ? <MeetingReview meeting={m} student={student} /> : <MeetingReport meeting={m} student={student} />}
-                      <Button
-                        variant="danger"
-                        className="self-start"
-                        onClick={async () => {
-                          if (await confirm({ title: 'Delete meeting', body: 'Delete this meeting and its notes? Tasks that came from it are kept.', action: 'Delete meeting' })) {
-                            removeMeeting(m)
-                          }
-                        }}
-                      >
-                        Delete meeting
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-x-4">{held(m)}</div>
                     </div>
                   ) : undefined,
                 }
@@ -122,6 +131,51 @@ export default function MeetingsTab({ student }: { student: Student }) {
       <Columns main={main} side={side} />
       {modal === 'log' && <LogMeetingModal studentId={student.id} onClose={() => setModal(undefined)} />}
       {modal === 'schedule' && <MeetingFormModal studentId={student.id} onClose={() => setModal(undefined)} />}
+      {editing && <EditHeldMeeting meeting={editing} onClose={() => setEditing(undefined)} />}
     </>
+  )
+}
+
+/** Corrects the name or the day of a meeting that was held. The notes and what was drafted from them stay as they are. */
+function EditHeldMeeting({ meeting, onClose }: { meeting: Meeting; onClose: () => void }) {
+  const [title, setTitle] = useState(meeting.title)
+  const [date, setDate] = useState(meeting.date)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const changed = title.trim() !== meeting.title || date !== meeting.date
+  return (
+    <Modal title="Edit meeting" onClose={onClose}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!title.trim() || !date || busy) return
+          setBusy(true)
+          setProblem(undefined)
+          const saved = await attempt(() => changeMeeting(meeting.id, { title: title.trim(), date }))
+          setBusy(false)
+          if (saved.ok) onClose()
+          else setProblem(`Your changes to the meeting were not saved. ${saved.reason}`)
+        }}
+      >
+        <Field label="About">
+          <input className={inputClass} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required />
+        </Field>
+        <Field label="Held on">
+          <input type="date" className={inputClass} value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} required />
+        </Field>
+        {problem && (
+          <p role="alert" data-not-saved className="text-body text-bad">
+            {problem}
+          </p>
+        )}
+        <ModalFooter note="The notes stay as they are.">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={!changed || !title.trim() || !date}>
+            Save
+          </Button>
+        </ModalFooter>
+      </form>
+    </Modal>
   )
 }

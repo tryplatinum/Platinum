@@ -1,5 +1,6 @@
 // The owner's page: /app/firm. Who is in the firm, who has been invited, and
-// which students have a sign-in, one under the other, with one Invite button.
+// which students have a sign-in: the team and its invitations on the left, the
+// students on the right, with one Invite button.
 //
 // Only owners are shown the link to it, and a counselor who opens the address
 // is sent to Today. Neither is the protection: every action here is refused by
@@ -13,7 +14,8 @@ import { useSearchParams } from 'react-router-dom'
 import { removalWords, type FirmMember, type FirmOverview, type NewInvitation, type PendingInvitation, type StudentSignIn } from '../../../shared/account'
 import { InvitationLink, SignInActions, SignInPill, signInDetail } from '../../components/account/StudentSignIn'
 import { Portrait } from '../../components/Portrait'
-import { Button, ErrorLine, Field, FilterChips, Modal, ModalFooter, Note, PageHeader, Section, SkeletonRows, cx, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { PageHelp } from '../../components/PageHelp'
+import { Button, Columns, ErrorLine, Field, FilterChips, Modal, ModalFooter, Note, PageHeader, Section, SkeletonRows, cx, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { AccountFailure, inviteCounselor, leaveFirm, loadFirm, newInvitationLink, removalSummary, removeMember, revokeInvitation, setMemberRole } from '../../services/account'
 import { reenter } from '../../store/session'
@@ -21,6 +23,8 @@ import { useData } from '../../store/store'
 
 const ROW = 'flex min-h-16 flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'
 /** A list with nothing in it is still a ruled row, never a loose line. */
+/** The same row in the narrower column: its buttons go under the name unless the column itself is wide enough. */
+const SIDE_ROW = 'flex min-h-16 flex-col gap-2 border-b border-line py-3 @[440px]:flex-row @[440px]:items-center @[440px]:justify-between @[440px]:gap-4'
 const EMPTY_ROW = 'text-caption flex min-h-10 items-center border-b border-line text-muted'
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : 'That did not work. Try again.')
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -61,6 +65,7 @@ export default function Firm() {
       <PageHeader
         title="Firm"
         above={firmName}
+        help={<PageHelp page="firm" />}
         actions={
           <Button variant="primary" disabled={!firm} onClick={() => setInviting(true)}>
             Invite
@@ -72,11 +77,17 @@ export default function Firm() {
       ) : !firm ? (
         <SkeletonRows rows={4} />
       ) : (
-        <div className="flex max-w-[680px] flex-col gap-12">
-          <Team members={firm.members} firmName={firmName} reload={load} />
-          <Invitations invitations={counselorInvitations} reload={load} inviting={inviting} onInvited={() => setInviting(false)} />
-          <StudentSignIns students={firm.students} onChange={(next) => setFirm((now) => now && { ...now, students: now.students.map((s) => (s.studentId === next.studentId ? next : s)) })} />
-        </div>
+        // The people who work here on the left, the students' own sign-ins on the right.
+        <Columns
+          sideWidth={400}
+          main={
+            <div className="flex flex-col gap-12">
+              <Team members={firm.members} firmName={firmName} reload={load} />
+              <Invitations invitations={counselorInvitations} reload={load} inviting={inviting} onInvited={() => setInviting(false)} />
+            </div>
+          }
+          side={<StudentSignIns students={firm.students} onChange={(next) => setFirm((now) => now && { ...now, students: now.students.map((s) => (s.studentId === next.studentId ? next : s)) })} />}
+        />
       )}
     </>
   )
@@ -334,7 +345,7 @@ function StudentSignIns({ students, onChange }: { students: StudentSignIn[]; onC
   const count = (state: StudentSignIn['state']) => students.filter((s) => s.state === state).length
   const shown = useMemo(() => (filter === 'all' ? students : students.filter((s) => s.state === filter)), [students, filter])
   return (
-    <Section id="firm-students" title="Student sign-ins" className="scroll-mt-20">
+    <Section id="firm-students" title="Student sign-ins" className="@container scroll-mt-20">
       <div className="mb-3">
         <FilterChips<Filter>
           label="Filter by sign-in"
@@ -350,11 +361,11 @@ function StudentSignIns({ students, onChange }: { students: StudentSignIn[]; onC
         />
       </div>
       {shown.length === 0 ? (
-        <p className={EMPTY_ROW}>{students.length === 0 ? 'No students yet.' : 'No student matches.'}</p>
+        <p className={EMPTY_ROW}>{students.length === 0 ? 'No students yet. Each student you add shows here, to invite to their own page.' : 'No student matches.'}</p>
       ) : (
         <ul>
           {shown.map((s) => (
-            <li key={s.studentId} className={ROW}>
+            <li key={s.studentId} className={SIDE_ROW}>
               <div className="flex min-w-0 items-center gap-3">
                 <Portrait name={s.name} id={s.studentId} size={28} />
                 <div className="min-w-0">

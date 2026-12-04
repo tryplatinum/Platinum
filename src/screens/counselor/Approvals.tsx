@@ -26,9 +26,10 @@ import { Menu, opensMenu, under, type MenuItem } from '../../components/files/br
 import { InboxLine } from '../../components/InboxLine'
 import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
-import { MOD_KEY, MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
+import { MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
 import { usePeek } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, DecisionBar, IconButton, LinkButton, PageHeader, Paper, SectionLink, Tabs, cx, searchClass, usePageTitle, useTab } from '../../components/ui'
 import { formatTimestamp } from '../../lib/dates'
 import { replyFromName } from '../../lib/conversations'
@@ -392,6 +393,20 @@ export default function Inbox() {
       <div data-zero className="flex flex-col items-start gap-3">
         <Spark size={24} motion="draw" className="[--spark-draw:600ms]" />
         <p className="text-lede text-muted">All clear.</p>
+        {/* A firm that has not had a draft yet: what will show here, and the step that brings the first one. */}
+        {data.outbox.length === 0 && (
+          activeStudents(data).length === 0 ? (
+            <>
+              <p className="text-body max-w-[44ch] text-muted">Drafts for you to approve will show here. They are written after you log a meeting with a student.</p>
+              <LinkButton to="/app/students">Add a student</LinkButton>
+            </>
+          ) : data.meetings.some((m) => m.status === 'completed') ? null : (
+            <>
+              <p className="text-body max-w-[44ch] text-muted">Drafts for you to approve will show here. They are written after you log a meeting with your notes.</p>
+              <LinkButton to="/app/meetings?log=1">Log meeting</LinkButton>
+            </>
+          )
+        )}
       </div>
     )
 
@@ -470,32 +485,14 @@ export default function Inbox() {
     back.current = undefined
   }, [next.item])
 
-  const help = (
-    <dl className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2">
-      {(
-        [
-          ['Move', '↑ ↓ or J K'],
-          ['Approve', `${MOD_KEY}↵`],
-          ['Edit', 'E'],
-          ['Tick', 'X'],
-          ['Clear ticks', 'Esc'],
-          ['Search', '/'],
-        ] as const
-      ).map(([does, key]) => (
-        <div key={does} className="contents">
-          <dt>{does}</dt>
-          <dd className="text-caption text-right text-muted">{key}</dd>
-        </div>
-      ))}
-    </dl>
-  )
+  const help = <PageHelp page="inbox" />
   const tabRow = <Tabs tabs={tabs} label="What to review" counts="always" />
 
   // ── One column, a row open: the draft in place of the list ──
   if (alone && selected) {
     return (
       <div ref={frame} className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-2 max-lg:pr-12">
+        <div className="flex items-center justify-between gap-2 max-lg:pr-24">
           <Button variant="text" onClick={() => open(undefined)}>
             <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
             Back
@@ -512,7 +509,7 @@ export default function Inbox() {
   return (
     <div ref={frame} className={cx('flex min-w-0 flex-col', two ? 'h-[calc(100dvh-136px)] min-h-[480px] gap-6' : 'gap-4')}>
       {/* The tabs sit on the header's line. */}
-      <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} below={tabRow} rule help={two ? help : undefined} />
+      <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} below={tabRow} rule help={help} />
 
       {two ? (
         <div className="grid min-h-0 flex-1 grid-cols-[380px_minmax(0,1fr)]">

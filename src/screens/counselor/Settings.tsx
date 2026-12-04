@@ -11,9 +11,17 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { FolderSettings } from '../../components/files/FolderSettings'
 import { GoogleAccount } from '../../components/google/GoogleAccount'
 import { YourPhone } from '../../components/phone/YourPhone'
+import { useGoogleStatus } from '../../services/google'
+import { usePhoneOffered } from '../../services/phone'
 import { SettingRow } from '../../components/settings'
-import { Button, Facts, PageHeader, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { SkippedReminders } from '../../components/SkippedReminders'
+import { PageHelp } from '../../components/PageHelp'
+import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
+import { todayISO } from '../../lib/dates'
 import { WEEKDAYS } from '../../lib/derive'
+import { exportFileName, exportFiles } from '../../lib/exportData'
+import { allSampleStudents } from '../../lib/sample'
+import { zipFiles } from '../../lib/zip'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
 import type { ReminderMode } from '../../types'
@@ -37,7 +45,15 @@ export default function Settings() {
   const [params, setParams] = useSearchParams()
   usePageTitle('Settings')
   const asked = params.get('section') ?? FROM_HASH[hash.slice(1)]
-  const section: SectionKey = SECTIONS.some((s) => s.key === asked) ? (asked as SectionKey) : 'you'
+  // A section the server has off is not listed, and its address opens "You".
+  // Until the server has answered, neither is listed.
+  const googleStatus = useGoogleStatus()
+  const phoneOffered = usePhoneOffered()
+  const google = googleStatus?.available === true
+  const phone = phoneOffered === true
+  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : true))
+  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined)
+  const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'
   // An older link's #id becomes the address of the section it meant.
   useEffect(() => {
     if (!params.get('section') && FROM_HASH[hash.slice(1)]) setParams({ section: FROM_HASH[hash.slice(1)] }, { replace: true })
@@ -47,19 +63,11 @@ export default function Settings() {
     <>
       <PageHeader
         title="Settings"
-        help={
-          <>
-            <p>Reminder rules decide which reminders are due and whether each waits for you. “Next daily send” puts a reminder in the queue; it goes out when you press “Send now” in Messages.</p>
-            <p>Scheduled reminders use fixed wording. Reminders you start with “Remind”, and everything else the AI writes, always wait for your approval.</p>
-            <p>With sorting on, the AI reads the first two pages of each upload to choose a folder and a title. A student’s upload is filed at once; yours waits with a suggestion. Off, every upload lands under Other and nothing is sent to the AI.</p>
-            <p>Archiving a folder moves nothing. It only stops new files going in.</p>
-            <p>The Google connection is yours alone. Files you import from Drive are copied here. Calendar reads events on calendars you own and writes one event for each meeting you schedule: first name, title, time, place and a link back. It never adds a guest.</p>
-          </>
-        }
+        help={<PageHelp page="settings" />}
       />
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-12">
-        <nav aria-label="Settings sections" className="flex shrink-0 gap-x-4 overflow-x-auto lg:w-[200px] lg:flex-col lg:overflow-visible">
-          {SECTIONS.map((s) => (
+        <ScrollRow as="nav" aria-label="Settings sections" watch={`${section}:${sections.length}`} outerClassName="shrink-0 lg:w-[200px]" className="gap-x-4 lg:flex-col lg:overflow-visible">
+          {sections.map((s) => (
             <Link
               key={s.key}
               to={`?section=${s.key}`}
@@ -71,7 +79,7 @@ export default function Settings() {
               {s.label}
             </Link>
           ))}
-        </nav>
+        </ScrollRow>
         <div key={section} className="motion-page min-w-0 max-w-[600px] flex-1">
           {section === 'you' && <FirmForm />}
           {section === 'folders' && <FolderSettings />}
@@ -171,6 +179,7 @@ function ReminderRules() {
           </select>
         </SettingRow>
       </div>
+      <SkippedReminders />
     </Section>
   )
 }
@@ -208,12 +217,47 @@ function DemoData() {
   const confirm = useConfirm()
   const { resetDemo, startEmpty } = useStore.getState()
   const [busy, setBusy] = useState<'reset' | 'empty'>()
+  // "Reset demo" is a demo control: it is on the page only while every student is one of the invented ones.
+  const demo = allSampleStudents(useData().students)
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
+  // Anyone in the firm may take a copy of what the app already shows them. It is made here, in the page: no request is sent.
+  const download = {
+    label: 'Download',
+    value: (
+      <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <span className="text-body min-w-0 flex-1">One zip of spreadsheet files: students, parents, tasks, meetings, colleges and sent messages.</span>
+        <Button
+          variant="secondary"
+          disabled={Boolean(busy)}
+          onClick={() => {
+            const data = useStore.getState().data
+            const today = todayISO()
+            try {
+              const bytes = zipFiles(exportFiles(data))
+              const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }))
+              const link = document.createElement('a')
+              link.href = url
+              link.download = exportFileName(data.firm.name, today)
+              document.body.append(link)
+              link.click()
+              link.remove()
+              window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+              toast('Your data was downloaded. The zip is in your downloads folder.')
+            } catch {
+              toast('The download could not be made. Try again.')
+            }
+          }}
+        >
+          Download my data
+        </Button>
+      </span>
+    ),
+  }
   // Both delete students, which only an owner can do. The database refuses anyone else; this says so first.
   if (!owner) {
     return (
       <Section title="Data">
-        <Facts facts={[{ label: 'Reset or empty', value: 'Only an owner can reset or empty the firm.' }]} />
+        <Facts labelWidth="w-28 self-center" facts={[download, { label: 'Delete all data', value: 'Only an owner can delete the firm’s data.' }]} />
       </Section>
     )
   }
@@ -222,11 +266,12 @@ function DemoData() {
       <Facts
         labelWidth="w-28 self-center"
         facts={[
-          {
+          download,
+          demo && {
             label: 'Reset demo',
             value: (
-              <span className="flex items-center justify-between gap-x-4">
-                <span className="text-body min-w-0 flex-1">Deletes everything and loads the sample caseload.</span>
+              <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+                <span className="text-body min-w-0 flex-1">Deletes everything and loads the invented students again.</span>
                   <Button
                     variant="danger"
                     busy={busy === 'reset'}
@@ -256,9 +301,9 @@ function DemoData() {
             ),
           },
           {
-            label: 'Start empty',
+            label: 'Delete all data',
             value: (
-              <span className="flex items-center justify-between gap-x-4">
+              <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
                 <span className="text-body min-w-0 flex-1">Deletes every student, task, meeting and message.</span>
                   <Button
                     variant="danger"
@@ -266,9 +311,9 @@ function DemoData() {
                     disabled={Boolean(busy)}
                     onClick={async () => {
                       const yes = await confirm({
-                        title: 'Start empty',
-                        body: 'Start with an empty firm? This permanently deletes every student, task, meeting and message in your firm.',
-                        action: 'Start empty',
+                        title: 'Delete all data',
+                        body: 'This permanently deletes every student, parent, task, meeting, file and message in your firm. It cannot be undone.',
+                        action: 'Delete all data',
                         word: 'DELETE',
                         wrongWord: 'Nothing was changed. Type DELETE exactly to confirm.',
                       })
@@ -281,12 +326,12 @@ function DemoData() {
                       toast('Empty firm ready. Add your first student.')
                     }}
                   >
-                    Start empty
+                    Delete all data
                   </Button>
               </span>
             ),
           },
-        ]}
+        ].filter((fact) => fact !== false)}
       />
     </Section>
   )

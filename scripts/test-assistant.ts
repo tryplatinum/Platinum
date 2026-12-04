@@ -29,7 +29,7 @@ import { sourcesFromTool } from '../server/agent/sources.js'
 import { AGENT_TOOLS, runTool } from '../server/agent/tools.js'
 import type { AgentContext, Db } from '../server/agent/types.js'
 import { agentSystemPrompt } from '../server/prompts.js'
-import { GENERAL_SUGGESTIONS, SUGGESTIONS_BY_PAGE, studentSuggestions, suggestionsFor } from '../src/lib/assistantPrompts.js'
+import { GENERAL_SUGGESTIONS, studentSuggestions, suggestionsFor } from '../src/lib/assistantPrompts.js'
 import { APPROVAL_TYPE_LABEL, proposalApproval } from '../src/lib/derive.js'
 import { ProposalStale, applyProposal, type ProposalActions } from '../src/lib/proposals.js'
 import type { AgentProposal, AppData } from '../src/types.js'
@@ -462,14 +462,15 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
 {
   const studentOnly = ['get_student', 'list_tasks', 'list_deadlines', 'search_meetings', 'list_recent_messages', 'get_notes_to_remember', 'list_files', 'list_college_list', 'list_essays', 'prepare_meeting_brief', 'essay_brainstorm', 'propose_parent_update', 'propose_schedule_meeting']
   const generalOnly = ['find_students', 'list_students_needing_attention']
-  const everywhere = [...GENERAL_SUGGESTIONS, ...SUGGESTIONS_BY_PAGE.flatMap(([, list]) => list)]
+  const everywhere = [...GENERAL_SUGGESTIONS]
   const forStudent = studentSuggestions('Emily')
   check('every suggestion names a tool the assistant has', [...everywhere, ...forStudent].every((s) => names.includes(s.tool)), [...everywhere, ...forStudent].filter((s) => !names.includes(s.tool)).map((s) => s.ask).join(' | '))
   check('a suggestion on a general page never needs a tool that only works for one student', everywhere.every((s) => !studentOnly.includes(s.tool)), everywhere.filter((s) => studentOnly.includes(s.tool)).map((s) => s.ask).join(' | '))
   check('a suggestion on a student’s page never needs a tool that is refused there', forStudent.every((s) => !generalOnly.includes(s.tool)))
-  check('each page shows three or four suggestions, and the Inbox has its own', SUGGESTIONS_BY_PAGE.every(([, list]) => list.length >= 3 && list.length <= 4) && suggestionsFor('/app')[0].tool === 'list_pending_review' && suggestionsFor('/app/messages')[0].tool === 'list_reminders_due' && suggestionsFor('/app/students/x', 'Emily').length === 4)
+  check('the general thread starts from the same three on every page, and a student’s thread from its own four', ['/app', '/app/today', '/app/messages', '/app/students'].every((page) => suggestionsFor(page).map((x) => x.ask).join('|') === 'What do I have to review?|Who is falling behind?|Draft a reminder to a parent about the next task due') && suggestionsFor('/app/students/x', 'Emily').length === 4)
   const general = general_()
-  for (const tool of [...new Set(everywhere.map((s) => s.tool))]) check(`a general-page suggestion’s tool answers in the general thread: ${tool}`, (await runTool(general, tool, {})).ok)
+  // A tool that drafts needs to be told what to draft, so only the ones that read are run with nothing.
+  for (const tool of [...new Set(everywhere.map((s) => s.tool))].filter((tool) => tool.startsWith('list_'))) check(`a general-page suggestion’s tool answers in the general thread: ${tool}`, (await runTool(general, tool, {})).ok)
   function general_() {
     return context(null)
   }
@@ -561,6 +562,29 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('the read list_files makes, as a counselor, does not return an owner-only file', text(await titles(counselor)) === text(['Open file']), text(await titles(counselor)))
   check('…and as the owner, does', (await titles(owner)).includes('Tax return'))
   await pg.close()
+}
+
+// ── A drafted message keeps its own spacing ─────────────────────────────────
+{
+  const { signMessage, withoutCounselorIntro } = await import('../server/agent/text.js')
+  const two = 'Please remember your medicine today. Take care of yourself.'
+  check('two sentences keep the space between them', withoutCounselorIntro(two) === two, withoutCounselorIntro(two))
+  const paragraphs = 'Hi Mrs. Chen,\n\nKevin finished his third draft. The next one is due Friday.\n\nThank you!'
+  check('two paragraphs keep their blank line and their spaces', withoutCounselorIntro(paragraphs) === paragraphs, JSON.stringify(withoutCounselorIntro(paragraphs)))
+  const single = 'First line. Still first.\nSecond line? Yes.'
+  check('a single line break stays a single line break', withoutCounselorIntro(single) === single)
+  const chinese = '陈妈妈您好！Kevin 的第三稿已经完成。下一稿周五交，请提醒他。\n\n谢谢您。'
+  check('Chinese punctuation: nothing added and nothing lost', withoutCounselorIntro(chinese) === chinese, withoutCounselorIntro(chinese))
+  const mixed = '您好。The draft is done. 请查看！Thanks.'
+  check('Chinese and English sentences in one line keep their spacing', withoutCounselorIntro(mixed) === mixed, withoutCounselorIntro(mixed))
+  check('an intro is removed and the rest keeps its spacing', withoutCounselorIntro("Hi Mrs. Chen, I'm Kevin's college counselor. His draft is due Friday. Please remind him.") === 'His draft is due Friday. Please remind him.', withoutCounselorIntro("Hi Mrs. Chen, I'm Kevin's college counselor. His draft is due Friday. Please remind him."))
+  check('an intro after a greeting is removed', withoutCounselorIntro('Hello! I am the college counselor for Kevin. His draft is due Friday. Please remind him.') === 'Hello! His draft is due Friday. Please remind him.')
+  check('a Chinese intro is removed', withoutCounselorIntro('您好，我是Kevin的升学顾问。请提醒他交第三稿。谢谢。') === '请提醒他交第三稿。谢谢。')
+  check('an intro that is a whole paragraph leaves one blank line, not two', withoutCounselorIntro("Hello.\n\nI'm Kevin's counselor.\n\nHis draft is due Friday. Please remind him.") === 'Hello.\n\nHis draft is due Friday. Please remind him.')
+  check('a decimal and an abbreviation are left alone', withoutCounselorIntro('His GPA is 3.85 now. Dr. Park agrees.') === 'His GPA is 3.85 now. Dr. Park agrees.')
+  const signed = signMessage(two, 'Ana Reyes', 'North Star')
+  check('the signed message keeps the space and gets its signature', signed === `${two}\n\nAna Reyes\nNorth Star`, JSON.stringify(signed))
+  check('no sentence in a signed message runs into the next', !/[a-z][.!?][A-Z]/.test(signMessage(paragraphs, 'Ana Reyes', 'North Star')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} assistant checks passed.` : `\n${failed} of ${count} assistant checks FAILED.`)

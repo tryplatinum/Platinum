@@ -10,6 +10,7 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { useData, useStore } from '../../store/store'
 import type { ID } from '../../types'
 import { Button, Field, Modal, ModalFooter, inputClass, textareaClass, useToast } from '../ui'
+import { useAskBeforeClose, useAskBeforeUnload } from '../unsaved'
 
 /** `onMade` is given the conversation the draft is now waiting in. */
 export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; onClose: () => void; onMade?: (conversationId: string) => void }) {
@@ -26,9 +27,13 @@ export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; o
   const parent = student?.parents.find((p) => p.id === to)
   const channel = parent ? parent.channel : (student?.preferredChannel ?? 'text')
   const language = parent?.language ?? 'en'
+  // Closing with a message typed and not saved as a draft asks first.
+  const unsaved = Boolean(body.trim())
+  const close = useAskBeforeClose(unsaved, onClose, { title: 'Discard this message?', body: 'It has not been saved as a draft. Closing now loses what you typed.', action: 'Discard' })
+  useAskBeforeUnload(unsaved)
 
   return (
-    <Modal title="Write a message" onClose={onClose} typed={Boolean(body.trim())}>
+    <Modal title="Write a message" onClose={close} typed={Boolean(body.trim())}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -84,7 +89,7 @@ export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; o
         </Field>
         {/* The filled button is muted only while there is nothing to save, and says why. */}
         <ModalFooter className="!mt-2" note={`${[CHANNEL_LABEL[channel], parent && language !== 'en' && `${LANGUAGE_LABEL[language]}, sent as written`].filter(Boolean).join(' · ')}. Nothing is sent until you approve.`}>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!student || !body.trim()} title={body.trim() ? undefined : 'Write the message first.'}>
             Save draft
           </Button>

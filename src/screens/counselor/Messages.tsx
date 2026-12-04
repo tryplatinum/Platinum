@@ -20,16 +20,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { UNDO_SECONDS } from '../../../shared/outbox'
 import { ConversationList } from '../../components/messages/ConversationList'
 import { Thread } from '../../components/messages/Thread'
 import { WriteMessage } from '../../components/messages/WriteMessage'
 import { Queue } from '../../components/messages/Queue'
 import { useRoomFor } from '../../components/motion'
+import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, PageHeader, Tabs, usePageTitle, type TabItem } from '../../components/ui'
 import { conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, onlyKind, passesFilter, type ConversationFilter } from '../../lib/conversations'
 import { findStudent, fullName } from '../../lib/derive'
-import { REMINDER_MODE_LABEL, reminderQueue } from '../../lib/reminders'
+import { reminderQueue } from '../../lib/reminders'
 import { callPhone } from '../../services/phone'
 import { useData, useStore } from '../../store/store'
 
@@ -78,7 +78,23 @@ export default function Messages() {
   const named = messageId ? data.outbox.find((m) => m.id === messageId) : undefined
   const namedReply = messageId.startsWith('reply-') ? data.replies.find((r) => `reply-${r.id}` === messageId) : undefined
   const openId = params.get('c') ?? (named ? conversationOfMessage(data, named) : namedReply ? conversationOfReply(data, namedReply) : undefined)
-  const open = openId ? (scoped.find((c) => c.id === openId) ?? all.find((c) => c.id === openId)) : undefined
+  const asked = openId ? (scoped.find((c) => c.id === openId) ?? all.find((c) => c.id === openId)) : undefined
+  // With the list and a thread side by side and nothing asked for, the thread is not left empty: it shows
+  // the first conversation in the list's own order (what needs attention, a draft or an unread reply first,
+  // then the newest). The search does not move it, and it stays put while that conversation is in the list.
+  // The address is left alone, so Back and a link to Messages are as they were.
+  const [auto, setAuto] = useState<string>()
+  const candidates = scoped.filter((c) => passesFilter(c, filter))
+  const autoOn = two && !asked && !onQueue
+  const autoId = autoOn ? (auto && candidates.some((c) => c.id === auto) ? auto : candidates[0]?.id) : undefined
+  if (autoOn && autoId !== auto) setAuto(autoId)
+  const open = asked ?? (autoId ? candidates.find((c) => c.id === autoId) : undefined)
+  // A thread nobody chose does not count as read until the counselor does something in it.
+  const [touched, setTouched] = useState<string>()
+  const unread = Boolean(open && !asked && touched !== open.id)
+  const touch = () => {
+    if (open && !asked && touched !== open.id) setTouched(open.id)
+  }
 
   const change = (patch: Record<string, string | undefined>, push = false) => {
     const next = new URLSearchParams(params)
@@ -150,18 +166,7 @@ export default function Messages() {
             Write a message
           </Button>
         }
-        help={
-          <>
-            <p>
-              Approved messages wait {UNDO_SECONDS} seconds. Undo is on the toast and on the message in its conversation. After that they are sent through the allowlist. You can still copy a message into email, text, WeChat or LINE yourself.
-            </p>
-            <p>
-              A reminder rule set to “{REMINDER_MODE_LABEL.automatic}” does not send by itself: its reminders wait, marked “Scheduled”, until you press “Send now”. Nothing goes out on a timer.
-            </p>
-            <p>A weekly text is one short text per student: next meeting, late tasks, what is due, and their task link. You send each one from your own phone. Where “Also tell parent” is ticked, a separate short message to the parent is drafted for you to approve on its own.</p>
-            <p>Replies arrive in your own email and phone. A reply to an email Platinum sent shows in the conversation when “Show replies” is on in Settings.</p>
-          </>
-        }
+        help={<PageHelp page="messages" />}
       />
 
       {onQueue ? (
@@ -179,8 +184,15 @@ export default function Messages() {
             <div className="grid grid-cols-[420px_1px_minmax(0,1fr)] items-start gap-x-8">
               <div className="sticky top-6 flex max-h-[calc(100dvh-48px)] min-h-[24rem] flex-col">{list}</div>
               <div aria-hidden className="sticky top-6 h-[calc(100dvh-48px)] bg-line" />
-              <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col">
-                {open ? <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls onWrite={canWrite ? write : undefined} /> : <Empty title={all.length === 0 ? 'No messages yet.' : 'Pick a conversation.'} />}
+              <div className="sticky top-6 flex h-[calc(100dvh-48px)] min-h-[24rem] flex-col" onPointerDown={touch} onKeyDown={touch} onWheel={touch}>
+                {open ? (
+                  <Thread key={open.id} conversation={open} messageId={messageId || undefined} heading={heading} scrolls onWrite={canWrite ? write : undefined} unread={unread} />
+                ) : all.length > 0 ? (
+                  <Empty title="No conversation to show." />
+                ) : (
+                  // With no conversations at all the list beside this says so; saying it twice reads as a fault.
+                  <p className="text-body text-muted">A conversation opens here.</p>
+                )}
               </div>
             </div>
           ) : open ? (

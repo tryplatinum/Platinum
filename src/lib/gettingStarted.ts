@@ -1,0 +1,77 @@
+// The five steps of a firm's first hour, and whether each is done. Every answer
+// is read from the firm's own data: nothing here remembers a press.
+
+import type { AppData, ID } from '../types'
+
+export type StepKey = 'student' | 'parent' | 'google' | 'meeting' | 'approve'
+
+export interface Step {
+  key: StepKey
+  text: string
+  done: boolean
+  /** Not needed for the list to count as finished. */
+  optional?: boolean
+}
+
+export interface GettingStarted {
+  steps: Step[]
+  /** Every step that is not optional is done. */
+  finished: boolean
+  /** Who "Add a parent to them" opens: the newest student with no parent, else the newest student. */
+  parentFor?: ID
+}
+
+/** True once a counselor has approved anything a draft became: a task, a note, a recap, a report, a message. */
+function approvedSomething(data: AppData): boolean {
+  if (data.outbox.length > 0) return true
+  if (data.tasks.some((t) => t.approval)) return true
+  if (data.reports.some((r) => r.approval || r.status === 'sent')) return true
+  if (data.messageDrafts.some((d) => d.status === 'approved')) return true
+  if (data.weeklyTexts.some((w) => w.approval)) return true
+  return data.meetings.some((m) => {
+    if (m.recap?.review === 'approved') return true
+    const ai = m.ai
+    if (!ai) return false
+    return ai.notesReview === 'approved' || [...ai.draftTasks, ...ai.parentUpdates, ...ai.profileChanges, ...(ai.personalNotes ?? [])].some((part) => part.review === 'approved')
+  })
+}
+
+/**
+ * `google` is the counselor's own connection: true or false when the server
+ * offers Google, undefined when it does not (the step is then left out).
+ */
+export function gettingStarted(data: AppData, google: boolean | undefined): GettingStarted {
+  const students = data.students.filter((s) => !s.archived)
+  const newestFirst = [...students].reverse()
+  const steps: Step[] = [
+    { key: 'student', text: 'Add your first student', done: students.length > 0 },
+    { key: 'parent', text: 'Add a parent to them', done: students.some((s) => s.parents.length > 0) },
+    ...(google === undefined ? [] : [{ key: 'google' as const, text: 'Connect Google (optional)', done: google, optional: true }]),
+    { key: 'meeting', text: 'Log a meeting with your notes', done: data.meetings.some((m) => Boolean(m.transcript?.trim())) },
+    { key: 'approve', text: 'Approve your first draft', done: approvedSomething(data) },
+  ]
+  return {
+    steps,
+    finished: steps.every((s) => s.done || s.optional),
+    parentFor: (newestFirst.find((s) => s.parents.length === 0) ?? newestFirst[0])?.id,
+  }
+}
+
+const HIDDEN_KEY = 'platinum.getting-started.hidden.'
+
+/** "Hide" is remembered for this firm on this device. */
+export function gettingStartedHidden(firmId: ID): boolean {
+  try {
+    return localStorage.getItem(HIDDEN_KEY + firmId) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function hideGettingStarted(firmId: ID): void {
+  try {
+    localStorage.setItem(HIDDEN_KEY + firmId, '1')
+  } catch {
+    // No storage: it is hidden until the page is loaded again.
+  }
+}

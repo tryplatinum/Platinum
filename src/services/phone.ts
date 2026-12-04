@@ -3,6 +3,7 @@
 // from the answer to `connect`, and then forgotten.
 
 import { PHONE_ENDPOINT, type PhoneStatus } from '../../shared/phoneGateway'
+import { useEffect, useState } from 'react'
 import { accessToken } from '../store/session'
 
 /** A failure with a message fit to show. */
@@ -35,10 +36,33 @@ export async function callPhone<T = PhoneStatus>(action: string, body: Record<st
     const fresh = await accessToken(true)
     if (fresh) res = await post(fresh, payload)
   }
-  if (!res.headers.get('content-type')?.includes('application/json')) throw new PhoneFailure('Texting from your phone is not available on this deployment.', 404)
+  if (!res.headers.get('content-type')?.includes('application/json')) throw new PhoneFailure('The server did not answer as expected. Please try again.', 404)
   const reply = (await res.json()) as Reply<T>
   if (!reply.ok) throw new PhoneFailure(reply.message, res.status)
   return reply.data
 }
 
 export const phoneReason = (error: unknown) => (error instanceof PhoneFailure ? error.message : 'Something went wrong. Please try again.')
+
+/** Whether a counselor has anything to do under Settings, Phone: the server sends texts through a phone, or this counselor still has one connected. */
+export const phoneOffered = (status: PhoneStatus | undefined) => Boolean(status?.available && (status.on || status.device))
+
+let offered: Promise<boolean> | undefined
+
+/**
+ * Whether Settings lists Phone at all. Undefined until the server has
+ * answered; false when it has no phone texting, or cannot be reached. Asked
+ * once for each load of the app.
+ */
+export function usePhoneOffered(): boolean | undefined {
+  const [value, setValue] = useState<boolean>()
+  useEffect(() => {
+    let live = true
+    offered ??= callPhone('status').then(phoneOffered, () => false)
+    void offered.then((v) => live && setValue(v))
+    return () => {
+      live = false
+    }
+  }, [])
+  return value
+}

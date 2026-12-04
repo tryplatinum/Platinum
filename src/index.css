@@ -1108,10 +1108,3 @@ dialog[open]::backdrop {
     padding-inline: 2rem;
   }
 }
-
-/* A phone's round New button gives way to a decision bar: the bar's buttons are the ones that matter there. */
-@media (max-width: 1023px) {
-  body:has([data-decision-bar]) [data-new-round] {
-    display: none;
-  }
-}

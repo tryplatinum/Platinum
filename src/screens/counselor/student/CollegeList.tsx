@@ -7,16 +7,19 @@
 // A new row has no plan or deadline until the counselor sets them here: both
 // show as "Not set". The directory holds no deadlines.
 
+import { MoreHorizontal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { CollegeSummary } from '../../../../shared/colleges'
 import { CollegeFigures, CollegePicker, DirectorySourceNote, FiguresLoading, collegePlace } from '../../../components/colleges'
 import { MotionList } from '../../../components/motion'
-import { Button, Empty, LinkButton, Section, SectionLabel, cx, inputBase, textSelectClass, useConfirm } from '../../../components/ui'
+import { Menu, opensMenu, under } from '../../../components/files/browser/Menu'
+import { Button, Empty, IconButton, LinkButton, Section, SectionLabel, cx, inputBase, textSelectClass, useConfirm } from '../../../components/ui'
 import { daysFromToday, formatDate } from '../../../lib/dates'
 import { openListDraft } from '../../../lib/collegeListDraft'
 import { collegeIsPending, collegesFor, dueText } from '../../../lib/derive'
 import { dismissMatch, matchDismissed, useDirectoryColleges, useSuggestedMatches, type DirectoryFigures } from '../../../services/colleges'
 import { useData, useStore } from '../../../store/store'
+import { notifyUndo } from '../../../lib/notify'
 import type { ApplicationPlan, CollegeApp, CollegeStatus, Student } from '../../../types'
 
 const PLANS: ApplicationPlan[] = ['ED', 'ED2', 'EA', 'REA', 'RD', 'Rolling', 'UC']
@@ -198,6 +201,7 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
 
   const [open, setOpen] = useState(false)
   const [figures, setFigures] = useState(false)
+  const [menu, setMenu] = useState<ReturnType<typeof under>>()
   const pending = collegeIsPending(c)
   const near = pending && c.deadline !== undefined && daysFromToday(c.deadline) <= 10
   const more =
@@ -258,8 +262,8 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
 
   return (
     <div className="border-b border-line" data-college={c.id}>
-      <div className="flex min-h-14 flex-wrap items-center gap-x-3 py-1">
-        <div className="min-w-[9rem] flex-1">
+      <div className="flex min-h-14 flex-wrap items-center gap-x-2 py-1 sm:gap-x-3">
+        <div className="min-w-24 flex-1 sm:min-w-[9rem]">
           <p className="text-row truncate">{c.name}</p>
           <p className="text-caption truncate text-muted">
             {c.plan ?? 'No plan'} · <span className={cx('nums', near && 'text-bad')}>{c.deadline ? `${formatDate(c.deadline)}${pending ? `, ${dueText(c.deadline)}` : ''}` : 'no deadline'}</span>
@@ -272,29 +276,35 @@ function CollegeRows({ college: c, directory, suggestion }: { college: CollegeAp
             </option>
           ))}
         </select>
-        {/* The row's actions, always there: the main one quiet, then a text link, the one that removes last and red. */}
         <Button className="shrink-0" aria-expanded={open} aria-label={`${open ? 'Close' : 'Edit'} ${c.name}`} onClick={() => setOpen(!open)}>
           {open ? 'Close' : 'Edit'}
         </Button>
-        {c.directoryUnitid !== undefined ? (
-          <Button variant="text" className="shrink-0" aria-expanded={figures} aria-label={`${figures ? 'Hide' : 'Show'} the directory’s figures for ${c.name}`} onClick={() => setFigures(!figures)}>
-            Figures
-          </Button>
-        ) : (
-          <Button variant="text" className="shrink-0" aria-expanded={finding !== undefined} aria-label={`Find ${c.name} in the directory`} onClick={() => setFinding(finding === undefined ? c.name : undefined)}>
-            Find in the directory
-          </Button>
+        {/* The rest are in the row's menu, the one that removes last and red. */}
+        <IconButton label={`More for ${c.name}`} aria-expanded={Boolean(menu)} {...opensMenu((el) => setMenu(under(el)))}>
+          <MoreHorizontal size={18} aria-hidden />
+        </IconButton>
+        {menu && (
+          <Menu
+            label={`More for ${c.name}`}
+            at={menu}
+            onClose={() => setMenu(undefined)}
+            items={[
+              c.directoryUnitid !== undefined
+                ? { label: figures ? 'Hide figures' : 'Figures', onChoose: () => setFigures(!figures) }
+                : { label: finding === undefined ? 'Find in the directory' : 'Stop finding', onChoose: () => setFinding(finding === undefined ? c.name : undefined) },
+              {
+                label: 'Remove',
+                danger: true,
+                divide: true,
+                onChoose: async () => {
+                  if (!(await confirm({ title: 'Remove college', body: `Remove ${c.name} from the list?`, action: 'Remove college' }))) return
+                  removeCollege(c.id)
+                  notifyUndo(`${c.name} removed.`, () => useStore.getState().restoreCollege(c))
+                },
+              },
+            ]}
+          />
         )}
-        <Button
-          variant="danger"
-          className="shrink-0"
-          aria-label={`Remove ${c.name}`}
-          onClick={async () => {
-            if (await confirm({ title: 'Remove college', body: `Remove ${c.name} from the list?`, action: 'Remove college' })) removeCollege(c.id)
-          }}
-        >
-          Remove
-        </Button>
       </div>
       {(open || figures || finding !== undefined || offer) && (
         <div className="motion-rise flex flex-col gap-3 pb-4">

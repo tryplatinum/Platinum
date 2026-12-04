@@ -32,6 +32,7 @@ import type { TemplateTask } from '../store/templates'
 import { useData, useStore } from '../store/store'
 import type { AppData, ID, OwnerType, Student, Template } from '../types'
 import { Button, Disclosure, Empty, Field, Modal, ModalFooter, Note, Pill, Section, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
+import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
 
 // Working out what a template makes for one student is in src/lib/templateUse.ts, shared with the assistant's proposals.
 export { draftFor, mainParent, placeholderValues }
@@ -342,6 +343,9 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
   const [start] = useState(() => JSON.stringify(content))
   /** Save is shown once something changed: a Save that cannot be pressed says nothing. */
   const changed = name !== (template?.name ?? '') || JSON.stringify(content) !== start
+  // Closing with a change that has not been saved asks first.
+  const close = useAskBeforeClose(changed, onClose, { title: 'Discard your changes?', body: template ? 'The changes to this template have not been saved. Closing now loses them.' : 'This template has not been saved. Closing now loses it.', action: 'Discard' })
+  useAskBeforeUnload(changed)
   const save = () => {
     try {
       const cleaned = kind === 'task_plan' ? { ...(content as TaskPlanContent), tasks: (content as TaskPlanContent).tasks.filter((t) => t.title.trim()) } : content
@@ -353,7 +357,7 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
     }
   }
   return (
-    <Modal title={template ? `Edit: ${template.name}` : `New ${TEMPLATE_KIND_LABEL[kind].toLowerCase()}`} onClose={onClose} wide typed>
+    <Modal title={template ? `Edit: ${template.name}` : `New ${TEMPLATE_KIND_LABEL[kind].toLowerCase()}`} onClose={close} wide typed>
       <form
         className="flex flex-col gap-8"
         onSubmit={(e) => {
@@ -375,7 +379,7 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
           </p>
         )}
         <ModalFooter className="mt-0">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           {changed && (
             <Button type="submit" variant="primary">
               {template ? 'Save' : 'Make template'}

@@ -6,6 +6,7 @@
 //
 //   npm run test:screens      (also part of npm run test:notes)
 
+import { readFileSync } from 'node:fs'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
 import { answeredByHand, badgeOf, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
@@ -19,6 +20,9 @@ import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, 
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
+import { gettingStarted } from '../src/lib/gettingStarted.js'
+import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
+import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
 
@@ -437,6 +441,60 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const all = summarizeAll(buildSeed())
   check('on the sample caseload every student is in All and in exactly one class year', studentViews(all)[0].count === all.length && studentViews(all).filter((v) => v.key.startsWith('class-')).reduce((n, v) => n + v.count, 0) === all.length)
   check('…and sorting drops nobody', isStudentSort('deadline') && sortStudents(all, 'deadline').length === all.length && sortStudents(all, 'meeting', 'desc').length === all.length)
+}
+
+// ── Getting started, and telling invented students from real ones ───────────
+{
+  const seed = buildSeed()
+  const empty: AppData = { ...seed, students: [], tasks: [], meetings: [], reports: [], outbox: [], messageDrafts: [], weeklyTexts: [] }
+  const keys = (g: ReturnType<typeof gettingStarted>) => g.steps.map((s) => `${s.key}:${s.done ? 1 : 0}`).join(' ')
+  check('an empty firm has five steps and none ticked', keys(gettingStarted(empty, false)) === 'student:0 parent:0 google:0 meeting:0 approve:0' && !gettingStarted(empty, false).finished && gettingStarted(empty, false).parentFor === undefined)
+  check('…four when the server has no Google, and Google connected does not finish the list', gettingStarted(empty, undefined).steps.length === 4 && gettingStarted(empty, true).steps[2].done && !gettingStarted(empty, true).finished)
+
+  const nora = { ...seed.students[0], id: 's-nora', firstName: 'Nora', lastName: 'Vale', email: 'nora@example.com', parents: [] }
+  const one: AppData = { ...empty, students: [nora] }
+  check('a student ticks the first row only, and the parent row opens that student', keys(gettingStarted(one, undefined)) === 'student:1 parent:0 meeting:0 approve:0' && gettingStarted(one, undefined).parentFor === 's-nora')
+  const withParent: AppData = { ...empty, students: [{ ...nora, parents: seed.students[0].parents.slice(0, 1) }, { ...nora, id: 's-two' }] }
+  check('a parent ticks the second row, and the next one to get a parent is the student without one', gettingStarted(withParent, undefined).steps[1].done && gettingStarted(withParent, undefined).parentFor === 's-two')
+  const meeting: Meeting = { id: 'm', studentId: 's-nora', title: 'Check-in', date: '2026-12-01', time: '16:00', durationMin: 45, status: 'completed' }
+  check('a scheduled meeting or one with no notes does not tick "Log a meeting"; notes do', !gettingStarted({ ...one, meetings: [meeting, { ...meeting, transcript: '  ' }] }, undefined).steps[2].done && gettingStarted({ ...one, meetings: [{ ...meeting, transcript: 'Talked about the essay.' }] }, undefined).steps[2].done)
+  const drafted: Meeting = { ...meeting, transcript: 'Notes', recap: { summary: 'S', nextSteps: [], review: 'pending' } }
+  check('a draft waiting does not tick "Approve your first draft"; an approved one does', !gettingStarted({ ...one, meetings: [drafted] }, undefined).steps[3].done && gettingStarted({ ...one, meetings: [{ ...drafted, recap: { ...drafted.recap!, review: 'approved' } }] }, undefined).steps[3].done)
+  check('a done list needs every required row: the sample caseload is finished without Google', gettingStarted(seed, false).finished)
+
+  check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
+  check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
+  check('an empty firm has no invented students and is not "all invented"', !hasSampleStudents([]) && !allSampleStudents([]))
+  check('a sample student renamed, or with the email changed or removed, counts as real', !isSampleStudent({ ...seed.students[0], firstName: 'Kevyn' }) && !isSampleStudent({ ...seed.students[0], email: 'k@example.org' }) && !isSampleStudent({ ...seed.students[0], email: undefined }))
+}
+
+// ── The shell on a phone, and rows that scroll ──────────────────────────────
+{
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const layout = read('components/Layout.tsx')
+  const ui = read('components/ui.tsx')
+  check('there is no floating New button: New is an icon beside Search at the top of the page', !layout.includes('data-new-round') && !read('index.css').includes('data-new-round') && /data-page-quick[\s\S]{0,400}label="New"[\s\S]{0,400}label="Search"/.test(layout))
+  check('the dot beside "Assistant" says what it means, on hover and to a screen reader', /role="img" aria-label=\{AI_OFF\} title=\{AI_OFF\}/.test(layout))
+  check('tabs, the Settings sections, the Documents places and the Messages filters scroll in the same row', ui.includes('<ScrollRow listRef={list}') && read('screens/counselor/Settings.tsx').includes('<ScrollRow') && read('components/files/browser/FileBrowser.tsx').includes('<ScrollRow') && read('components/messages/ConversationList.tsx').includes('<ScrollRow'))
+  check('a page header folds its buttons through one component, on Today and the student page too', ui.includes('<HeaderActions help={help} menu={menu}') && read('screens/counselor/Today.tsx').includes('<HeaderActions') && read('screens/counselor/StudentPage.tsx').includes('<HeaderActions'))
+}
+
+// ── Invented students are marked, and help says how ─────────────────────────
+{
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const line = read('components/InventedLine.tsx')
+  check('Today and Students show the same line about invented students, from one component', read('screens/counselor/Today.tsx').includes('<InventedLine') && read('screens/counselor/Students.tsx').includes('<InventedLine') && line.includes('These are invented students.') && line.includes('Remove them'))
+  check('the line is not on the page for a firm with no invented students', /if \(invented === 0\) return null/.test(line))
+  check('removing them asks first, saying how many go and that the counselor’s own stay', removeInventedQuestion(10, 2).includes('10 invented students') && removeInventedQuestion(10, 2).includes('The 2 students you added stay.') && removeInventedQuestion(1, 1).includes('The student you added stays.') && removeInventedQuestion(10, 0).includes('no students of your own'))
+  check('someone who is not the owner is told who can remove them', line.includes('The firm’s owner can remove them.'))
+  check('the sample is offered with the real way to remove it', read('components/today/GettingStarted.tsx').includes('press “Remove them” at the top of Today or Students'))
+  const help = HELP_PAGES.map((page) => [page, pageHelp(page, { name: 'Emily' })] as const)
+  check('every page’s "?" is three lines at most', help.every(([, lines]) => lines.length >= 1 && lines.length <= 3), help.filter(([, lines]) => lines.length > 3).map(([page]) => page).join(', '))
+  check('…in plain sentences: no exclamation mark, no "simply", none over 40 words', help.every(([, lines]) => lines.every((l) => !/!|simply|just click/i.test(l) && l.split(/\s+/).length <= 40)), help.flatMap(([page, lines]) => lines.filter((l) => l.split(/\s+/).length > 40).map(() => page)).join(', '))
+  check('every page with a header has a "?"', ['Today', 'Approvals', 'Students', 'ImportStudents', 'StudentPage', 'ListDraft', 'Meetings', 'Messages', 'Documents', 'Templates', 'Activity', 'Firm', 'Settings'].every((f) => read(`screens/counselor/${f}.tsx`).includes('<PageHelp page=')))
+  const panel = read('components/agent/AgentPanel.tsx')
+  check('an empty assistant thread on a firm with no students says to add one, with the button', panel.includes('Add a student first. Then ask about them here.') && panel.includes("runNew('student')"))
+  check('an example request fills the box and does not send', /draft: prompt/.test(panel) && !/onClick=\{\(\) => submit\(prompt/.test(panel))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

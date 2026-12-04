@@ -8,7 +8,7 @@
 // word, never colour alone. /app/styleguide renders everything in each state.
 
 import { ATTENTION_RULE } from '../../shared/attention'
-import { Bell, CalendarClock, Check, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
+import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onNotify, type Notice } from '../lib/notify'
 import { messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
@@ -16,7 +16,11 @@ import { checkReplies } from '../services/replies'
 import { useStore } from '../store/store'
 import { undoReminderSkip } from '../data/repo'
 import {
+  Children,
+  Fragment,
   createContext,
+  cloneElement,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -25,12 +29,19 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type FocusEvent,
+  type InputHTMLAttributes,
+  type TextareaHTMLAttributes,
   type CSSProperties,
+  type HTMLAttributes,
+  type RefObject,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
 } from 'react'
-import { Link, useSearchParams, type LinkProps } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams, type LinkProps, type To } from 'react-router-dom'
+import { Menu, opensMenu, under, type MenuItem } from './files/browser/Menu'
 import { formatTimestamp, parseISODate, type ISODate } from '../lib/dates'
 import type { StudentStatus, TaskProgress } from '../lib/derive'
 import type { AiSource, Approval, OwnerType, Review } from '../types'
@@ -275,35 +286,135 @@ export function usePageTitle(name: string): void {
   }, [name])
 }
 
+/** A child and whatever it wraps in fragments, as one flat list. */
+function flat(node: ReactNode): ReactNode[] {
+  return Children.toArray(node).flatMap((child) => (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment ? flat(child.props.children) : [child]))
+}
+
+/** The words on a button, without its icons. */
+function wordsOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(wordsOf).join('')
+  return isValidElement<{ children?: ReactNode }>(node) ? wordsOf(node.props.children) : ''
+}
+
+interface ActionProps {
+  variant?: Variant
+  to?: To
+  onClick?: (event: never) => void
+  disabled?: boolean
+  title?: string
+  children?: ReactNode
+  'aria-label'?: string
+  'aria-haspopup'?: unknown
+}
+
+/**
+ * The buttons at a page's top right: quiet ones first, the one filled button
+ * last, then "?" for how the page works. `menu` holds what is always under a
+ * "More" button.
+ *
+ * Below 640px three or more do not fit on a line, so the row is the filled
+ * button (or the first, when none is filled), "More" and "?". "More" is a menu
+ * of the others: each plain button or link becomes a line that does what the
+ * button did. A control that is not one of those (a field, a button that opens
+ * its own menu) stays on the row.
+ */
+export function HeaderActions({ children, help, menu, className, fold }: { children?: ReactNode; help?: ReactNode; menu?: MenuItem[]; className?: string; /** Shows the phone's row at any width: for the styleguide. */ fold?: boolean }) {
+  const phone = useMediaQuery('(max-width: 639px)')
+  const narrow = fold ?? phone
+  const navigate = useNavigate()
+  const [at, setAt] = useState<ReturnType<typeof under>>()
+  // Children taken out of a fragment keep the fragment's own numbering, so two can share a key: number them again.
+  const all = flat(children)
+    .filter((child) => child !== null && child !== undefined && typeof child !== 'boolean')
+    .map((child, i) => (isValidElement(child) ? cloneElement(child, { key: `action-${i}` }) : child))
+  const props = (child: ReactNode) => (isValidElement<ActionProps>(child) ? child.props : undefined)
+  const folds = narrow && all.length + (menu?.length ? 1 : 0) > 2
+  const lead = all.find((child) => props(child)?.variant === 'primary') ?? all[0]
+  const plain = (child: ReactNode) => {
+    const p = props(child)
+    return Boolean(p && !p['aria-haspopup'] && (p.to !== undefined || typeof p.onClick === 'function') && (p['aria-label'] || wordsOf(p.children).trim()))
+  }
+  const folded = folds ? all.filter((child) => child !== lead && plain(child)) : []
+  const shown = folds ? all.filter((child) => child === lead || !plain(child)) : all
+  const items: MenuItem[] = [
+    ...folded.map((child): MenuItem => {
+      const p = props(child)!
+      const run = p.onClick as (() => void) | undefined
+      return { label: p['aria-label'] || wordsOf(p.children).trim(), disabled: p.disabled, hint: p.disabled ? p.title : undefined, onChoose: () => (p.to !== undefined ? void navigate(p.to) : run?.()) }
+    }),
+    ...(menu ?? []).map((item, i) => (i === 0 && folded.length > 0 ? { ...item, divide: true } : item)),
+  ]
+  const more = items.length > 0 && (
+    <Button key="more" {...opensMenu((el) => setAt(under(el)))} aria-expanded={Boolean(at)} aria-label="More" title={folds ? undefined : 'More'} className={folds ? undefined : 'w-10 !px-0'}>
+      {folds ? 'More' : <Ellipsis size={16} strokeWidth={1.75} aria-hidden />}
+    </Button>
+  )
+  // The filled button stays last; "More" sits just before it.
+  const last = shown.at(-1)
+  const leadLast = last !== undefined && props(last)?.variant === 'primary'
+  if (shown.length === 0 && !more && !help) return null
+  const row = [...(folds ? shown : leadLast ? shown.slice(0, -1) : shown), more, !folds && leadLast && last].filter(Boolean) as ReactNode[]
+  return (
+    <div data-page-actions className={cx('flex min-w-0 flex-wrap items-center gap-2', className)}>
+      {/* On a phone the row starts at the left, so the filled button leads it. */}
+      {row.slice(0, help ? -1 : undefined)}
+      {/* The "?" keeps to the last button's side: when the row wraps it never drops to a line of its own. */}
+      {help && (
+        <span className="flex shrink-0 items-center gap-2">
+          {row.at(-1)}
+          <Help>{help}</Help>
+        </span>
+      )}
+      {at && <Menu label="More" items={items} at={at} onClose={() => setAt(undefined)} />}
+    </div>
+  )
+}
+
 /**
  * A page's top: an optional breadcrumb, the title, at most one sentence, and
  * the page's buttons at the right with its one Primary. `help` is the text
- * that explains how the page works, kept behind a "?".
+ * that explains how the page works, kept behind a "?". `tools` are the page's
+ * Sort and Search: left of the buttons on a laptop, a row of their own on a
+ * phone, never folded away.
  */
-export function PageHeader({ title, above, sub, pill, actions, help, beside, below, rule }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode; help?: ReactNode; /** On the title's row, after it: tabs at laptop width. */ beside?: ReactNode; /** Under the title, inside the header block: tabs or a toolbar. They sit on the header's line. */ below?: ReactNode; /** A 1px line under the header block: for a page with tabs or a toolbar under its title. */ rule?: boolean }) {
+export function PageHeader({ title, above, sub, pill, actions, help, beside, below, rule, tools, menu }: { title: ReactNode; above?: ReactNode; sub?: ReactNode; pill?: ReactNode; actions?: ReactNode; help?: ReactNode; /** On the title's row, after it: tabs at laptop width. */ beside?: ReactNode; /** Under the title, inside the header block: tabs or a toolbar. They sit on the header's line. */ below?: ReactNode; /** A 1px line under the header block: for a page with tabs or a toolbar under its title. */ rule?: boolean; /** Sort and Search. */ tools?: ReactNode; /** What is always under the header's "More". */ menu?: MenuItem[] }) {
+  const buttons = Boolean(actions) || Boolean(menu?.length)
+  const hasTools = Boolean(tools)
   return (
     // The buttons share the title's baseline. On a phone the title has its row, then the sentence, then the buttons.
-    <header data-page-header className={cx('grid grid-cols-1 items-baseline gap-x-6 lg:grid-cols-[minmax(0,1fr)_auto]', rule && (below ? 'border-b border-line' : 'border-b border-line pb-4'))}>
-      {above && <p className="text-caption col-span-full mb-1 text-muted">{above}</p>}
-      {/* Clear of the search icon at the top right of a phone. */}
-      <div className={cx('flex min-w-0 flex-wrap items-baseline gap-x-8 gap-y-2', actions ? 'max-lg:pr-12' : help ? 'max-lg:pr-10' : 'max-lg:pr-12')}>
-        {/* Focus lands here when the page changes, so a screen reader says where it is. */}
-        <h1 tabIndex={-1} className="text-title min-w-0 focus:outline-none">
-          {title}
-        </h1>
-        {pill}
-        {beside}
-        {/* With no buttons the "?" stays on the title's row, never on a row of its own. */}
-        {help && !actions && (
-          <div className="ml-auto self-center lg:hidden">
-            <Help>{help}</Help>
-          </div>
-        )}
+    // The title keeps its own width and the buttons take what is left and wrap: beside the peek or the assistant the
+    // Page is narrow, and a title must never be squeezed under its own buttons.
+    <header data-page-header className={cx('grid grid-cols-1 items-baseline gap-x-6 gap-y-2', tools ? 'lg:grid-cols-[auto_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_auto]', rule && (below ? 'border-b border-line' : 'border-b border-line pb-4'))}>
+      {/* Clear of New and Search at the top right of a phone. */}
+      {above && <p className="text-caption col-span-full mb-1 text-muted max-lg:pr-24">{above}</p>}
+      <div className={cx('flex min-w-0 items-baseline gap-x-2', !above && 'max-lg:pr-24')}>
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 gap-y-2">
+          {/* Focus lands here when the page changes, so a screen reader says where it is. */}
+          <h1 tabIndex={-1} className="text-title min-w-0 focus:outline-none">
+            {title}
+          </h1>
+          {pill}
+          {/* With no buttons, on a phone the "?" follows the title on its row: never a row of its own, never adrift under New and Search. */}
+          {help && !buttons && (
+            <div className="-ml-6 shrink-0 self-center lg:hidden">
+              <Help>{help}</Help>
+            </div>
+          )}
+          {beside}
+        </div>
       </div>
-      {(actions || help) && (
-        <div data-page-actions className={cx('flex min-w-0 flex-wrap items-center gap-2 max-lg:order-3 max-lg:mt-4 lg:justify-end', !actions && 'max-lg:hidden')}>
-          {actions}
-          {help && <Help>{help}</Help>}
+      {(buttons || Boolean(help) || hasTools) && (
+        <div className={cx('flex min-w-0 flex-wrap items-center gap-2 max-lg:order-3 lg:justify-end', (buttons || hasTools) && 'max-lg:mt-4', !buttons && !hasTools && 'max-lg:hidden')}>
+          {hasTools && (
+            <div data-page-tools className="flex min-w-0 items-center gap-2 max-sm:order-2 max-sm:basis-full">
+              {tools}
+            </div>
+          )}
+          <HeaderActions help={help} menu={menu} className={cx(!buttons && 'max-lg:hidden')}>
+            {actions}
+          </HeaderActions>
         </div>
       )}
       {sub && <p className="text-lede col-span-full mt-2 text-muted max-lg:order-2">{sub}</p>}
@@ -320,7 +431,7 @@ export function PageHeader({ title, above, sub, pill, actions, help, beside, bel
 export function StatTile({ to, value, label, tone, chip }: { to: string; value: number; label: string; tone?: 'warn' | 'bad'; chip?: { text: string; tone: Tone } }) {
   return (
     <Link to={to} data-press aria-label={`${value} ${label}${chip ? `, ${chip.text}` : ''}`} className="group flex min-h-16 min-w-0 items-baseline gap-2 py-4">
-      <span className={cx('text-numeral', tone === 'bad' && value > 0 && 'text-bad')}>{value}</span>
+      <span className={cx('text-numeral', value === 0 ? 'text-muted' : tone === 'bad' && 'text-bad')}>{value}</span>
       <span className="text-label text-muted group-hover:text-heading">{label}</span>
       {chip && <span className={cx('nums text-caption whitespace-nowrap', TONE[chip.tone])}>{chip.text}</span>}
     </Link>
@@ -398,6 +509,14 @@ export function Help({ children, label = 'How this page works' }: { children: Re
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const id = useId()
+  // The note opens leftward from the "?". Where the "?" is near the left of a phone, it is moved back onto the screen.
+  useLayoutEffect(() => {
+    const note = open ? box.current?.querySelector<HTMLElement>('[data-help]') : undefined
+    if (!note) return
+    note.style.right = '0px'
+    const short = 12 - note.getBoundingClientRect().left
+    if (short > 0) note.style.right = `${-short}px`
+  }, [open])
   useEffect(() => {
     if (!open) return
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
@@ -554,7 +673,7 @@ export function Disclosure({ label, children, start = false, className, count }:
   const reveal = useReveal(start)
   return (
     <div className={className}>
-      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading">
+      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11">
         <ChevronRight size={16} strokeWidth={1.75} className="motion-chevron shrink-0" aria-hidden />
         {label}
         {count !== undefined && ` · ${count}`}
@@ -860,6 +979,88 @@ export function useTab<T extends string>(tabs: TabItem<T>[], param = 'tab'): T {
   return value && tabs.some((t) => t.key === value) ? value : tabs[0].key
 }
 
+/** What is chosen in a row of tabs, filters or section links. */
+const CHOSEN = '[aria-selected="true"], [aria-current="page"], [aria-current="true"], [aria-pressed="true"]'
+/** How far a cut edge fades, and how far the chosen item is kept from it. */
+const FADE = 56
+/** The width of the arrow at a cut edge. */
+const ARROW = 28
+
+/**
+ * One row of tabs, filters or links that scrolls sideways when it does not
+ * fit. An edge with more past it fades out under an arrow that scrolls that
+ * way; no scrollbar is drawn. The chosen item is brought
+ * clear of the fade when the row opens and whenever the choice changes, and a
+ * row whose first item is chosen rests at its start, so the first is never cut.
+ * `watch` is anything that changes when the choice or the items do.
+ */
+export function ScrollRow({ as: Tag = 'div', listRef, watch, className, outerClassName, children, ...rest }: HTMLAttributes<HTMLElement> & { as?: 'div' | 'ul' | 'nav'; listRef?: RefObject<HTMLDivElement | null>; watch?: unknown; outerClassName?: string }) {
+  const own = useRef<HTMLDivElement>(null)
+  const list = listRef ?? own
+  const [more, setMore] = useState({ left: false, right: false })
+  // The chosen item is kept clear of the arrows. Run before paint, and again when the row or an item changes size (a font arriving).
+  const keep = useCallback(() => {
+    const box = list.current
+    const el = box?.querySelector<HTMLElement>(CHOSEN)
+    if (!box || !el || box.scrollWidth <= box.clientWidth + 1) return
+    // Measured from the row's own start, whatever the item is nested in.
+    const start = el.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft
+    const end = start + el.offsetWidth
+    if (start <= FADE) box.scrollLeft = 0
+    else if (start < box.scrollLeft + ARROW) box.scrollLeft = start - FADE
+    else if (end > box.scrollLeft + box.clientWidth - ARROW) box.scrollLeft = end - box.clientWidth + FADE
+  }, [list])
+  useLayoutEffect(keep, [keep, watch])
+  useEffect(() => {
+    const box = list.current
+    if (!box) return
+    const measure = () => {
+      // A row that has become a column (Documents' places at laptop width) has nothing to scroll to.
+      const column = getComputedStyle(box).flexDirection === 'column'
+      const left = !column && box.scrollLeft > 1
+      const right = !column && box.scrollLeft + box.clientWidth < box.scrollWidth - 1
+      setMore((was) => (was.left === left && was.right === right ? was : { left, right }))
+    }
+    measure()
+    box.addEventListener('scroll', measure, { passive: true })
+    const size = new ResizeObserver(() => {
+      keep()
+      measure()
+    })
+    size.observe(box)
+    for (const child of box.children) size.observe(child)
+    return () => {
+      box.removeEventListener('scroll', measure)
+      size.disconnect()
+    }
+  }, [list, watch, keep])
+  const by = (way: 1 | -1) => list.current?.scrollBy({ left: way * Math.max(120, list.current.clientWidth * 0.6), behavior: reducedMotion() ? 'auto' : 'smooth' })
+  const arrow = 'absolute inset-y-0 z-[1] flex w-7 items-center text-muted hover:text-heading'
+  const Row = Tag as 'div'
+  return (
+    <div data-scroll-row data-more={more.left && more.right ? 'both' : more.left ? 'left' : more.right ? 'right' : undefined} className={cx('relative min-w-0 max-w-full', outerClassName)}>
+      <Row
+        {...rest}
+        ref={list}
+        className={cx('relative flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', more.left && 'mask-l-from-[calc(100%-3.5rem)]', more.right && 'mask-r-from-[calc(100%-3.5rem)]', className)}
+      >
+        {children}
+      </Row>
+      {/* The sign that there is more, and a way there for a mouse. The keyboard has the arrow keys, so Tab skips these. */}
+      {more.left && (
+        <button type="button" tabIndex={-1} aria-label="Show earlier" title="Show earlier" onClick={() => by(-1)} className={cx(arrow, 'left-0 justify-start')}>
+          <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
+        </button>
+      )}
+      {more.right && (
+        <button type="button" tabIndex={-1} aria-label="Show more" title="Show more" onClick={() => by(1)} className={cx(arrow, 'right-0 justify-end')}>
+          <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Tabs kept in the URL, so a link can point at one. Arrow keys move between them. */
 export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: { tabs: TabItem<T>[]; param?: string; label: string; /** `always`: every tab shows its count, and a tab with nothing in it is muted, not hidden. For tabs that sort one list. */ counts?: 'always' }) {
   const [params, setParams] = useSearchParams()
@@ -872,33 +1073,8 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: {
   }
   const list = useRef<HTMLDivElement>(null)
   const marker = useMarker(list, '[aria-selected="true"]', current)
-  // On a phone the chosen tab can be past the edge: bring it into the row, without moving the page.
-  useEffect(() => {
-    const el = list.current?.querySelector<HTMLElement>('[aria-selected="true"]')
-    const box = list.current
-    if (el && box && (el.offsetLeft < box.scrollLeft || el.offsetLeft + el.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = el.offsetLeft - 16
-  }, [current])
-  // Where the row is cut off, that edge fades, so it reads as "there is more this way".
-  const [more, setMore] = useState({ left: false, right: false })
-  useEffect(() => {
-    const box = list.current
-    if (!box) return
-    const measure = () => {
-      const left = box.scrollLeft > 1
-      const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 1
-      setMore((was) => (was.left === left && was.right === right ? was : { left, right }))
-    }
-    measure()
-    box.addEventListener('scroll', measure, { passive: true })
-    const watch = new ResizeObserver(measure)
-    watch.observe(box)
-    return () => {
-      box.removeEventListener('scroll', measure)
-      watch.disconnect()
-    }
-  }, [current, tabs.length])
   return (
-    <div ref={list} role="tablist" aria-label={label} className={cx('relative flex gap-6 overflow-x-auto', more.left && 'mask-l-from-[calc(100%-2.5rem)]', more.right && 'mask-r-from-[calc(100%-2.5rem)]')} onKeyDown={(e) => arrowNav(e, tabs.map((t) => t.key), current, select)}>
+    <ScrollRow listRef={list} watch={`${current}:${tabs.length}`} role="tablist" aria-label={label} className="gap-6" onKeyDown={(e) => arrowNav(e, tabs.map((t) => t.key), current, select)}>
       {/* One underline that slides between the tabs. */}
       {marker && <span aria-hidden className="motion-marker absolute bottom-0 left-0 h-0.5 w-px bg-primary" style={{ transform: `translateX(${marker.x}px) scaleX(${marker.width})` }} />}
       {tabs.map((t) => (
@@ -919,7 +1095,7 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: {
           )}
         </button>
       ))}
-    </div>
+    </ScrollRow>
   )
 }
 
@@ -982,6 +1158,8 @@ const ToastContext = createContext<(message: string) => void>(() => {})
 export const useToast = () => useContext(ToastContext)
 
 const TOAST = 'text-label pointer-events-auto flex min-h-11 max-w-md items-center gap-3 rounded-full bg-primary py-2 pl-5 pr-3 text-on-primary shadow-float'
+/** A toast that holds a sentence and two controls: the same surface with the corners of a control, so two lines sit well in it. */
+const TOAST_LONG = TOAST.replace('rounded-full', 'rounded-control')
 const TOAST_ACTION = 'text-label min-h-8 shrink-0 rounded-full px-3 font-semibold text-on-primary underline underline-offset-4 pointer-coarse:min-h-11'
 
 function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; sendAfter: string; onClose: () => void }) {
@@ -1062,6 +1240,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return
       }
       const id = Date.now() + Math.random()
+      // A failed save stays until it is tried again or closed: it is the only place the change still is.
+      // A field that saves as it is typed in fails once a letter: the newest holds everything typed, so it replaces the others.
+      if (notice.kind === 'retry') {
+        setToasts((t) => [...t.filter((old) => !(old.kind === 'retry' && old.message === notice.message)), { id, ...notice }])
+        return
+      }
       setToasts((t) => [...t, { id, ...notice }])
       setTimeout(() => close(id), notice.kind === 'queue' ? Math.max(1000, Date.parse(notice.sendAfter) - Date.now() + 1500) : 10_000)
     },
@@ -1074,9 +1258,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <ConfirmProvider>{children}</ConfirmProvider>
       <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)] max-lg:bottom-[76px]">
         {toasts.map((t) => (
-          <div key={t.id} inert={t.leaving} className={cx(TOAST, t.leaving ? 'motion-toast-out' : 'motion-toast')}>
+          <div key={t.id} inert={t.leaving} className={cx(t.kind === 'retry' ? TOAST_LONG : TOAST, t.leaving ? 'motion-toast-out' : 'motion-toast')}>
             {t.kind === 'text' ? (
               t.message
+            ) : t.kind === 'retry' ? (
+              <RetryToast message={t.message} retry={t.retry} onClose={() => close(t.id)} />
+            ) : t.kind === 'undo' ? (
+              <UndoToast message={t.message} undo={t.undo} onClose={() => close(t.id)} />
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
@@ -1086,6 +1274,85 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
     </ToastContext.Provider>
+  )
+}
+
+/**
+ * A text field that saves as it is typed in. While it has the focus it shows
+ * what was typed, whatever the store holds: when a save fails the store undoes
+ * its own copy, and without this each failure would take the typing with it.
+ * The next letter sends the whole text again, and so does "Try again" on the
+ * toast. Once the focus leaves, it shows what is saved.
+ */
+function useTyped<E extends HTMLTextAreaElement | HTMLInputElement>(value: string, onChange: ((event: ChangeEvent<E>) => void) | undefined, onBlur: ((event: FocusEvent<E>) => void) | undefined, onKeyDown: ((event: KeyboardEvent<E>) => void) | undefined) {
+  const [typed, setTyped] = useState<string>()
+  return {
+    value: typed ?? value,
+    onChange: (event: ChangeEvent<E>) => {
+      setTyped(event.target.value)
+      onChange?.(event)
+    },
+    onBlur: (event: FocusEvent<E>) => {
+      setTyped(undefined)
+      onBlur?.(event)
+    },
+    // Cmd/Ctrl+Enter approves from inside the field. What is approved is what the store holds, so if a failed
+    // save left the store behind what is on screen, the text on screen is handed over first.
+    onKeyDown: (event: KeyboardEvent<E>) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && typed !== undefined && typed !== value) onChange?.({ ...event, target: event.currentTarget } as unknown as ChangeEvent<E>)
+      onKeyDown?.(event)
+    },
+  }
+}
+
+export function TypedTextarea({ value, onChange, onBlur, onKeyDown, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & { value: string }) {
+  return <textarea {...rest} {...useTyped<HTMLTextAreaElement>(value, onChange, onBlur, onKeyDown)} />
+}
+
+export function TypedInput({ value, onChange, onBlur, onKeyDown, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value'> & { value: string }) {
+  return <input {...rest} {...useTyped<HTMLInputElement>(value, onChange, onBlur, onKeyDown)} />
+}
+
+/** A save that failed: what did not happen, `Try again`, and a way to put it away. */
+function RetryToast({ message, retry, onClose }: { message: string; retry: () => void; onClose: () => void }) {
+  return (
+    <span data-retry-toast className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="min-w-0">{message}</span>
+      <span className="flex items-center gap-1">
+        <button
+          type="button"
+          className={TOAST_ACTION}
+          onClick={() => {
+            onClose()
+            retry()
+          }}
+        >
+          Try again
+        </button>
+        <button type="button" aria-label="Dismiss" title="Dismiss" className="flex size-11 items-center justify-center rounded-control" onClick={onClose}>
+          <X size={16} aria-hidden />
+        </button>
+      </span>
+    </span>
+  )
+}
+
+/** Something was removed: what went, and "Undo" until the toast closes. */
+function UndoToast({ message, undo, onClose }: { message: string; undo: () => void; onClose: () => void }) {
+  return (
+    <span data-undo-toast className="flex items-center gap-x-3">
+      <span className="min-w-0">{message}</span>
+      <button
+        type="button"
+        className={TOAST_ACTION}
+        onClick={() => {
+          onClose()
+          undo()
+        }}
+      >
+        Undo
+      </button>
+    </span>
   )
 }
 

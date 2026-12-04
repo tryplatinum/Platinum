@@ -7,13 +7,14 @@
 // not shown on any student's page before that.
 
 import { FileBrowser } from '../../components/files/browser/FileBrowser'
+import { PageHelp } from '../../components/PageHelp'
 import { PageHeader, usePageTitle } from '../../components/ui'
 
 export default function Documents() {
   usePageTitle('Documents')
   return (
     <>
-      <FileBrowser header={({ actions, toolbar }) => <PageHeader title="Documents" rule actions={actions} below={toolbar} />} />
+      <FileBrowser header={({ actions, toolbar }) => <PageHeader title="Documents" rule actions={actions} below={toolbar} help={<PageHelp page="documents" />} />} />
     </>
   )
 }

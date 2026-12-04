@@ -104,5 +104,8 @@ export default defineConfig(({ mode, command }) => {
     throw new Error('PHONE_WAKE_FAKE=1 is only for `npm run dev`. Remove it before building or deploying.')
   }
   for (const key of SERVER_ENV) if (env[key] && !process.env[key]) process.env[key] = env[key]
-  return { plugins: [react(), tailwindcss(), devApi(), brandHtml()] }
+  // The version "Report a problem" writes into its email: the package version and, on Vercel, the commit that was built.
+  const commit = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)
+  const version = [process.env.npm_package_version ?? '0.0.0', commit && `(${commit})`].filter(Boolean).join(' ')
+  return { plugins: [react(), tailwindcss(), devApi(), brandHtml()], define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(version) } }
 })

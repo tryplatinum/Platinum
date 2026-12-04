@@ -234,9 +234,18 @@ export function MotionList({
 
 /** Content that opens and closes by height without measuring it. Closed, it cannot be reached. */
 export function Reveal({ open, id, children, className }: { open: boolean; id?: string; children: ReactNode; className?: string }) {
+  // Closed, what is inside is not in the page at all, so nothing counts or reads buttons nobody can press.
+  // It stays for the moment the closing takes, then goes.
+  const [kept, setKept] = useState(open)
+  if (open && !kept) setKept(true)
+  useEffect(() => {
+    if (open) return
+    const done = window.setTimeout(() => setKept(false), 240)
+    return () => window.clearTimeout(done)
+  }, [open])
   return (
     <div id={id} className="motion-reveal" data-open={open} inert={!open}>
-      <div className={join('motion-reveal-body', className)}>{children}</div>
+      <div className={join('motion-reveal-body', className)}>{(open || kept) && children}</div>
     </div>
   )
 }

@@ -28,6 +28,7 @@ import SignIn, { FirmSetup, ResetPassword, SignUp, Start } from './screens/couns
 import Join from './screens/Join'
 import { Privacy, Terms } from './screens/Legal'
 import { StudentAccount, StudentAccountLayout } from './screens/student/Me'
+import ImportStudents from './screens/counselor/ImportStudents'
 import StudentPage from './screens/counselor/StudentPage'
 import Students from './screens/counselor/Students'
 import Today from './screens/counselor/Today'
@@ -110,6 +111,7 @@ export default function App() {
           <Route path="today" element={<Today />} />
           <Route path="activity" element={<Activity />} />
           <Route path="students" element={<Students />} />
+          <Route path="students/import" element={<ImportStudents />} />
           <Route path="students/:studentId" element={<StudentPage />} />
           <Route path="meetings" element={<Meetings />} />
           <Route path="messages" element={<Messages />} />

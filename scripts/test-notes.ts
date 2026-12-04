@@ -147,6 +147,20 @@ const tablesRead = [...link.matchAll(/\.from\('([a-z_]+)'\)/g)].map((m) => m[1])
 check('the student link reads no personal_notes or weekly_texts', !tablesRead.includes('personal_notes') && !tablesRead.includes('weekly_texts'), [...new Set(tablesRead)].join(', '))
 check('the student link never selects a meeting’s AI drafts', !/select\('[^']*\bai\b[^']*'\)/.test(link))
 {
+  // What the student's page is built from, column by column.
+  const page = link.slice(link.indexOf('export async function studentPage'), link.indexOf('function categoryFor'))
+  const selected = [...page.matchAll(/\.from\('([a-z_]+)'\)\s*\.select\('([^']*)'\)/g)].map((m) => `${m[1]}: ${m[2]}`)
+  check('the student’s page reads the student’s first name, class year and start date, and nothing else about them', selected.includes('students: id, first_name, grad_year, onboarded_on'), selected.join(' | '))
+  check('…a meeting’s title, time and place or approved recap, never its notes', selected.filter((x) => x.startsWith('meetings:')).length === 2 && selected.filter((x) => x.startsWith('meetings:')).every((x) => !/\bnotes\b|\bbrief\b|\bai\b|parent/.test(x)), selected.filter((x) => x.startsWith('meetings:')).join(' | '))
+  check('…and no table of parents, messages, reports, notes or activity', !selected.some((x) => /^(parents|outbox|reports|personal_notes|activity|weekly_texts|message_drafts|inbound_messages|agent_proposals):/.test(x)), selected.map((x) => x.split(':')[0]).join(', '))
+  check('…a college’s name, plan, deadline, status and fit, without the reason written for it', selected.includes('colleges: id, name, plan, deadline, status, fit'))
+  check('the firm’s name and its owner’s name come with the page, for the top of it', selected.includes('firms: name') && selected.includes('firm_members: display_name'))
+  const view = readFileSync(new URL('../src/screens/student/StudentView.tsx', import.meta.url), 'utf8')
+  const me = readFileSync(new URL('../src/screens/student/Me.tsx', import.meta.url), 'utf8')
+  check('the student’s page names the firm and the counselor at the top, by link and signed in', /fromLine\(data\.firm\.name, data\.firm\.counselorName\)/.test(view) && /fromLine\(firmName, counselorName\)/.test(me))
+  check('an empty section of the student’s page says what will show there', ['Your next meeting will show here', 'Your next application deadline will show here', 'will show here.`}', 'a recap from ${counselor} will show here', 'Feedback on your essays will show here'].every((t) => view.includes(t)))
+}
+{
   const started = '2026-11-24T10:00:00.000Z'
   const at = (seconds: number) => Date.parse(started) + seconds * 1000
   check('a student upload may finish within five minutes of its URL', STUDENT_UPLOAD_SECONDS === 300 && !uploadWindowClosed(started, at(0)) && !uploadWindowClosed(started, at(300)))
