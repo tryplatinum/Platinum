@@ -3,6 +3,7 @@
 // Escape and a click elsewhere close it and give focus back to what opened it.
 
 import { Check } from 'lucide-react'
+import { menuClosed, rememberMenuOpener } from '../../../lib/menuOpener'
 import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { safeHref } from '../../../../shared/safeUrl'
@@ -40,6 +41,7 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
   }, [at])
 
   useEffect(() => {
+    if (ref.current) rememberMenuOpener(ref.current, opener.current)
     const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose()
     // The menu's own list can scroll when it is long.
     const gone = (e: Event) => !(e.target instanceof Node && ref.current?.contains(e.target)) && onClose()
@@ -51,6 +53,7 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
       document.removeEventListener('pointerdown', away, true)
       window.removeEventListener('resize', gone)
       window.removeEventListener('scroll', gone, true)
+      menuClosed(from)
       // Focus goes back to what opened the menu, unless choosing an item moved it somewhere on purpose.
       queueMicrotask(() => (!document.activeElement || document.activeElement === document.body) && from?.isConnected && from.focus())
     }

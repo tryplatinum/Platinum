@@ -11,6 +11,7 @@ import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onClearNotices, onNotify, type Notice } from '../lib/notify'
 import { countdownLine, noticePlace, showing, undoneLine } from '../lib/notices'
+import { focusOwner } from '../lib/menuOpener'
 import { goTo } from '../lib/where'
 import { onlyOne } from '../lib/oneAtATime'
 import { canDeliver, messageStatusLabel } from '../lib/delivery'
@@ -1533,7 +1534,8 @@ export function Modal({ title, onClose, children, wide, typed, describedBy }: { 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog || dialog.open) return
-    opener.current ??= document.activeElement
+    // Opened from a menu item, focus goes back to the menu's own button: the item will be gone.
+    opener.current ??= focusOwner(document.activeElement)
     dialog.showModal()
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus()
   }, [])
