@@ -242,7 +242,7 @@ export async function runAgent(args: {
   anthropic?: Pick<Anthropic, 'messages'>
 }): Promise<AgentRunResult> {
   if (!env.anthropicKey()) {
-    throw new AgentHttpError('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
+    throw new AgentHttpError('no_key', 'Drafting with AI is not working on this server right now. Please try again later.', 503)
   }
 
   // The first model call is taken before anything is written. Every later round takes its own.

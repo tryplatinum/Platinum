@@ -60,7 +60,7 @@ export const POST = route(
   },
   async (ctx) => {
     const caller = await member(ctx, { perUser: MAX_PER_USER, userKey: 'user', unauthorized: 'Sign in again to use AI drafts.' })
-    if (!hasAnthropicKey()) return failure(503, 'no_key', 'ANTHROPIC_API_KEY is not set on the server.')
+    if (!hasAnthropicKey()) return failure(503, 'no_key', 'Drafting with AI is not working on this server right now. Please try again later.')
 
     const body = ctx.body(ENVELOPE, { invalid: ['bad_request', 'Unknown AI feature.'] })
     if (!FEATURES.includes(body.feature as Feature) || SERVER_ONLY_FEATURES.includes(body.feature as Feature)) throw new HttpError(400, 'bad_request', 'Unknown AI feature.')

@@ -368,5 +368,11 @@ setAnthropicClientForChecks(undefined)
 }
 
 globalThis.fetch = realFetch
+// A missing key reads as drafting not working, never as the setting's name, on both AI routes.
+{
+  const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  check('a missing key is not named to the counselor on /api/ai or the assistant', !/ANTHROPIC_API_KEY is not set/.test(src('api/ai.ts') + src('server/agent/run.ts')))
+}
+
 console.log(failed === 0 ? `\nAll ${count} failure checks passed.` : `\n${failed} of ${count} failure checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
