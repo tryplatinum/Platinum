@@ -154,6 +154,8 @@ function valueFor(table: string, col: Column, firm: Firm): unknown {
 const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   personal_notes: () => ({ approval: { by: 'Owner', at: new Date().toISOString() } }),
   message_drafts: () => ({ to_kind: 'parent' }),
+  // The outbox's parent_id is filled from the firm's parent row, so the message is to that parent.
+  outbox: () => ({ to_kind: 'parent' }),
   invitations: () => ({ kind: 'student' }),
   documents: () => ({ kind: 'essay', storage_path: null }),
   student_accounts: (f) => ({ user_id: f.studentUser }),
