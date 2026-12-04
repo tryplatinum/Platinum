@@ -9,6 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskChangePayload, slotWords, taskChangeWords } from '../../shared/agent.js'
 import { classifyAttention, needsAttention } from '../../shared/attention.js'
 import { CALENDAR_SCOPE } from '../../shared/calendar.js'
+import { withoutStudentLinks } from '../../shared/dispatch.js'
 import { loadCaseload } from '../../shared/caseload.js'
 import { PLACEHOLDERS, parseTemplateContent, planDates, planNeedsDate, type MessageContent, type TaskPlanContent } from '../../shared/templates.js'
 import { inboxContents, inboxGroups } from '../../src/lib/inbox.js'
@@ -613,7 +614,8 @@ async function listRecentMessages(ctx: AgentContext, studentId: string | undefin
       sentAt: r.sent_at,
       sendAfter: r.send_after,
       error: r.error,
-      bodyPreview: String(r.body).slice(0, 160),
+      // A sent body can hold a working student link. The model sees the length of the message, not the link.
+      bodyPreview: withoutStudentLinks(String(r.body)).slice(0, 160),
     })),
   }
 }
@@ -1284,7 +1286,8 @@ async function proposeTaskChange(ctx: AgentContext, input: Record<string, unknow
       ownerParentId: typeof input.ownerParentId === 'string' ? input.ownerParentId : undefined,
       dueDate: typeof input.dueDate === 'string' ? input.dueDate : undefined,
     },
-    markDone: input.markDone === true,
+    // The model sometimes sends the word "true" rather than a boolean.
+    markDone: input.markDone === true || input.markDone === 'true',
   })
   if (!payload.success) return { ok: false, error: 'A task change is a new title, an owner (student, parent or counselor), a due date (YYYY-MM-DD), or markDone.' }
   const words = taskChangeWords(payload.data)

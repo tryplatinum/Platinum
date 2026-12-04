@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { AGENT_PROPOSAL_KINDS, AGENT_ROUTES, AgentRequestSchema, agentItemFor, agentRouteFor, proposalSummary, slotWords } from '../shared/agent.js'
 import { CALENDAR_SCOPE } from '../shared/calendar.js'
+import { withoutStudentLinks } from '../shared/dispatch.js'
 import { google } from '../server/google/config.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
 import { encryptToken } from '../server/google/secrets.js'
@@ -146,6 +147,10 @@ const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
   check('the nine new read tools and four new proposal tools are offered to the model', [...reads, ...proposals].every((n) => names.includes(n)), [...reads, ...proposals].filter((n) => !names.includes(n)).join())
   check('meeting_times is no longer offered or created', !names.includes('propose_meeting_times') && (await error(general(), 'propose_meeting_times', { studentId: EMILY, slots: [{ when: 'Tue', reason: 'r' }, { when: 'Wed', reason: 'r' }], rationale: 'r' }))?.includes('Unknown tool') === true)
   check('every tool that writes is a propose_ tool', names.filter((n) => !n.startsWith('propose_')).every((n) => /^(get_|list_|search_|find_|prepare_meeting_brief$|essay_brainstorm$)/.test(n)))
+  const linked = 'Open https://app.example/s#sekret and https://app.example/s/older now'
+  const hidden = withoutStudentLinks(linked)
+  check('a message preview drops a student link before the model can see it', hidden.includes('[student link]') && !hidden.includes('sekret') && !hidden.includes('older'))
+  check('list_recent_messages uses that preview', /withoutStudentLinks\(String\(r\.body\)\)/.test(readFileSync(new URL('../server/agent/tools.ts', import.meta.url), 'utf8')))
   check('no tool name is offered twice', new Set(names).size === names.length)
   // Several drafts in one turn: the second arrives under the short cap. A cut-off call is asked for again, not run.
   const call = { type: 'tool_use' as const, id: 't1', name: 'propose_task', input: {}, caller: undefined as never }
@@ -315,6 +320,8 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('giving a task to a parent needs that parent', /ownerParentId/.test((await error(emily(), 'propose_task_change', { taskId: TASK_LATE, owner: 'parent', rationale: 'r' })) ?? ''))
   await data(emily(), 'propose_task_change', { taskId: TASK_DOC, markDone: true, rationale: 'r' })
   const doneRow = proposals().at(-1)!
+  await data(emily(), 'propose_task_change', { taskId: TASK_LATE, markDone: 'true', rationale: 'r' })
+  check('markDone sent as the word true still marks the task done', proposals().at(-1)!.payload.markDone === true && (proposals().at(-1)!.payload as { taskId: string }).taskId === TASK_LATE)
 
   // add_college
   await data(emily(), 'propose_add_college', { unitid: 100300, plan: 'EA', deadline: day(60), name: 'A NAME THE MODEL TYPED', rationale: 'r' })
