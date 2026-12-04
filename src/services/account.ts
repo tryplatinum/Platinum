@@ -57,3 +57,7 @@ export const setStudentSignIn = (studentId: string, on: boolean) => call<Student
 
 /** A student deletes their own sign-in. The firm's record of them stays. */
 export const deleteMySignIn = () => call<null>({ action: 'delete_my_signin' })
+/** The signed-in person's own account. `confirm` is their name as the firm shows it, or their email address when in no firm. */
+export const deleteAccount = (confirm: string) => call<null>({ action: 'delete_account', confirm })
+/** Owners, as the firm's last member: the firm and everything it holds. `confirm` is the firm's name. */
+export const deleteFirm = (confirm: string) => call<null>({ action: 'delete_firm', confirm })

@@ -53,6 +53,10 @@ export const ACCOUNT_REQUEST = z.discriminatedUnion('action', [
   z.object({ action: z.literal('set_student_signin'), studentId: z.uuid(), on: z.boolean() }),
   /** A student, about their own sign-in: delete it. The firm's record of the student stays. */
   z.object({ action: z.literal('delete_my_signin') }),
+  /** The signed-in person's own account. `confirm` is their name as the firm shows it (or, in no firm, their email address). */
+  z.object({ action: z.literal('delete_account'), confirm: NAME }),
+  /** Owners: the whole firm, as its last member. `confirm` is the firm's name. */
+  z.object({ action: z.literal('delete_firm'), confirm: NAME }),
 ])
 
 export type AccountRequest = z.infer<typeof ACCOUNT_REQUEST>
@@ -68,6 +72,7 @@ export type AccountErrorCode =
   | 'too_young' // below 9th grade: use the student link instead
   | 'consent_missing'
   | 'last_owner'
+  | 'members_remain' // the firm still has other members (or, to delete an account, no other)
   | 'forbidden'
   | 'unauthorized'
   | 'no_firm'

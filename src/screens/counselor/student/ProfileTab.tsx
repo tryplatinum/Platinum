@@ -361,7 +361,8 @@ export default function ProfileTab({ student }: { student: Student }) {
                     title: `Delete ${fullName(student)}`,
                     body: `This permanently deletes ${fullName(student)}: ${goesWith}. Nothing is sent. It cannot be undone. To keep the history, archive.`,
                     action: "Delete student",
-                    word: "DELETE",
+                    word: fullName(student),
+                    wrongWord: `Nothing was changed. Type ${fullName(student)} exactly to confirm.`,
                   }))
                 )
                   return;

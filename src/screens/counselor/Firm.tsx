@@ -136,7 +136,7 @@ function Team({ members, firmName, reload }: { members: FirmMember[]; firmName: 
 
   const leave = (m: FirmMember) =>
     act(m.userId, async () => {
-      if (!(await confirm({ title: `Leave ${firmName}`, body: 'You will no longer be able to open this firm. Your Google connection is disconnected, your phone is revoked, and messages of yours still queued are cancelled. Your sign-in is not deleted, and what you approved keeps your name.', action: 'Leave firm', word: 'LEAVE', wrongWord: 'Type LEAVE to leave the firm.' }))) return
+      if (!(await confirm({ title: `Leave ${firmName}`, body: 'You will no longer be able to open this firm. Your Google connection is disconnected, your phone is revoked, messages of yours still queued are cancelled, and your assistant conversations are emptied. Your sign-in is not deleted, and what you approved keeps your name.', action: 'Leave firm', word: firmName, wrongWord: `Type the firm’s name, ${firmName}, to leave it.` }))) return
       await leaveFirm()
       await reenter()
     })

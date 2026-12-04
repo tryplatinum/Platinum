@@ -23,8 +23,9 @@
 // message: an invitation is a link a person copies.
 
 import { ACCOUNT_REQUEST, type AccountRequest } from '../shared/account.js'
-import { AccountError, DEAD_INVITATION, acceptInvitation, deleteMySignIn, firmOverview, inviteCounselor, inviteStudent, leaveFirm, newLink, previewInvitation, removalSummary, removeMember, revokeInvitation, setRole, setStudentSignIn, studentSignIn } from '../server/account.js'
+import { AccountError, DEAD_INVITATION, acceptInvitation, deleteAccount, deleteFirm, deleteMySignIn, firmOverview, inviteCounselor, inviteStudent, leaveFirm, newLink, previewInvitation, removalSummary, removeMember, revokeInvitation, setRole, setStudentSignIn, studentSignIn } from '../server/account.js'
 import { HttpError, failure, limit, member, ok, person, route, unknownKeys, type Member } from '../server/http.js'
+import { identify } from '../server/supabase.js'
 
 /** Previews per address per five minutes. Nobody is signed in, so this is the only brake on guessing. */
 const MAX_PREVIEWS = 30
@@ -40,7 +41,7 @@ const INVALID: [string, string] = ['invalid', 'The request was not valid.']
 type Action<K extends AccountRequest['action']> = Extract<AccountRequest, { action: K }>
 
 /** What a member of a firm may ask for. Who may do which is decided in server/account.ts and again in the database. */
-const MEMBER: { [K in Exclude<AccountRequest['action'], 'preview' | 'accept' | 'delete_my_signin'>]: (caller: Member, body: Action<K>) => Promise<unknown> } = {
+const MEMBER: { [K in Exclude<AccountRequest['action'], 'preview' | 'accept' | 'delete_my_signin' | 'delete_account'>]: (caller: Member, body: Action<K>) => Promise<unknown> } = {
   firm: (caller) => firmOverview(caller),
   invite_counselor: (caller, body) => inviteCounselor(caller, body.email),
   new_link: (caller, body) => newLink(caller, body.invitationId),
@@ -52,6 +53,7 @@ const MEMBER: { [K in Exclude<AccountRequest['action'], 'preview' | 'accept' | '
   invite_student: (caller, body) => inviteStudent(caller, body),
   student_signin: (caller, body) => studentSignIn(caller, body.studentId),
   set_student_signin: (caller, body) => setStudentSignIn(caller, body.studentId, body.on),
+  delete_firm: (caller, body) => deleteFirm(caller, body.confirm),
 }
 
 const INVITES = new Set<AccountRequest['action']>(['invite_counselor', 'new_link', 'invite_student'])
@@ -87,6 +89,13 @@ export const POST = route(
     if (!strict) throw new HttpError(400, ...INVALID)
     const body = parsed.data
 
+    if (body.action === 'delete_account') {
+      // Anyone signed in, about their own account: a member leaves their firm first, under Leave's rules.
+      const who = await person(ctx, { perUser: MAX_PER_USER, userKey: 'account-user', unauthorized: 'Sign in first.' })
+      const asMember = await identify(ctx.request)
+      await deleteAccount(who, asMember.ok && asMember.userId === who.userId ? asMember : undefined, body.confirm)
+      return ok({ ok: true, data: null })
+    }
     if (body.action === 'accept' || body.action === 'delete_my_signin') {
       const who = await person(ctx, { perUser: MAX_PER_USER, userKey: 'account-user', unauthorized: 'Sign in first.' })
       if (body.action === 'accept') return ok({ ok: true, data: await acceptInvitation(who, body) })

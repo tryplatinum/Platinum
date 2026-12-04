@@ -26,6 +26,8 @@ import { setAppearance, useAppearance, type Appearance } from '../../theme'
 import { FIRM_TIME_ZONES } from '../../../shared/consent'
 import { useFirmTimeZone } from '../../services/firmTimeZone'
 import { downloadExport, sizeWords, storedBytes } from '../../services/exportDownload'
+import { deleteAccount, deleteFirm } from '../../services/account'
+import { reenter, signOut } from '../../store/session'
 
 const SECTIONS = [
   { key: 'you', label: 'You' },
@@ -268,11 +270,82 @@ function DemoData() {
       </span>
     ),
   }
+  const firmName = useData().firm.name
+  const myName = useData().firm.counselorName
+  const [gone, setGone] = useState<'firm' | 'account'>()
+  const accountRow = {
+    label: 'Your account',
+    value: (
+      <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <span className="text-body min-w-0 flex-1">Leaves the firm and deletes your sign-in. The firm’s records stay with the firm.</span>
+        <Button
+          variant="danger"
+          busy={gone === 'account'}
+          disabled={Boolean(busy) || Boolean(gone)}
+          onClick={async () => {
+            const yes = await confirm({
+              title: 'Delete my account',
+              body: `This leaves ${firmName} and deletes your sign-in for good. Your Google connection and phone are disconnected, messages of yours still queued are cancelled, and your assistant conversations and profile are deleted. What you approved keeps your name. It cannot be undone.`,
+              action: 'Delete my account',
+              word: myName,
+              wrongWord: `Nothing was changed. Type your name, ${myName}, exactly to confirm.`,
+            })
+            if (!yes) return
+            setGone('account')
+            try {
+              await deleteAccount(myName)
+              await signOut()
+              navigate('/')
+            } catch (error) {
+              setGone(undefined)
+              toast(error instanceof Error ? error.message : 'Your account was not deleted. Try again.')
+            }
+          }}
+        >
+          Delete my account
+        </Button>
+      </span>
+    ),
+  }
+  const firmRow = {
+    label: 'The firm',
+    value: (
+      <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <span className="text-body min-w-0 flex-1">Deletes the firm and everything in it, files included. Remove the other members first.</span>
+        <Button
+          variant="danger"
+          busy={gone === 'firm'}
+          disabled={Boolean(busy) || Boolean(gone)}
+          onClick={async () => {
+            const yes = await confirm({
+              title: `Delete ${firmName}`,
+              body: `This permanently deletes ${firmName}: every student, parent, task, meeting, file, message, consent and Activity line, and your Google connection. Your sign-in stays, so you can make a new firm or delete your account. Download your data first if you want a copy. It cannot be undone.`,
+              action: 'Delete the firm',
+              word: firmName,
+              wrongWord: `Nothing was changed. Type the firm’s name, ${firmName}, exactly to confirm.`,
+            })
+            if (!yes) return
+            setGone('firm')
+            try {
+              await deleteFirm(firmName)
+              await reenter()
+              navigate('/')
+            } catch (error) {
+              setGone(undefined)
+              toast(error instanceof Error ? error.message : 'The firm was not deleted. Try again.')
+            }
+          }}
+        >
+          Delete the firm
+        </Button>
+      </span>
+    ),
+  }
   // Both delete students, which only an owner can do. The database refuses anyone else; this says so first.
   if (!owner) {
     return (
       <Section title="Data">
-        <Facts labelWidth="w-28 self-center" facts={[download, { label: 'Delete all data', value: 'Only an owner can delete the firm’s data.' }]} />
+        <Facts labelWidth="w-28 self-center" facts={[download, { label: 'Delete all data', value: 'Only an owner can delete the firm’s data.' }, accountRow]} />
       </Section>
     )
   }
@@ -346,6 +419,8 @@ function DemoData() {
               </span>
             ),
           },
+          firmRow,
+          accountRow,
         ].filter((fact) => fact !== false)}
       />
     </Section>
