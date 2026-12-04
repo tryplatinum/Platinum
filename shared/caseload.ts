@@ -11,6 +11,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
+import { keepRows, noteSkipped, type CheckedTable } from './rowContracts.js'
 import type { Database, Json } from '../src/lib/database.types.js'
 import type {
   ActivityEvent,
@@ -293,6 +294,9 @@ export const replyFrom = (r: Row<'inbound_messages'>): Reply => ({
   seenAt: r.seen_at ? stamp(r.seen_at) : undefined,
 })
 
+/** Told how many rows of a table were left out because they could not be read; never what was in them. */
+export type Skipped = (table: CheckedTable, count: number) => void
+
 /** How many replies are kept in memory: the newest. */
 export const REPLY_LIMIT = 2000
 
@@ -301,11 +305,11 @@ export const REPLY_LIMIT = 2000
  * is not there until its migration is pushed, and nothing else about loading
  * the firm may depend on it.
  */
-async function loadReplies(client: Client, firmId: ID): Promise<Reply[]> {
+async function loadReplies(client: Client, firmId: ID, skipped: Skipped): Promise<Reply[]> {
   try {
     const { data, error } = await client.from('inbound_messages').select('*').eq('firm_id', firmId).order('received_at', { ascending: false }).limit(REPLY_LIMIT)
     if (error || !data) return []
-    return data.map(replyFrom).reverse()
+    return keepRows('inbound_messages', data, skipped).map(replyFrom).reverse()
   } catch {
     return []
   }
@@ -415,10 +419,11 @@ export async function loadCaseload(
   firmId: ID,
   userId: ID,
   fail: Fail = thrown,
-  options: { replies?: boolean; seen?: (table: 'students' | 'parents' | 'tasks' | 'meetings' | 'templates' | 'documents', rows: readonly Record<string, unknown>[]) => void } = {},
+  options: { replies?: boolean; seen?: (table: 'students' | 'parents' | 'tasks' | 'meetings' | 'templates' | 'documents', rows: readonly Record<string, unknown>[]) => void; skipped?: Skipped } = {},
 ): Promise<AppData> {
-  const [replies, firm, member, colleagues, students, parents, tasks, meetings, colleges, documents, reports, outbox, activity, rules, weeklyTexts, personalNotes, documentTypes, listDrafts, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
-    options.replies ? loadReplies(client, firmId) : Promise.resolve<Reply[]>([]),
+  const skipped = options.skipped ?? noteSkipped
+  const [replies, firm, member, colleagues, studentRows, parentRows, taskRows, meetingRows, collegeRows, documentRows, reportRows, outboxRows, activityRows, rules, weeklyTextRows, personalNoteRows, documentTypes, listDraftRows, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
+    options.replies ? loadReplies(client, firmId, skipped) : Promise.resolve<Reply[]>([]),
     client.from('firms').select('name, weekly_text_day, sort_files_automatically').eq('id', firmId).single(),
     client.from('firm_members').select('display_name').eq('firm_id', firmId).eq('user_id', userId).single(),
     // Every member's name, so the Activity log names who did each thing. Not required: a failed read names nobody.
@@ -454,12 +459,27 @@ export async function loadCaseload(
   if (templates.error) fail(templates.error, 'Could not load your templates')
   if (messageDrafts.error) fail(messageDrafts.error, 'Could not load your drafts')
 
+  // A row that does not hold what the app reads is left out here, once, so no page meets it.
+  const students = keepRows('students', studentRows, skipped)
+  const parents = keepRows('parents', parentRows, skipped)
+  const tasks = keepRows('tasks', taskRows, skipped)
+  const meetings = keepRows('meetings', meetingRows, skipped)
+  const colleges = keepRows('colleges', collegeRows, skipped)
+  const documents = keepRows('documents', documentRows, skipped)
+  const reports = keepRows('reports', reportRows, skipped)
+  const outbox = keepRows('outbox', outboxRows, skipped)
+  const activity = keepRows('activity', activityRows, skipped)
+  const weeklyTexts = keepRows('weekly_texts', weeklyTextRows, skipped)
+  const personalNotes = keepRows('personal_notes', personalNoteRows, skipped)
+  const listDrafts = keepRows('college_list_drafts', listDraftRows, skipped)
+  const templateRows = keepRows('templates', templates.data, skipped)
+
   if (options.seen) {
     options.seen('students', students as unknown as Record<string, unknown>[])
     options.seen('parents', parents as unknown as Record<string, unknown>[])
     options.seen('tasks', tasks as unknown as Record<string, unknown>[])
     options.seen('meetings', meetings as unknown as Record<string, unknown>[])
-    options.seen('templates', (templates.data ?? []) as unknown as Record<string, unknown>[])
+    options.seen('templates', templateRows as unknown as Record<string, unknown>[])
     options.seen('documents', documents as unknown as Record<string, unknown>[])
   }
 
@@ -486,13 +506,13 @@ export async function loadCaseload(
     activity: activity.map(activityFrom),
     weeklyTexts: weeklyTexts.map(weeklyTextFrom),
     personalNotes: personalNotes.map(personalNoteFrom),
-    documentTypes: documentTypes.data.map(documentTypeFrom),
+    documentTypes: keepRows('document_types', documentTypes.data, skipped).map(documentTypeFrom),
     collegeListDrafts: listDrafts.map(listDraftFrom),
-    collegeListDraftItems: listDraftItems.data.map(listDraftItemFrom),
-    reminderSkips: skips.data.map(reminderSkipFrom),
-    agentProposals: proposals.data.map(agentProposalFrom),
-    templates: templates.data.map(templateFrom),
-    messageDrafts: messageDrafts.data.map(messageDraftFrom),
+    collegeListDraftItems: keepRows('college_list_draft_items', listDraftItems.data, skipped).map(listDraftItemFrom),
+    reminderSkips: keepRows('reminder_skips', skips.data, skipped).map(reminderSkipFrom),
+    agentProposals: keepRows('agent_proposals', proposals.data, skipped).map(agentProposalFrom),
+    templates: templateRows.map(templateFrom),
+    messageDrafts: keepRows('message_drafts', messageDrafts.data, skipped).map(messageDraftFrom),
   }
 }
 
