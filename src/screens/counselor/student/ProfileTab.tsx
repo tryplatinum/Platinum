@@ -53,7 +53,7 @@ export default function ProfileTab({ student }: { student: Student }) {
       count(of(data.colleges), "college"),
       count(of(data.documents), "file"),
       count(of(data.personalNotes), "note"),
-      count(of(data.outbox), "message"),
+      count(of(data.outbox), "message sent to the family, and its record", "messages sent to the family, and their record"),
     ]
       .filter(Boolean)
       .join(", ") || "their profile";

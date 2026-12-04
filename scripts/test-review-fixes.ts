@@ -205,5 +205,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('the sample and its fixtures name no real organization', named.length === 0, named)
 }
 
+// ── Deleting a student says the record of messages sent goes too ────────────
+{
+  const tab = src('src/screens/counselor/student/ProfileTab.tsx')
+  check('the delete confirm names the messages sent to the family and their record', /messages sent to the family, and their record/.test(tab))
+  check('…and offers archiving to keep the history', /To keep the history, archive\./.test(tab))
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
