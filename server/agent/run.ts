@@ -25,6 +25,9 @@ import { anthropicClient } from '../anthropicClient.js'
 import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 
+/** What the counselor reads when the model declines a request. */
+export const REFUSED_REPLY = 'The assistant declined this request, so nothing was drafted. Ask it another way, or write it yourself.'
+
 export class AgentHttpError extends Error {
   status: number
   code: string
@@ -387,6 +390,11 @@ export async function runAgent(args: {
 
     messages.push({ role: 'assistant', content: response.content })
     reply = textFrom(response.content) || reply
+    // The model declined. Say so, rather than the empty-turn line that reads as if it had finished.
+    if (response.stop_reason === 'refusal') {
+      reply = REFUSED_REPLY
+      break
+    }
 
     const toolUses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
     if (toolUses.length === 0 || response.stop_reason === 'end_turn') break
