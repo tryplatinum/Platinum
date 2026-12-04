@@ -14,7 +14,7 @@
 //   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
 //   reminders=auto                                  "Send reminders automatically" is on: every rule that is on is stored as automatic, as after a reload with the switch on
-//   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
+//   student=new                                     the student's own page (/s#x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
 //   profile=sample|empty|off                        The counselor's own profile. Default: a few learned values and enough invented history that Today has something to say (a meeting that is due, a quiet record, a meeting with no parent update, students who share a deadline).
