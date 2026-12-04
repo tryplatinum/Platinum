@@ -2027,6 +2027,14 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Fingerprints the address a queued message was approved for, so the dispatcher can refuse a send whose address changed since (a trigger)."
+    },
+    "member_left_close_access_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "When a member leaves or is removed, turns off the student links they made and withdraws their unaccepted invitations (a trigger)."
     }
   },
   "routes": {

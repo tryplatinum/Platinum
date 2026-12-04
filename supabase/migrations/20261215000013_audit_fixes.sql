@@ -51,3 +51,43 @@ drop trigger if exists outbox_pin_address on public.outbox;
 create trigger outbox_pin_address
   before insert on public.outbox
   for each row execute function public.pin_outbox_address_();
+
+-- ---------------------------------------------------------------------------
+-- 2. What a member made for others to get in ends when they leave the firm.
+--
+-- When someone leaves a firm or is removed from it, the student links they
+-- made are turned off, and the invitations they sent that nobody has accepted
+-- yet (to a counselor or to a student) are withdrawn. Otherwise a person who
+-- is no longer in the firm could still hand out, or use, a way into a
+-- student's page. The remaining members can make new ones. A change of role
+-- (an owner stepping down to counselor) does not count as leaving: what they
+-- made stays, since it is the firm's.
+--
+-- Nothing is deleted: rows are only marked revoked, as the screens do.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.member_left_close_access_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- When the whole firm is being deleted there is nothing left to close.
+  if not exists (select 1 from public.firms f where f.id = old.firm_id) then
+    return old;
+  end if;
+  update public.student_links l set revoked_at = now()
+    where l.firm_id = old.firm_id and l.created_by = old.user_id and l.revoked_at is null;
+  update public.invitations i set revoked_at = now()
+    where i.firm_id = old.firm_id and i.created_by = old.user_id and i.accepted_at is null and i.revoked_at is null;
+  return old;
+end;
+$$;
+
+revoke all on function public.member_left_close_access_() from public, anon, authenticated;
+
+drop trigger if exists firm_members_left_close_access on public.firm_members;
+create trigger firm_members_left_close_access
+  after delete on public.firm_members
+  for each row execute function public.member_left_close_access_();

@@ -186,6 +186,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `consent_written_` | database | database | database | database | — | Sets who recorded or withdrew a consent from who is signed in; once written, only the withdrawal may change, and only once (a trigger). |
 | `stop_added_` | database | database | database | database | — | Sets who added an entry to the stop list from who is signed in (a trigger). |
 | `pin_outbox_address_` | database | database | database | database | — | Fingerprints the address a queued message was approved for, so the dispatcher can refuse a send whose address changed since (a trigger). |
+| `member_left_close_access_` | database | database | database | database | — | When a member leaves or is removed, turns off the student links they made and withdraws their unaccepted invitations (a trigger). |
 
 ## Tables
 
