@@ -7,6 +7,7 @@
 
 import { create } from 'zustand'
 import { addDays, todayISO } from '../lib/dates'
+import { onDeviceCleared } from '../lib/deviceData'
 import { isForgotten, learn, learnIsDue, QUIET_WINDOW_DAYS, withReminderDecision } from '../lib/profile/learn'
 import { onReminderDecided } from '../lib/profile/signals'
 import { mergeTouches } from '../lib/profile/touchBatch'
@@ -209,6 +210,9 @@ export function resetProfile(): void {
   setTouchesOn(false)
   useProfileStore.setState(blank())
 }
+
+// Signing out, or someone else signing in: one person's profile, touches and observations are not kept for the next.
+onDeviceCleared(resetProfile)
 
 // ── Wiring ──────────────────────────────────────────────────────────────────
 

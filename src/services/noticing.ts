@@ -8,6 +8,7 @@
 // Nothing here blocks a page, and nothing here shows an error.
 
 import { todayISO } from '../lib/dates'
+import { onDeviceCleared } from '../lib/deviceData'
 import { afterResponse, forAssistant, forNotification, nextToShow, notice, sentenceFor, toClose, type NoticeInput, type NoticeResponse } from '../lib/profile/notice'
 import { readShown, shownKey, withShown, withTold, withWaiting, withoutWaiting, type ShownDay } from '../lib/profile/shown'
 import type { Observation, StoppedKind } from '../lib/profile/types'
@@ -58,6 +59,10 @@ export function shownTodayIds(): ID[] {
 
 /** At most one a load: chosen the first time Today has something to say, and not replaced when it is answered or closed. */
 let chosen: ID | undefined
+// Someone else signed in, or this person signed out: nothing chosen for one is kept for the next.
+onDeviceCleared(() => {
+  chosen = undefined
+})
 
 /**
  * The observation for Today's line on this load, or nothing. Choosing it marks

@@ -1,3 +1,4 @@
+import { onDeviceCleared } from './deviceData'
 import { countdowns, type Queued } from './notices'
 
 // Lets code outside React (the store, the session) show a toast. ToastProvider
@@ -95,6 +96,23 @@ export function notifyRetry(message: string, retry: () => void): void {
 export function notifyUndo(message: string, undo: () => void): void {
   emit({ kind: 'undo', message, undo })
 }
+
+/** Asked to take down what is showing (someone signed out). A countdown stays: it ends by itself. */
+const clearers = new Set<() => void>()
+export function onClearNotices(clear: () => void): () => void {
+  clearers.add(clear)
+  return () => clearers.delete(clear)
+}
+
+/** Every notification about the person who was signed in goes: those waiting to be shown, those showing, and what this tab queued. */
+export function clearNotices(): void {
+  early = []
+  queuedHere.clear()
+  clearers.forEach((clear) => clear())
+}
+
+// Signing out, or someone else signing in (lib/deviceData.ts).
+onDeviceCleared(clearNotices)
 
 export function onNotify(listener: Listener, /** This listener draws them on the page (ToastProvider). */ page = false): () => void {
   listeners.add(listener)

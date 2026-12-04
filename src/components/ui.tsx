@@ -9,7 +9,7 @@
 
 import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
-import { notify, onNotify, type Notice } from '../lib/notify'
+import { notify, onClearNotices, onNotify, type Notice } from '../lib/notify'
 import { countdownLine, noticePlace, showing } from '../lib/notices'
 import { goTo } from '../lib/where'
 import { onlyOne } from '../lib/oneAtATime'
@@ -1426,6 +1426,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: string) => push({ kind: 'text', message }), [push])
   // The store reports failed saves and queued messages through lib/notify.
   useEffect(() => onNotify(push, true), [push])
+  // Someone signed out: a line naming their families, or one that would act in their name, goes. A countdown ends by itself.
+  useEffect(() => onClearNotices(() => setToasts((all) => all.filter((t) => t.kind === 'queue'))), [])
   const visible = new Set(showing(toasts.map((t) => ({ id: t.id, held: heldNotice(t) }))).show.map((t) => t.id))
   const stack = useRef<HTMLDivElement>(null)
   const place = useNoticePlace(stack, toasts.length > 0)

@@ -14,7 +14,7 @@ import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../li
 import { meetingName } from '../lib/meetingName'
 import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
-import { clearDraft, draftKey, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
+import { adoptLegacyDrafts, clearDraft, draftKey, draftScope, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
 import type { DraftMode } from '../services/workflows'
 import { attempt, removedParent, useData, useStore, type Attempt } from '../store/store'
@@ -389,7 +389,12 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const { completeMeeting } = useStore.getState()
   const students = activeStudents(data)
   // Notes typed here and not saved are kept on this device, for this firm, student and meeting.
-  const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : 'local'))
+  // The firm and the person: one counselor's unsaved notes are never offered to another on a shared browser.
+  const firmId = useStore((s) => (s.account.status === 'ready' ? draftScope(s.account.firmId, s.account.userId) : 'local'))
+  useState(() => {
+    const { account } = useStore.getState()
+    if (account.status === 'ready') adoptLegacyDrafts(account.firmId, account.userId)
+  })
   // Opened from "New", with no student named: the form opens on the notes left unsaved last, if there are any.
   const [left] = useState(() => {
     if (studentId) return undefined

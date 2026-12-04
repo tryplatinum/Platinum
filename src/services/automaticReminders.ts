@@ -83,13 +83,14 @@ export function watchAutomaticReminders(): () => void {
   // A reworded reminder is not in the firm's data, so the screens are told to read the queue again when one changes.
   const stopEdits = onReminderEdits(() => useStore.setState((s) => ({ data: { ...s.data } })))
   const atLoad = () => {
-    const { account, load, data } = useStore.getState()
+    const { account, load } = useStore.getState()
     if (ranAtLoad || account.status !== 'ready' || load !== 'ready') return
     ranAtLoad = true
-    // The reworded reminders kept on this device come back before anything is queued: one being reworded is never sent by the switch.
-    openReminderEdits(account.firmId)
-    pruneReminderEdits(reminderHasGone(data.outbox))
-    void runAutomaticReminders()
+    // The reworded reminders come back before anything is queued: one being reworded is never sent by the switch.
+    void openReminderEdits(account.firmId, undefined, undefined, account.userId).then(() => {
+      pruneReminderEdits(reminderHasGone(useStore.getState().data.outbox))
+      void runAutomaticReminders()
+    })
   }
   const stop = useStore.subscribe(atLoad)
   atLoad()

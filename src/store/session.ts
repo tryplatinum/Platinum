@@ -9,8 +9,7 @@ import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
 import { StudentPageError, studentLinkLoad } from '../services/studentLink'
 import { emptyAppData, useStore, type Account } from './store'
-import { clearDrafts } from '../lib/unsaved'
-import { clearReminderEdits } from '../lib/reminderEdits'
+import { claimDevice, releaseDevice } from '../lib/deviceData'
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.')
 
@@ -45,6 +44,10 @@ const onLink = () => Boolean(useStore.getState().linkToken)
 async function enter(userId: string, email: string): Promise<void> {
   const mine = ++generation
   const current = () => mine === generation
+  // Someone else signed in on this browser: what the last person left here, on the device and in memory, goes first.
+  claimDevice(userId)
+  const before = useStore.getState().account
+  if ('userId' in before && before.userId !== userId && !onLink()) useStore.setState({ data: emptyAppData(), studentLinks: [], load: 'idle' })
   try {
     const membership = await myMembership(userId)
     if (!current()) return
@@ -174,9 +177,9 @@ export async function setPassword(password: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  // Signing out on purpose leaves no unsaved meeting notes behind on this device. An expired session keeps them.
-  clearDrafts()
-  clearReminderEdits()
+  // Signing out on purpose leaves nothing of the firm's or the person's behind on this device, or in memory
+  // (lib/deviceData.ts). An expired session keeps the unsaved notes, for the same person to sign back in to.
+  releaseDevice()
   await supabase.auth.signOut()
 }
 

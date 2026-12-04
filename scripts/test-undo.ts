@@ -148,7 +148,7 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   const { reminderHasGone } = (await vite.ssrLoadModule('/src/services/automaticReminders.ts')) as typeof import('../src/services/automaticReminders')
   const kept = new Map<string, string>()
   const device = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k), key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size } }
-  edits.openReminderEdits('f', device)
+  await edits.openReminderEdits('f', device, undefined, 'u')
   const other = reminderQueue(data()).find((r) => r.key !== due.key && r.message.toKind === 'parent' && r.message.bodyEn !== undefined) ?? reminderQueue(data()).find((r) => r.key !== due.key)
   if (!other) throw new Error('The sample has no second reminder due.')
   const mine = () => reminderQueue(data()).find((r) => r.key === other.key)
@@ -157,12 +157,14 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   const english = rule.bodyEn === undefined ? undefined : `${rule.bodyEn} Thank you.`
   edits.setReminderEdit(other.key, { base: rule.body, baseEn: rule.bodyEn, body: local, bodyEn: english })
   check('reworded reminder: the draft everywhere reads the new words, in both languages, and knows the rule’s own', mine()?.message.body === local && mine()?.message.bodyEn === english && mine()?.ruleBody === rule.body && mine()?.message.dedupeKey === other.key)
-  check('reworded reminder: it is kept on this device by firm, and nowhere in the firm’s data', [...kept.keys()].join() === 'platinum.reminder-edits.f' && !JSON.stringify(data()).includes('麻烦您了'))
-  edits.openReminderEdits('f', device)
+  check('reworded reminder: it is kept on this device by firm and person, and nowhere in the firm’s data', [...kept.keys()].join() === 'platinum.reminder-edits.f.u' && !JSON.stringify(data()).includes('麻烦您了'))
+  await edits.openReminderEdits('f', device, undefined, 'u')
   check('reworded reminder: a reload brings it back', mine()?.message.body === local)
-  edits.openReminderEdits('another-firm', device)
+  await edits.openReminderEdits('another-firm', device, undefined, 'u')
   check('reworded reminder: another firm on the same device does not get it', mine()?.message.body === rule.body)
-  edits.openReminderEdits('f', device)
+  await edits.openReminderEdits('f', device, undefined, 'u')
+  check('reworded reminder: another person on the same device does not get it', (await edits.openReminderEdits('f', device, undefined, 'someone-else'), mine()?.message.body === rule.body))
+  await edits.openReminderEdits('f', device, undefined, 'u')
 
   // With the switch on, the one being reworded is passed over; the rest still go.
   const before = data()

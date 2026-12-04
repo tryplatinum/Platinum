@@ -19,6 +19,7 @@ import { notesText, recapText } from '../lib/profile/learn'
 import { notesApproved, reminderDecided } from '../lib/profile/signals'
 import { reminderQueue } from '../lib/reminders'
 import { setReminderEdit } from '../lib/reminderEdits'
+import { provideDeviceScope } from '../lib/deviceData'
 import { touch } from '../services/touches'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
@@ -1930,6 +1931,12 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     ...templateActions({ get, change, batch, log: (data, studentId, text) => logActivity(data, studentId, 'counselor', text) }),
   }
+})
+
+// What is kept in this browser is kept for the firm and the person signed in now (lib/deviceData.ts).
+provideDeviceScope(() => {
+  const { account } = useStore.getState()
+  return account.status === 'ready' ? { firmId: account.firmId, userId: account.userId } : {}
 })
 
 /** An empty dataset, for when nobody is signed in. */
