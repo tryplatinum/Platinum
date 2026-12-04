@@ -109,6 +109,6 @@ Open it with the Assistant button or Cmd/Ctrl+J. On a student's page it is that 
 - After `Undo`, a message should be a draft again in the Inbox (and in the meeting's review, for a parent update or recap). If it is not, write down what kind of message it was.
 - With "Send reminders automatically" on, a reminder goes only while the firm's owner has Platinum open, on load and once an hour, from the owner's account. A counselor's open Platinum sends nothing by itself. A reminder on WeChat or LINE is never sent this way: it stays a draft to send by hand.
 - "Platinum was updated. Reload to continue." with `Reload` means the tab was opened before a deploy. Nothing was approved by the press that showed it.
-- The assistant answering "Daily assistant limit reached" is the firm's budget (`AGENT_DAILY_LIMIT`).
+- "The firm has used today’s AI allowance…" on any AI feature is the firm's daily allowance (`AI_DAILY_LIMIT`, and `AGENT_DAILY_LIMIT` for the assistant); in a firm of several members one person may use `AI_MEMBER_SHARE` percent of it. It starts again at midnight UTC.
 - "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before.
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.

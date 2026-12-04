@@ -42,6 +42,7 @@ import {
 import type { Database, Json } from '../src/lib/database.types.js'
 import type { DocumentAction, FileSuggestion } from '../src/types.js'
 import { AiError, hasAnthropicKey, runWithFile, type FileContent } from './claude.js'
+import { spendAi } from './aiBudget.js'
 import { firstPages, officeText, reducedPhoto } from './fileText.js'
 import { SORT_PROMPT, type SortPromptInput } from './prompts.js'
 import { rememberRemovedHere } from './google/removedHere.js'
@@ -325,6 +326,13 @@ export async function contentFor(bytes: Uint8Array, mime: string | null): Promis
  * descriptions, and the firm's last 20 corrections. Throws when the model
  * cannot be asked or does not answer; the callers below decide what happens then.
  */
+/** Whose share of the firm's AI allowance sorting this file takes. */
+export function sortedFor(row: Pick<DocumentRow, 'uploaded_by_kind' | 'uploaded_by_user' | 'drive_file_id'>): string {
+  if (row.uploaded_by_kind === 'student_link') return 'student-link'
+  if (row.drive_file_id) return 'drive'
+  return row.uploaded_by_user ?? 'server'
+}
+
 export async function classifyDocument(db: Db, row: DocumentRow, given?: Uint8Array, driveFolder?: string): Promise<FileSuggestion> {
   if (!given && !isOwnStoragePath(row)) throw new FileError('The file could not be read from storage.', 409)
   const bytes = given ?? (await download(db, row.storage_path!))
@@ -336,6 +344,8 @@ export async function classifyDocument(db: Db, row: DocumentRow, given?: Uint8Ar
   const content = await contentFor(bytes, row.mime_type)
 
   const ids = open.map((f) => f.id) as [string, ...string[]]
+  // One unit of the firm's daily AI allowance (server/aiBudget.ts): the student link and a Drive sync each count as one person.
+  await spendAi(row.firm_id, sortedFor(row), { client: db })
   const { output, model } = await sorter.classify(
     {
       filename: row.original_filename ?? row.name,

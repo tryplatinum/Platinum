@@ -45,6 +45,8 @@ import {
 import type { Database, Json } from '../src/lib/database.types.js'
 import type { AiSource, CollegeFit, CollegeListPreferences, DataSource, FitBasis, ID, ListDraftRun, ListMix, Meeting, TestScores } from '../src/types.js'
 import { AiError, hasAnthropicKey, runFeature } from './claude.js'
+import { takeAi } from './aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../shared/contract.js'
 
 type Client = SupabaseClient<Database>
 
@@ -373,7 +375,7 @@ export interface Explained {
  * answer in time, it returns the top banded candidates for the counselor to
  * pick from by hand, and says why.
  */
-export async function explainCandidates(pool: CandidatePool, notes: NoteForList[]): Promise<Explained> {
+export async function explainCandidates(pool: CandidatePool, notes: NoteForList[], spend: () => Promise<boolean> = async () => true): Promise<Explained> {
   const { candidates, preferences } = pool
   const mix = preferences.mix
   const byHand = (reason: string): Explained => ({
@@ -387,6 +389,8 @@ export async function explainCandidates(pool: CandidatePool, notes: NoteForList[
   const left = () => AI_BUDGET_MS - (Date.now() - started)
   const nameOf = new Map(candidates.map((c) => [c.unitid, c.name]))
   const usableNote = (text: string) => (reasonProblem(text, MAX_LIST_NOTE_CHARS) ? undefined : text.trim())
+  // Each ask takes one unit of the firm's daily AI allowance (server/aiBudget.ts). With none left, the counselor picks by hand.
+  if (!(await spend())) return byHand(AI_BUDGET_MESSAGE)
   try {
     const first = await within(listModel.run(modelInput(pool, notes)), left())
     const checked = checkPicks(first.draft.picks, candidates)
@@ -401,7 +405,7 @@ export async function explainCandidates(pool: CandidatePool, notes: NoteForList[
     const short = need.Reach + need.Target + need.Likely > 0
     const chosen = new Set(accepted.map((p) => p.unitid))
     const remaining = candidates.filter((c) => !chosen.has(c.unitid))
-    if ((checked.rejected.length > 0 || short) && remaining.length > 0 && left() > SECOND_ASK_NEEDS_MS) {
+    if ((checked.rejected.length > 0 || short) && remaining.length > 0 && left() > SECOND_ASK_NEEDS_MS && (await spend())) {
       askedTwice = true
       const problems = [
         ...checked.rejected.map((r) => `Your reason for ${nameOf.get(r.unitid)} (${r.unitid}) was discarded because ${r.problem}. A reason may not contain a percentage or a four-digit number.`),
@@ -475,7 +479,7 @@ export async function draftCollegeList(client: Client, studentId: ID, preference
   const pool = await candidatePool(client, studentId, preferences)
   if (pool.candidates.length === 0) throw new ListDraftError('bad_input', 'No college in the directory matches these preferences that is not already on the list. Loosen a filter and try again.')
   const notes = await readNotesForList(client, studentId)
-  const explained = await explainCandidates(pool, notes)
+  const explained = await explainCandidates(pool, notes, () => takeAi(pool.student.firmId, options.userId ?? 'server'))
 
   const draftId = randomUUID()
   const firmId = pool.student.firmId

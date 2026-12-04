@@ -8,6 +8,8 @@ import type { Json } from '../src/lib/database.types.js'
 import { translateForCounselor } from '../server/agent/translate.js'
 import { HttpError, failure, member, ok, route } from '../server/http.js'
 import { log } from '../server/log.js'
+import { takeAi } from '../server/aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../shared/contract.js'
 
 export const config = { maxDuration: 60 }
 
@@ -45,6 +47,8 @@ export const POST = route(
     const stored = typeof payload.bodyEn === 'string' ? payload.bodyEn.trim() : ''
     if (language === 'en' || stored) return ok({ ok: true, bodyEn: stored || message })
 
+    // One unit of the firm's daily AI allowance, as this person (server/aiBudget.ts).
+    if (!(await takeAi(caller.firmId, caller.userId))) return failure(429, 'rate_limited', AI_BUDGET_MESSAGE)
     let bodyEn: string
     try {
       bodyEn = await translateForCounselor(message, language)

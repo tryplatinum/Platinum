@@ -34,6 +34,8 @@ export const SETTINGS = {
   AI_REFUSAL_FALLBACK: { secret: false, about: 'off stops a declined request from re-running on a fallback model.' },
   ANTHROPIC_SORT_MODEL: { secret: false, about: 'Model for sorting uploaded files.' },
   AGENT_DAILY_LIMIT: { secret: false, about: 'Assistant model calls per firm per UTC day.' },
+  AI_DAILY_LIMIT: { secret: false, about: 'AI units (one per model call) per firm per UTC day, for every AI feature.' },
+  AI_MEMBER_SHARE: { secret: false, about: 'Percent of the firm’s daily AI units one person may use, when the firm has more than one member.' },
   AGENT_MAX_ROUNDS: { secret: false, about: 'Assistant tool rounds per request.' },
   AGENT_FAST_MODEL: { secret: false, about: 'Faster model for the brief and the brainstorm.' },
   SEND_ALLOWLIST: { secret: true, about: 'The only addresses and numbers a send may go to.' },
@@ -146,6 +148,8 @@ export const env = {
   /** True unless AI_REFUSAL_FALLBACK is exactly off. */
   refusalFallback: () => setting('AI_REFUSAL_FALLBACK') !== 'off',
   agentDailyLimit: () => positive('AGENT_DAILY_LIMIT', 200),
+  aiDailyLimit: () => positive('AI_DAILY_LIMIT', 600),
+  aiMemberShare: () => Math.min(100, positive('AI_MEMBER_SHARE', 60)),
   agentMaxRounds: () => positive('AGENT_MAX_ROUNDS', 8),
 
   /** The raw list; server/../shared parseAllowlist reads it. Empty means nothing sends. */

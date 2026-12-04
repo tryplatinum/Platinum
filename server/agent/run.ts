@@ -21,6 +21,9 @@ import type { AgentContext, CreatedProposal, Db } from './types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
 import { AGENT_MIN_ROUND_MS, AGENT_TURN_MS, MODEL_CLIENT } from '../timeouts.js'
+import { anthropicClient } from '../anthropicClient.js'
+import { takeAi } from '../aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 
 export class AgentHttpError extends Error {
   status: number
@@ -51,14 +54,16 @@ export function cutOffInToolCall(response: Pick<Anthropic.Message, 'stop_reason'
 
 const maxRounds = () => env.agentMaxRounds()
 
-/** Model calls per firm per UTC day. */
-const dailyLimit = () => env.agentDailyLimit()
-
-/** Takes one model call from the firm's daily budget. False when the budget is spent. */
-async function reserveCall(service: Db, firmId: string): Promise<boolean> {
-  const { data, error } = await service.rpc('reserve_agent_call', { firm: firmId, day_limit: dailyLimit() })
-  if (error) throw agentServerError('reserving a model call', error)
-  return data === true
+/**
+ * Takes one model call from the firm's daily AI allowance, as the counselor who asked, and one of the
+ * assistant's own calls (AGENT_DAILY_LIMIT). False when either is spent (server/aiBudget.ts).
+ */
+async function reserveCall(service: Db, firmId: string, counselorId: string): Promise<boolean> {
+  try {
+    return await takeAi(firmId, counselorId, { assistant: true, client: service })
+  } catch (error) {
+    throw agentServerError('reserving a model call', error instanceof Error ? error : null)
+  }
 }
 
 async function loadCounselorName(user: Db, userId: string): Promise<{ name: string; firstName: string }> {
@@ -234,8 +239,8 @@ export async function runAgent(args: {
   }
 
   // The first model call is taken before anything is written. Every later round takes its own.
-  if (!(await reserveCall(args.service, args.firmId))) {
-    throw new AgentHttpError('rate_limited', 'Daily assistant limit reached.', 429)
+  if (!(await reserveCall(args.service, args.firmId, args.counselorId))) {
+    throw new AgentHttpError('rate_limited', AI_BUDGET_MESSAGE, 429)
   }
 
   const note = (step: string) => {
@@ -303,7 +308,7 @@ export async function runAgent(args: {
     observations: noticed.text,
   })
 
-  const client = args.anthropic ?? new Anthropic({ apiKey: env.anthropicKey() || undefined, ...MODEL_CLIENT })
+  const client = args.anthropic ?? anthropicClient()
   const model = modelName()
   const rounds = maxRounds()
   let reply = ''
@@ -321,7 +326,7 @@ export async function runAgent(args: {
       outOfTime = true
       break
     }
-    if (round > 0 && !(await reserveCall(args.service, args.firmId))) {
+    if (round > 0 && !(await reserveCall(args.service, args.firmId, args.counselorId))) {
       outOfBudget = true
       break
     }
@@ -443,7 +448,7 @@ export async function runAgent(args: {
 
   if (hitRoundCap || outOfBudget || outOfTime) {
     const note = outOfBudget
-      ? 'The firm reached its daily assistant limit before I could finish. Check the Inbox for anything I drafted.'
+      ? `${AI_BUDGET_MESSAGE} Check the Inbox for anything I drafted before it ran out.`
       : outOfTime
         ? 'I ran out of time for this turn before I could finish. Ask me to continue, or narrow the question.'
         : 'I hit the tool-round limit for this turn before I could finish. Ask me to continue, or narrow the question.'

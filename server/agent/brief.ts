@@ -3,6 +3,8 @@
 
 import type { StudentFacts } from '../../shared/contract.js'
 import { fastModelName, runFeature } from '../claude.js'
+import { takeAi } from '../aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { profileBlock } from '../profilePrompt.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
 
@@ -126,6 +128,8 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
     ? [lastRecap.summary, ...(lastRecap.nextSteps ?? [])].filter(Boolean).join('\n')
     : undefined
 
+  // One unit of the firm's daily AI allowance, as the counselor asking (server/aiBudget.ts).
+  if (!(await takeAi(ctx.firmId, ctx.counselorId, { client: ctx.service }))) return { ok: false, error: AI_BUDGET_MESSAGE }
   try {
     const { draft, model } = await runFeature(
       'preMeetingBrief',

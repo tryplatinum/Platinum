@@ -18,6 +18,8 @@ import { googleAvailable, scopesOf } from '../google/connection.js'
 import { channelsFor, pickSendable, transportCaps } from './channels.js'
 import { prepareMeetingBrief } from './brief.js'
 import { essayBrainstorm } from './essay.js'
+import { takeAi } from '../aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
 import { draftTooLong, signMessage } from './text.js'
 import { AGENT_TOOLS } from './toolDefinitions.js'
@@ -102,6 +104,8 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {
+        // One unit of the firm's daily AI allowance, as the counselor asking (server/aiBudget.ts).
+        if (!(await takeAi(ctx.firmId, ctx.counselorId, { client: ctx.service }))) return { ok: false, error: AI_BUDGET_MESSAGE }
         const record = ctx.studentId ? await essayRecord(ctx, ctx.studentId) : undefined
         const result = await essayBrainstorm({
           prompt: String(input.prompt ?? ''),

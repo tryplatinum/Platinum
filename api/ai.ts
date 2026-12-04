@@ -17,6 +17,7 @@ import { AiError, hasAnthropicKey, modelName, runFeature } from '../server/claud
 import { HttpError, failure, member, ok, route } from '../server/http.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf, profileFor } from '../server/profilePrompt.js'
 import { keepQuotes } from '../server/promisePrompt.js'
+import { spendAi } from '../server/aiBudget.js'
 import { authConfigured } from '../server/supabase.js'
 
 /** Vercel: allow time for a long draft. */
@@ -76,6 +77,8 @@ export const POST = route(
     // profile, read as them; a feature with no use for it reads nothing, and a slow read is skipped.
     const uses = PROFILE_FEATURE[feature]
     const profile = uses ? profileBlock(await profileFor(caller), uses, profileContextOf(feature, input.data as never)) : ''
+    // One unit of the firm's daily AI allowance, as this person (server/aiBudget.ts). Spent: a 429 with the one calm sentence.
+    await spendAi(caller.firmId, caller.userId)
     const result = await runFeature(feature, input.data as never, profile ? { profile } : undefined)
     // A promise is a quote from the notes or nothing: anything the notes do not hold word for word is dropped here.
     const draft = feature === 'promises' ? keepQuotes((input.data as FeatureInput<'promises'>).notes, result.draft as FeatureOutput<'promises'>) : result.draft

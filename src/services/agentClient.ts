@@ -3,6 +3,7 @@
 // client for offline UI work. The assistant proposes. This client never approves.
 
 import { AGENT_ENDPOINT } from '../../shared/constants'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract'
 import type { AgentHistory, AgentResponse, AgentPage } from '../../shared/agent'
 import { accessToken } from '../store/session'
 import { mockAgentClient } from './agentClient.mock'
@@ -70,7 +71,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 function messageOf(status: number, body: unknown): string {
   if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string' && body.message.trim()) return body.message
-  if (status === 429) return 'Daily assistant limit reached.'
+  if (status === 429) return AI_BUDGET_MESSAGE
   if (status === 401) return 'Sign in again to use the assistant.'
   return 'Something went wrong in the assistant. Please try again.'
 }
