@@ -108,6 +108,8 @@ export default function Settings() {
 
 function FirmForm() {
   const firm = useData().firm
+  // Renaming the firm is the owner's; the database refuses anyone else, so a counselor sees the name, not a field.
+  const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   const updateFirm = useStore((s) => s.updateFirm)
   const toast = useToast()
   const [name, setName] = useState(firm.name)
@@ -150,9 +152,15 @@ function FirmForm() {
         <SettingRow label={<label htmlFor="settings-your-name">Your name</label>} caption="Signs your messages.">
           <input id="settings-your-name" className={cx(inputBase, 'w-64 max-w-full')} value={counselor} onChange={(e) => setCounselor(e.target.value)} />
         </SettingRow>
-        <SettingRow label={<label htmlFor="settings-firm-name">Firm name</label>}>
-          <input id="settings-firm-name" className={cx(inputBase, 'w-64 max-w-full')} value={name} onChange={(e) => setName(e.target.value)} />
-        </SettingRow>
+        {owner ? (
+          <SettingRow label={<label htmlFor="settings-firm-name">Firm name</label>}>
+            <input id="settings-firm-name" className={cx(inputBase, 'w-64 max-w-full')} value={name} onChange={(e) => setName(e.target.value)} />
+          </SettingRow>
+        ) : (
+          <SettingRow label="Firm name" caption="Only the firm’s owner can rename it.">
+            <span className="text-body">{firm.name}</span>
+          </SettingRow>
+        )}
       </form>
     </Section>
   )

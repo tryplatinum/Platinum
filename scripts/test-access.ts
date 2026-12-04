@@ -775,5 +775,12 @@ for (const [key, s] of Object.entries(access.screen)) {
   check(`owner only: ${s.what} (${key}) is refused to a counselor by ${s.proof}`, pass, detail)
 }
 
+// ── Screens offer a counselor nothing the rules above refuse ────────────────
+{
+  const settings = readFileSync(new URL('../src/screens/counselor/Settings.tsx', import.meta.url), 'utf8')
+  const you = settings.slice(settings.indexOf('function FirmForm'), settings.indexOf('// ── Appearance'))
+  check('Settings, You: a counselor sees the firm’s name, not a field the database would refuse', /owner \?[\s\S]*id="settings-firm-name"[\s\S]*: \([\s\S]*Only the firm’s owner can rename it\./.test(you))
+}
+
 console.log(failed === 0 ? `\nAll ${count} access checks passed.` : `\n${failed} of ${count} access checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
