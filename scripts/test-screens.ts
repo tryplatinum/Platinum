@@ -22,6 +22,7 @@ import { assistantReady, caseload, classYears, daySentence, followUpCounts, foll
 import { addDays } from '../src/lib/dates.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
+import { CHOOSE_STUDENT, startingStudent } from '../src/lib/logMeeting.js'
 import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
@@ -557,6 +558,15 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const panel = read('components/agent/AgentPanel.tsx')
   check('an empty assistant thread on a firm with no students says to add one, with the button', panel.includes('Add a student first. Then ask about them here.') && panel.includes("runNew('student')"))
   check('an example request fills the box and does not send', /draft: prompt/.test(panel) && !/onClick=\{\(\) => submit\(prompt/.test(panel))
+  // ── Log meeting asks who ───────────────────────────────────────────────────
+  check('Log meeting opened with nobody named, on a firm with several students, starts with no student', startingStudent(undefined, undefined, ['a', 'b', 'c']) === '')
+  check('…a firm with one student has only one answer, and an empty firm none', startingStudent(undefined, undefined, ['a']) === 'a' && startingStudent(undefined, undefined, []) === '')
+  check('…a student named by the page wins, then the student whose unsaved notes are on this device', startingStudent('b', 'c', ['a', 'b', 'c']) === 'b' && startingStudent(undefined, 'c', ['a', 'b', 'c']) === 'c')
+  {
+    const form = read('components/forms.tsx')
+    check('…the button is off until one is chosen and says why in text', form.includes('disabled={tooLong || !student}') && form.includes('{CHOOSE_STUDENT}') && CHOOSE_STUDENT === 'Choose a student first.' && form.includes('if (!student) return'))
+    check('…the student field has the focus then, and the first student in the list is never taken', form.includes('data-autofocus={asking || undefined}') && !form.slice(form.indexOf('export function LogMeetingModal')).includes('students[0]?.id'))
+  }
   // ── The rule, in the same words in three places ────────────────────────────
   check('the rule is one sentence', APPROVE_RULE === 'Nothing from a meeting is sent until you approve it.')
   check('…under the notes box of Log meeting, at the top of an empty Inbox, and in Getting started’s last row',

@@ -5,7 +5,8 @@
 import { refusedWhileHeld } from '../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { APPROVE_RULE } from '../lib/approveRule'
-import { useEffect, useId, useRef, useState } from 'react'
+import { CHOOSE_STUDENT, startingStudent } from '../lib/logMeeting'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MAX_TEXT_CHARS } from '../../shared/constants'
 import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../lib/dates'
@@ -25,7 +26,7 @@ const CHANNELS = Object.entries(CHANNEL_LABEL) as [Channel, string][]
 const LANGUAGES = Object.entries(LANGUAGE_LABEL) as [Language, string][]
 
 /** The footer row of a form's dialog: a line above, the one-line note (and a way to delete) at the left, then Cancel and the filled action at the bottom right. */
-function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy, note }: { onClose: () => void; submit: string; onDelete?: () => void; deleteLabel?: string; disabled?: boolean; busy?: boolean; note?: string }) {
+function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy, note }: { onClose: () => void; submit: string; onDelete?: () => void; deleteLabel?: string; disabled?: boolean; busy?: boolean; note?: ReactNode }) {
   const left =
     onDelete || note ? (
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -389,7 +390,10 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
     const last = latestDraft(firmId)
     return last && students.some((s) => s.id === last.studentId) ? last : undefined
   })
-  const [student, setStudent] = useState(studentId ?? left?.studentId ?? students[0]?.id ?? '')
+  // Opened with nobody named: the notes left unsaved last say who; a firm of one has only one answer; otherwise the form asks.
+  const [student, setStudent] = useState(() => startingStudent(studentId, left?.studentId, students.map((s) => s.id)))
+  // Asked at the start: the student field is open and has the focus until someone is chosen.
+  const [asking] = useState(() => student === '')
   const scheduled = (() => {
     const b = meetingBuckets(data, student)
     const named = data.meetings.find((m) => m.id === meetingId && m.studentId === student)
@@ -420,7 +424,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const [logged, setLogged] = useState<ID>()
   const who = findStudent(data, student)
   const tooLong = notes.length > MAX_TEXT_CHARS
-  const [changing, setChanging] = useState(false)
+  const [changing, setChanging] = useState(asking)
   const fieldsId = useId()
   const notesId = useId()
   const confirm = useConfirm()
@@ -499,6 +503,8 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
 
   const submit = () =>
     run(async () => {
+      // Nobody chosen: the button is off and says why. Nothing is logged against a guess.
+      if (!student) return
       // Log the meeting first so nothing typed is lost if drafting fails.
       let id = logged
       if (!id) {
@@ -548,22 +554,28 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
           {/* Who, which meeting and when, in one line. "Change" shows the fields behind it. */}
           <p className="text-body flex flex-wrap items-baseline gap-x-3">
             <span data-log-line>
-              {[who ? fullName(who) : 'No student', chosen ? chosen.title : title.trim() || 'Not on the schedule', heldToday ? 'today' : formatDate(heldOn)].join(' · ')}
+              {[who ? fullName(who) : 'No student chosen', chosen ? chosen.title : title.trim() || 'Not on the schedule', heldToday ? 'today' : formatDate(heldOn)].join(' · ')}
             </span>
-            {!logged && (
+            {/* With nobody chosen the fields stay open: there is nothing to put away yet. */}
+            {!logged && student && (
               <button type="button" className="text-label text-accent hover:underline" aria-expanded={changing} aria-controls={fieldsId} onClick={() => setChanging(!changing)}>
                 {changing ? 'Done' : 'Change'}
               </button>
             )}
           </p>
-          <div id={fieldsId} hidden={!changing} className="grid gap-4 sm:grid-cols-2">
+          <div id={fieldsId} hidden={!changing && Boolean(student)} className="grid gap-4 sm:grid-cols-2">
             <Field label="Student">
               <select
                 className={inputClass}
                 value={student}
+                required
+                data-autofocus={asking || undefined}
                 disabled={Boolean(logged) || Boolean(studentId)}
-                onChange={(e) => moveTo(e.target.value, meetingBuckets(data, e.target.value).upcoming?.id ?? NEW_MEETING)}
+                onChange={(e) => {
+                  if (e.target.value) moveTo(e.target.value, meetingBuckets(data, e.target.value).upcoming?.id ?? NEW_MEETING)
+                }}
               >
+                {!student && <option value="">Choose a student</option>}
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
                     {fullName(s)}
@@ -611,13 +623,13 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
                 Load a file
               </label>
             </div>
-            <textarea id={notesId} data-autofocus className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste or type what was said and decided." />
+            <textarea id={notesId} data-autofocus={asking ? undefined : true} className={`${textareaClass} min-h-60`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste or type what was said and decided." />
             <p data-approve-rule className="text-caption mt-1 text-muted">
               {APPROVE_RULE}
             </p>
             {restored && !logged && notes.trim() !== '' && (
               <p role="status" data-restored className="text-caption mt-1 flex flex-wrap items-baseline gap-x-3 text-muted">
-                <span>Restored your unsaved notes.</span>
+                <span>{left && who ? `Restored your unsaved notes for ${fullName(who)}.` : 'Restored your unsaved notes.'}</span>
                 <button type="button" className="text-label text-bad hover:underline" onClick={() => void discard()}>
                   Discard
                 </button>
@@ -657,7 +669,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
             </p>
           )}
           {busy && <Thinking label="Reading the notes…" />}
-          <FormActions onClose={close} submit={logged ? 'Try again' : notes.trim() ? 'Draft follow-ups' : 'Log'} disabled={tooLong} busy={busy} />
+          <FormActions note={student ? undefined : <span data-choose-student>{CHOOSE_STUDENT}</span>} onClose={close} submit={logged ? 'Try again' : notes.trim() || !student ? 'Draft follow-ups' : 'Log'} disabled={tooLong || !student} busy={busy} />
         </form>
       )}
     </Modal>
