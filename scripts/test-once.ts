@@ -116,6 +116,9 @@ check('…and no other refusal is taken for it', !isAlreadyQueued({ code: '23505
   const run = readFileSync(new URL('../src/services/automaticReminders.ts', import.meta.url), 'utf8')
   check('the automatic run asks that before anything else it does', /if \(account\.status !== 'ready'[^\n]*\n[^\n]*\n\s*if \(!queuesAutomatically\(account\)\) return 0/.test(run))
   const settings = readFileSync(new URL('../src/components/ReminderSettings.tsx', import.meta.url), 'utf8')
+  // The database refuses a counselor's automatic rule (migration 20261215000004_reminder_owner); the screen shows its sentence as it is.
+  const { plainReason } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+  check('the database’s refusal of a counselor’s automatic rule reaches the screen as written', plainReason(new Error('Could not save: Only the firm’s owner can change this.')) === 'Only the firm’s owner can change this.')
   check('the switch says whose account they go from', settings.includes('They go from your account, while you have Platinum open.') && !/teammate/.test(settings))
 }
 

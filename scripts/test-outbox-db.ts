@@ -20,7 +20,7 @@ function check(name: string, pass: boolean, detail = ''): void {
 }
 
 const { db, applied } = await chain()
-check(`the migration chain runs clean through ${applied.at(-1)}`, applied.includes('20261215000003_outbox_once.sql'))
+check(`the migration chain runs clean through ${applied.at(-1)}`, applied.includes('20261215000003_outbox_once.sql') && applied.includes('20261215000004_reminder_owner.sql'))
 
 const one = async <T>(tx: Db, sql: string, params: unknown[] = []) => (await tx.query<T>(sql, params)).rows[0]
 async function person(email: string): Promise<string> {
@@ -94,6 +94,46 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   const second = await claim()
   check('the first claim takes the row', first.rows.length === 1)
   check('a second claim of the same row takes nothing', second.rows.length === 0)
+}
+
+// ── Only an owner turns a rule to automatic ─────────────────────────────────
+{
+  const rules = async (f: string) => (await service(`select rule, mode from public.reminder_rules where firm_id = $1 order by rule`, [f])).rows as { rule: string; mode: string }[]
+  const hasRules = (await rules(firm)).length > 0
+  if (!hasRules) await service(`insert into public.reminder_rules (firm_id, rule, days, mode) values ($1, 'student_upcoming', 2, 'needs_approval'), ($1, 'parent_late', 1, 'off')`, [firm])
+  const setMode = (who: string, rule: string, mode: string) => refused(who, `update public.reminder_rules set mode = $3 where firm_id = $1 and rule = $2`, [firm, rule, mode])
+  const modeOf = async (rule: string) => (await rules(firm)).find((r) => r.rule === rule)?.mode
+
+  const byCounselor = await setMode(counselor, 'student_upcoming', 'automatic')
+  check('a counselor cannot make a rule automatic', byCounselor?.code === '42501', byCounselor?.message)
+  check('…and the refusal is the sentence the screen shows', byCounselor?.message === 'Only the firm’s owner can change this.', byCounselor?.message)
+  check('…and the rule is unchanged', (await modeOf('student_upcoming')) === 'needs_approval')
+
+  const upsert = await refused(counselor, `insert into public.reminder_rules (firm_id, rule, days, mode) values ($1, 'student_upcoming', 2, 'automatic') on conflict (firm_id, rule) do update set mode = excluded.mode, days = excluded.days`, [firm])
+  check('…not by an upsert either', upsert?.code === '42501', upsert?.message)
+
+  const byOwner = await setMode(owner, 'student_upcoming', 'automatic')
+  check('the owner can', byOwner === undefined && (await modeOf('student_upcoming')) === 'automatic', byOwner?.message)
+
+  const days = await refused(counselor, `update public.reminder_rules set days = 3 where firm_id = $1 and rule = 'student_upcoming'`, [firm])
+  check('a counselor may change the days of a rule the owner already made automatic', days === undefined, days?.message)
+  const daysUpsert = await refused(counselor, `insert into public.reminder_rules (firm_id, rule, days, mode) values ($1, 'student_upcoming', 4, 'automatic') on conflict (firm_id, rule) do update set days = excluded.days, mode = excluded.mode`, [firm])
+  check('…also when the change comes as an upsert, as apply_changes writes it', daysUpsert === undefined, daysUpsert?.message)
+
+  const off = await setMode(counselor, 'student_upcoming', 'off')
+  check('a counselor may turn a rule off', off === undefined && (await modeOf('student_upcoming')) === 'off', off?.message)
+  const back = await setMode(counselor, 'student_upcoming', 'automatic')
+  check('…but not back to automatic', back?.code === '42501', back?.message)
+  const ask = await setMode(counselor, 'student_upcoming', 'needs_approval')
+  check('…and may set it to wait for approval', ask === undefined && (await modeOf('student_upcoming')) === 'needs_approval', ask?.message)
+
+  const foreign = await rpc(otherOwner, `update public.reminder_rules set mode = 'automatic' where firm_id = $1 returning id`, [firm])
+  check('an owner of another firm changes nothing here', foreign.rows.length === 0 && (await modeOf('student_upcoming')) === 'needs_approval')
+  const foreignInsert = await refused(otherOwner, `insert into public.reminder_rules (firm_id, rule, days, mode) values ($1, 'parent_escalation', 1, 'automatic')`, [firm])
+  check('…and cannot add an automatic rule to it', foreignInsert !== undefined, foreignInsert?.message)
+
+  const server = await refusal(() => service(`update public.reminder_rules set mode = 'automatic' where firm_id = $1 and rule = 'parent_late'`, [firm]))
+  check('the server’s own writes are not affected', server === undefined, server?.message)
 }
 
 console.log(failed === 0 ? `\nAll ${count} outbox database checks passed.` : `\n${failed} of ${count} outbox database checks FAILED.`)
