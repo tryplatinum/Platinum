@@ -183,6 +183,22 @@ export function reportSendState(data: Pick<AppData, 'outbox'>, report: Pick<Pare
 }
 
 /**
+ * What an approved assistant draft's card says. `sending` while its message is
+ * in its 10 seconds or with the sender; `approved` once it has gone (or for a
+ * draft that sends nothing); `undone` when every message it queued was
+ * cancelled, so a card never reads "Approved" for something that did not go.
+ */
+export function proposalSendState(data: Pick<AppData, 'outbox'>, p: AgentProposal): 'sending' | 'approved' | 'undone' {
+  if (!sendsAMessage(p) || p.status !== 'approved') return 'approved'
+  const made = data.outbox.filter((m) => isMessageOfProposal(p, m) && (m.approvedAt ?? m.sentAt) >= p.createdAt)
+  // An older record with no message loaded behind it stays as it was.
+  if (made.length === 0) return 'approved'
+  const live = made.filter((m) => m.status !== 'cancelled')
+  if (live.length === 0) return 'undone'
+  return live.some((m) => m.status === 'queued' || m.status === 'sending') ? 'sending' : 'approved'
+}
+
+/**
  * An assistant draft that queues a message is recorded as approved in the
  * database only once its 10 seconds have passed, so that Undo can give it back
  * as a pending draft (the database lets a proposal be decided once). Until
@@ -192,8 +208,13 @@ export function reportSendState(data: Pick<AppData, 'outbox'>, report: Pick<Pare
  * Returns the data as the screens should see it, the proposals whose message
  * is past its 10 seconds and still to be recorded (`record`), and those still
  * inside them with the instant they end (`held`).
+ *
+ * The database records the decision under whoever records it, so only the
+ * member who pressed Approve (`me`, the message's `approvedBy`) records it.
+ * Found by anyone else's load, it reads as approved by the one who pressed it
+ * and is left for their next load.
  */
-export function settleProposals(data: AppData, now: number): { data: AppData; record: string[]; held: { proposalId: string; messageId: string; until: string }[] } {
+export function settleProposals(data: AppData, now: number, me?: string): { data: AppData; record: string[]; held: { proposalId: string; messageId: string; until: string }[] } {
   const record: string[] = []
   const held: { proposalId: string; messageId: string; until: string }[] = []
   const shown = new Map<string, OutboxMessage>()
@@ -203,6 +224,7 @@ export function settleProposals(data: AppData, now: number): { data: AppData; re
     const message = data.outbox.find((m) => m.status !== 'cancelled' && isMessageOfProposal(p, m) && (m.approvedAt ?? m.sentAt) >= p.createdAt)
     if (!message) continue
     shown.set(p.id, message)
+    if (me !== undefined && message.approvedBy !== undefined && message.approvedBy !== me) continue
     if (message.status === 'queued' && Date.parse(message.sendAfter) > now) held.push({ proposalId: p.id, messageId: message.id, until: message.sendAfter })
     else record.push(p.id)
   }

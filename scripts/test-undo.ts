@@ -39,6 +39,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     decided.push(String(args.proposal))
     return json(true)
   }
+  // One message's status, read before an assistant draft is recorded as approved.
+  if (url.includes('/rest/v1/outbox') && url.includes('select=status')) {
+    const id = /id=eq\.([^&]+)/.exec(url)?.[1]
+    const row = id ? outbox.get(decodeURIComponent(id)) : undefined
+    return json(row ? { status: row.status } : null, row ? 200 : 406)
+  }
   if (url.includes('/reminder_skips') && (init?.method ?? (input instanceof Request ? input.method : 'GET')) === 'POST') {
     return json({ id: crypto.randomUUID(), firm_id: 'f', dedupe_key: args.dedupe_key, skipped_by: 'u', until: args.until ?? null, skipped_at: new Date().toISOString() })
   }
@@ -311,6 +317,46 @@ check('assistant draft: when every message of it was undone it stays pending', u
 const older = settleProposals({ ...loaded, agentProposals: [{ ...proposal, createdAt: new Date(Date.now() + 60_000).toISOString() }] }, Date.now())
 check('assistant draft: a message from before the draft was made is not taken for it', older.data.agentProposals[0].status === 'pending')
 
+// Settled by someone else's load: shown under the member who pressed Approve, and left for them to record.
+const byOther = settleProposals(loaded, Date.now() + 11_000, 'someone-else')
+check('assistant draft: settled by another member’s load it reads as approved by the one who pressed Approve', byOther.data.agentProposals[0].status === 'approved' && byOther.data.agentProposals[0].decidedBy === 'u')
+check('…and it is not recorded under the member whose load found it: it is left for the one who approved it', byOther.record.length === 0 && byOther.held.length === 0)
+const byMe = settleProposals(loaded, Date.now() + 11_000, 'u')
+check('…the one who approved it records it on their next load', byMe.record.join() === PROPOSAL)
+
+// In its 10 seconds the card reads "Sending…", and never "Approved" for a message that was undone.
+{
+  const { proposalSendState } = (await vite.ssrLoadModule('/src/lib/undoSend.ts')) as typeof import('../src/lib/undoSend')
+  const p = inHold.data.agentProposals[0]
+  check('assistant draft: in its 10 seconds the card reads "Sending…"', proposalSendState(inHold.data, p) === 'sending')
+  const gone = { ...inHold.data, outbox: inHold.data.outbox.map((m) => (m.id === assistant.second.id ? { ...m, status: 'sent' as const } : m)) }
+  check('…and "Approved" once the message has gone', proposalSendState(gone, p) === 'approved')
+  const cancelled = { ...inHold.data, agentProposals: [{ ...p, status: 'approved' as const }], outbox: inHold.data.outbox.map((m) => (m.id === assistant.second.id || m.id === assistant.first.id ? { ...m, status: 'cancelled' as const } : m)) }
+  check('…and a draft whose every message was undone never reads "Approved"', proposalSendState(cancelled, cancelled.agentProposals[0]) === 'undone')
+}
+
+// Undone from another tab inside the 10 seconds: the timer here must not record it as approved.
+// Two drafts approved at once; the other tab undoes one of them; both timers run out (10 seconds).
+{
+  await store().cancelQueued(assistant.second.id)
+  await saved()
+  const twin = (id: string, body: string): AgentProposal => ({ ...proposal, id, status: 'pending', createdAt: new Date(Date.now() - 1_000).toISOString(), payload: { ...proposal.payload, body, bodyEn: `${body} (en)` } })
+  const ELSEWHERE = crypto.randomUUID()
+  const ALONE = crypto.randomUUID()
+  useStore.setState((s) => ({ data: { ...s.data, agentProposals: [...s.data.agentProposals, twin(ELSEWHERE, '另一個分頁撤回了這則。'), twin(ALONE, '這則沒有人撤回。')] } }))
+  decided.length = 0
+  await store().approveAgentProposal(ELSEWHERE)
+  await store().approveAgentProposal(ALONE)
+  await saved()
+  const undoneThere = data().outbox.find((m) => m.body === '另一個分頁撤回了這則。')!
+  // The other tab: the database has it cancelled; this tab's copy still says queued.
+  outbox.get(undoneThere.id)!.status = 'cancelled'
+  await new Promise((r) => setTimeout(r, 11_500))
+  await saved()
+  check('assistant draft: undone in another tab inside its 10 seconds, it is not recorded as approved here', !decided.includes(ELSEWHERE), decided)
+  check('…and one left alone is recorded once its 10 seconds are over', decided.includes(ALONE), decided)
+}
+
 // ── One press after a meeting ───────────────────────────────────────────────
 await store().cancelQueued(parentUpdate.second.id)
 await store().cancelQueued(recap.second.id)
@@ -446,7 +492,7 @@ check('…and the notice a student is sent quotes that name, with its next steps
 // ── Things with nothing behind them ─────────────────────────────────────────
 const lone = { studentId: student.id, toKind: 'student' as const, kind: 'reminder_upcoming' as const, body: 'Typed on a task, kept nowhere.' }
 check('a message with no draft behind it leaves the data as it was', returnToDraft(data(), lone) === data())
-check('nothing is left queued by mistake: one message for each second approval', queued().length === 7, queued().map((m) => m.kind))
+check('nothing is left queued by mistake: one message for each second approval', queued().length === 8, queued().map((m) => m.kind))
 
 await vite.close()
 if (failed > 0) {

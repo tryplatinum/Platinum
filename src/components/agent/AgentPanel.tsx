@@ -17,6 +17,7 @@ import { useApprovalSends } from '../../lib/approvalSends'
 import { findStudent, fullName, proposalApproval } from '../../lib/derive'
 import { assistantDraftLine } from '../../lib/notices'
 import { notify } from '../../lib/notify'
+import { proposalSendState } from '../../lib/undoSend'
 import agentClient, { AgentNetworkError, AgentRequestError } from '../../services/agentClient'
 import { useData, useStore } from '../../store/store'
 import { runNew } from '../actions'
@@ -682,9 +683,13 @@ function ApproveAllInReply({ proposals }: { proposals: CardProposal[] }) {
 }
 
 function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showStudent: boolean }) {
-  const row = useData().agentProposals.find((p) => p.id === proposal.id)
+  const { agentProposals, outbox } = useData()
+  const row = agentProposals.find((p) => p.id === proposal.id)
   const messageId = useApprovalSends((s) => s.messageOf[proposal.id])
   const status = row?.status ?? proposal.status
+  // While its message is in its 10 seconds the card says so; one whose every message was undone never reads "Approved".
+  const sendState = row ? proposalSendState({ outbox }, row) : 'approved'
+  const label = status === 'approved' && sendState === 'sending' ? 'Sending…' : status === 'approved' && sendState === 'undone' ? 'Undone' : STATUS_LABEL[status]
 
   // A proposal is words waiting to be approved: it sits on Paper.
   if (row && status === 'pending') {
@@ -698,7 +703,7 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
     <div data-paper className="paper motion-fade w-full p-4!">
       <div className="flex items-center justify-between gap-2">
         <p className="text-caption text-muted">{KIND_LABEL[proposal.kind]}</p>
-        <span className={cx('text-caption', STATUS_LOOK[status])}>{STATUS_LABEL[status]}</span>
+        <span className={cx('text-caption', label === 'Approved' ? STATUS_LOOK[status] : 'text-muted')}>{label}</span>
       </div>
       <p className="text-body mt-1 break-words">{proposal.summary}</p>
       {status === 'pending' && (

@@ -21,7 +21,7 @@ import { reminderQueue } from '../lib/reminders'
 import { setReminderEdit } from '../lib/reminderEdits'
 import { provideDeviceScope } from '../lib/deviceData'
 import { touch } from '../services/touches'
-import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
+import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, outboxStatus, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
 import { heldReason } from '../lib/held'
@@ -751,16 +751,24 @@ async function recordApproved(proposalId: ID): Promise<void> {
   }
 }
 
-/** Records the approval when the message's 10 seconds are over, unless it was undone or never queued. */
+/**
+ * Records the approval when the message's 10 seconds are over, unless it was
+ * undone or never queued. It may have been undone in another tab, which this
+ * tab's copy does not know: the database is asked first, and when it cannot
+ * be asked nothing is recorded (the next load settles it from the outbox).
+ */
 function recordAfterHold(proposalId: ID, messageId: ID, until: string): void {
   if (held.has(messageId)) return
   held.set(messageId, proposalId)
   setTimeout(
     () => {
-      void writes.then(() => {
+      void writes.then(async () => {
         if (!held.delete(messageId)) return
         const message = useStore.getState().data.outbox.find((m) => m.id === messageId)
-        if (message && message.status !== 'cancelled') void recordApproved(proposalId)
+        if (!message || message.status === 'cancelled') return
+        const stored = await outboxStatus(messageId).catch(() => undefined)
+        if (stored === undefined || stored === 'cancelled') return
+        void recordApproved(proposalId)
       })
     },
     Math.max(0, Date.parse(until) - Date.now()) + 1000,
@@ -908,7 +916,8 @@ export const useStore = create<State & Actions>()((set, get) => {
         if (quiet && (startedAt !== revision || pendingWrites > 0)) return
         if (get().account.status !== 'ready' || get().mode !== 'firm') return
         // An assistant draft whose message is in the outbox reads as approved, and is recorded so once its 10 seconds are over.
-        const settled = settleProposals(data, Date.now())
+        // Recorded only by the member who pressed Approve: the database writes the decision under whoever records it.
+        const settled = settleProposals(data, Date.now(), account.userId)
         set({ data: settled.data, studentLinks, load: 'ready', loadError: undefined })
         for (const proposalId of settled.record) void recordApproved(proposalId)
         for (const h of settled.held) recordAfterHold(h.proposalId, h.messageId, h.until)

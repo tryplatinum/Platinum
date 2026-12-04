@@ -535,6 +535,13 @@ export async function decideAgentProposal(id: ID, status: 'approved' | 'discarde
   if (error) fail(error, 'Could not update the proposal')
 }
 
+/** One message's status as the database has it now. Used before an assistant draft is recorded as approved. */
+export async function outboxStatus(id: ID): Promise<OutboxMessage['status']> {
+  const { data, error } = await supabase.from('outbox').select('status').eq('id', id).single()
+  if (error || !data) fail(error ?? { message: 'Not found' }, 'Could not read the message')
+  return (data as { status: OutboxMessage['status'] }).status
+}
+
 /** Records a skip for a reminder dedupe key. Replaces any existing skip for that key. */
 export async function skipReminder(firmId: ID, dedupeKey: string, userId: ID, until: string | null): Promise<ReminderSkip> {
   await supabase.from('reminder_skips').delete().eq('firm_id', firmId).eq('dedupe_key', dedupeKey)
