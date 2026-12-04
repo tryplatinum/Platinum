@@ -237,5 +237,37 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   check('a meeting deleted inside its cancellation notice’s hold is deleted, and the notice stays queued with no meeting', gone === undefined && kept.status === 'queued' && kept.meeting_id === null, gone?.message ?? JSON.stringify(kept))
 }
 
+// ── Deleting a meeting keeps its notices, whatever became of them ───────────
+// The key is (firm_id, meeting_id), and outbox.firm_id is not null: the delete
+// must clear meeting_id alone, or every delete of a meeting with a notice fails.
+{
+  type Snapshot = Record<string, unknown> & { firm_id: string; meeting_id: string | null; status: string }
+  const snapshot = async (id: string) => (await service(`select to_jsonb(o) as row from public.outbox o where id = $1`, [id])).rows[0] as { row: Snapshot } | undefined
+  // updated_at moves with any update, the cleared meeting_id included.
+  const withoutMeeting = (row: Snapshot | undefined) => JSON.stringify({ ...row, meeting_id: undefined, updated_at: undefined })
+  const cases = [
+    { label: 'a sent notice', settle: (id: string) => service(`update public.outbox set status = 'sent', sent_at = now() where id = $1`, [id]) },
+    { label: 'a cancelled notice', settle: (id: string) => rpc(counselor, `select public.cancel_message($1)`, [id]) },
+    { label: 'a notice still in its hold', settle: async () => undefined },
+  ]
+  for (const { label, settle } of cases) {
+    const meeting = randomUUID()
+    await service(`insert into public.meetings (id, firm_id, student_id, title, date, time, status) values ($1, $2, $3, 'College list', current_date + 6, '15:00', 'scheduled')`, [meeting, firm, student])
+    const queued = (await rpc(counselor, `select public.queue_message($1::jsonb, $2::uuid) as r`, [JSON.stringify({ studentId: student, toKind: 'student', toName: 'Emily', channel: 'email', language: 'en', kind: 'meeting_notice', body: 'Hi Emily, you have a meeting next week.' }), meeting])).rows[0] as { r: { message: { id: string } } }
+    const id = queued.r.message.id
+    await settle(id)
+    const before = (await snapshot(id))?.row
+    const gone = await refused(counselor, `select public.apply_changes($1, $2::jsonb)`, [firm, JSON.stringify({ delete: { meetings: [meeting] } })])
+    const left = (await service(`select count(*)::int as n from public.meetings where id = $1`, [meeting])).rows[0] as { n: number }
+    check(`deleting a meeting with ${label}: the meeting is gone`, gone === undefined && left.n === 0, gone?.message ?? `${left.n} left`)
+    const after = (await snapshot(id))?.row
+    check(`…the notice stays, with no meeting and its firm unchanged`, after !== undefined && after.meeting_id === null && after.firm_id === firm && after.status === before?.status, JSON.stringify(after && { firm_id: after.firm_id, meeting_id: after.meeting_id, status: after.status }))
+    check(`…and nothing else about it changed`, withoutMeeting(after) === withoutMeeting(before))
+    const update = await refused(counselor, `update public.outbox set meeting_id = null, status = 'queued', body = 'Changed.' where id = $1`, [id])
+    const remove = await refused(counselor, `delete from public.outbox where id = $1`, [id])
+    check(`…and a counselor still cannot update or delete it directly`, update !== undefined && remove !== undefined && withoutMeeting((await snapshot(id))?.row) === withoutMeeting(after), update?.message ?? remove?.message ?? 'a direct write went through')
+  }
+}
+
 console.log(failed === 0 ? `\nAll ${count} outbox database checks passed.` : `\n${failed} of ${count} outbox database checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
