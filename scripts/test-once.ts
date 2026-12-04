@@ -6,12 +6,15 @@
 
 const IN_FLIGHT = 'rule-1:task-1:student'
 let queueCalls = 0
+/** The trigger each queue_message call asked for. */
+const triggers: string[] = []
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   if (url.includes('/rpc/queue_message')) {
     queueCalls++
     const payload = (JSON.parse(String(init?.body ?? '{}')) as { payload: Record<string, unknown> }).payload
+    triggers.push(String(payload.trigger ?? 'approved'))
     // What the database answers once another browser has the same reminder queued (migration 20261215000003_outbox_once).
     if (payload.dedupeKey === IN_FLIGHT) return json({ code: '23505', details: null, hint: null, message: 'duplicate key value violates unique constraint "outbox_dedupe_in_flight"' }, 409)
     const now = new Date()
@@ -19,6 +22,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     const activity = { id: crypto.randomUUID(), firm_id: 'f', student_id: payload.studentId, actor: 'counselor', text: 'Approved a reminder.', at: now.toISOString(), created_at: now.toISOString() }
     return json({ message, activity })
   }
+  // reminderKeysTaken: nothing is queued elsewhere.
+  if (url.includes('/rest/v1/outbox')) return json([])
   return json(null)
 }) as typeof fetch
 
@@ -115,6 +120,22 @@ check('…and no other refusal is taken for it', !isAlreadyQueued({ code: '23505
   const { readFileSync } = await import('node:fs')
   const run = readFileSync(new URL('../src/services/automaticReminders.ts', import.meta.url), 'utf8')
   check('the automatic run asks that before anything else it does', /if \(account\.status !== 'ready'[^\n]*\n[^\n]*\n\s*if \(!queuesAutomatically\(account\)\) return 0/.test(run))
+  // The owner's run itself, end to end in the browser's code: a rule on automatic and a task due tomorrow.
+  const { runAutomaticReminders } = (await vite.ssrLoadModule('/src/services/automaticReminders.ts')) as typeof import('../src/services/automaticReminders')
+  const { addDays, todayISO } = (await vite.ssrLoadModule('/src/lib/dates.ts')) as typeof import('../src/lib/dates')
+  useStore.setState((st) => ({ data: { ...st.data, reminderRules: st.data.reminderRules.map((r) => ({ ...r, mode: r.id === 'student_upcoming' ? ('automatic' as const) : ('off' as const) })) } }))
+  useStore.getState().addTask({ studentId: rosa, title: 'Send the activities list', owner: 'student', dueDate: addDays(todayISO(), 1), category: 'planning' })
+  await settle()
+  const asCounselor = () => useStore.setState((st) => ({ account: { ...(st.account as { status: 'ready'; userId: string; email: string; firmId: string }), role: 'counselor' as const } }))
+  const asOwner = () => useStore.setState((st) => ({ account: { ...(st.account as { status: 'ready'; userId: string; email: string; firmId: string }), role: 'owner' as const } }))
+  asCounselor()
+  const counselorRun = await runAutomaticReminders()
+  check('a counselor’s open Platinum queues nothing by itself', counselorRun === 0)
+  asOwner()
+  const callsBefore = triggers.length
+  const ownerRun = await runAutomaticReminders()
+  await settle()
+  check('the owner’s run still queues the due reminder, marked automatic', ownerRun === 1 && triggers.slice(callsBefore).join() === 'automatic', { ownerRun, triggers: triggers.slice(callsBefore) })
   const settings = readFileSync(new URL('../src/components/ReminderSettings.tsx', import.meta.url), 'utf8')
   // The database refuses a counselor's automatic rule (migration 20261215000004_reminder_owner); the screen shows its sentence as it is.
   const { plainReason } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')

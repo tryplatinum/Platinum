@@ -1,4 +1,5 @@
--- Only an owner of the firm turns a reminder rule to "automatic".
+-- Only an owner of the firm turns a reminder rule to "automatic", and only an
+-- owner's run may queue a message marked automatic (the second part, below).
 --
 -- "Send reminders automatically" sends from the owner's account, so only an
 -- owner may store mode = 'automatic'. Anyone in the firm may still turn a rule
@@ -47,3 +48,37 @@ revoke execute on function public.reminder_rule_owner_only() from public, anon, 
 create trigger reminder_rules_owner_only
   before insert or update on public.reminder_rules
   for each row execute function public.reminder_rule_owner_only();
+
+-- Only an owner's run may queue a message as automatic.
+--
+-- queue_message stores trigger = 'automatic' when the payload says so, from
+-- any member. Only the owner's browser runs "Send reminders automatically",
+-- so a row marked automatic from anyone else is refused here. queue_message
+-- itself is unchanged: this trigger judges the row it inserts. Rows written
+-- with no signed-in person (the server's own) are not affected, and nothing
+-- already stored is read or changed.
+
+create or replace function public.outbox_automatic_owner_only()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller uuid := (select auth.uid());
+begin
+  if new.trigger is distinct from 'automatic' or caller is null then
+    return new;
+  end if;
+  if public.is_firm_owner(new.firm_id) then
+    return new;
+  end if;
+  raise exception 'Only the firm’s owner can send reminders automatically.' using errcode = '42501';
+end
+$$;
+
+revoke execute on function public.outbox_automatic_owner_only() from public, anon, authenticated;
+
+create trigger outbox_automatic_owner_only
+  before insert on public.outbox
+  for each row execute function public.outbox_automatic_owner_only();

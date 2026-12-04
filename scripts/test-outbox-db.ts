@@ -54,8 +54,8 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   const second = await queue(owner)
   check('a second one with the same key is refused while the first is queued', second?.code === '23505', second?.message)
   check('…and the refusal names the index, so the browser can tell it from any other error', /outbox_dedupe_in_flight/.test(second?.message ?? ''), second?.message)
-  const fromCounselor = await queue(counselor)
-  check('…from a teammate’s browser too', fromCounselor?.code === '23505', fromCounselor?.message)
+  const fromCounselor = await queue(counselor, { trigger: 'approved' })
+  check('…from a teammate approving the same reminder by hand too', fromCounselor?.code === '23505', fromCounselor?.message)
   const live = await service(`select count(*)::int as n from public.outbox where dedupe_key = $1`, [key])
   check('only one row was stored, and no Activity line for the refused ones', live.rows[0] && (live.rows[0] as { n: number }).n === 1 && (await service(`select count(*)::int as n from public.activity where text like 'Approved a reminder%'`)).rows.length === 1 && ((await service(`select count(*)::int as n from public.activity where text like 'Approved a reminder%'`)).rows[0] as { n: number }).n === 1)
 
@@ -82,6 +82,28 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   await service(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Nia', 'Okafor', 2027)`, [otherStudent, otherFirm])
   const elsewhere = await refused(otherOwner, `select public.queue_message($1::jsonb)`, [JSON.stringify({ studentId: otherStudent, toKind: 'student', toName: 'Nia', channel: 'email', language: 'en', kind: 'reminder_upcoming', body: 'Hi Nia.', dedupeKey: key })])
   check('the same key in another firm is its own reminder', elsewhere === undefined, elsewhere?.message)
+}
+
+// ── Only an owner's run may queue a message as automatic ────────────────────
+// queue_message (unchanged) stores trigger = 'automatic' from the payload; the outbox's own trigger judges the row.
+{
+  const auto = (who: string, extra: Record<string, unknown> = {}) =>
+    refused(who, `select public.queue_message($1::jsonb)`, [JSON.stringify({ studentId: student, toKind: 'student', toName: 'Emily', channel: 'email', language: 'en', kind: 'reminder_late', body: 'Hi Emily, this is late.', trigger: 'automatic', taskId: task, ...extra })])
+  const byOwner = await auto(owner, { dedupeKey: `rule-2:${task}:student` })
+  check('the owner’s run queues a reminder marked automatic', byOwner === undefined, byOwner?.message)
+  const before = ((await service(`select count(*)::int as n from public.outbox where trigger = 'automatic'`)).rows[0] as { n: number }).n
+  const byCounselor = await auto(counselor, { dedupeKey: `rule-3:${task}:student` })
+  check('a counselor cannot queue a message marked automatic', byCounselor?.code === '42501', byCounselor?.message)
+  const after = ((await service(`select count(*)::int as n from public.outbox where trigger = 'automatic'`)).rows[0] as { n: number }).n
+  check('…nothing was stored for it', after === before)
+  const byHand = await auto(counselor, { trigger: 'approved', dedupeKey: `rule-3:${task}:student` })
+  check('…the same counselor approving it by hand is queued as usual', byHand === undefined, byHand?.message)
+  const elsewhere = await auto(otherOwner)
+  check('an owner of another firm cannot queue one for this firm', elsewhere?.code === '42501', elsewhere?.message)
+  const direct = await refused(counselor, `insert into public.outbox (firm_id, student_id, to_kind, to_name, channel, language, kind, body, trigger, status, send_after) values ($1, $2, 'student', 'Emily', 'email', 'en', 'reminder_late', 'x', 'automatic', 'queued', now())`, [firm, student])
+  check('…and no member writes the outbox directly', direct !== undefined, direct?.message)
+  const server = await refusal(() => service(`insert into public.outbox (firm_id, student_id, to_kind, to_name, channel, language, kind, body, trigger, status, send_after) values ($1, $2, 'student', 'Emily', 'email', 'en', 'reminder_late', 'x', 'automatic', 'queued', now())`, [firm, student]))
+  check('the server’s own writes are not affected', server === undefined, server?.message)
 }
 
 // ── The dispatcher's claim takes a row once ─────────────────────────────────
@@ -132,6 +154,14 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   const foreignInsert = await refused(otherOwner, `insert into public.reminder_rules (firm_id, rule, days, mode) values ($1, 'parent_escalation', 1, 'automatic')`, [firm])
   check('…and cannot add an automatic rule to it', foreignInsert !== undefined, foreignInsert?.message)
 
+  // Through apply_changes, the way the browser saves: it must see the real caller.
+  const viaSave = (who: string, mode: string) => refused(who, `select public.apply_changes($1, $2::jsonb)`, [firm, JSON.stringify({ upsert: { reminder_rules: [{ rule: 'parent_upcoming', days: 2, mode }] } })])
+  const counselorSave = await viaSave(counselor, 'automatic')
+  check('through apply_changes, a counselor’s automatic rule is refused', counselorSave?.code === '42501' && counselorSave.message === 'Only the firm’s owner can change this.', counselorSave?.message)
+  const counselorAsk = await viaSave(counselor, 'needs_approval')
+  check('…a counselor’s rule that waits for approval is saved', counselorAsk === undefined && (await modeOf('parent_upcoming')) === 'needs_approval', counselorAsk?.message)
+  const ownerSave = await viaSave(owner, 'automatic')
+  check('…and the owner’s automatic rule is saved', ownerSave === undefined && (await modeOf('parent_upcoming')) === 'automatic', ownerSave?.message)
   const server = await refusal(() => service(`update public.reminder_rules set mode = 'automatic' where firm_id = $1 and rule = 'parent_late'`, [firm]))
   check('the server’s own writes are not affected', server === undefined, server?.message)
 }
