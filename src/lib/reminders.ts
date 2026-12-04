@@ -14,7 +14,7 @@
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
 import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
-import { canDeliver } from './delivery.js'
+import { canDeliver, canDeliverTo } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
 import { zhGiven, zhGreeting } from './language.js'
 
@@ -169,8 +169,10 @@ export function reminderQueue(data: AppData): ReminderDraft[] {
   const add = (r: ReminderRule, s: Student, t: Task, message: ReminderDraft['message']) => {
     const key = `${r.id}:${t.id}:${message.parentId ?? 'student'}`
     if (!firm.isOn(r) || recentlySent.has(key) || recentlyReminded.has(about(t.id, message.parentId)) || skipped.has(key)) return
-    // Only what Platinum can deliver itself is ever sent without asking. WeChat and LINE stay drafts to send by hand.
-    const mode: ReminderMode = firm.modeOf(r) === 'automatic' && canDeliver(message.channel) && !undone.has(key) ? 'automatic' : 'needs_approval'
+    // Only what Platinum can deliver itself is ever sent without asking. WeChat and LINE stay drafts to send by hand,
+    // and so does a reminder to someone with no number or address for their channel: queued, it could only fail.
+    const reach = message.toKind === 'parent' ? s.parents.find((p) => p.id === message.parentId) : s
+    const mode: ReminderMode = firm.modeOf(r) === 'automatic' && canDeliver(message.channel) && canDeliverTo(message.channel, reach) && !undone.has(key) ? 'automatic' : 'needs_approval'
     queue.push({ key, ruleId: r.id, mode, studentId: s.id, taskId: t.id, taskTitle: t.title, message: { ...message, dedupeKey: key } })
   }
 

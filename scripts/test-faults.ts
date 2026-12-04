@@ -206,6 +206,13 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('switch on: the same reminders are due, none added or dropped', onQueue.length === due.length && onQueue.every((r) => due.some((d) => d.key === r.key)))
   check('…the ones Platinum can deliver are queued without asking', auto.length > 0 && auto.length === due.filter((r) => canDeliver(r.message.channel)).length && auto.every((r) => canDeliver(r.message.channel)))
   check('…with the same key "Approve and send" would use', auto.every((r) => r.message.dedupeKey === r.key && r.key === `${r.ruleId}:${r.taskId}:${r.message.parentId ?? 'student'}`))
+  {
+    // Someone with no number or address for their channel: queued, the message could only fail.
+    const one = auto[0]
+    const bare = { ...firmOn, students: firmOn.students.map((st) => (st.id === one.studentId ? { ...st, phone: undefined, email: undefined, parents: st.parents.map((pa) => ({ ...pa, phone: undefined, email: undefined })) } : st)) }
+    const theirs = reminderQueue(bare).filter((r) => r.studentId === one.studentId)
+    check('…a reminder to someone with no number or address is never queued either: it stays a draft', theirs.length > 0 && theirs.every((r) => r.mode === 'needs_approval') && !automaticReminders(bare).some((r) => r.studentId === one.studentId))
+  }
   check('…a reminder on WeChat or LINE is never queued: it stays a draft to send by hand', onQueue.filter((r) => !canDeliver(r.message.channel)).every((r) => r.mode === 'needs_approval' && !auto.some((a) => a.key === r.key)))
   check('…and only rule reminders: each is a reminder from a rule that is on', auto.every((r) => r.message.kind.startsWith('reminder_') && firmOn.reminderRules.some((rule) => rule.id === r.ruleId && rule.mode === 'automatic')))
   {

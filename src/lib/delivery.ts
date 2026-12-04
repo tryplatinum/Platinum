@@ -15,6 +15,9 @@ const ANYONE = { phone: '+15550100', email: 'someone@example.com' }
 /** True when the dispatcher has a way to send on this channel. No channel means nothing is addressed yet. */
 export const canDeliver = (channel: Channel | undefined): boolean => !channel || resolveAddress(channel, ANYONE).ok
 
+/** True when the dispatcher could send to this person on this channel: the channel is one Platinum sends on, and they have a number or address for it. */
+export const canDeliverTo = (channel: Channel, person: { phone?: string; email?: string } | undefined): boolean => Boolean(person) && resolveAddress(channel, { phone: person?.phone, email: person?.email }).ok
+
 /** The channels a counselor has to send on themselves. */
 export const BY_HAND_CHANNELS: readonly Channel[] = QUEUE_CHANNELS.filter((c) => !canDeliver(c))
 
