@@ -375,6 +375,27 @@ const ALLOW = 'allowed@example.com, +15551234567'
 const viaLog = queue({})
 await dispatch({ allowlist: ALLOW })
 check('with TRANSPORT_EMAIL unset the dispatcher keeps email on the log transport', rowOf(viaLog).status === 'sent' && String(rowOf(viaLog).provider_message_id).startsWith('log_') && gmailSends.length === 1)
+check('a claim records when it was made', typeof rowOf(viaLog).updated_at === 'string' && Date.now() - Date.parse(String(rowOf(viaLog).updated_at)) < 60_000)
+
+// A send cut off part-way: the row sits on 'sending'. It is settled as not known, never sent again.
+{
+  const old = new Date(Date.now() - 20 * 60_000).toISOString()
+  const cutOff = queue({ status: 'sending', updated_at: old })
+  const underWay = queue({ status: 'sending', updated_at: new Date().toISOString() })
+  const onPhone = queue({ status: 'sending', updated_at: old, channel: 'text', delivery_detail: 'phone_waiting' })
+  const withJob = queue({ status: 'sending', updated_at: old, channel: 'text' })
+  db.table('phone_send_jobs').push({ id: '88888888-8888-4888-8888-000000000001', outbox_id: withJob, status: 'claimed' })
+  const sendsBefore = gmailSends.length
+  const summary = await dispatch({ allowlist: ALLOW })
+  check('a send cut off part-way is settled as failed, with a reason that says it may have gone', rowOf(cutOff).status === 'failed' && String(rowOf(cutOff).error).startsWith('It is not known whether this went out'))
+  check('…and it is not sent again', !rowOf(cutOff).provider_message_id && gmailSends.length === sendsBefore)
+  check('…and the browser is told to reload', summary.swept >= 1)
+  check('…with an Activity line', db.table('activity').some((a) => String(a.text).startsWith('Not known whether a parent report to 陳媽媽 was sent')))
+  check('a send under way is left alone', rowOf(underWay).status === 'sending')
+  check('a text waiting on the phone is left to the phone', rowOf(onPhone).status === 'sending')
+  check('a row the phone has a job for is left to the phone', rowOf(withJob).status === 'sending')
+  for (const id of [underWay, onPhone, withJob]) rowOf(id).status = 'cancelled'
+}
 
 const good = queue({})
 const offList = queue({ parent_id: OTHER_PARENT, to_name: 'Stranger' })

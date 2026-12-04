@@ -232,6 +232,52 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
   }
 }
 
+/** How long a claimed message may sit on 'sending' before it is taken as cut off. A send takes seconds. */
+export const STALE_SENDING_MS = 15 * 60_000
+
+/** What the counselor reads on a message whose send was cut off part-way. */
+export const STALE_SENDING_REASON = 'It is not known whether this went out: the send was cut off before it finished. Check with the recipient before sending it again.'
+
+/**
+ * A row claimed ('sending') more than STALE_SENDING_MS ago, that is not waiting
+ * on the counselor's phone, was cut off part-way: the function stopped between
+ * handing it to the transport and recording what happened. It may or may not
+ * have gone, so it is never sent again here: it is marked failed with
+ * STALE_SENDING_REASON, and the counselor decides. A row with a phone job is
+ * left to the phone's own sweep. Every update re-checks the row is still
+ * 'sending' and still old, so a send under way is never touched.
+ */
+export async function settleStaleSends(firmId: string): Promise<number> {
+  const before = new Date(Date.now() - STALE_SENDING_MS).toISOString()
+  const { data, error } = await serviceClient()
+    .from('outbox')
+    .select('id, firm_id, student_id, to_name, kind, delivery_detail')
+    .eq('firm_id', firmId)
+    .eq('status', 'sending')
+    .lt('updated_at', before)
+    .limit(50)
+  if (error || !data?.length) return 0
+  let settled = 0
+  for (const row of data) {
+    if (row.delivery_detail === 'phone_waiting') continue
+    // A row the phone has a job for is the phone sweep's; an unreadable job table leaves it alone.
+    const job = await serviceClient().from('phone_send_jobs').select('id').eq('outbox_id', row.id).maybeSingle()
+    if (job.error || job.data) continue
+    const moved = await serviceClient()
+      .from('outbox')
+      .update({ status: 'failed', error: STALE_SENDING_REASON })
+      .eq('id', row.id)
+      .eq('firm_id', firmId)
+      .eq('status', 'sending')
+      .lt('updated_at', before)
+      .select('id')
+    if (moved.error || !moved.data?.length) continue
+    settled++
+    await activity(row.firm_id, row.student_id, `Not known whether a ${kindLabel(row.kind)} to ${row.to_name} was sent: the send was cut off.`)
+  }
+  return settled
+}
+
 /**
  * Claims and sends every due queued message for one firm. Atomic claim:
  * status queued → sending, skip when another caller already took the row.
@@ -245,6 +291,12 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
     swept = await sweepJobs()
   } catch (error) {
     log.error('[dispatch] phone sweep', {}, error)
+  }
+  // A send cut off part-way is settled as not known, so it never sits on "Sending" for good. It sends nothing.
+  try {
+    swept += await settleStaleSends(firmId)
+  } catch (error) {
+    log.error('[dispatch] stale sends', {}, error)
   }
   const allowlist = parseAllowlist(env.sendAllowlist())
   const now = new Date().toISOString()
@@ -262,7 +314,8 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   for (const candidate of due ?? []) {
     const claimed = await serviceClient()
       .from('outbox')
-      .update({ status: 'sending' })
+      // The claim's time, so a send cut off part-way can be told from one under way (settleStaleSends).
+      .update({ status: 'sending', updated_at: new Date().toISOString() })
       .eq('id', candidate.id)
       .eq('status', 'queued')
       .select('id, firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, body_en, status, approved_by, note, trigger')
