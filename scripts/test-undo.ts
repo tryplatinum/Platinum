@@ -271,6 +271,20 @@ check('a meeting logged with no title is "Meeting on Dec 3"', meetingName({ titl
 check('…a meeting with a title keeps it', meetingName({ title: 'Fall check-in', date: `${year}-12-03` }) === 'Fall check-in')
 check('…and the notice a student is sent quotes that name, with its next steps counted', recapNotice({ firstName: 'Nora' }, { title: 'Meeting', date: `${year}-12-03`, recap: { summary: 'x', nextSteps: ['a'], review: 'pending' } }) === 'Hi Nora, your recap from “Meeting on Dec 3” is ready, with 1 next step. Open Platinum to see it.')
 
+// ── An approved report's record follows its message ─────────────────────────
+{
+  const { reportSendState } = (await vite.ssrLoadModule('/src/lib/undoSend.ts')) as typeof import('../src/lib/undoSend')
+  const rowOf = (r: AppData['reports'][number]) => data().outbox.find((m) => m.status === 'queued' && m.toKind === 'parent' && m.studentId === r.studentId && m.parentId === r.parentId && m.body === (r.bodyLocal ?? r.bodyEn) && m.channel !== 'wechat' && m.channel !== 'line')
+  const report = data().reports.find((r) => r.status === 'sent' && rowOf(r))
+  const row = report && rowOf(report)
+  const as = (status: 'sent' | 'failed' | 'cancelled' | 'sending') => ({ outbox: data().outbox.map((m) => (m.id === row?.id ? { ...m, status } : m)) })
+  check('an approved report reads "sending" while its message is in its 10 seconds or with the sender', report !== undefined && reportSendState(data(), report) === 'sending' && reportSendState(as('sending'), report) === 'sending')
+  check('…"sent" once the message has gone, and "not sent" when it failed', report !== undefined && reportSendState(as('sent'), report) === 'sent' && reportSendState(as('failed'), report) === 'not_sent')
+  check('…and a record with no message behind it (an older one, or one sent by hand) stays as it was', report !== undefined && reportSendState({ outbox: [] }, report) === 'sent' && reportSendState({ outbox: data().outbox.map((m) => (m.id === row?.id ? { ...m, channel: 'wechat' as const } : m)) }, report) === 'sent')
+  const record = (await import('node:fs')).readFileSync(new URL('../src/components/meeting/MeetingReport.tsx', import.meta.url), 'utf8')
+  check('the meeting’s record says "Approved. Sending to …" until then', record.includes('reportSendState(data, r)') && record.includes('Approved. Sending to ${name}.'))
+}
+
 // ── Things with nothing behind them ─────────────────────────────────────────
 const lone = { studentId: student.id, toKind: 'student' as const, kind: 'reminder_upcoming' as const, body: 'Typed on a task, kept nowhere.' }
 check('a message with no draft behind it leaves the data as it was', returnToDraft(data(), lone) === data())

@@ -9,7 +9,8 @@
 // carries: who it was to, its kind, and its exact text. Everything here is a
 // pure function of the firm's data. Nothing here writes to the outbox.
 
-import type { AgentProposal, AppData, Meeting, OutboxMessage, Student } from '../types.js'
+import type { AgentProposal, AppData, Meeting, OutboxMessage, ParentReport, Student } from '../types.js'
+import { canDeliver } from './delivery.js'
 import { meetingName } from './meetingName.js'
 
 /** The short notice a student is sent when a meeting's recap is approved. The recap itself is on their page. */
@@ -143,6 +144,25 @@ export function backAsDraft(data: AppData, m: OutboxMessage, reminderKeys?: Read
   if (originOf(data, m, 'pending') !== undefined) return true
   // Approved again since: the message that went is in the thread, and the undone attempt is in Activity.
   return data.outbox.some((o) => o.id !== m.id && o.status !== 'cancelled' && o.studentId === m.studentId && o.toKind === m.toKind && o.toName === m.toName && o.body === m.body && o.sentAt >= m.sentAt)
+}
+
+/**
+ * Where an approved parent report's message stands. A report is marked "sent"
+ * the moment it is approved, while its message still has its 10 seconds and
+ * then has to be sent, so the record reads the message itself: the newest
+ * message to that parent about that student with the report's own words (the
+ * outbox row names no report; this is the same match Undo uses). `sent` when
+ * there is no such message: an older record, or one sent by hand.
+ */
+export function reportSendState(data: Pick<AppData, 'outbox'>, report: Pick<ParentReport, 'studentId' | 'parentId' | 'bodyEn' | 'bodyLocal' | 'status'>): 'sending' | 'sent' | 'not_sent' {
+  if (report.status !== 'sent') return 'sent'
+  const words = report.bodyLocal ?? report.bodyEn
+  const message = data.outbox
+    .filter((m) => m.status !== 'cancelled' && m.toKind === 'parent' && m.studentId === report.studentId && m.parentId === report.parentId && m.body === words)
+    .sort((a, b) => b.sentAt.localeCompare(a.sentAt))[0]
+  // A message copied to send by hand is not one Platinum sends: the record stays as the counselor left it.
+  if (!message || !canDeliver(message.channel)) return 'sent'
+  return message.status === 'sent' ? 'sent' : message.status === 'failed' ? 'not_sent' : 'sending'
 }
 
 /**

@@ -12,6 +12,7 @@ import { formatDate } from '../../../lib/dates'
 import { findParent, nextMeeting, reportApproval } from '../../../lib/derive'
 import { canDeliver } from '../../../lib/delivery'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../../lib/language'
+import { reportSendState } from '../../../lib/undoSend'
 import { parentReport } from '../../../services/ai'
 import { useData, useStore } from '../../../store/store'
 import type { ParentReport, ReportSettings, Student } from '../../../types'
@@ -75,7 +76,7 @@ export default function ReportsTab({ student }: { student: Student }) {
               )}
             </Empty>
           ) : (
-            <Line times label="Sent reports" entries={(showAll ? sent : sent.slice(0, 5)).map((r) => sentEntry(r, student, viewing === r.id, () => setViewing(viewing === r.id ? undefined : r.id)))} />
+            <Line times label="Sent reports" entries={(showAll ? sent : sent.slice(0, 5)).map((r) => sentEntry(r, student, reportSendState(data, r), viewing === r.id, () => setViewing(viewing === r.id ? undefined : r.id)))} />
           )}
         </Section>
       </div>
@@ -186,14 +187,15 @@ function DraftCard({ report, student, count }: { report: ParentReport; student: 
 }
 
 /** One sent report on the line: when, the subject, who it went to, and the whole text a press away. */
-function sentEntry(report: ParentReport, student: Student, open: boolean, onToggle: () => void): LineEntry {
+function sentEntry(report: ParentReport, student: Student, state: ReturnType<typeof reportSendState>, open: boolean, onToggle: () => void): LineEntry {
   const parent = findParent(student, report.parentId)
   return {
     key: report.id,
     kind: 'past',
     when: formatDate(report.sentOn ?? report.createdOn),
     title: report.subject,
-    caption: `${parent?.name ?? 'Parent'} · ${CHANNEL_LABEL[report.channel]}${canDeliver(report.channel) ? '' : ' · sent by hand'}`,
+    // Marked sent at approval: while its message is still on its way, or did not go, the row says so.
+    caption: `${parent?.name ?? 'Parent'} · ${CHANNEL_LABEL[report.channel]}${canDeliver(report.channel) ? '' : ' · sent by hand'}${state === 'sending' ? ' · approved, sending' : state === 'not_sent' ? ' · approved, not sent' : ''}`,
     action: (
       <Button variant="text" onClick={onToggle} aria-expanded={open} aria-label={`${open ? 'Hide' : 'View'}: ${report.subject}`}>
         {open ? 'Hide' : 'View'}

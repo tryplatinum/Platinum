@@ -7,6 +7,7 @@ import { formatDate, formatDateLong } from '../../lib/dates'
 import { untitled } from '../../lib/meetingName'
 import { findParent, taskProgress, tasksFromMeeting } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
+import { reportSendState } from '../../lib/undoSend'
 import { useData } from '../../store/store'
 import type { Meeting, Student } from '../../types'
 import { TaskStateRow } from '../TaskRows'
@@ -69,7 +70,14 @@ export function MeetingReport({ meeting, student }: { meeting: Meeting; student:
             return (
               <div key={r.id} className="mt-3 flex flex-col items-start gap-2">
                 <p className="text-body">
-                  Sent to {parent?.name ?? 'a parent'}, {formatDate(r.sentOn ?? r.createdOn)}.{' '}
+                  {/* The report is marked sent at approval; its message says whether it has gone yet. */}
+                  {(() => {
+                    const state = reportSendState(data, r)
+                    const name = parent?.name ?? 'a parent'
+                    if (state === 'sending') return `Approved. Sending to ${name}.`
+                    if (state === 'not_sent') return <span className="text-bad">Approved, but not sent to {name}. Messages has the reason.</span>
+                    return `Sent to ${name}, ${formatDate(r.sentOn ?? r.createdOn)}.`
+                  })()}{' '}
                   <button type="button" className="text-label text-accent hover:underline" onClick={() => setReading(reading === r.id ? undefined : r.id)} aria-expanded={reading === r.id}>
                     {reading === r.id ? 'Hide' : 'Read'}
                   </button>
