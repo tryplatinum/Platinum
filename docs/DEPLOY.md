@@ -2,6 +2,15 @@
 
 What production needs that the code cannot set by itself. Each step here is done by hand by a founder, in the Vercel or Supabase dashboard. Nothing in this file is a secret: values live only in those dashboards.
 
+Work through it in this order:
+
+1. **Set** the Supabase Auth settings ("Authentication settings") and the production settings in Vercel ("Production settings").
+2. **Push** the migrations, one at a time, after each one's read-only pre-check ("Pushing the migrations").
+3. **Deploy**, then **check**: `/api/health` and the logs ("After deploying"), and `docs/CLICK_THROUGH.md` on the live site, including "After tonight's changes".
+4. **Before families are texted**, everything in "Before lifting the allowlist".
+
+A second Supabase project for trying changes first is described at the end ("Staging"). Backups, restoring and what to do if a key leaks are in `docs/RECOVERY.md`.
+
 ## Authentication settings
 
 Supabase Auth's settings live in the Supabase dashboard (there is no `supabase/config.toml` in this repository), so they are written down here and set by hand. Each one says what to set, where, and why. Check every one before the first real family's data goes in, and again after any change to sign-in in the code.
@@ -79,7 +88,54 @@ The app has no second-factor screens yet. Leave TOTP and phone factors off: turn
 - **A removed member** is refused by every route and every table at once, with a still-valid sign-in (`scripts/test-access.ts`).
 - **Invitations** are kept as a hash only, expire after 7 days, work once, and are accepted only by the invited address once it is confirmed (`scripts/test-accounts-db.ts`).
 
-## Monitoring
+## Production settings
+
+The defaults are safe: with nothing set, nothing leaves. What production must set, and what it must not:
+
+- **Sending.** With no `TRANSPORT`, `TRANSPORT_EMAIL` or `TRANSPORT_TEXT`, every message goes to the log transport: one line is written, nothing leaves, and the message is still marked sent. Only `TRANSPORT_EMAIL=gmail` and `TRANSPORT_TEXT=phone` send, and only to `SEND_ALLOWLIST`. So Production must have `TRANSPORT_EMAIL=gmail` and `TRANSPORT_TEXT=phone` set, or families hear nothing while Messages says Sent; check both after every change to Production's settings (and `/api/health` shows them as `email` and `text`).
+- **`ALLOW_LOG_TRANSPORT`** is for local work and staging: it lets the assistant treat email and text as channels it can send on when they would only reach the log. On the production deployment (`VERCEL_ENV=production`) it is ignored, so the assistant never offers to send on a channel that would only be logged. Do not set it on Production.
+- **`GOOGLE_FAKE` and `PHONE_WAKE_FAKE`** work only under `npm run dev`. On any deployment the server refuses to run with either set.
+- **`VITE_AGENT_MOCK`** has no effect in a production build: the canned assistant is not even in the files Vercel serves.
+- **The preview** (`preview.html` and its `?empty=1`, `&profile=` and other switches) is served only by `npm run dev`; nothing of it is in the production build (`npm run check:bundle` fails if it is).
+- **Scripts that write to the linked project** (`test:isolation`, `test:ai`, `test:agent`, `test:phone:db`, `import:colleges`, `build:programs`) stop unless `ALLOW_LINKED_WRITES=1` is set for that run, and say which project they would touch:
+
+  ```sh
+  ALLOW_LINKED_WRITES=1 npm run test:isolation
+  ```
+
+  Run them against staging. Against production only when the task says so.
+
+## Pushing the migrations
+
+The migrations from 4 December are written and **not pushed**. Push them in name order, one at a time, after running each one's read-only pre-check (given to William with the release notes, not in this repository). Each is safe to push alone and in order, changes no stored value, and fails whole rather than half-apply if existing rows would break it (`20261215000010_integrity` adds its new rules unchecked against old rows instead, and leaves checking them to the `validate` step below). The app keeps working before each is pushed.
+
+1. `20261215000001_tighten_access.sql`
+2. `20261215000002_rate_limits.sql`
+3. `20261215000003_outbox_once.sql`
+4. `20261215000004_reminder_owner.sql`
+5. `20261215000005_reminder_edits.sql`
+6. `20261215000007_file_paths.sql` (there is no `…000006`)
+7. `20261215000008_student_links.sql`
+8. `20261215000009_audit_trail.sql`
+9. `20261215000010_integrity.sql`: after it, run the `validate constraint` statements from its notes once the pre-check shows no rows that break them
+10. `20261215000011_consent.sql`
+11. `20261215000012_ai_budget.sql`
+
+Each file's pre-check is in the release notes for that night. A later `20261215` or later file goes after these, in name order.
+
+The order for one push:
+
+```sh
+npx supabase migration list --remote     # confirm the project and what is already there
+# run the file's pre-check in the SQL editor; it must return what its notes say
+npm run db:push                          # asks to confirm; read the list it shows
+npx supabase migration list --remote     # the file now shows on both sides
+npm run db:types                         # then commit src/lib/database.types.ts if it changed
+```
+
+Never pass `--yes` or any flag that skips the confirmation.
+
+## After deploying
 
 ### Health
 
@@ -102,61 +158,12 @@ curl -fsS https://<your domain>/api/health > /dev/null || echo "Platinum is not 
 
 ### Logs and errors
 
-Platinum sends no data to an error-tracking service. Every server function writes one line per failure to the platform's own logs, with the route, and the request id (sent back to the browser as `x-request-id`). To keep logs longer than Vercel's default or to be alerted on errors, choose one, by hand:
+Platinum sends no data to an error-tracking service. Every request writes one JSON line to the platform's own logs (`server/log.ts`): the route, the action, the request id (sent back to the browser as `x-request-id`, and shown to the person as "(ref …)" after a server failure), the duration, the outcome, and the firm and user ids. A line never holds a name, an address, a phone number, a token, a message's text, notes or a prompt. To keep logs longer than Vercel's default or to be alerted on errors, choose one, by hand:
 
 - **Vercel Log Drains** (Project → Settings → Log Drains, on a plan that has them): send function logs to a log service you already use. Choose "Functions" as the source. Check the service's own data terms first, and what the lines hold at the time you turn it on.
 - **An error tracker** (Sentry or similar) would need its SDK in the server and the browser, which is a new dependency. That is a decision for the founders, not done here.
 
 Either way, the request id ties a failed request to the server's line.
-
-## Staging: a second Supabase project
-
-Production is the only linked project today. A second project lets a change be tried against a real database before it reaches families.
-
-1. Make the project and point a local `.env.local` at it as `docs/TEST_PROJECT.md` says (same organization, a name that cannot be mistaken for production, its own keys).
-2. Push the whole migration chain to it: `npx supabase link --project-ref <staging ref>`, then `npx supabase migration list --remote` and `npm run db:push`. Link back to production afterwards, and check with `npx supabase migration list --remote` which project you are on before every push.
-3. In Vercel, Project → Settings → Environment Variables, give the **Preview** environment the staging project's `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (and its own `GOOGLE_*` if Google is being tested there). Leave **Production** on the production project. A pull request's preview deployment then runs against staging.
-4. Keep `TRANSPORT_EMAIL` and `TRANSPORT_TEXT` unset on Preview unless a send is being tested, and keep `SEND_ALLOWLIST` to the founders' own addresses on every environment.
-
-## Pushing the migrations
-
-The migrations from 4 December are written and **not pushed**. Push them in name order, one at a time, after running each one's read-only pre-check (given to William with the release notes, not in this repository). Each is safe to push alone and in order, changes no stored value, and fails whole rather than half-apply if existing rows would break it. The app keeps working before each is pushed.
-
-1. `20261215000001_tighten_access.sql`
-2. `20261215000002_rate_limits.sql`
-3. `20261215000003_outbox_once.sql`
-4. `20261215000004_reminder_owner.sql`
-5. `20261215000005_reminder_edits.sql`
-6. `20261215000008_student_links.sql`
-
-Plus any later `20261215` files, in name order (the numbers in between belong to work on other branches; push only what is on `main`).
-
-The order for one push:
-
-```sh
-npx supabase migration list --remote     # confirm the project and what is already there
-# run the file's pre-check in the SQL editor; it must return what its notes say
-npm run db:push                          # asks to confirm; read the list it shows
-npx supabase migration list --remote     # the file now shows on both sides
-npm run db:types                         # then commit src/lib/database.types.ts if it changed
-```
-
-Never pass `--yes` or any flag that skips the confirmation.
-
-## Safe defaults
-
-- **Sending.** With no `TRANSPORT`, `TRANSPORT_EMAIL` or `TRANSPORT_TEXT`, every message goes to the log transport: one line is written, nothing leaves, and the message is still marked sent. Only `TRANSPORT_EMAIL=gmail` and `TRANSPORT_TEXT=phone` send, and only to `SEND_ALLOWLIST`. So Production must have `TRANSPORT_EMAIL=gmail` and `TRANSPORT_TEXT=phone` set, or families hear nothing while Messages says Sent; check both after every change to Production's settings (and `/api/health` shows them as `email` and `text`).
-- **`ALLOW_LOG_TRANSPORT`** is for local work and staging: it lets the assistant treat email and text as channels it can send on when they would only reach the log. On the production deployment (`VERCEL_ENV=production`) it is ignored, so the assistant never offers to send on a channel that would only be logged. Do not set it on Production.
-- **`GOOGLE_FAKE` and `PHONE_WAKE_FAKE`** work only under `npm run dev`. On any deployment the server refuses to run with either set.
-- **`VITE_AGENT_MOCK`** has no effect in a production build: the canned assistant is not even in the files Vercel serves.
-- **The preview** (`preview.html` and its `?empty=1`, `&profile=` and other switches) is served only by `npm run dev`; nothing of it is in the production build (`npm run check:bundle` fails if it is).
-- **Scripts that write to the linked project** (`test:isolation`, `test:ai`, `test:agent`, `test:phone:db`, `import:colleges`, `build:programs`) stop unless `ALLOW_LINKED_WRITES=1` is set for that run, and say which project they would touch:
-
-  ```sh
-  ALLOW_LINKED_WRITES=1 npm run test:isolation
-  ```
-
-  Run them against staging. Against production only when the task says so.
 
 ## Before lifting the allowlist
 
@@ -175,3 +182,12 @@ Today every send goes only to the addresses and numbers in `SEND_ALLOWLIST`, whi
 5. **`/privacy` and `/terms` are reviewed by a lawyer.** Both pages say "Draft". The marked blanks (the operating company's legal name and postal address, the AI provider's training and retention terms, the database backup period) are filled in.
 
 Check it on the live site with the click-through: with `TEXT_CONSENT=required`, a text to a parent with no consent shows "No consent to texts is recorded for this parent." in Messages; recording consent and approving again sends it; putting the number on the stop list refuses the next one.
+
+## Staging: a second Supabase project
+
+Production is the only linked project today. A second project lets a change be tried against a real database before it reaches families.
+
+1. Make the project and point a local `.env.local` at it as `docs/TEST_PROJECT.md` says (same organization, a name that cannot be mistaken for production, its own keys).
+2. Push the whole migration chain to it: `npx supabase link --project-ref <staging ref>`, then `npx supabase migration list --remote` and `npm run db:push`. Link back to production afterwards, and check with `npx supabase migration list --remote` which project you are on before every push.
+3. In Vercel, Project → Settings → Environment Variables, give the **Preview** environment the staging project's `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (and its own `GOOGLE_*` if Google is being tested there). Leave **Production** on the production project. A pull request's preview deployment then runs against staging.
+4. Keep `TRANSPORT_EMAIL` and `TRANSPORT_TEXT` unset on Preview unless a send is being tested, and keep `SEND_ALLOWLIST` to the founders' own addresses on every environment.
