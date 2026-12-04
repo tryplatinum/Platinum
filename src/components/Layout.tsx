@@ -13,6 +13,7 @@ import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
 import { watchNoticing } from '../services/noticing'
 import { watchProfile } from '../services/profile'
+import { watchDayChange } from '../services/dayChange'
 import { watchReplies } from '../services/replies'
 import { watchSentNotices } from '../services/sentNotices'
 import { fetchStatus } from '../services/aiClient'
@@ -37,7 +38,7 @@ import { Count, MOD_KEY, focusPage, useGo, useIsLaptop, useMarker } from './moti
 import { Peek } from './Peek'
 import { Portrait } from './Portrait'
 import { StudentColumn } from './StudentColumn'
-import { Button, IconButton, cx, textSelectClass, usePageTitle, useConfirm, useToast } from './ui'
+import { IconButton, cx, textSelectClass, usePageTitle, useToast } from './ui'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -124,6 +125,8 @@ export function CounselorLayout() {
   useEffect(() => watchProfile(), [])
   // What is worth saying to this counselor, looked at when the records change. Silent, and nothing without a profile.
   useEffect(() => watchNoticing(), [])
+  // Past midnight every page draws again with the new date. Nothing is saved by it.
+  useEffect(() => watchDayChange(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])
@@ -274,7 +277,6 @@ export function CounselorLayout() {
           </div>
         )}
         <div className="page-content flex max-w-[1040px] flex-col gap-8">
-          <LegacyImport />
           {/* A new page rises in. Filters and tabs change only the query, and do not. */}
           <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
             <PageBoundary>
@@ -424,44 +426,6 @@ function useGoogleReturn() {
   }, [returned]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/**
- * Offered once, to a counselor whose browser still holds data from the version
- * before accounts: copy it into the firm, or leave it behind.
- */
-function LegacyImport() {
-  const { hasLegacyData, importLegacyData, dismissLegacyData } = useStore.getState()
-  const toast = useToast()
-  const confirm = useConfirm()
-  const [show, setShow] = useState(hasLegacyData)
-  if (!show) return null
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-      <p className="text-body min-w-0 flex-1 basis-64">This browser holds students from before accounts. Import them, or leave them behind.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="primary"
-          onClick={() => {
-            toast(importLegacyData() ? 'Imported the data saved in this browser.' : 'There was nothing to import.')
-            setShow(false)
-          }}
-        >
-          Import
-        </Button>
-        <Button
-          onClick={async () => {
-            const yes = await confirm({ title: 'Leave that data behind', body: 'Leave that data behind? It will be removed from this browser and cannot be imported later.', action: 'Leave it behind' })
-            if (!yes) return
-            dismissLegacyData()
-            setShow(false)
-          }}
-        >
-          Not needed
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 /** The counselor's preview of a student's own view: a slim bar for getting back, and a phone-width column. */
 export function StudentLayout() {
   const data = useData()
@@ -485,7 +449,7 @@ export function StudentLayout() {
               ))}
             </select>
           </label>
-          <Link to={`/app/students/${student.id}`} className="text-label inline-flex min-h-8 items-center gap-2 text-accent hover:underline pointer-coarse:min-h-11">
+          <Link to={`/app/students/${student.id}`} className="text-label inline-flex min-h-8 items-center gap-2 text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             <ArrowLeft {...ICON} />
             Counselor view
           </Link>

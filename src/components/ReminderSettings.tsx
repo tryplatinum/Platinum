@@ -18,7 +18,7 @@ import { SkippedReminders } from './SkippedReminders'
 import { Section, cx, inputBase, useConfirm } from './ui'
 
 export const AUTOMATIC_OFF_LINE = 'Reminders are drafted for you. Nothing is sent until you approve it.'
-export const AUTOMATIC_ON_LINE = 'Reminders from the rules below are sent without asking, while you or a teammate has Platinum open. Messages written after a meeting always wait for you.'
+export const AUTOMATIC_ON_LINE = 'Reminders from the rules below are sent without asking. They go from your account, while you have Platinum open. Messages written after a meeting always wait for you.'
 const OWNER_ONLY = 'Only the firm’s owner can change this.'
 
 export function ReminderSettings() {

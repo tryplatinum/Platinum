@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AgentProposalKind, AgentProposalSource } from '../../shared/agent.js'
 import type { Database, Json } from '../../src/lib/database.types.js'
 import type { AppData } from '../../src/types.js'
+import { log } from '../log.js'
 
 export type Db = SupabaseClient<Database>
 
@@ -20,6 +21,8 @@ export interface AgentContext {
   user: Db
   /** Service role — inserts messages and proposals after membership is known. */
   service: Db
+  /** Today's date in the firm's time zone, read once a turn (server/firmTime.ts). Absent only in checks: then the default zone's date. */
+  today?: string
   /** Proposals created in this request. */
   createdProposals: CreatedProposal[]
   /** How this counselor works, read once a request as them (server/profilePrompt.ts). Absent means nothing is known. */
@@ -41,6 +44,6 @@ export type ToolResult = { ok: true; data: unknown } | { ok: false; error: strin
 
 /** A database read in a tool failed. The model gets a plain sentence; the real error is logged here only. */
 export function readFailed(tool: string, error: { message?: string }): ToolResult {
-  console.error(`[agent] ${tool} read failed:`, error.message ?? 'unknown')
+  log.error('agent tool read failed', { tool }, error)
   return { ok: false, error: 'Could not read that from the record.' }
 }

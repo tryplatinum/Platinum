@@ -12,6 +12,7 @@
 // Nothing here is new state, and nothing here sends: the screen calls the same
 // actions the Inbox, the queue and the weekly texts always called.
 
+import { byId as rowById } from './byStudent.js'
 import { HAND_SENT_NOTE, PHONE_REASON } from '../../shared/phoneGateway.js'
 import { previewStudentLink } from '../../shared/dispatch.js'
 import type { AppData, ID, OutboxKind, OutboxMessage, Parent, Reply, Student, WeeklyText } from '../types'
@@ -94,7 +95,7 @@ export const replyMark = (id: ID) => `reply-${id}`
 
 /** Which conversation a reply belongs to: the one the email it answers is in. Undefined when that email is not loaded. */
 export function conversationOfReply(data: AppData, reply: Pick<Reply, 'outboxId'>): string | undefined {
-  const answered = data.outbox.find((m) => m.id === reply.outboxId)
+  const answered = rowById(data.outbox).get(reply.outboxId)
   return answered ? conversationOfMessage(data, answered) : undefined
 }
 
@@ -127,7 +128,7 @@ const parentKey = (studentId: ID, parentId: ID | undefined, name: string) => (pa
 /** Which conversation a logged message belongs to. An older parent row with no parent id is matched by name. */
 export function conversationOfMessage(data: AppData, m: Pick<OutboxMessage, 'studentId' | 'toKind' | 'toName' | 'parentId'>): string {
   if (m.toKind === 'student') return studentKey(m.studentId)
-  const parents = data.students.find((s) => s.id === m.studentId)?.parents ?? []
+  const parents = rowById(data.students).get(m.studentId)?.parents ?? []
   const parent = parents.find((p) => p.id === m.parentId) ?? parents.find((p) => p.name === m.toName)
   return parentKey(m.studentId, parent?.id ?? m.parentId, m.toName)
 }
@@ -139,7 +140,7 @@ export function conversationOfMessage(data: AppData, m: Pick<OutboxMessage, 'stu
  */
 export function conversationOfDraft(data: AppData, item: ApprovalItem, queue: readonly ReminderDraft[]): string | undefined {
   if (!item.isSend || item.kind === 'weekly_text' || item.kind === 'weekly_parent') return undefined
-  const student = data.students.find((s) => s.id === item.studentId)
+  const student = rowById(data.students).get(item.studentId)
   if (!student) return undefined
   if (item.kind === 'reminder') {
     const draft = queue.find((r) => r.key === item.reminderKey)
@@ -147,7 +148,7 @@ export function conversationOfDraft(data: AppData, item: ApprovalItem, queue: re
     return draft.message.toKind === 'parent' ? parentKey(student.id, draft.message.parentId, draft.message.toName) : studentKey(student.id)
   }
   if (item.kind === 'report') {
-    const report = data.reports.find((r) => r.id === item.reportId)
+    const report = (item.reportId === undefined ? undefined : rowById(data.reports).get(item.reportId))
     const parent = student.parents.find((p) => p.id === report?.parentId)
     if (parent) return parentKey(student.id, parent.id, parent.name)
   }
@@ -164,7 +165,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   const open = (id: string, studentId: ID, who: 'student' | 'parent', fallbackName: string, parentId?: ID): Conversation => {
     const found = byId.get(id)
     if (found) return found
-    const student = data.students.find((s) => s.id === studentId)
+    const student = rowById(data.students).get(studentId)
     const parent = who === 'parent' ? student?.parents.find((p) => p.id === parentId) : undefined
     const made: Conversation = {
       id,
@@ -204,7 +205,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
 
   // ── Replies, oldest first, each in the conversation of the email it answers ──
   for (const reply of [...data.replies].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))) {
-    const answered = data.outbox.find((m) => m.id === reply.outboxId)
+    const answered = rowById(data.outbox).get(reply.outboxId)
     if (!answered) continue
     const c = fromId(conversationOfMessage(data, answered), answered.toName)
     c.replies.push(reply)
@@ -238,7 +239,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   for (const weekly of data.weeklyTexts) {
     const copy = weekly.parentCopy
     if (weekly.weekStart !== weekStart || !copy || copy.status !== 'draft' || !active.has(weekly.studentId)) continue
-    const parent = data.students.find((s) => s.id === weekly.studentId)?.parents.find((p) => p.id === copy.parentId)
+    const parent = rowById(data.students).get(weekly.studentId)?.parents.find((p) => p.id === copy.parentId)
     if (!parent) continue
     const c = fromId(parentKey(weekly.studentId, parent.id, parent.name), parent.name)
     c.waiting.push({ type: 'weekly_parent', key: `weekly-parent:${weekly.id}`, text: oneLine(copy.body), weekly })
@@ -257,19 +258,18 @@ function inOrder(a: Conversation, b: Conversation): number {
 
 // ── Finding and narrowing ───────────────────────────────────────────────────
 
-export type ConversationFilter = 'all' | 'approve' | 'scheduled' | 'weekly' | 'attention'
+export type ConversationFilter = 'all' | 'approve' | 'weekly' | 'attention'
 
 export const passesFilter = (c: Conversation, filter: ConversationFilter): boolean =>
   filter === 'all' ||
   (filter === 'approve' && c.counts.drafts > 0) ||
-  (filter === 'scheduled' && c.counts.scheduled > 0) ||
   (filter === 'weekly' && c.waiting.some((w) => w.type === 'weekly' || w.type === 'weekly_parent')) ||
   (filter === 'attention' && c.counts.attention > 0)
 
 /** How many things each filter holds, for its chip. Things, not people: three drafts to one parent count three. */
 export function filterCounts(list: readonly Conversation[]): Record<ConversationFilter, number> {
   const sum = (pick: (c: Conversation) => number) => list.reduce((n, c) => n + pick(c), 0)
-  return { all: list.length, approve: sum((c) => c.counts.drafts), scheduled: sum((c) => c.counts.scheduled), weekly: sum((c) => c.counts.weekly), attention: sum((c) => c.counts.attention) }
+  return { all: list.length, approve: sum((c) => c.counts.drafts), weekly: sum((c) => c.counts.weekly), attention: sum((c) => c.counts.attention) }
 }
 
 /** Names (the person, and the student for a parent) and the words of every message, the English version included. */
@@ -315,22 +315,6 @@ export function whenShort(iso: string, now = new Date()): string {
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
-/** The heading over a day's messages: "Today", "Yesterday", or "Mon, Nov 23". */
-export function dayHeading(iso: string, now = new Date()): string {
-  const at = new Date(iso)
-  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  return at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
-}
-
-/** The local calendar day of a timestamp, for telling when a new day starts in a thread. */
-export const localDay = (iso: string) => {
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-}
-
 /** The newest message sent to them that was not undone. A draft still waiting counts as newer than anything sent. */
 const newestSent = (c: Pick<Conversation, 'sent'>) => c.sent.filter((m) => m.status !== 'cancelled').at(-1)
 
@@ -368,7 +352,8 @@ export function badgeOf(c: Conversation, now = Date.now()): { label: string; ton
   const notSent = newestNotSent(c)
   if (notSent) return { label: notSent.status === 'failed' ? 'Failed' : 'Not confirmed', tone: 'bad' }
   if (c.counts.drafts > 0) return { label: c.counts.drafts > 1 ? `${c.counts.drafts} drafts` : 'Draft', tone: 'warn' }
-  if (c.counts.scheduled > 0) return { label: 'Scheduled', tone: 'neutral' }
+  // A due rule reminder that the owner's switch will send by itself; there is no filter for these any more.
+  if (c.counts.scheduled > 0) return { label: 'Goes automatically', tone: 'neutral' }
   if (c.counts.weekly > 0) return { label: 'Weekly text', tone: 'neutral' }
   return undefined
 }

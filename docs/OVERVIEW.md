@@ -105,7 +105,7 @@ Status: **Working** (in use end to end), **Partial** (works with a stated piece 
 | Weekly texts | Messages → the Weekly texts chip: one short text per student per week, shown in that student's conversation; "Draft all" in the strip above the list; Copy, Open in Messages | `weeklyText` feature; facts and link from `reminders.ts`; model picks which task leads. English only | `src/components/messages/WeeklyTextRow.tsx`, `weeklyDrafting.ts`, `src/lib/reminders.ts` | Working |
 | Reminders and skips | Messages → the Scheduled chip, each reminder in the conversation of the person it goes to; rules in Settings, each "Next daily send" (stored as `automatic`), "Ask me first" or "Off"; "Run the daily send now"; Skip once or until turned back on | Rules per firm; queue computed in the browser; skips in `reminder_skips`. A reminder about a task already sent to the same person in the last 3 days, by a rule or by hand, is not queued again. No scheduler | `src/lib/reminders.ts`, `src/screens/counselor/Messages.tsx`, `src/components/ReminderComposer.tsx` | Partial |
 | Student page with a sign-in | `/me` on the student's phone: the same home as the link, under a header that names the firm and the student, plus `/me/account` (the address, change password, sign out, delete my sign-in, what counselors can see). No counselor navigation | The session's token is sent to `/api/student` in place of a link token; the screens are the link's own (`StudentHome`), not a copy. `docs/student-api.md` describes the API for a phone app | `src/screens/student/Me.tsx`, `src/screens/student/StudentView.tsx`, `src/services/studentLink.ts`, `docs/student-api.md` | Working in the preview. **Not run against a real database** |
-| Student link page | `/s#<secret>` on the student's phone (the secret is in the fragment and is removed from the address bar at once; an older `/s/<secret>` link still opens and is replaced the same way; `Referrer-Policy: no-referrer` on these pages): tasks, meetings, deadlines, latest recap, essay feedback, Add a file | `/api/student` finds the link by token hash and returns a page built field by field. Three writes plus upload | `api/student.ts`, `server/studentLink.ts`, `src/screens/student/StudentView.tsx`, `src/components/StudentLinkModal.tsx` | Working |
+| Student link page | `/s#<secret>` on the student's phone (the secret is in the fragment and is removed from the address bar at once; an older `/s/<secret>` link opens nothing and says to ask the counselor for a new one; `Referrer-Policy: no-referrer` on these pages): tasks, meetings, deadlines, latest recap, essay feedback, Add a file | `/api/student` finds the link by token hash and returns a page built field by field. Three writes plus upload | `api/student.ts`, `server/studentLink.ts`, `src/screens/student/StudentView.tsx`, `src/components/StudentLinkModal.tsx` | Working |
 | Assistant panel and tools | Side panel per student plus a general thread; suggested prompts that change with the page (each one backed by a tool, `src/lib/assistantPrompts.ts`), source chips, proposals as approval cards (`ApprovalCard.tsx`), decided in the panel or the Inbox. Nine proposal kinds: message, parent update, task, profile change, meeting, template, task change, college, and the older meeting times | `POST /api/agent` runs a tool loop; writes only pending proposals. Approving runs the screen's own action (`src/lib/proposals.ts`). The server reads the caseload with the counselor's client through `shared/caseload.ts`, the same mapping the browser uses | `src/components/agent/AgentPanel.tsx`, `api/agent.ts`, `server/agent/*` | Working |
 | Meeting brief | Brief card before a meeting; also from the assistant ("Prep me…") | `preMeetingBrief` feature; computed facts beside the AI part. Prepared on request only | `src/components/meeting/BriefCard.tsx`, `server/agent/brief.ts` | Working |
 | Essay feedback and brainstorm | Notes on a pasted essay (observation, question, location); brainstormed angles from the assistant | Output schemas have no field for replacement text. The UI says Platinum never writes or rewrites essay text | `src/screens/counselor/student/EssaysTab.tsx`, `shared/contract.ts`, `server/agent/essay.ts` | Working |
@@ -162,7 +162,7 @@ All tools are in `server/agent/tools.ts`. Read tools use the counselor's own Sup
 The panel sends where the counselor is with each message: `page: { route, itemKind?, itemId? }` (`shared/agent.ts`). The route is one of a fixed list and the item kind one of a fixed list; the server looks the item up with the counselor's own client and writes one sentence for the system prompt (`server/agent/page.ts`). An item it cannot find, or one that belongs to another student on a student thread, is dropped. No text from the browser reaches the prompt.
 
 1. Rate limit by address, then `identify()`, then per-person rate limit. Body under 20,000 bytes; `message` 1 to 8,000 characters (`shared/agent.ts`).
-2. Take one model call from the firm's daily budget (`reserve_agent_call`). None left: 429 "Daily assistant limit reached."
+2. Take one model call from the firm's daily budget (`reserve_agent_call`) and one unit of the firm's AI allowance (`take_ai_budget`, `server/aiBudget.ts`). None left: 429 with the allowance sentence every AI screen shows.
 3. Load the counselor's name, the firm name and, on a student thread, a live student summary (`server/agent/summary.ts`), which includes which channels can actually send (`server/agent/channels.ts`).
 4. Find or create this counselor's thread for the student (or the general thread), load the last 80 rows of history with thinking blocks removed, and save the new user message.
 5. Loop for up to `AGENT_MAX_ROUNDS` rounds (default 8). Every round after the first takes another call from the budget. Each round calls Claude, saves the assistant row, runs any tool calls in parallel, and saves the tool results.
@@ -279,11 +279,11 @@ Consent uses `include_granted_scopes=false`, so an older, broader Drive grant is
 
 | Route | Method | Purpose | Caller | Auth | File |
 | --- | --- | --- | --- | --- | --- |
-| `/api/ai` | GET | Whether AI is available, and the model name | Anyone | None; returns no secrets | `api/ai.ts` |
-| `/api/ai` | POST | One AI draft for a feature (`draftFromMeeting`, `readNotes`, `preMeetingBrief`, `parentReport`, `essayFeedback`, `reminderDraft`, `weeklyText`). Writes nothing | Firm member | `identify()`; 60 KB cap; 30 per person per 5 min | `api/ai.ts` |
+| `/api/ai` | GET | Whether AI is available, and the model name | Firm member | `identify()`; returns no secrets | `api/ai.ts` |
+| `/api/ai` | POST | One AI draft for a feature (`draftFromMeeting`, `readNotes`, `preMeetingBrief`, `parentReport`, `essayFeedback`, `reminderDraft`, `weeklyText`, `promises`). Writes only the firm's AI usage | Firm member | `identify()`; 60 KB cap; 30 per person per 5 min; the daily AI allowance | `api/ai.ts` |
 | `/api/agent` | POST | One assistant turn | Firm member | `identify()`; 20 KB cap; 40 per person per 5 min; daily budget | `api/agent.ts` |
 | `/api/agent` | GET | Thread history, or progress for a request id | Firm member | `identify()` | `api/agent.ts` |
-| `/api/translate` | POST | English for a pending assistant message | Firm member | `identify()` | `api/translate.ts` |
+| `/api/translate` | POST | English for a pending assistant message | Firm member | `identify()`; body cap; per-person limit; the daily AI allowance | `api/translate.ts` |
 | `/api/dispatch` | POST | Send the firm's due queued messages | Firm member | `identify()`; firm from the caller only | `api/dispatch.ts` |
 | `/api/student` | GET | The student page | Student | Link token header (same 404 for unknown, revoked and expired), or a student sign-in's Bearer token (401 `unauthorized`, 403 `signin_off`, 403 `not_a_student`). The same page either way | `api/student.ts` |
 | `/api/student` | POST | Mark a task done, leave a note, attach a link, `start_upload`, `finish_upload` | Student | Link token or student sign-in; limits by token or user id, and by address | `api/student.ts` |
@@ -291,10 +291,11 @@ Consent uses `include_granted_scopes=false`, so an older, broader Drive grant is
 | `/api/colleges` | POST | `search`, `get`, `band`, `draft` (list draft) | Firm member | `identify()`; user client only; 10 drafts per person per 5 min | `api/colleges.ts` |
 | `/api/google` | POST | `status`, `picker`, `connect`, `disconnect`, `browse`, `import`, `folders`, `link`, `unlink`, `sync`, `import_removed` | Firm member | `identify()`; Zod per action | `api/google.ts` |
 | `/api/google` | GET | OAuth redirect back from Google | Browser that started connect | Signed `state` plus cookie | `api/google.ts` |
-| `/api/account` | POST | Nobody: `preview` (what an invitation is for, address masked; one 404 for unknown, expired, revoked and used). Signed in: `accept`. Owner: `firm`, `invite_counselor`, `new_link`, `revoke_invitation`, `set_role`, `removal_summary`, `remove_member`. Member: `leave`, `invite_student`, `student_signin`, `set_student_signin`. Student: `delete_my_signin` | Anyone, a signed-in person, or a firm member | None for `preview` (30 per address per 5 min); verified sign-in for `accept`; `identify()` for the rest. Zod per action; 4 KB cap | `api/account.ts` |
+| `/api/health` | GET | Whether the database answers, which parts are set up (true or false), and the commit | Anyone | None; 60 per address per 5 min | `api/health.ts` |
+| `/api/account` | POST | Nobody: `preview` (what an invitation is for, address masked; one 404 for unknown, expired, revoked and used). Signed in: `accept`. Owner: `firm`, `invite_counselor`, `new_link`, `revoke_invitation`, `set_role`, `removal_summary`, `remove_member`. Member: `leave`, `invite_student`, `student_signin`, `set_student_signin`, `delete_account`. Owner who is the last member: `delete_firm`. Student: `delete_my_signin`, `delete_account` | Anyone, a signed-in person, or a firm member | None for `preview` (30 per address per 5 min); verified sign-in for `accept`; `identify()` for the rest. Zod per action; 4 KB cap | `api/account.ts` |
 | `/api/phone` | POST | Phone: `pair`, `claim`, `report`. Counselor: `status`, `connect`, `number`, `test`, `wake`, `disconnect`, `resolve`, `cancel` | Phone or firm member | Setup code (`pair`), device key (`claim`, `report`), `identify()` (the rest) | `api/phone.ts` |
 
-All routes answer `cache-control: no-store`. Server failures return a fixed sentence; the real error is logged on the server only. In `npm run dev`, `vite.config.ts` mounts all ten routes.
+Every route goes through `server/http.ts`: allowed methods (405 otherwise), a body size cap counted as it arrives, JSON only on JSON routes, a strict Zod schema per action, `cache-control: no-store`, one error shape, an `x-request-id` header, and a rate limit counted in the database. Server failures return a fixed sentence and a short reference; the real error is logged on the server only, through `server/log.ts`. In `npm run dev`, `vite.config.ts` mounts all eleven routes. `docs/ACCESS.md` lists who may call each action.
 
 ### External services
 
@@ -381,18 +382,24 @@ Storage: bucket `documents` is private. Object policies require the first path s
 - **Allowlist.** The dispatcher checks `SEND_ALLOWLIST` before choosing a transport. An empty list sends nothing. Phone claims and the wake address are checked again.
 - **Only the dispatcher calls a transport.** The one other send is the fixed "Wake." email to the counselor's own allowlisted Gmail.
 - **Row level security on every table**, with explicit revokes for `anon` and narrow grants for signed-in people. Server-only tables have no grants at all.
-- **Isolation between firms.** Student-owned rows use a composite `(firm_id, student_id)` foreign key. `npm run test:isolation` proves on the real project that two firms cannot reach each other and the anon key reaches nothing.
+- **Isolation between firms.** Student-owned rows use a composite `(firm_id, student_id)` foreign key, and a trigger refuses any other reference that points into another firm. `scripts/test-isolation-offline.ts` (in `test:notes`) proves offline, for every table read from the catalog, that two firms cannot reach each other, a member's own rows are closed to colleagues, and the anon key reaches nothing. `scripts/test-access.ts` checks `docs/ACCESS.md` cell by cell. `npm run test:isolation` checks the real project.
 - **One kind of account per sign-in.** Two triggers refuse a membership for a person with a student account and a student account for a member, for every role; `create_firm` refuses a student. `test:accounts:db` runs every table as a student session: zero rows everywhere but its own account row and the shared college directory, and no insert, update or delete anywhere. `test:accounts` sends a student's token to every counselor route and gets 401 or 403 from each.
 - **Students are mostly minors.** No sign-in below 9th grade; a member ticks that a parent or guardian knows and agrees before the first invitation; the student ticks "I am 13 or older"; both ticks are kept with their wording version in an insert-only table. Nothing is collected at sign-up beyond the email and password. None of this has had a legal review.
 - **Hardening that came with roles, in general words.** Deleting a student is the owner's alone on every path. A stored file is never readable once the row that describes it is gone. A student link's secret is no longer part of the address a server sees.
-- **Student links** are stored only as a hash, expire after 30 days, can be rotated or revoked, and return the same 404 for unknown, revoked and expired. The page is built field by field: no parents, counselor notes, drafts or other students.
+- **Student links** are stored only as a hash, expire after 30 days at most, can be rotated or revoked, stay revoked once revoked, and return the same 404 for unknown, revoked, expired and archived. Guessing is limited by address and by the token's first characters. The page is built field by field: no parents, counselor notes, drafts or other students.
 - **Phone credentials.** Setup codes and device keys are stored as hashes; codes are single use for 10 minutes; keys expire after 90 days and can be revoked. Finished jobs keep no message text.
-- **Log redaction.** The log transport prints a masked recipient and body length only. Student-link addresses are stripped from send errors. Server errors reach the browser as a fixed sentence.
-- **Cost guard.** A daily model-call budget per firm, reserved atomically before each call, plus a round limit per request and per-route request limits.
+- **Logs.** `server/log.ts` is the only log writer: one JSON line with the route, request id, firm and user ids, and no name, address, phone number, token, message text, notes or prompt. The log transport prints a masked recipient and body length only. Server errors reach the browser as a fixed sentence with a short reference.
+- **Cost guard.** A daily AI allowance per firm with a share per person, taken atomically before every model call; the assistant's own daily budget; a round and tool-call limit per request; rate limits on every route, counted in the database; a time limit on every call to the model, Google and the database.
 - **The assistant reads with the counselor's token.** Every caseload read goes through row level security. It can write only pending proposals, and only for a student found in the caller's firm. It cannot send, queue or edit records.
 - **Narrow Google scopes.** `drive.file` and, only when turned on, `gmail.send`. `gmail.readonly` is the one broad scope, off unless the server and the counselor both turn replies on, and used by a single function that reads only by a stored id (`server/google/replies.ts`; `scripts/test-replies.ts` fails if any other Gmail address is requested). A reply's text is untrusted: plain text only, never given to a model. Refresh tokens are encrypted per user. Fake Google and fake wake modes refuse to run in a build or on Vercel.
-- **Files.** A private bucket, type checked by first bytes, 25 MB cap, 60-second download links, owner-only folders enforced in table and storage policies, student uploads limited per day, in total, and to 5 minutes from start to finish.
-- **No secrets in the browser.** Only `VITE_` names are bundled; server code is never imported by `src/`.
+- **Files.** A private bucket, type checked by first bytes, 25 MB cap, 10 GB per firm, 60-second download links, owner-only folders enforced in table and storage policies, a stored path that must begin with the row's own firm and id, only PDF and pictures shown in the page (everything else downloads), student uploads limited per day, in total, and to 5 minutes from start to finish.
+- **No secrets in the browser.** Only `VITE_` names are bundled; server code is never imported by `src/`. `npm run check:bundle` scans the build for server settings, key shapes and the preview.
+- **One front door.** Every route goes through `server/http.ts`: allowed methods, a body size cap, a strict Zod schema, `no-store`, one error shape and a request id.
+- **Security headers** on every path (`vercel.json`): HSTS, `nosniff`, a referrer policy, a permissions policy and an enforcing Content Security Policy, checked by `scripts/check-headers.ts`.
+- **A message cannot be in flight twice** for one reminder key (a unique index), the dispatcher claims each row once, and a send cut off part-way is settled, never sent again.
+- **Only an owner turns on, and runs, automatic reminders**, enforced in the database for rules and for automatic outbox rows.
+- **Activity is append-only for members**, and the database writes the line itself for sensitive operations.
+- **Consent for texting** is recorded per contact; with `TEXT_CONSENT=required` the dispatcher refuses a text without it, refuses stopped numbers and addresses, and holds texts at night.
 - **Things to remember never reach a parent.** `npm run test:notes` and `test:isolation` check parent requests and the student link.
 
 ## 12. Environment variables
@@ -406,11 +413,13 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 | `SUPABASE_URL` | No | No | Server alias for the URL. Scripts read it; the dev server does not |
 | `SUPABASE_ANON_KEY` | No | No | Server alias for the publishable key, same note |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes for links, dispatch, assistant, files, Google, phone | No | Service role key |
-| `ANTHROPIC_API_KEY` | For AI | No | Without it drafts are labelled placeholders |
+| `ANTHROPIC_API_KEY` | For AI | No | Without it a real student's drafts are not written; the invented sample gets prepared ones |
 | `ANTHROPIC_MODEL` | No | No | Model for every AI feature |
 | `ANTHROPIC_SORT_MODEL` | No | No | Model for sorting files |
 | `AI_REFUSAL_FALLBACK` | No | No | `off` disables the fallback on a declined request |
-| `AGENT_DAILY_LIMIT` | No | No | Model calls per firm per UTC day (default 200) |
+| `AGENT_DAILY_LIMIT` | No | No | Assistant model calls per firm per UTC day (default 200) |
+| `AI_DAILY_LIMIT` | No | No | AI units per firm per UTC day for every AI feature, one per model call (default 600) |
+| `AI_MEMBER_SHARE` | No | No | Percent of the firm's units one person may use when there is more than one member (default 60) |
 | `AGENT_MAX_ROUNDS` | No | No | Tool rounds per assistant request (default 8) |
 | `AGENT_FAST_MODEL` | No | No | Faster model for brief and brainstorm only |
 | `VITE_AGENT_MOCK` | No | Yes | `true` runs the panel against a canned client |
@@ -418,8 +427,9 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 | `TRANSPORT` | No | No | Transport for all channels; only `log` exists |
 | `TRANSPORT_EMAIL` | No | No | `gmail` sends email from the approver's Gmail |
 | `GMAIL_REPLIES` | No | No | Exactly `on` lets a counselor turn on "Show replies". Anything else: no permission to read mail is asked for and nothing is read |
-| `TRANSPORT_TEXT` | No | No | `phone` hands texts to the approver's iPhone |
-| `ALLOW_LOG_TRANSPORT` | No | No | Development: lets the log transport count as able to send |
+| `TRANSPORT_TEXT` | No | No | `phone` hands texts to the approver's iPhone. Production must set this and `TRANSPORT_EMAIL`: unset, the log transport marks a message sent and nothing leaves |
+| `TEXT_CONSENT` | Before the allowlist is lifted | No | `required`: refuse texts without recorded consent and to stopped numbers or addresses, hold texts from 9 PM to 9 AM in the firm's time zone |
+| `ALLOW_LOG_TRANSPORT` | No | No | Development: lets the log transport count as able to send. Ignored on the production deployment |
 | `PUBLIC_APP_URL` | For student links in messages | No | Origin used when the dispatcher fills a link |
 | `PHONE_WAKE_FAKE` | No | No | Local only: records wake emails instead of sending |
 | `VITE_PHONE_SHORTCUT_URL` | For phone setup | Yes | Install link for the Shortcut |
@@ -433,7 +443,9 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 | `GOOGLE_FAKE_STATE` | No | No | Local only: file that changes the invented Drive |
 | `GOOGLE_SYNC_BATCH` | No | No | Cap on files per sync call |
 | `SCORECARD_API_KEY` | For `import:colleges` | No | College Scorecard API key |
-| `VERCEL`, `NODE_ENV` | Set by the platform | No | Used to refuse local-only modes |
+| `VITE_CONTACT_EMAIL` | For "Report a problem" | Yes | Contact address on `/privacy`, `/terms` and "Report a problem" |
+| `VERCEL`, `VERCEL_ENV`, `NODE_ENV` | Set by the platform | No | Used to refuse local-only modes |
+| `VERCEL_GIT_COMMIT_SHA` | Set by the platform | No | The commit `/api/health` and "Report a problem" show |
 | `PLATINUM_DEV_SERVER` | Set by `vite.config.ts` | No | Marks the dev server |
 
 ## 13. Running and testing
@@ -442,17 +454,17 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 
 | Script | What it does | Outside service or live database |
 | --- | --- | --- |
-| `dev` | Vite dev server with all ten `/api` routes | Live Supabase; Anthropic and Google when used |
+| `dev` | Vite dev server with all eleven `/api` routes | Live Supabase; Anthropic and Google when used |
 | `build` | Typecheck, then build to `dist/` | No |
 | `preview` | Serve `dist/` (no functions) | No |
 | `typecheck` | TypeScript only | No |
 | `lint` | ESLint | No |
-| `test:notes` | Things-to-remember checks, then `test:google`, `test:templates`, `test:calendar`, `test:accounts`, `test:accounts:db` and `test:assistant` | No (offline) |
+| `test:notes` | Every offline check: things to remember, Google, templates, import, faults, saves, export, records, Part D, notifications, accounts and roles, the assistant, screens, contrast, links, the isolation sweep, the access table, headers, routes, logs, reliability, the AI allowance, consent, deletion and more (see `package.json`) | No (offline) |
 | `test:assistant` | The assistant's tools and proposals with no model: every tool against the in-memory Supabase, the student lock, each proposal kind approved and discarded, and in PGlite the kinds the database accepts and a counselor not reading an owner-only file | No (offline) |
 | `test:accounts` | `/api/account` against the in-memory Supabase: who may ask, what reaches the database, what comes back | No (offline) |
 | `test:accounts:db` | What the database enforces about roles and invitations: the whole migration chain in PGlite, each check run as a signed-in person. PGlite is not a dependency; without it the script says it was skipped and checks nothing (`npm install --no-save --no-package-lock @electric-sql/pglite`, or set `PGLITE_DIR`) | No (offline) |
 | `test:google` | Google connection and Drive import against fakes | No (offline) |
-| `test:outbox` | Outbox and dispatch rules, then `test:phone` | No (offline) |
+| `test:outbox` | Outbox and dispatch rules, then `test:phone`, the outbox's database rules in PGlite, and the safe defaults | No (offline) |
 | `test:phone` | Phone gateway against the in-memory Supabase | No (offline) |
 | `test:files` | What of a photo the sorting model sees | No (offline) |
 | `test:bands` | College band rules and draft checks | No (offline) |
@@ -465,8 +477,14 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 | `import:colleges` | Fill the college directory (`-- --dry-run` writes nothing) | Scorecard API and live database |
 | `build:programs` | Rewrite `shared/cipPrograms.ts` from the directory | Live database (reads) |
 | `build:brand` | Rebuild logo files from the master image | No |
+| `check:bundle` | After a build: no server setting, key or preview in `dist/` | No |
+| `docs:access` | Write `docs/ACCESS.md` from `docs/access.json` | No |
+| `test:import` | The spreadsheet import checks only | No |
+| `serve:dist` | Serve `dist/` with the headers from `vercel.json` | No |
+| `eval:profile` | Drafts with and without a counselor profile, invented data | Anthropic only |
+| `retention:report -- --linked` | Counts of rows older than a stated age | Live database (reads) |
 
-Before reporting work done: `typecheck`, `lint`, `test:notes`. Do not run `test:ai`, `test:agent`, `test:isolation` or `test:phone:db` unless the task says so.
+Before reporting work done: `typecheck`, `lint`, `test:notes`, `test:outbox`, `build`; CI runs the same. `test:ai`, `test:agent`, `test:isolation`, `test:phone:db`, `import:colleges` and `build:programs` stop unless `ALLOW_LINKED_WRITES=1` is set for that run. Do not run them unless the task says so.
 
 **Migration workflow:**
 
@@ -508,25 +526,38 @@ Before reporting work done: `typecheck`, `lint`, `test:notes`. Do not run `test:
 | `20261205000001_undo_ten_seconds.sql` | `queue_message` holds a message 10 seconds, not 60 |
 | `20261206000001_templates.sql` | Templates, message drafts, `tasks.template_id` |
 | `20261207000001_calendar.sql` | Google Calendar columns on meetings |
-| `20261211000001_agent_proposal_kinds.sql` | **Not pushed.** `agent_proposals.kind` also accepts `schedule_meeting`, `apply_template`, `task_change` and `add_college` |
-| `20261210000001_owner_delete_and_stored_files.sql` | **Not pushed.** Only an owner can delete a `students` row; a stored file is readable only while its document row exists |
-| `20261209000001_student_accounts.sql` | **Not pushed.** Student accounts, the consent record, one kind of account per sign-in, `create_firm` refuses a student, student invitations, turning a sign-in off |
-| `20261208000001_roles_and_invitations.sql` | **Not pushed.** `firm_members` is read-only for signed-in people; invitations; role, removal, leave and rename functions; a firm keeps an owner; only an owner deletes a student; `activity.student_id` may be empty |
+| `20261211000001_agent_proposal_kinds.sql` | `agent_proposals.kind` also accepts `schedule_meeting`, `apply_template`, `task_change` and `add_college` |
+| `20261210000001_owner_delete_and_stored_files.sql` | Only an owner can delete a `students` row; a stored file is readable only while its document row exists |
+| `20261209000001_student_accounts.sql` | Student accounts, the consent record, one kind of account per sign-in, `create_firm` refuses a student, student invitations, turning a sign-in off |
+| `20261208000001_roles_and_invitations.sql` | `firm_members` is read-only for signed-in people; invitations; role, removal, leave and rename functions; a firm keeps an owner; only an owner deletes a student; `activity.student_id` may be empty |
+| `20261212000001_calendar_event_id_check.sql` | A meeting's calendar event id is checked |
+| `20261213000001_email_replies.sql` | Replies to emails: `inbound_messages`, `mark_reply_seen`, the outbox's Gmail conversation id |
+| `20261214000001_counselor_profile.sql` | Counselor profiles, touches and observations, each private to its member |
+| `20261215000001_tighten_access.sql` | **Not pushed.** Assistant conversations are private to their member; references stay inside a firm; two document helpers answer only for the caller's firm; no CREATE on `public` |
+| `20261215000002_rate_limits.sql` | **Not pushed.** Rate limits shared by every server instance |
+| `20261215000003_outbox_once.sql` | **Not pushed.** One reminder key in flight at a time |
+| `20261215000004_reminder_owner.sql` | **Not pushed.** Only an owner stores or queues an automatic reminder |
+| `20261215000005_reminder_edits.sql` | **Not pushed.** A reworded reminder is shared by the firm's devices |
+| `20261215000007_file_paths.sql` | **Not pushed.** A document names only its own stored file; a deleted file's path is noted for removal. (There is no `…000006`.) |
+| `20261215000008_student_links.sql` | **Not pushed.** Revocation is final; expiry moves later only with a new token; the maker is the caller |
+| `20261215000009_audit_trail.sql` | **Not pushed.** Activity is append-only for members; sensitive operations write their own line; `record_export` |
+| `20261215000010_integrity.sql` | **Not pushed.** Constraints and indexes; `save_changes` (one transaction per press, refusing a save over a newer one) |
+| `20261215000011_consent.sql` | **Not pushed.** Consent records, the stop list, the firm's time zone, `delete_firm` |
+| `20261215000012_ai_budget.sql` | **Not pushed.** The daily AI allowance; a pending draft names only people on the student's record |
 
 ## 15. Known limitations and roadmap
 
 ### Product limitations
 
 - **LINE and WeChat are not connected.** They can be chosen but never send.
-- **No scheduler.** Dispatch runs when the app is open (on load and after each Undo window). Reminders need "Run the daily send now". Report schedules are recorded, not run.
-- **Skipped reminders cannot be turned back on** except by the Undo toast. There is no settings screen for them.
+- **No scheduler.** Dispatch runs when the app is open (on load and after each Undo window). With the owner's "Send reminders automatically" switch on, rule reminders are queued only while the owner has Platinum open. Report schedules are recorded, not run.
 - **Folder sync is limited by `drive.file`.** A linked folder sees only files picked in the Picker or created by the app, not new files dropped into it in Drive. The Picker does not work with the fake Drive.
 - **Phone texting is untested on a real iPhone.** The Shortcut steps in `docs/phone-gateway/ios-setup.md` are a draft.
-- **No consent or opt-out records for texting.** Required before real families.
-- **One firm per account; no invitations**, no member directory, no firm switching.
+- **Consent and the stop list are enforced only with `TEXT_CONSENT=required`.** It is off by default; turn it on before the allowlist is lifted.
+- **One firm per account**, no firm switching.
 - **Weekly texts are English only.** Chinese wording has not been reviewed by a native speaker.
-- **No realtime.** Two devices refetch on focus; the last save wins.
-- **No delete-student button** (students can be archived). No export or backups beyond Supabase's plan.
+- **No realtime.** Two devices refetch on focus. A save over someone else's newer one is refused for a student's profile, a parent, a task, a meeting, a template and an essay; elsewhere the last save wins.
+- **Backups are Supabase's plan**, and stored files are not in them (`docs/RECOVERY.md`). Settings, Data downloads everything a firm keeps.
 - **Essay text is pasted in.** Linked Google Docs are not read.
 - **No single list of everything waiting** across weekly texts, files to check and list drafts.
 - **The sample caseload names real colleges and organizations** and should be fully invented.
@@ -545,9 +576,7 @@ From `docs/BUILD_LOG.md` and earlier build prompts:
 
 ### Where older docs and the code disagree
 
-- `README.md` says Vercel deploys `api/ai.ts` and `api/student.ts`; there are nine functions. `AGENTS.md` says `npm run dev` includes `/api/ai` and `/api/student`; it mounts all nine.
 - `AGENTS.md` says students and parents are reached by LINE and WeChat; both are refused in code.
-- `.env.example` says the log transport prints the body; it prints a masked recipient and the body length only. It also describes Gmail sending as "later"; it exists.
 - `docs/BUILD_LOG.md` "Current milestone" still names M4a; the last merged work is the security and agent-speed passes. Its M4a notes describe the daily limit as assistant turns; it now counts model calls.
 - `docs/BUILD_LOG.md` says the brief and brainstorm both run through `runFeature`; the brainstorm is a direct structured call in `server/agent/essay.ts`.
 - The comment in `server/supabase.ts` lists the student link and dispatcher as the service role's users; the assistant, files, Google and phone code use it too.

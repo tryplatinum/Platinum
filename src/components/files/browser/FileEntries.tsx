@@ -25,7 +25,9 @@ export const DRAG_TYPE = 'application/x-platinum-files'
 export const draggedIds = (e: DragEvent): ID[] | undefined => {
   if (!e.dataTransfer.types.includes(DRAG_TYPE)) return undefined
   try {
-    return JSON.parse(e.dataTransfer.getData(DRAG_TYPE)) as ID[]
+    // A drag can come from another page that names the same type: only a list of ids is taken.
+    const value: unknown = JSON.parse(e.dataTransfer.getData(DRAG_TYPE))
+    return Array.isArray(value) ? value.filter((id): id is ID => typeof id === 'string').slice(0, 500) : []
   } catch {
     return []
   }
@@ -343,7 +345,7 @@ export function FileEntries(props: EntriesProps) {
             <tr className="text-caption border-b border-line text-muted">
               {columns.map((c) => (
                 <th key={c.key} scope="col" className={cx('p-0 font-normal', c.className)} aria-sort={sort.key === c.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
-                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left hover:text-heading', c.key === 'name' ? 'pl-[4.25rem]' : 'px-3')} onClick={() => onSort(c.key)}>
+                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:text-heading', c.key === 'name' ? 'pl-[4.25rem]' : 'px-3')} onClick={() => onSort(c.key)}>
                     {c.label}
                     {sort.key === c.key && (sort.descending ? <ArrowDown size={12} strokeWidth={2} aria-hidden /> : <ArrowUp size={12} strokeWidth={2} aria-hidden />)}
                   </button>

@@ -32,7 +32,7 @@ function Column({ children }: { children: ReactNode }) {
   return <StudentColumn>{children}</StudentColumn>
 }
 
-const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
+const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 /** A counselor turned the sign-in off. Said plainly, with the way out. */
 function TurnedOff({ email }: { email: string }) {

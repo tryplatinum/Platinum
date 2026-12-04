@@ -642,7 +642,7 @@ function task(id: string, studentId: string, title: string, meetingId: string, d
   const withIt = agentSystemPrompt({ counselorName: 'Sarah Lindqvist', counselorFirstName: 'Sarah', student: null, today: TODAY, profile: blocks.assistant })
   check('the assistant’s prompt ends with the profile, after every rule', withIt === `${bare}\n\n${blocks.assistant}`)
   const noticed = agentSystemPrompt({ counselorName: 'Sarah Lindqvist', counselorFirstName: 'Sarah', student: null, today: TODAY, profile: blocks.assistant, observations: '- rhythm: 35 days since the last meeting; usual gap 14.' })
-  check('what the app noticed comes after the profile, under its own heading, with the rule for bringing one up', noticed.startsWith(`${withIt}\n\nNoticed for this counselor`) && noticed.includes('- rhythm: 35 days since the last meeting; usual gap 14.') && noticed.endsWith('do not raise it again in this conversation.'))
+  check('what the app noticed comes after the profile, under its own heading, with the rule for bringing one up', noticed.startsWith(`${withIt}\n\nNoticed for this counselor`) && noticed.includes('- rhythm: 35 days since the last meeting; usual gap 14.') && noticed.includes('do not raise it again in this conversation.') && noticed.endsWith('Call it only then, and only once.'))
   check('one tool round is no longer the rule for everything', !/One tool round, then answer/.test(bare))
   check(
     '…it stays for a parent draft from a loaded record, a meeting prep and an essay brainstorm',
@@ -669,7 +669,7 @@ function task(id: string, studentId: string, title: string, meetingId: string, d
   check('every rule that was there is still there, with or without a profile', rules.every((r) => bare.includes(r) && withIt.includes(r)), rules.filter((r) => !bare.includes(r)))
   check(
     'the code agrees: the loop runs to AGENT_MAX_ROUNDS and no reply is cut by a word count',
-    /for \(let round = 0; round < rounds; round\+\+\)/.test(run) && /const rounds = maxRounds\(\)/.test(run) && /process\.env\.AGENT_MAX_ROUNDS/.test(run) && /const FULL_REPLY_TOKENS = 4_000/.test(run) && !/\.length\s*>\s*120\b/.test(run + src('server/agent/format.ts')),
+    /for \(let round = 0; round < rounds; round\+\+\)/.test(run) && /const rounds = maxRounds\(\)/.test(run) && /const maxRounds = \(\) => env\.agentMaxRounds\(\)/.test(run) && /const FULL_REPLY_TOKENS = 4_000/.test(run) && !/\.length\s*>\s*120\b/.test(run + src('server/agent/format.ts')),
   )
 }
 

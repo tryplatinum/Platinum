@@ -70,6 +70,11 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   check('one message: "Sending in 9s", then "Sending now"', countdownLine(1, 9) === 'Sending in 9s' && countdownLine(1, 0) === 'Sending now')
   check('several: "3 messages, sending in 9s"', countdownLine(3, 9) === '3 messages, sending in 9s' && countdownLine(3, 0) === '3 messages, sending now')
   check('when all but one were undone it reads as one message', countdownLine(1, 4) === 'Sending in 4s')
+  check('an automatic reminder names who it goes to', countdownLine(1, 9, ['Nora Vale']) === 'Sending to Nora in 9s' && countdownLine(1, 0, ['Nora Vale']) === 'Sending to Nora now')
+  check('several automatic reminders name the first and count the rest', countdownLine(2, 9, ['Nora Vale', 'Helen Vale']) === 'Reminders to Nora and Helen, sending in 9s' && countdownLine(3, 9, ['Nora Vale', 'Helen Vale', 'Theo Marsh']) === 'Reminders to Nora and 2 others, sending in 9s')
+  check('a cut notification opens in place when its text is pressed, for a touch screen with no hover, and does not leave while open', (() => { const ui = readFileSync(new URL('../src/components/ui.tsx', import.meta.url), 'utf8'); return /onClick=\{cut \|\| opened \? \(\) => setOpened\(!opened\) : undefined\}/.test(ui) && /if \(stays \|\| !ms \|\| held \|\| opened \|\| !onClose\) return/.test(ui) })())
+  check('a reminder the switch sent reads “Sent automatically by a reminder rule” in its bubble', readFileSync(new URL('../src/components/messages/SentBubble.tsx', import.meta.url), 'utf8').includes('Sent automatically by a reminder rule') && !readFileSync(new URL('../src/components/messages/SentBubble.tsx', import.meta.url), 'utf8').includes('By a reminder rule'))
+  check('the countdown notice passes the names of automatic reminders', /trigger === 'automatic'/.test(readFileSync(new URL('../src/components/ui.tsx', import.meta.url), 'utf8')))
   const one = countdowns([{ id: 'a', sendAfter: at(10) }])
   check('one queued message is one countdown', one.length === 1 && one[0].messageId === 'a' && one[0].also === undefined)
   const three = countdowns([

@@ -5,9 +5,7 @@
 import { channelsFor, sendableNames, transportCaps, type ChannelState } from './channels.js'
 import type { Db } from './types.js'
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
-}
+
 
 function daysLate(due: string, today: string): number {
   return Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000)
@@ -39,9 +37,8 @@ export interface StudentHeader {
   student: { first_name: string; last_name: string; grad_year: number; onboarded_on: string } | null
 }
 
-/** One block the system prompt can carry. `student` is null when there is no such student. */
-export async function buildStudentHeader(user: Db, firmId: string, counselorId: string, studentId: string): Promise<StudentHeader> {
-  const today = todayISO()
+/** One block the system prompt can carry. `student` is null when there is no such student. `today` is the firm's date. */
+export async function buildStudentHeader(user: Db, firmId: string, counselorId: string, studentId: string, today: string): Promise<StudentHeader> {
   const [student, parents, tasks, meetings, caps] = await Promise.all([
     user.from('students').select('first_name, last_name, grad_year, onboarded_on, school, gpa, activities').eq('id', studentId).eq('firm_id', firmId).maybeSingle(),
     user.from('parents').select('id, name, relationship, language, channel, email, phone, line_id, local_name').eq('student_id', studentId),

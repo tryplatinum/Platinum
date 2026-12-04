@@ -104,7 +104,7 @@ export function ConversationList({
           const on = filter === f.value
           const count = f.value === 'all' ? 0 : counts[f.value]
           return (
-            <button key={f.value} type="button" aria-pressed={on} onClick={() => onFilter(f.value)} className={cx('text-label -mb-px inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pointer-coarse:min-h-11', on ? 'border-heading text-heading' : 'border-transparent text-muted hover:text-heading')}>
+            <button key={f.value} type="button" aria-pressed={on} onClick={() => onFilter(f.value)} className={cx('text-label -mb-px inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11', on ? 'border-heading text-heading' : 'border-transparent text-muted hover:text-heading')}>
               {f.label}
               {/* On a phone only the chosen filter shows its number, so all five fit one row. */}
               {count > 0 && <span className={cx('nums text-caption', on ? 'text-heading' : 'text-muted max-sm:hidden')}>{count}</span>}
@@ -115,13 +115,13 @@ export function ConversationList({
       {(studentName || kind) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-line pb-1">
           {kind && (
-            <button type="button" onClick={() => onKind('')} className="text-label inline-flex min-h-8 items-center gap-1 text-heading hover:text-accent pointer-coarse:min-h-11" aria-label={`Showing only ${KIND_LABEL[kind as OutboxKind] ?? kind}. Show every kind.`}>
+            <button type="button" onClick={() => onKind('')} className="text-label inline-flex min-h-8 items-center gap-1 text-heading hover:text-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Showing only ${KIND_LABEL[kind as OutboxKind] ?? kind}. Show every kind.`}>
               {KIND_LABEL[kind as OutboxKind] ?? kind}
               <X size={16} strokeWidth={1.75} aria-hidden />
             </button>
           )}
           {studentName && (
-            <button type="button" onClick={onClearStudent} className="text-label inline-flex min-h-8 items-center gap-1 text-heading hover:text-accent pointer-coarse:min-h-11" aria-label={`Showing ${studentName} and parents. Show everyone.`}>
+            <button type="button" onClick={onClearStudent} className="text-label inline-flex min-h-8 items-center gap-1 text-heading hover:text-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Showing ${studentName} and parents. Show everyone.`}>
               {studentName} and parents
               <X size={16} strokeWidth={1.75} aria-hidden />
             </button>
@@ -205,9 +205,7 @@ function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; fil
     )
   }
   const title =
-    filter === 'scheduled'
-      ? 'No reminders are due.'
-      : filter === 'weekly'
+    filter === 'weekly'
         ? weeklyTextRows(data).length === 0 && data.weeklyTexts.length > 0
           ? 'This week’s texts are done.'
           : 'No student needs a text this week.'
@@ -218,11 +216,7 @@ function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; fil
             : 'No messages match.'
   return (
     <Empty title={title}>
-      {narrowed ? (
-        <Button onClick={onClearAll}>Clear filters</Button>
-      ) : (
-        filter === 'scheduled' && <LinkButton to="/app/settings#reminder-rules">Rules</LinkButton>
-      )}
+      {narrowed && <Button onClick={onClearAll}>Clear filters</Button>}
     </Empty>
   )
 }

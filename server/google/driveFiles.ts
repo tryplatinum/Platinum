@@ -24,7 +24,7 @@
 //
 // Nothing here logs a file name, a folder name or a token.
 
-import { DOCUMENTS_BUCKET, MAX_FILE_BYTES, sniffMime } from '../../shared/files.js'
+import { DOCUMENTS_BUCKET, MAX_FILE_BYTES, isOwnStoragePath, sniffMime } from '../../shared/files.js'
 import {
   GOOGLE_FOLDER,
   REASON,
@@ -39,11 +39,13 @@ import {
   type SyncState,
 } from '../../shared/google.js'
 import type { Database, Json } from '../../src/lib/database.types.js'
-import { FileError, bucket, decideFiling, finishCounselorUpload, logEvent, plausibleDay, removeObjects, sha256, uploadingRow, type DocumentRow } from '../documentSorting.js'
+import { FIRM_FULL_MESSAGE } from '../../shared/files.js'
+import { FileError, assertFirmHasRoom, bucket, decideFiling, finishCounselorUpload, firmHasRoom, logEvent, plausibleDay, removeObjects, sha256, uploadingRow, type DocumentRow } from '../documentSorting.js'
 import { serviceClient, type Caller } from '../supabase.js'
 import { syncBatchLimit } from './config.js'
 import { GoogleError, type Who } from './connection.js'
 import { downloadDriveFile, getDriveFile, listFolderTree } from './drive.js'
+import { log } from '../log.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
 type FolderRow = Database['public']['Tables']['student_drive_folders']['Row']
@@ -133,6 +135,7 @@ export async function importDriveFile(caller: SignedIn, input: { fileId: string;
   if (!got.ok) throw new GoogleError('refused', got.reason, 400)
   if (sniffMime(got.bytes) !== got.mime) throw new GoogleError('refused', REASON.wrongContents, 415)
 
+  await assertFirmHasRoom(db, caller.firmId, got.bytes.length)
   const row = { ...uploadingRow({ firmId: caller.firmId, studentId: input.studentId, filename: storedName(file), size: got.bytes.length, mime: got.mime, by: 'counselor', userId: caller.userId, today: plausibleDay(input.today) }), ...driveColumns(file) }
   const inserted = await db.from('documents').insert(row).select('*').single()
   if (inserted.error) {
@@ -166,7 +169,7 @@ export async function listFolders(caller: SignedIn, studentId: string): Promise<
   if (student.error) throw failed('reading the student failed', student.error)
   if (!student.data) return []
   // File names and Drive ids are not granted to signed-in people on this table: they are read here and cut down per person.
-  const { data, error } = await folders().select(PUBLIC_COLUMNS).eq('firm_id', caller.firmId).eq('student_id', studentId).order('created_at')
+  const { data, error } = await folders().select(PUBLIC_COLUMNS).eq('firm_id', caller.firmId).eq('student_id', studentId).order('created_at').limit(100)
   if (error) throw failed('reading linked folders failed', error)
   const missing = await readableMissing(caller, data)
   return data.map((row) => folderFor(row, caller, missing.get(row.id)))
@@ -315,7 +318,7 @@ export async function syncFolder(caller: SignedIn, input: { id: string; today?: 
         // Google needing a reconnect, or being unreachable, stops the sync where it is. Anything else is this one
         // file's problem: it is listed as left out and the sync moves on, so one bad file never blocks a folder.
         if (error instanceof GoogleError) throw error
-        console.error('[google] one file could not be imported:', error instanceof Error ? error.message : 'unknown')
+        log.error('google drive file not imported', {}, error)
         outcome = { skipped: REASON.failed }
       }
       done++
@@ -336,7 +339,7 @@ export async function syncFolder(caller: SignedIn, input: { id: string; today?: 
       await save({ status: 'reconnect', last_error: 'Reconnect Google to sync.' }).catch(() => undefined)
     } else {
       // What was saved stays, so the next call carries on from there.
-      if (!(error instanceof GoogleError)) console.error('[google] a sync stopped:', error instanceof Error ? error.message : 'unknown')
+      if (!(error instanceof GoogleError)) log.error('google drive sync stopped', {}, error)
       await save({ status: 'error', last_error: error instanceof GoogleError || error instanceof FileError ? error.message.slice(0, 300) : 'The sync stopped. Try “Sync now” again.' }).catch(() => undefined)
     }
   } finally {
@@ -356,10 +359,7 @@ export const isDuplicate = (hash: string, held: { content_hash: string | null; d
   held.some((d) => d.content_hash === hash && d.drive_file_id !== driveFileId && d.file_status !== 'uploading')
 
 /** A stored object's path must be this firm's and this document's before the service role writes to it. */
-const ownPath = (doc: { id: string; firm_id: string; storage_path: string | null }) => {
-  const parts = (doc.storage_path ?? '').split('/')
-  return parts.length === 4 && parts[0] === doc.firm_id && parts[2] === doc.id
-}
+const ownPath = isOwnStoragePath
 
 /**
  * One file of a sync: a new file is checked, its folder decided, and only then
@@ -411,6 +411,9 @@ async function importQueued(folder: FolderRow, linker: Who, item: QueueItem, tod
     if (ownPath(there.data)) await removeObjects(db, [there.data.storage_path!]).catch(() => undefined)
     await db.from('documents').delete().eq('id', there.data.id).eq('firm_id', folder.firm_id).eq('file_status', 'uploading')
   }
+
+  // The firm's total (FIRM_STORAGE_BYTES): a file that would pass it is left in Drive and listed as skipped, with the reason.
+  if (!(await firmHasRoom(db, folder.firm_id, got.bytes.length))) return { skipped: FIRM_FULL_MESSAGE }
 
   // Decide the folder first, from the bytes in memory. Nothing is stored yet, so nobody can read it yet.
   const draft = { ...uploadingRow({ firmId: folder.firm_id, studentId: folder.student_id, filename: storedName(item), size: got.bytes.length, mime: got.mime, by: 'counselor', userId: linker.userId, today: plausibleDay(today) }), ...driveColumns(item) }

@@ -11,13 +11,23 @@ import type { AgentPage } from '../../shared/agent.js'
 import { pageLine } from './page.js'
 import { clearProgress, setProgress, stepFor } from './progress.js'
 import { dedupeSources, sourcesFromTool } from './sources.js'
-import { observationsFor } from '../observations.js'
+import { MENTION_TOOL, MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../observations.js'
 import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
+import { firmToday } from '../firmTime.js'
 import { formatAnswer } from './format.js'
 import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
 import type { AgentContext, CreatedProposal, Db } from './types.js'
+import { env } from '../env.js'
+import { log } from '../log.js'
+import { AGENT_MIN_ROUND_MS, AGENT_TURN_MS, MODEL_CLIENT } from '../timeouts.js'
+import { anthropicClient } from '../anthropicClient.js'
+import { takeAi } from '../aiBudget.js'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
+
+/** What the counselor reads when the model declines a request. */
+export const REFUSED_REPLY = 'The assistant declined this request, so nothing was drafted. Ask it another way, or write it yourself.'
 
 export class AgentHttpError extends Error {
   status: number
@@ -34,11 +44,14 @@ export const AGENT_SERVER_MESSAGE = 'Something went wrong. Try again.'
 
 /** Logs what failed and returns the fixed error for the browser. Database text never reaches the caller. */
 export function agentServerError(doing: string, error?: { message?: string } | null): AgentHttpError {
-  console.error(`[agent] ${doing}:`, error?.message ?? 'unknown')
+  log.error(`agent ${doing}`, {}, error ?? undefined)
   return new AgentHttpError('server', AGENT_SERVER_MESSAGE, 500)
 }
 
-const FULL_REPLY_TOKENS = 4_000
+/** Tool calls run in one turn, across every round. A turn that asks for more is told to answer with what it has. */
+export const MAX_TOOL_CALLS_PER_TURN = 24
+
+export const FULL_REPLY_TOKENS = 4_000
 const SHORT_REPLY_TOKENS = 200
 
 /** True when the reply ran out of room while it was still writing a tool call. Such a call must not be run. */
@@ -46,22 +59,18 @@ export function cutOffInToolCall(response: Pick<Anthropic.Message, 'stop_reason'
   return response.stop_reason === 'max_tokens' && response.content.some((block) => block.type === 'tool_use')
 }
 
-const maxRounds = () => {
-  const n = Number(process.env.AGENT_MAX_ROUNDS)
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 8
-}
+const maxRounds = () => env.agentMaxRounds()
 
-/** Model calls per firm per UTC day. */
-const dailyLimit = () => {
-  const n = Number(process.env.AGENT_DAILY_LIMIT)
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 200
-}
-
-/** Takes one model call from the firm's daily budget. False when the budget is spent. */
-async function reserveCall(service: Db, firmId: string): Promise<boolean> {
-  const { data, error } = await service.rpc('reserve_agent_call', { firm: firmId, day_limit: dailyLimit() })
-  if (error) throw agentServerError('reserving a model call', error)
-  return data === true
+/**
+ * Takes one model call from the firm's daily AI allowance, as the counselor who asked, and one of the
+ * assistant's own calls (AGENT_DAILY_LIMIT). False when either is spent (server/aiBudget.ts).
+ */
+async function reserveCall(service: Db, firmId: string, counselorId: string): Promise<boolean> {
+  try {
+    return await takeAi(firmId, counselorId, { assistant: true, client: service })
+  } catch (error) {
+    throw agentServerError('reserving a model call', error instanceof Error ? error : null)
+  }
 }
 
 async function loadCounselorName(user: Db, userId: string): Promise<{ name: string; firstName: string }> {
@@ -222,27 +231,30 @@ export async function runAgent(args: {
   page?: AgentPage
   /** Ids of the caller's own observations the assistant may know of. Read here as the caller; never text from the browser. */
   noticed?: string[]
+  /** The model client. Only offline checks pass one (a stand-in that answers as the model would); the server makes its own. */
+  anthropic?: Pick<Anthropic, 'messages'>
 }): Promise<AgentRunResult> {
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) {
-    throw new AgentHttpError('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
+  if (!env.anthropicKey()) {
+    throw new AgentHttpError('no_key', 'Drafting with AI is not working on this server right now. Please try again later.', 503)
   }
 
   // The budget is taken before anything is written and before the model is called.
   // Opening the thread is the first write, and it waits for that reservation.
-  // History needs the thread id, so it waits for the thread and nothing else.
   const started = Date.now()
-  if (!(await reserveCall(args.service, args.firmId))) {
-    throw new AgentHttpError('rate_limited', 'Daily assistant limit reached.', 429)
+  const [reserved, today] = await Promise.all([reserveCall(args.service, args.firmId, args.counselorId), firmToday(args.firmId)])
+  if (!reserved) {
+    throw new AgentHttpError('rate_limited', AI_BUDGET_MESSAGE, 429)
   }
 
   const note = (step: string) => {
     if (args.requestId) setProgress(args.requestId, args.counselorId, step)
   }
 
+  // The firm's date, not the server's: on a server in UTC a US evening is already tomorrow.
   const [counselor, firmName, packed, page, threadId, profile] = await Promise.all([
     loadCounselorName(args.user, args.counselorId),
     loadFirmName(args.user, args.firmId),
-    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId) : Promise.resolve(null),
+    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId, today) : Promise.resolve(null),
     pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
     ensureThread(args.service, args.firmId, args.counselorId, args.studentId),
     profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }),
@@ -259,11 +271,6 @@ export async function runAgent(args: {
     header = packed.text
   }
 
-  const [history, observations] = await Promise.all([
-    loadHistory(args.service, threadId),
-    observationsFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }, args.noticed, profile),
-  ])
-
   const ctx: AgentContext = {
     firmId: args.firmId,
     counselorId: args.counselorId,
@@ -277,18 +284,25 @@ export async function runAgent(args: {
     user: args.user,
     service: args.service,
     createdProposals: [],
+    today,
   }
 
-  await saveMessage(args.service, {
-    threadId,
-    firmId: args.firmId,
-    role: 'user',
-    content: [{ type: 'text', text: args.message }],
-  })
+  ctx.profile = profile
+  const caller = { client: args.user, firmId: args.firmId, userId: args.counselorId }
+  const [history, noticed] = await Promise.all([
+    loadHistory(args.service, threadId),
+    noticedFor(caller, args.noticed, ctx.profile),
+    saveMessage(args.service, {
+      threadId,
+      firmId: args.firmId,
+      role: 'user',
+      content: [{ type: 'text', text: args.message }],
+    }),
+  ])
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
-  // Read above, with the counselor's own client, in parallel with the other startup reads.
-  ctx.profile = profile
+  const turn = { handles: noticed.handles, mentioned: new Set<string>(), proposed: false }
+  const tools = noticed.text ? [...AGENT_TOOLS, MENTION_TOOL] : AGENT_TOOLS
   const system = agentSystemPrompt({
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
@@ -296,25 +310,32 @@ export async function runAgent(args: {
       ? { name: studentName!, gradYear: studentGradYear!, onboardedOn: studentOnboarded, header }
       : null,
     page,
-    today: new Date().toISOString().slice(0, 10),
-    profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined }),
-    // What the app noticed for this counselor: their own rows, read as them, written into lines on the server.
-    observations,
+    today,
+    profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined, today }),
+    observations: noticed.text,
   })
 
   const startupMs = Date.now() - started
-  const client = new Anthropic()
+  const client = args.anthropic ?? anthropicClient()
   const model = modelName()
   const rounds = maxRounds()
   let reply = ''
   let hitRoundCap = false
   let outOfBudget = false
+  let outOfTime = false
+  // The whole turn must answer inside the route's 120 seconds (server/timeouts.ts).
+  const turnEnds = Date.now() + AGENT_TURN_MS
   const turnSources: AgentTurnSource[] = []
+  let toolCalls = 0
   const timing: AgentTiming = { rounds: 0, models: [], tools: [] }
 
   try {
   for (let round = 0; round < rounds; round++) {
-    if (round > 0 && !(await reserveCall(args.service, args.firmId))) {
+    if (round > 0 && turnEnds - Date.now() < AGENT_MIN_ROUND_MS) {
+      outOfTime = true
+      break
+    }
+    if (round > 0 && !(await reserveCall(args.service, args.firmId, args.counselorId))) {
       outOfBudget = true
       break
     }
@@ -334,20 +355,20 @@ export async function runAgent(args: {
         // notes between tool calls, which come back as thinking blocks.
         thinking: { type: 'between_tools' },
         system,
-        tools: AGENT_TOOLS,
+        tools,
         messages,
-      })
+      }, { timeout: Math.min(MODEL_CLIENT.timeout, Math.max(5_000, turnEnds - Date.now())), maxRetries: 0 })
     try {
       response = await ask(shortCap ? SHORT_REPLY_TOKENS : FULL_REPLY_TOKENS)
       // A counselor can ask for several drafts in one turn. The next draft does
       // not fit in the short cap, so it arrives cut off with fields missing and
       // the tool refuses it, round after round. Ask again with room to finish.
       if (shortCap && cutOffInToolCall(response)) {
-        console.debug('[agent] a tool call was cut off by the short cap; asking again with the full one')
+        log.debug('agent tool call cut off by the short cap; asking again with the full one')
         response = await ask(FULL_REPLY_TOKENS)
       }
     } catch (error) {
-      console.error('[agent] Claude error', error instanceof Error ? error.message : error)
+      log.error('agent claude error', {}, error)
       throw new AgentHttpError('upstream', 'The assistant could not reach Claude. Please try again.', 502)
     }
     const modelMs = Date.now() - modelStarted
@@ -357,7 +378,7 @@ export async function runAgent(args: {
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
     })
-    console.debug(`[agent] model round=${round + 1} ms=${modelMs} in=${response.usage.input_tokens} out=${response.usage.output_tokens}`)
+    log.debug('agent model round', { round: round + 1, ms: modelMs, tokensIn: response.usage.input_tokens, tokensOut: response.usage.output_tokens })
 
     // Thinking is never saved: a later turn could not send it back (see withoutThinking).
     await saveMessage(args.service, {
@@ -371,11 +392,21 @@ export async function runAgent(args: {
 
     messages.push({ role: 'assistant', content: response.content })
     reply = textFrom(response.content) || reply
+    // The model declined. Say so, rather than the empty-turn line that reads as if it had finished.
+    if (response.stop_reason === 'refusal') {
+      reply = REFUSED_REPLY
+      break
+    }
 
     const toolUses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
     if (toolUses.length === 0 || response.stop_reason === 'end_turn') break
 
-    if (round === rounds - 1) {
+    // A proposal in this reply, or earlier in the turn, means no noticed line may be recorded as said.
+    if (toolUses.some((use) => use.name.startsWith('propose_')) || ctx.createdProposals.length > 0) turn.proposed = true
+    // The reply that adds an "Also, …" sentence and records it is the answer: its call is run and closed, and no further round is asked for.
+    const mentionOnly = onlyMentions(toolUses.map((use) => use.name))
+
+    if (round === rounds - 1 && !mentionOnly) {
       hitRoundCap = true
       break
     }
@@ -384,7 +415,14 @@ export async function runAgent(args: {
     const settled = await Promise.all(
       toolUses.map(async (use) => {
         const started = Date.now()
-        const result = await runTool(ctx, use.name, use.input)
+        // At most MAX_TOOL_CALLS_PER_TURN calls are run in one turn, however many the model asks for. The rest are answered, not run.
+        toolCalls += 1
+        const result =
+          toolCalls > MAX_TOOL_CALLS_PER_TURN
+            ? { ok: false as const, error: `Stopped: at most ${MAX_TOOL_CALLS_PER_TURN} tool calls in one turn. Answer with what you have.` }
+            : use.name === MENTION_TOOL_NAME
+              ? await recordMention(caller, turn, use.input)
+              : await runTool(ctx, use.name, use.input)
         const ms = Date.now() - started
         return { use, result, ms }
       }),
@@ -392,7 +430,7 @@ export async function runAgent(args: {
     const toolResults: Anthropic.ToolResultBlockParam[] = []
     for (const { use, result, ms } of settled) {
       timing.tools.push({ name: use.name, ms })
-      console.debug(`[agent] tool name=${use.name} ms=${ms}${result.ok ? '' : ` error=${result.error}`}`)
+      log.debug('agent tool', { tool: use.name, ms, outcome: result.ok ? 'ok' : 'failed' })
       if (result.ok) turnSources.push(...sourcesFromTool(use.name, result.data))
       const body = result.ok ? result.data : { error: result.error }
       toolResults.push({
@@ -410,6 +448,7 @@ export async function runAgent(args: {
       content: toolResults,
     })
     messages.push({ role: 'user', content: toolResults })
+    if (mentionOnly) break
 
     // A brief, a brainstorm or a drafted message's confirmation is the reply. Skip the model call that would restate it.
     if (settled.length === 1 && settled[0].result.ok) {
@@ -428,10 +467,12 @@ export async function runAgent(args: {
     }
   }
 
-  if (hitRoundCap || outOfBudget) {
+  if (hitRoundCap || outOfBudget || outOfTime) {
     const note = outOfBudget
-      ? 'The firm reached its daily assistant limit before I could finish. Check the Inbox for anything I drafted.'
-      : 'I hit the tool-round limit for this turn before I could finish. Ask me to continue, or narrow the question.'
+      ? `${AI_BUDGET_MESSAGE} Check the Inbox for anything I drafted before it ran out.`
+      : outOfTime
+        ? 'I ran out of time for this turn before I could finish. Ask me to continue, or narrow the question.'
+        : 'I hit the tool-round limit for this turn before I could finish. Ask me to continue, or narrow the question.'
     reply = reply ? `${reply}\n\n${note}` : note
     // A tool call that was not run still has to be closed, or the next turn is rejected.
     const last = messages[messages.length - 1]
@@ -459,7 +500,7 @@ export async function runAgent(args: {
 
   const modelMs = timing.models.reduce((sum, row) => sum + row.ms, 0)
   const toolMs = timing.tools.reduce((sum, row) => sum + row.ms, 0)
-  console.debug(`[agent] timing rounds=${timing.rounds} startupMs=${startupMs} modelMs=${modelMs} toolMs=${toolMs} tools=${timing.tools.map((row) => row.name).join(',')}`)
+  log.debug('agent timing', { round: timing.rounds, startupMs, modelMs, toolMs, tools: timing.tools.map((row) => row.name) })
 
   await args.service.from('agent_threads').update({ updated_at: new Date().toISOString() }).eq('id', threadId)
 

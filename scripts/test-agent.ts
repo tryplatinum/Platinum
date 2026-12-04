@@ -7,6 +7,7 @@
 // eight cases, then deletes the firm. Do not run unless the task says so.
 // Credentials are read from the environment and never printed.
 
+import './linkedGuard.js'
 import './loadEnv.js'
 import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
@@ -62,7 +63,7 @@ const student = await account.client.from('students').insert([
     gpa: 3.78,
     majors: ['Computer Science'],
     interests: ['Robotics'],
-    activities: [{ name: 'FRC Robotics Team 8841', role: 'Software lead', detail: 'Leads the programming subgroup.' }],
+    activities: [{ name: 'Varsity robotics team', role: 'Software lead', detail: 'Leads the programming subgroup.' }],
     onboarded_on: isoDaysFromToday(-120),
   },
   {

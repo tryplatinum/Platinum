@@ -12,6 +12,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { homeOf, leaveStudentLink, retrySession, signOut } from '../store/session'
 import { useStore } from '../store/store'
 import { PageBoundary } from './ErrorBoundary'
+import { SessionLapsed } from './SessionLapsed'
 import { Logo } from './Logo'
 import { Button, Skeleton, SkeletonRows } from './ui'
 
@@ -138,6 +139,8 @@ export function RequireFirm() {
   return (
     <PageBoundary frame={(content) => <Splash><div className={SPLASH_PAGE}>{content}</div></Splash>}>
       <Outlet />
+      {/* A session that ended by itself: the page above stays, with what was typed, behind a sign-in. */}
+      <SessionLapsed />
     </PageBoundary>
   )
 }

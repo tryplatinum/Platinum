@@ -7,6 +7,10 @@ export const DOCUMENTS_BUCKET = 'documents'
 
 /** 25 MB, the bucket's own limit. */
 export const MAX_FILE_BYTES = 26_214_400
+
+/** All of a firm's stored files together: 10 GB. A new file that would pass it is refused with a sentence (server/documentSorting.ts firmHasRoom). */
+export const FIRM_STORAGE_BYTES = 10 * 1024 * 1024 * 1024
+export const FIRM_FULL_MESSAGE = 'The firm’s files have reached 10 GB, the most Platinum keeps for one firm. Delete files you no longer need, then add this one again.'
 /** Above this a counselor's upload is sent in resumable pieces of exactly this size. */
 export const RESUMABLE_ABOVE_BYTES = 6 * 1024 * 1024
 /** A signed URL to open or download a file lives this long. */
@@ -47,6 +51,14 @@ export type FileMime = (typeof MIME)[keyof typeof MIME]
 
 /** The only types the bucket takes. */
 export const ALLOWED_MIME_TYPES: readonly string[] = Object.values(MIME)
+
+/**
+ * The only types shown inside the page: a PDF and the two picture types every
+ * browser draws. Anything else, and anything whose type is not one of these
+ * whatever its stored metadata says, is only ever downloaded.
+ */
+export const OPENS_IN_PAGE: readonly string[] = [MIME.pdf, MIME.png, MIME.jpeg]
+export const opensInPage = (mime: string | null | undefined) => typeof mime === 'string' && OPENS_IN_PAGE.includes(mime)
 
 const BY_EXTENSION: Record<string, FileMime> = { pdf: MIME.pdf, jpg: MIME.jpeg, jpeg: MIME.jpeg, png: MIME.png, heic: MIME.heic, heif: MIME.heic, docx: MIME.docx, xlsx: MIME.xlsx }
 
@@ -102,6 +114,21 @@ export function safeFileName(filename: string): string {
 /** {firm_id}/{student_id or _}/{document_id}/{safe name}. Set once on the row and never changed. */
 export const storagePathFor = (firmId: string, studentId: string | undefined | null, documentId: string, filename: string) =>
   `${firmId}/${studentId || '_'}/${documentId}/${safeFileName(filename)}`
+
+const UUID_PART = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * True when a row's stored path is its own: this firm's and this document's, in
+ * the shape storagePathFor makes. The server checks it before the service role
+ * reads, removes or signs an object, and the database refuses any other path
+ * (constraint documents_storage_path_is_own).
+ */
+export function isOwnStoragePath(row: { id: string; firm_id: string; storage_path?: string | null }): boolean {
+  const parts = (row.storage_path ?? '').split('/')
+  if (parts.length !== 4) return false
+  const [firm, student, document, name] = parts
+  return firm === row.firm_id && document === row.id && UUID_PART.test(firm) && UUID_PART.test(document) && (student === '_' || UUID_PART.test(student)) && name !== '' && name !== '.' && name !== '..'
+}
 
 /** A file name without its extension, as a first title. */
 export const titleFromFilename = (filename: string) => (filename.replace(/\.[A-Za-z0-9]{1,8}$/, '').replace(/[_]+/g, ' ').trim() || filename).slice(0, 200)

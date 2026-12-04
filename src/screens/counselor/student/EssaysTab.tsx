@@ -41,6 +41,7 @@ import { useData, useStore } from '../../../store/store'
 import { notifyUndo } from '../../../lib/notify'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
 import type { EssayFeedback, EssayStatus, Student, StudentDocument, Template } from '../../../types'
+import { ExternalLink } from '../../../components/ExternalLink'
 
 type Filter = 'all' | 'college' | 'summer' | 'feedback'
 
@@ -293,9 +294,9 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
             label: 'Document',
             hide: !doc.url,
             value: (
-              <a href={doc.url} target="_blank" rel="noreferrer" className="tap-link text-accent underline">
+              <ExternalLink href={doc.url} className="tap-link text-accent underline">
                 Open linked document
-              </a>
+              </ExternalLink>
             ),
           },
           { label: 'Prompt', hide: !doc.essayPrompt, value: doc.essayPrompt },

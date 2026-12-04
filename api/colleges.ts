@@ -6,10 +6,13 @@
 //   Authorization: Bearer <Supabase access token>
 // which is verified with Supabase on every call. Everything is then done as
 // that person, so row level security applies. The service role is never used here.
+//
+// Each action's body is checked against its own schema before anything runs:
+// an unknown action or an unknown key is refused.
 
-import { bandCollegesForStudent, CollegeToolError, draftCollegeList, getCollege, searchColleges, type CollegeToolErrorCode } from '../server/collegeTools.js'
-import { addressOf, rateLimited } from '../server/rateLimit.js'
-import { authConfigured, identify, type Caller } from '../server/supabase.js'
+import { z } from 'zod'
+import { CollegeToolError, bandCollegesForStudent, draftCollegeList, getCollege, searchColleges, searchCollegesInput, type CollegeToolErrorCode } from '../server/collegeTools.js'
+import { HttpError, failure, limit, member, ok, route, type Member } from '../server/http.js'
 
 /** Room for a list draft, which calls the model. */
 export const config = { maxDuration: 120 }
@@ -22,58 +25,51 @@ const MAX_BODY_BYTES = 20_000
 /** List drafts per person per five minutes. */
 const MAX_DRAFTS_PER_USER = 10
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
-
-const fail = (code: string, message: string, status: number) => json({ ok: false, code, message }, status)
-
-type SignedIn = Extract<Caller, { ok: true }>
-
-/** One function per action. Each gets the verified caller and the request body. */
-const ACTIONS: Record<string, (caller: SignedIn, body: Record<string, unknown>) => Promise<unknown>> = {
+/** The envelope of every action. The fields are checked again, in full, by the action itself. */
+const BODIES = {
   /** { action: 'search', filters } → { colleges, total } */
-  search: (caller, body) => searchColleges(caller.client, (body.filters ?? {}) as Parameters<typeof searchColleges>[1]),
+  search: z.object({ action: z.literal('search'), filters: searchCollegesInput.optional() }),
   /** { action: 'get', college: unitid or name } → { found, college } or { found: false, candidates } */
-  get: (caller, body) => getCollege(caller.client, body.college as number | string),
+  get: z.object({ action: z.literal('get'), college: z.union([z.number().int(), z.string().min(1).max(120)]) }),
   /** { action: 'band', studentId, unitids } → [{ unitid, name, fit, basis, reason }]: bands by the rules, no model. */
-  band: (caller, body) => bandCollegesForStudent(caller.client, body.studentId as string, body.unitids as number[]),
+  band: z.object({ action: z.literal('band'), studentId: z.uuid(), unitids: z.array(z.number().int()).min(1).max(100) }),
   /** { action: 'draft', studentId, preferences } → { draftId, items, byModel }. Saves a draft; never writes to the college list. */
-  draft: (caller, body) => {
-    // Each draft is one or two model calls, so it is counted apart from the type-ahead searches.
-    if (rateLimited(`list-draft:${caller.userId}`, MAX_DRAFTS_PER_USER)) throw new CollegeToolError('rate_limited', 'Too many list drafts. Wait a few minutes and try again.')
-    return draftCollegeList(caller.client, body.studentId as string, body.preferences, { userId: caller.userId })
-  },
+  draft: z.object({ action: z.literal('draft'), studentId: z.uuid(), preferences: z.record(z.string(), z.unknown()) }),
+}
+type Action = keyof typeof BODIES
+
+const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) => Promise<unknown> } = {
+  search: (caller, body) => searchColleges(caller.client, body.filters ?? {}),
+  get: (caller, body) => getCollege(caller.client, body.college),
+  band: (caller, body) => bandCollegesForStudent(caller.client, body.studentId, body.unitids),
+  draft: (caller, body) => draftCollegeList(caller.client, body.studentId, body.preferences, { userId: caller.userId }),
 }
 
 const STATUS: Record<CollegeToolErrorCode, number> = { bad_input: 400, not_found: 404, not_built: 501, database: 502, rate_limited: 429 }
 
-export async function POST(request: Request): Promise<Response> {
-  // Fail closed: if sign-ins cannot be checked, the endpoint does nothing.
-  if (!authConfigured()) return fail('not_configured', 'The server has no Supabase settings, so it cannot check who is asking.', 503)
-  if (rateLimited(`addr:${addressOf(request)}`, MAX_PER_ADDRESS)) return fail('rate_limited', 'Too many requests. Wait a few minutes and try again.', 429)
-
-  const caller = await identify(request)
-  if (!caller.ok) {
-    return caller.reason === 'no_firm' ? fail('no_firm', 'Your account does not belong to a firm yet.', 403) : fail('unauthorized', 'Sign in again to look up colleges.', 401)
-  }
-  if (rateLimited(`colleges:${caller.userId}`, MAX_PER_USER)) return fail('rate_limited', 'Too many requests. Wait a few minutes and try again.', 429)
-
-  const raw = await request.text()
-  if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return fail('too_large', 'That request is too large.', 413)
-  let body: Record<string, unknown>
-  try {
-    body = JSON.parse(raw) as Record<string, unknown>
-  } catch {
-    return fail('bad_request', 'The request was not valid JSON.', 400)
-  }
-  const action = typeof body?.action === 'string' ? ACTIONS[body.action] : undefined
-  if (!action) return fail('bad_request', 'Unknown action.', 400)
-
-  try {
-    return json({ ok: true, data: await action(caller, body) })
-  } catch (error) {
-    if (error instanceof CollegeToolError) return fail(error.code === 'bad_input' ? 'bad_request' : error.code, error.message, STATUS[error.code])
-    console.error('[colleges]', error instanceof Error ? error.message : error)
-    return fail('server', 'Something went wrong. Please try again.', 500)
-  }
-}
+export const POST = route(
+  {
+    name: 'colleges',
+    method: 'POST',
+    maxBytes: MAX_BODY_BYTES,
+    limit: { address: MAX_PER_ADDRESS, key: 'addr' },
+    needs: ['auth'],
+    messages: {
+      invalid: ['bad_request', 'Unknown action.'],
+      notConfigured: ['not_configured', 'The server has no Supabase settings, so it cannot check who is asking.'],
+    },
+    errors: (error) => (error instanceof CollegeToolError ? failure(STATUS[error.code], error.code === 'bad_input' ? 'bad_request' : error.code, error.message) : undefined),
+  },
+  async (ctx) => {
+    const caller = await member(ctx, { perUser: MAX_PER_USER, userKey: 'colleges', unauthorized: 'Sign in again to look up colleges.' })
+    const name = (ctx.raw as { action?: unknown } | null)?.action
+    // Only the actions listed: never a property every object has ("constructor", "toString").
+    if (typeof name !== 'string' || !Object.hasOwn(BODIES, name)) throw new HttpError(400, 'bad_request', 'Unknown action.')
+    const action = name as Action
+    const body: unknown = ctx.body(BODIES[action] as z.ZodType<unknown>, { invalid: ['bad_request', 'That request was not understood.'] })
+    // Each draft is one or two model calls, so it is counted apart from the type-ahead searches.
+    if (action === 'draft') await limit(ctx, `list-draft:${caller.userId}`, MAX_DRAFTS_PER_USER, undefined, ['rate_limited', 'Too many list drafts. Wait a few minutes and try again.'])
+    const run = RUN[action] as (caller: Member, body: unknown) => Promise<unknown>
+    return ok({ ok: true, data: await run(caller, body) })
+  },
+)

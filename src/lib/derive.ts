@@ -2,7 +2,9 @@
 // are computed here from the data, and nowhere else, so every screen agrees.
 // The AI is given these facts; it never produces them.
 
+import { byId, rowsOf } from './byStudent.js'
 import { proposalSummary } from '../../shared/agent.js'
+import { describePatch, readProfilePatch, type ProfileNow } from '../../shared/profilePatch.js'
 import { draftProblems } from '../../shared/templates.js'
 import type {
   MessageDraft,
@@ -15,6 +17,7 @@ import type {
   ID,
   Language,
   Meeting,
+  OutboxMessage,
   OwnerType,
   Parent,
   ParentReport,
@@ -35,7 +38,7 @@ export const fullName = (s: Student) => `${s.firstName} ${s.lastName}`.trim()
 export const activeStudents = (data: AppData): Student[] => data.students.filter((s) => !s.archived)
 
 export function findStudent(data: AppData, id: ID | undefined): Student | undefined {
-  return data.students.find((s) => s.id === id)
+  return id === undefined ? undefined : byId(data.students).get(id)
 }
 
 export function findParent(student: Student, parentId: ID | undefined): Parent | undefined {
@@ -79,7 +82,7 @@ export function daysLate(t: Task, today: ISODate = todayISO()): number {
 }
 
 export function tasksFor(data: AppData, studentId: ID): Task[] {
-  return data.tasks.filter((t) => t.studentId === studentId)
+  return rowsOf(data.tasks, studentId)
 }
 
 /** Open tasks first by due date (so the most overdue lead), then done tasks, newest first. */
@@ -144,7 +147,32 @@ export function waitingOn(data: AppData, student: Student): WaitingOn | undefine
 
 /** The last time a reminder about this task went out, if ever. */
 export function lastReminder(data: AppData, taskId: ID): string | undefined {
-  return data.outbox.find((m) => m.taskId === taskId || m.dedupeKey?.includes(`:${taskId}:`))?.sentAt
+  return reminderTimes(data.outbox).get(taskId)
+}
+
+const reminderTimeCache = new WeakMap<readonly OutboxMessage[], Map<ID, string>>()
+
+/**
+ * For each task, when the first message about it in the log was sent: the log is newest
+ * first, so that is the last reminder. A message is about a task when it names the task,
+ * or its reminder key holds the task's id between colons. Made once per log, not once per
+ * task asked about.
+ */
+function reminderTimes(outbox: readonly OutboxMessage[]): Map<ID, string> {
+  let found = reminderTimeCache.get(outbox)
+  if (!found) {
+    const made = new Map<ID, string>()
+    for (const m of outbox) {
+      const about = new Set<string>()
+      if (m.taskId) about.add(m.taskId)
+      const parts = m.dedupeKey?.split(':') ?? []
+      for (let i = 1; i < parts.length - 1; i++) about.add(parts[i]!)
+      for (const id of about) if (!made.has(id)) made.set(id, m.sentAt)
+    }
+    found = made
+    reminderTimeCache.set(outbox, found)
+  }
+  return found
 }
 
 // ── Deadlines ───────────────────────────────────────────────────────────────
@@ -165,7 +193,7 @@ export const collegeLabel = (c: CollegeApp) => (!c.plan || c.plan === 'UC' ? c.n
 
 export function collegesFor(data: AppData, studentId: ID): CollegeApp[] {
   // Colleges with no deadline set yet come last.
-  return data.colleges.filter((c) => c.studentId === studentId).sort((a, b) => (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'))
+  return rowsOf(data.colleges, studentId).sort((a, b) => (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'))
 }
 
 /** Open tasks and unsubmitted applications, soonest first. Includes late tasks. UC campuses count as one application. */
@@ -210,9 +238,7 @@ export function nextApplicationDeadline(data: AppData, studentId: ID): Deadline 
 
 /** All of a student's meetings, newest first. */
 export function meetingsFor(data: AppData, studentId: ID): Meeting[] {
-  return data.meetings
-    .filter((m) => m.studentId === studentId)
-    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
+  return rowsOf(data.meetings, studentId).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
 }
 
 export interface MeetingBuckets {
@@ -420,10 +446,23 @@ const PROPOSAL_KIND = {
 /** The proposal kinds whose card is drawn from the payload itself, in src/components/ApprovalCard.tsx. */
 const DRAWN_ON_THE_CARD = ['schedule_meeting', 'apply_template', 'task_change', 'add_college']
 
+/**
+ * A profile change as the card says it: worked out from the patch that approving applies and the
+ * student's record now (shared/profilePatch.ts), never from the stored field/from/to words.
+ */
+export function profileChangeWords(payload: Record<string, unknown>, student: ProfileNow | undefined): string {
+  const patch = readProfilePatch(payload.patch)
+  if (!patch) return 'This change could not be read. Discard it and ask again.'
+  const { field, from, to } = describePatch(patch, student ?? {})
+  return from ? `${field}: ${from} → ${to}` : `${field}: ${to}`
+}
+
 /** An assistant proposal as an approval. The assistant panel and the Inbox both build their card from this. */
-export function proposalApproval(p: AgentProposal): ApprovalItem {
+export function proposalApproval(p: AgentProposal, student?: ProfileNow): ApprovalItem {
   const payload = p.payload
-  const preview = DRAWN_ON_THE_CARD.includes(p.kind)
+  const preview = p.kind === 'profile_change'
+    ? profileChangeWords(payload, student)
+    : DRAWN_ON_THE_CARD.includes(p.kind)
     ? proposalSummary(p)
     : typeof payload.body === 'string'
       ? payload.body
@@ -641,7 +680,7 @@ export function pendingApprovals(data: AppData, studentId?: ID): ApprovalItem[] 
   }
 
   for (const p of data.agentProposals ?? []) {
-    if (p.status === 'pending' && mine(p.studentId)) items.push(proposalApproval(p))
+    if (p.status === 'pending' && mine(p.studentId)) items.push(proposalApproval(p, p.studentId ? byId(data.students).get(p.studentId) : undefined))
   }
 
   for (const d of data.messageDrafts ?? []) {
@@ -652,7 +691,7 @@ export function pendingApprovals(data: AppData, studentId?: ID): ApprovalItem[] 
 }
 
 /** Turn the reminder queue into approval rows (kept here-free of a cycle with reminders.ts). */
-export function reminderApprovals(data: AppData, drafts: { key: string; mode: string; studentId: ID; taskId: ID; taskTitle: string; message: { body: string; toName: string; channel: Channel; language: Language } }[], studentId?: ID): ApprovalItem[] {
+export function reminderApprovals(data: AppData, drafts: { key: string; mode: string; typed?: boolean; studentId: ID; taskId: ID; taskTitle: string; message: { body: string; toName: string; channel: Channel; language: Language } }[], studentId?: ID): ApprovalItem[] {
   const active = new Set(activeStudents(data).map((s) => s.id))
   return drafts
     .filter((r) => r.mode === 'needs_approval' && active.has(r.studentId) && (!studentId || r.studentId === studentId))
@@ -662,13 +701,13 @@ export function reminderApprovals(data: AppData, drafts: { key: string; mode: st
       studentId: r.studentId,
       sourceKey: `reminder:${r.studentId}`,
       sourceLabel: 'Reminder',
-      sourceLine: `From your reminder rules, about “${r.taskTitle}”`,
+      sourceLine: r.typed ? `The reminder you wrote, about “${r.taskTitle}”` : `From your reminder rules, about “${r.taskTitle}”`,
       preview: r.message.body,
       isSend: true,
       toName: r.message.toName,
       channel: r.message.channel,
       language: r.message.language,
-      sortDue: data.tasks.find((t) => t.id === r.taskId)?.dueDate,
+      sortDue: byId(data.tasks).get(r.taskId)?.dueDate,
       sortAt: todayISO(),
       reminderKey: r.key,
     }))
@@ -722,22 +761,6 @@ export const DOC_CATEGORIES: { value: DocCategory; label: string }[] = [
   { value: 'financial', label: 'Financial aid' },
   { value: 'other', label: 'Other' },
 ]
-
-/** A student's files and links, without essays (those live in the Essays tab). */
-export function documentsFor(data: AppData, studentId: ID): StudentDocument[] {
-  return data.documents.filter((d) => d.studentId === studentId && d.kind !== 'essay').sort((a, b) => b.addedOn.localeCompare(a.addedOn))
-}
-
-export function documentsByCategory(docs: StudentDocument[]): { category: DocCategory; label: string; docs: StudentDocument[] }[] {
-  return DOC_CATEGORIES.map((c) => ({ category: c.value, label: c.label, docs: docs.filter((d) => d.category === c.value) }))
-}
-
-/** "PDF", "DOC", "LINK": a short type tag from the name or link. */
-export function fileType(doc: Pick<StudentDocument, 'name' | 'url'>): string {
-  const ext = doc.name.match(/\.([a-z0-9]{2,4})$/i)?.[1]?.toUpperCase()
-  if (ext) return ext === 'DOCX' ? 'DOC' : ext
-  return doc.url ? 'LINK' : 'FILE'
-}
 
 /** Tasks that asked for a document and have nothing attached yet. */
 export function missingRequestedDocuments(data: AppData, studentId: ID): Task[] {
@@ -836,7 +859,7 @@ const COLLEGE_DEADLINE_WARNING_DAYS = 10
  *
  * Status thresholds live in shared/attention.ts (also used by the assistant).
  */
-export function summarize(data: AppData, student: Student): StudentSummary {
+export function summarize(data: AppData, student: Student, approvalCounts?: ReadonlyMap<ID, number>): StudentSummary {
   const today = todayISO()
   const tasks = tasksFor(data, student.id)
   const progress = taskProgress(tasks, today)
@@ -877,7 +900,7 @@ export function summarize(data: AppData, student: Student): StudentSummary {
     waitingOn: waitingOn(data, student),
     lastMeeting: recent,
     nextMeeting: upcoming,
-    pendingApprovalCount: pendingApprovalCount(data, student.id),
+    pendingApprovalCount: approvalCounts ? (approvalCounts.get(student.id) ?? 0) : pendingApprovalCount(data, student.id),
   }
 }
 
@@ -885,8 +908,11 @@ const STATUS_ORDER: Record<StudentStatus, number> = { behind: 0, slipping: 1, ne
 
 /** Active students, most urgent first: by status, then by nearest deadline. */
 export function summarizeAll(data: AppData): StudentSummary[] {
+  // Every student's waiting drafts, counted in one pass rather than one pass a student.
+  const approvalCounts = new Map<ID, number>()
+  for (const item of pendingApprovals(data)) approvalCounts.set(item.studentId, (approvalCounts.get(item.studentId) ?? 0) + 1)
   return activeStudents(data)
-    .map((s) => summarize(data, s))
+    .map((s) => summarize(data, s, approvalCounts))
     .sort(
       (a, b) =>
         STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||

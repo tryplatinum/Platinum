@@ -7,11 +7,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate } from '../../lib/dates'
 import { fullName } from '../../lib/derive'
-import { canPreview, fileKind, fileTitle, folderById, folderOf, isNewFile, isSorting, isStoredFile, needsCheck, openFolders, uploadedBy } from '../../lib/files'
+import { canPreview, fileKind, fileTitle, folderById, folderOf, isNewFile, isSorting, isStoredFile, needsCheck, openFolders, shownInPage, uploadedBy } from '../../lib/files'
 import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Modal, Pill, Skeleton, Thinking, cx, inputBase, useConfirm, useToast } from '../ui'
 import { hiddenNote } from './FilingRow'
+import { ExternalLink } from '../ExternalLink'
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Please try again.')
 
@@ -42,7 +43,7 @@ export function FilePreview({ doc, onClose }: { doc: StudentDocument; onClose: (
     loading.current ??= (async () => {
       const res = await fetch(await openFile(doc.id, 'view'))
       if (!res.ok) throw new Error('The file could not be loaded.')
-      return URL.createObjectURL(await res.blob())
+      return shownInPage(await res.blob(), doc.mimeType)
     })()
     loading.current.then(
       (local) => !cancelled && setSrc(local),
@@ -95,9 +96,9 @@ export function FromDrive({ doc }: { doc: StudentDocument }) {
     <>
       {' · '}
       {doc.driveUrl ? (
-        <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link font-medium text-ink-soft underline">
+        <ExternalLink href={doc.driveUrl} http={false} className="tap-link font-medium text-ink-soft underline">
           From Google Drive
-        </a>
+        </ExternalLink>
       ) : (
         'From Google Drive'
       )}
@@ -214,9 +215,9 @@ export function FileRow({ doc, showStudent, showFolder = showStudent, goneFromDr
                 {title}
               </button>
             ) : doc.url ? (
-              <a href={doc.url} target="_blank" rel="noreferrer" className="tap-link text-sm font-semibold text-accent underline">
+              <ExternalLink href={doc.url} className="tap-link text-sm font-semibold text-accent underline">
                 {title}
-              </a>
+              </ExternalLink>
             ) : (
               <span className="text-sm font-semibold">{title}</span>
             )}

@@ -5,6 +5,8 @@
 import { PHONE_ENDPOINT, type PhoneStatus } from '../../shared/phoneGateway'
 import { useEffect, useState } from 'react'
 import { accessToken } from '../store/session'
+import { withRef } from '../lib/requestRef'
+import { readReply } from '../lib/reply'
 
 /** A failure with a message fit to show. */
 export class PhoneFailure extends Error {
@@ -14,8 +16,6 @@ export class PhoneFailure extends Error {
     this.status = status
   }
 }
-
-type Reply<T> = { ok: true; data: T } | { ok: false; message: string }
 
 async function post(token: string, body: string): Promise<Response> {
   try {
@@ -37,8 +37,8 @@ export async function callPhone<T = PhoneStatus>(action: string, body: Record<st
     if (fresh) res = await post(fresh, payload)
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new PhoneFailure('The server did not answer as expected. Please try again.', 404)
-  const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new PhoneFailure(reply.message, res.status)
+  const reply = await readReply<T>(res)
+  if (!reply.ok) throw new PhoneFailure(withRef(reply.message, res), res.status)
   return reply.data
 }
 

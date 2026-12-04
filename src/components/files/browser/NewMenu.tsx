@@ -18,6 +18,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FILE_TYPES_LABEL } from '../../../../shared/files'
 import type { LinkedFolder } from '../../../../shared/google'
+import { personKey } from '../../../lib/deviceData'
 import { fullName } from '../../../lib/derive'
 import { catchAllFolder, openFolders } from '../../../lib/files'
 import { driveReady, useGoogleStatus } from '../../../services/google'
@@ -33,10 +34,12 @@ import { Menu, opensMenu, under, type MenuItem } from './Menu'
 /** Where a new file is for: the student and the folder the browser is in, when it is in one. */
 export type NewContext = TrayContext
 
-const DRIVE_USED = 'platinum.documents.driveUsed'
+// For the person signed in (lib/deviceData.ts).
+const driveUsedKey = () => personKey('platinum.documents.driveUsed.')
 const driveUsed = () => {
   try {
-    return localStorage.getItem(DRIVE_USED) === '1'
+    const key = driveUsedKey()
+    return key ? localStorage.getItem(key) === '1' : false
   } catch {
     return false
   }
@@ -68,7 +71,8 @@ export function NewButton({ context, student, onLinked, primary }: { context: Ne
               hint: driveUsed() ? undefined : DRIVE_FILES_LINE,
               onChoose: () => {
                 try {
-                  localStorage.setItem(DRIVE_USED, '1')
+                  const key = driveUsedKey()
+                  if (key) localStorage.setItem(key, '1')
                 } catch {
                   // Not remembered: the line shows again next time.
                 }

@@ -38,7 +38,7 @@ const TWO_PANES = 880
 
 /** The filters over the conversations share `?tab=` with the Queue tab: any value that is not `queue` is Conversations. */
 const FILTER_OF_TAB: Record<string, ConversationFilter> = { weekly: 'weekly', approve: 'approve', attention: 'attention' }
-const TAB_OF_FILTER: Record<ConversationFilter, string | undefined> = { all: undefined, weekly: 'weekly', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
+const TAB_OF_FILTER: Record<ConversationFilter, string | undefined> = { all: undefined, weekly: 'weekly', approve: 'approve', attention: 'attention' }
 
 const TABS: TabItem<'conversations' | 'queue'>[] = [
   { key: 'conversations', label: 'Conversations' },

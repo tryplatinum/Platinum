@@ -9,17 +9,21 @@
 // no sound, no browser notification.
 
 import { conversationOfReply } from '../lib/conversations'
+import { scopedKey } from '../lib/deviceData'
 import { remindersLine, replyLine } from '../lib/notices'
 import { notify } from '../lib/notify'
 import { reminderQueue } from '../lib/reminders'
 import { whereNow } from '../lib/where'
 import { useStore } from '../store/store'
 
-const toldKey = (firmId: string) => `platinum.reminders-told.${firmId}`
+// Under the firm and the person (lib/deviceData.ts).
+const toldKey = (firmId: string) => scopedKey('platinum.reminders-told.', firmId)
 
 function readTold(firmId: string): string[] | null {
+  const key = toldKey(firmId)
+  if (!key) return null
   try {
-    const raw = localStorage.getItem(toldKey(firmId))
+    const raw = localStorage.getItem(key)
     const parsed: unknown = raw ? JSON.parse(raw) : null
     return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : null
   } catch {
@@ -28,8 +32,10 @@ function readTold(firmId: string): string[] | null {
 }
 
 function writeTold(firmId: string, keys: string[]): void {
+  const key = toldKey(firmId)
+  if (!key) return
   try {
-    localStorage.setItem(toldKey(firmId), JSON.stringify(keys.slice(0, 500)))
+    localStorage.setItem(key, JSON.stringify(keys.slice(0, 500)))
   } catch {
     // Private mode: the same reminders may be told again after a reload.
   }

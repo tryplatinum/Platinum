@@ -10,14 +10,15 @@ import { GMAIL_SEND_SCOPE } from '../../shared/google.js'
 import type { Database } from '../../src/lib/database.types.js'
 import { googleAvailable } from '../google/connection.js'
 import { serviceClient } from '../supabase.js'
+import { env } from '../env.js'
 
 export type Device = Database['public']['Tables']['phone_devices']['Row']
 export type Job = Database['public']['Tables']['phone_send_jobs']['Row']
 
-export const textViaPhone = () => (process.env.TRANSPORT_TEXT || '').trim().toLowerCase() === 'phone'
+export const textViaPhone = () => env.textViaPhone()
 
 /** Read each time, so a change to SEND_ALLOWLIST is honored by the next call. */
-export const onAllowlist = (channel: 'text' | 'email', address: string) => allowlistAllows(parseAllowlist(process.env.SEND_ALLOWLIST), channel, address)
+export const onAllowlist = (channel: 'text' | 'email', address: string) => allowlistAllows(parseAllowlist(env.sendAllowlist()), channel, address)
 
 /** A failure with a sentence fit to show the counselor. Never holds a key, a number or message text. */
 export class PhoneError extends Error {

@@ -12,6 +12,7 @@
 
 import type { Feature, FeatureInput } from '../shared/contract.js'
 import { readProfile, type ServerProfile } from './profile.js'
+import { asData } from './dataText.js'
 
 export type ProfileFeature = 'meeting' | 'parent_report' | 'reminder' | 'weekly_text' | 'tasks' | 'brief' | 'assistant'
 type Language = 'en' | 'zh-Hans' | 'zh-Hant'
@@ -40,16 +41,8 @@ export const PROFILE_INTRO =
 
 export const SAMPLE_RULE = 'A writing_sample is a style example only: copy the tone and length, never the facts, names or promises in it.'
 
-/** Typed text as it may sit inside a tag: no control characters, and nothing that could open or close a tag. */
-export function asData(text: string): string {
-  return text
-    .replace(/[^\P{Cc}\n]|[\u2028\u2029]/gu, ' ')
-    .replace(/</g, '‹')
-    .replace(/>/g, '›')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\s*\n\s*/g, '\n')
-    .trim()
-}
+/** Typed text as it may sit inside a tag. One rule for every prompt: server/dataText.ts. */
+export { asData }
 
 /** The start of a text, ending on a whole sentence (or a whole word when the first sentence alone is too long). Empty when nothing fits. */
 export function fitText(text: string, max: number): string {

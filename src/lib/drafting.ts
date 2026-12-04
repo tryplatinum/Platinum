@@ -14,6 +14,8 @@
 // What it cannot tell: an attempt made on another device. There the meeting
 // reads "Notes saved. No drafts yet." with the buttons that draft.
 
+import { deviceScope, onDeviceCleared } from './deviceData'
+
 export type DraftMode = 'full' | 'tasks'
 
 /** The longest a meeting's drafts may take, end to end. The request itself gives up at two minutes. */
@@ -65,21 +67,40 @@ const changed = () => {
   listeners.forEach((listener) => listener())
 }
 
+/** Under the firm and the person (lib/deviceData.ts): another member on this browser sees none of it. */
+const keyOf = (meetingId: string): string | undefined => {
+  const scope = deviceScope()
+  return scope ? `${KEY}${scope}.${meetingId}` : undefined
+}
+/** With nobody signed in to a firm, attempts are kept for this page only. */
+const memory = new Map<string, DraftAttempt>()
+onDeviceCleared(() => {
+  memory.clear()
+  changed()
+})
+
 export function readAttempt(meetingId: string): DraftAttempt | undefined {
+  const key = keyOf(meetingId)
+  if (!key) return memory.get(meetingId)
   try {
-    return parseAttempt(localStorage.getItem(KEY + meetingId))
+    return parseAttempt(localStorage.getItem(key))
   } catch {
     return undefined
   }
 }
 
 export function writeAttempt(meetingId: string, attempt: DraftAttempt | undefined): void {
-  try {
-    if (attempt) localStorage.setItem(KEY + meetingId, JSON.stringify(attempt))
-    else localStorage.removeItem(KEY + meetingId)
-  } catch {
-    // No storage: the page that asked still knows, until it is reloaded.
-  }
+  const key = keyOf(meetingId)
+  if (!key) {
+    if (attempt) memory.set(meetingId, attempt)
+    else memory.delete(meetingId)
+  } else
+    try {
+      if (attempt) localStorage.setItem(key, JSON.stringify(attempt))
+      else localStorage.removeItem(key)
+    } catch {
+      // No storage: the page that asked still knows, until it is reloaded.
+    }
   changed()
 }
 

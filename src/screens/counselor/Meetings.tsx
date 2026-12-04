@@ -142,7 +142,8 @@ function ByStudent({ summaries }: { summaries: StudentSummary[] }) {
 
   return (
     <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-12">
-      {!laptop && selected && (
+      {/* On a phone the student's own row (in the panel) carries Change; this bar is there only while choosing another. */}
+      {!laptop && selected && changing && (
         <div className="flex min-h-11 items-center justify-between gap-3 border-b border-line">
           <span className="text-row flex min-w-0 items-center gap-3">
             <Portrait name={fullName(selected.student)} id={selected.student.id} size={28} />
@@ -200,7 +201,25 @@ function ByStudent({ summaries }: { summaries: StudentSummary[] }) {
       {selected && !(changing && !laptop) && (
         <div ref={panel} tabIndex={-1} className="min-w-0 focus:outline-none">
           <div key={selected.student.id} className="motion-page">
-            <StudentMeetingPanel summary={selected} />
+            <StudentMeetingPanel
+              summary={selected}
+              change={
+                laptop ? undefined : (
+                  <Button
+                    ref={changeButton}
+                    variant="text"
+                    aria-expanded={false}
+                    aria-controls="meeting-students"
+                    onClick={() => {
+                      setChanging(true)
+                      requestAnimationFrame(() => search.current?.focus())
+                    }}
+                  >
+                    Change
+                  </Button>
+                )
+              }
+            />
           </div>
         </div>
       )}
@@ -208,7 +227,7 @@ function ByStudent({ summaries }: { summaries: StudentSummary[] }) {
   )
 }
 
-function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
+function StudentMeetingPanel({ summary, change }: { summary: StudentSummary; /** On a phone: the button that opens the list of students, on the student's own row. */ change?: ReactNode }) {
   const data = useData()
   const student = summary.student
   const { upcoming, recent, past } = meetingBuckets(data, student.id)
@@ -238,7 +257,12 @@ function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
           <Status status={summary.status} />
         </div>
         {/* Log meeting and Schedule are the page header's, and act on this student. */}
-        {redraft && <div className="flex flex-wrap items-center gap-3">{redraft}</div>}
+        {(redraft || change) && (
+          <div className="flex flex-wrap items-center gap-3">
+            {redraft}
+            {change}
+          </div>
+        )}
       </div>
       <Facts
         line

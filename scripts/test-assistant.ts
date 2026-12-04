@@ -14,6 +14,7 @@
 // it words a reply). That is scripts/test-agent.ts, which calls Anthropic.
 
 import { createClient } from '@supabase/supabase-js'
+import { DEFAULT_TIME_ZONE, dayIn } from '../shared/consent.js'
 import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { AGENT_PROPOSAL_KINDS, AGENT_ROUTES, AgentRequestSchema, agentItemFor, agentRouteFor, proposalSummary, slotWords } from '../shared/agent.js'
@@ -76,7 +77,8 @@ const KEVIN = randomUUID()
 const EMILY_TWO = randomUUID()
 const ARCHIVED = randomUUID()
 const DAD = randomUUID()
-const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+// The firm's date, as the assistant's tools take it (server/firmTime.ts): not the UTC date, which is a day ahead on a US evening.
+const day = (offset: number) => dayIn(DEFAULT_TIME_ZONE, new Date(Date.now() + offset * 86_400_000))
 const at = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString()
 
 db.table('firms').push({ id: FIRM, name: 'Alder & Vine', weekly_text_day: 0, sort_files_automatically: true })
@@ -552,11 +554,14 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   const restricted = randomUUID()
   const open = randomUUID()
   await pg.query(`insert into public.document_types (id, firm_id, name, sensitivity, position) values ($1, $2, 'Financial aid', 'restricted', 98), ($3, $2, 'Open folder', 'standard', 99)`, [restricted, firm, open])
+  // Each stored file's path is its own: {firm}/{student}/{document}/{name}.
+  const openDoc = randomUUID()
+  const taxDoc = randomUUID()
   await pg.query(
-    `insert into public.documents (firm_id, student_id, name, kind, category, added_by, storage_path, file_status, type_id, title) values
-     ($1, $2, 'open.pdf', 'transcript', 'academic', 'counselor', 'a', 'filed', $4, 'Open file'),
-     ($1, $2, 'tax.pdf', 'other', 'financial', 'counselor', 'b', 'filed', $3, 'Tax return')`,
-    [firm, studentId, restricted, open],
+    `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by, storage_path, file_status, type_id, title) values
+     ($5, $1, $2, 'open.pdf', 'transcript', 'academic', 'counselor', $7, 'filed', $4, 'Open file'),
+     ($6, $1, $2, 'tax.pdf', 'other', 'financial', 'counselor', $8, 'filed', $3, 'Tax return')`,
+    [firm, studentId, restricted, open, openDoc, taxDoc, `${firm}/${studentId}/${openDoc}/open.pdf`, `${firm}/${studentId}/${taxDoc}/tax.pdf`],
   )
   const titles = (who: string) => asUser(pg, who, async (tx) => (await tx.query<{ title: string }>(`select id, name, title, type_id, uploaded_by_kind, added_by, added_on, file_status, task_id from public.documents where firm_id = $1 and student_id = $2 and storage_path is not null`, [firm, studentId])).rows.map((r) => r.title))
   check('the read list_files makes, as a counselor, does not return an owner-only file', text(await titles(counselor)) === text(['Open file']), text(await titles(counselor)))

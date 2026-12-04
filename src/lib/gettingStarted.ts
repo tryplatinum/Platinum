@@ -3,6 +3,7 @@
 
 import type { AppData, ID } from '../types'
 import { APPROVE_RULE } from './approveRule'
+import { scopedKey } from './deviceData'
 
 export type StepKey = 'student' | 'parent' | 'google' | 'meeting' | 'approve'
 
@@ -74,27 +75,31 @@ const HIDDEN_KEY = 'platinum.getting-started.hidden.'
 const SEEN_KEY = 'platinum.getting-started.seen.'
 const FINISHED_KEY = 'platinum.getting-started.finished.'
 
-const flag = (key: string): boolean => {
+// Each under the firm and the person (lib/deviceData.ts): one member hiding the list does not hide it for another.
+const keyFor = (prefix: string, firmId: ID) => scopedKey(prefix, firmId)
+const flag = (prefix: string, firmId: ID): boolean => {
+  const key = keyFor(prefix, firmId)
   try {
-    return localStorage.getItem(key) === '1'
+    return key ? localStorage.getItem(key) === '1' : false
   } catch {
     return false
   }
 }
-const raise = (key: string): void => {
+const raise = (prefix: string, firmId: ID): void => {
+  const key = keyFor(prefix, firmId)
   try {
-    localStorage.setItem(key, '1')
+    if (key) localStorage.setItem(key, '1')
   } catch {
     // No storage: it holds until the page is loaded again.
   }
 }
 
 /** This device has shown the list, unfinished, for this firm. Only then is finishing it something to say. */
-export const gettingStartedSeen = (firmId: ID): boolean => flag(SEEN_KEY + firmId)
-export const markGettingStartedSeen = (firmId: ID): void => raise(SEEN_KEY + firmId)
+export const gettingStartedSeen = (firmId: ID): boolean => flag(SEEN_KEY, firmId)
+export const markGettingStartedSeen = (firmId: ID): void => raise(SEEN_KEY, firmId)
 /** "You are set up." has been shown for this firm on this device. It is shown once. */
-export const gettingStartedFinished = (firmId: ID): boolean => flag(FINISHED_KEY + firmId)
-export const markGettingStartedFinished = (firmId: ID): void => raise(FINISHED_KEY + firmId)
+export const gettingStartedFinished = (firmId: ID): boolean => flag(FINISHED_KEY, firmId)
+export const markGettingStartedFinished = (firmId: ID): void => raise(FINISHED_KEY, firmId)
 
 export type GettingStartedView = 'steps' | 'done' | 'none'
 
@@ -110,19 +115,11 @@ export function gettingStartedView(steps: Pick<GettingStarted, 'finished'>, was:
   return was.seen && !was.finished ? 'done' : 'none'
 }
 
-/** "Hide" is remembered for this firm on this device. */
+/** "Hide" is remembered for this firm and person on this device. */
 export function gettingStartedHidden(firmId: ID): boolean {
-  try {
-    return localStorage.getItem(HIDDEN_KEY + firmId) === '1'
-  } catch {
-    return false
-  }
+  return flag(HIDDEN_KEY, firmId)
 }
 
 export function hideGettingStarted(firmId: ID): void {
-  try {
-    localStorage.setItem(HIDDEN_KEY + firmId, '1')
-  } catch {
-    // No storage: it is hidden until the page is loaded again.
-  }
+  raise(HIDDEN_KEY, firmId)
 }

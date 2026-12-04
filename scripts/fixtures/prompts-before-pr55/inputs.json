@@ -1,0 +1,1337 @@
+{
+ "features": {
+  "draftFromMeeting": {
+   "facts": {
+    "today": "2026-12-04",
+    "counselorFirstName": "Sarah",
+    "student": {
+     "firstName": "Kevin",
+     "localGivenName": "凯文",
+     "yearLabel": "Senior",
+     "gradYear": 2027,
+     "gpa": 3.78,
+     "sat": 1490,
+     "majors": [
+      "Computer Science",
+      "Data Science"
+     ],
+     "interests": [
+      "Robotics",
+      "Competitive programming",
+      "Teaching"
+     ],
+     "activities": [
+      {
+       "name": "Varsity robotics team",
+       "role": "Software lead",
+       "detail": "Leads six programrs; Innovation in Control award at regionals."
+      },
+      {
+       "name": "Computing olympiad",
+       "role": "Gold division"
+      },
+      {
+       "name": "Math Club",
+       "role": "Treasurer"
+      }
+     ]
+    },
+    "parents": [
+     {
+      "id": "p-kevin-dad",
+      "name": "Zhang Wei",
+      "localName": "张伟",
+      "zhAddress": "张先生",
+      "relationship": "Father",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     },
+     {
+      "id": "p-kevin-mom",
+      "name": "Liu Min",
+      "localName": "刘敏",
+      "zhAddress": "刘女士",
+      "relationship": "Mother",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     }
+    ],
+    "openTasks": [
+     {
+      "title": "Upload 2025 tax return for the CSS Profile",
+      "ownerType": "parent",
+      "owner": "Dad (Zhang Wei)",
+      "ownerParentId": "p-kevin-dad",
+      "dueDate": "2026-11-24",
+      "daysLate": 10,
+      "status": "todo"
+     },
+     {
+      "title": "UC PIQ 3 and 4: first drafts",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-26",
+      "daysLate": 8,
+      "status": "todo"
+     },
+     {
+      "title": "Common App personal statement: third draft",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-29",
+      "daysLate": 5,
+      "status": "in_progress",
+      "progressNote": "Stuck on the middle section. Not sure what to cut."
+     },
+     {
+      "title": "Ask Ms. Brandt (AP CSA) to upload her recommendation",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-01",
+      "daysLate": 3,
+      "status": "todo"
+     },
+     {
+      "title": "Finish UC activities and awards section",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "in_progress"
+     },
+     {
+      "title": "Send Kevin’s family the NYU cost estimate",
+      "ownerType": "counselor",
+      "owner": "Counselor",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Pay UC application fees (4 campuses)",
+      "ownerType": "parent",
+      "owner": "Mom (Liu Min)",
+      "ownerParentId": "p-kevin-mom",
+      "dueDate": "2026-12-09",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Submit UC application",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-10",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Carnegie Mellon supplements: three short essays",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-24",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Georgia Tech “Why this major” essay",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-28",
+      "daysLate": 0,
+      "status": "todo"
+     }
+    ],
+    "recentlyDone": [
+     {
+      "title": "UC PIQ 1 and 2: final drafts",
+      "completedOn": "2026-11-19"
+     }
+    ],
+    "colleges": [
+     {
+      "name": "UIUC (Grainger)",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "Purdue",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "UC Berkeley",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC San Diego",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Irvine",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Santa Barbara",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "NYU (Tandon)",
+      "plan": "ED2",
+      "deadline": "2026-12-16",
+      "status": "in_progress",
+      "daysUntilDeadline": 12
+     },
+     {
+      "name": "Carnegie Mellon (SCS)",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "in_progress",
+      "daysUntilDeadline": 40
+     },
+     {
+      "name": "Georgia Tech",
+      "plan": "RD",
+      "deadline": "2027-01-14",
+      "status": "in_progress",
+      "daysUntilDeadline": 41
+     },
+     {
+      "name": "Northeastern",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "considering",
+      "daysUntilDeadline": 40
+     }
+    ],
+    "nextMeeting": {
+     "title": "UC submission check",
+     "date": "2026-12-07"
+    },
+    "lastMeeting": {
+     "title": "Weekly check-in: ED2 decision and essay triage",
+     "date": "2026-12-03"
+    }
+   },
+   "meeting": {
+    "title": "Weekly check-in",
+    "date": "2026-12-04"
+   },
+   "source": "Weekly check-in with Kevin, 42 min, video. Notes from the call.\n\nED2\n- Kevin has decided: NYU Tandon, Computer Science, for ED2. He visited over fall break and liked the robotics lab (he mentioned the Agile Robotics and Perception Lab by name) and sat in on an intro CS class.\n- Mom is on board. Dad wants to see the cost estimate before committing, since ED2 is binding. I said I would send the NYU net price estimate this week. Dad to review it and confirm by Dec 9.\n- Kevin: \"Honestly data science was my dad's idea. I want to do robotics. Please don't tell him I said it like that.\"  He wants his intended majors to read Computer Science and Robotics.\n\nEssays\n- Personal statement is still on draft 2. The opening (robot stops eleven seconds into the match) works. The middle is a list of achievements. We agreed he rebuilds it around the regional qualifier and what he did the week after. He says he is stuck and has been avoiding it.\n- UC application: PIQ 1 and 2 are final. PIQ 3 and 4 are not started. UC deadline is Dec 10. I told him this is the most urgent thing on his list.\n- He works better with a fixed slot. He agreed to block 30 minutes of writing Monday to Thursday and share the calendar with me by tomorrow (Dec 5).\n- Why NYU supplement: not started. He will outline it with three specifics from the visit by Dec 7. Outline only, bullets.\n\nTesting\n- October SAT came back: 1530, with 800 in math. Previous was 1490. He has not sent it anywhere yet. He will send it to NYU, CMU and Georgia Tech by Dec 8.\n\nActivities\n- New since September: he teaches a free Python class for middle schoolers at the public library on Saturdays. About 12 kids. He started it himself.\n- He is going to his cousin's wedding in Seattle on Dec 14 and is excited about it; first time he will see that side of the family in three years.\n\nBlockers\n- CSS Profile still waiting on Dad to upload the 2025 tax return. NYU needs CSS by the ED2 deadline (Dec 16). Dad has not answered two WeChat messages.\n- Mr. Alvarez (AP Physics) has not confirmed the recommendation letter. I will follow up with him by Dec 6.\n\nOther\n- Kevin seemed tired. Said he has been up until 2 most nights with robotics build season and is worried about his calc grade. Asked me not to make a big deal of it with his parents."
+  },
+  "readNotes": {
+   "facts": {
+    "today": "2026-12-04",
+    "counselorFirstName": "Sarah",
+    "student": {
+     "firstName": "Kevin",
+     "localGivenName": "凯文",
+     "yearLabel": "Senior",
+     "gradYear": 2027,
+     "gpa": 3.78,
+     "sat": 1490,
+     "majors": [
+      "Computer Science",
+      "Data Science"
+     ],
+     "interests": [
+      "Robotics",
+      "Competitive programming",
+      "Teaching"
+     ],
+     "activities": [
+      {
+       "name": "Varsity robotics team",
+       "role": "Software lead",
+       "detail": "Leads six programrs; Innovation in Control award at regionals."
+      },
+      {
+       "name": "Computing olympiad",
+       "role": "Gold division"
+      },
+      {
+       "name": "Math Club",
+       "role": "Treasurer"
+      }
+     ]
+    },
+    "parents": [
+     {
+      "id": "p-kevin-dad",
+      "name": "Zhang Wei",
+      "localName": "张伟",
+      "zhAddress": "张先生",
+      "relationship": "Father",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     },
+     {
+      "id": "p-kevin-mom",
+      "name": "Liu Min",
+      "localName": "刘敏",
+      "zhAddress": "刘女士",
+      "relationship": "Mother",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     }
+    ],
+    "openTasks": [
+     {
+      "title": "Upload 2025 tax return for the CSS Profile",
+      "ownerType": "parent",
+      "owner": "Dad (Zhang Wei)",
+      "ownerParentId": "p-kevin-dad",
+      "dueDate": "2026-11-24",
+      "daysLate": 10,
+      "status": "todo"
+     },
+     {
+      "title": "UC PIQ 3 and 4: first drafts",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-26",
+      "daysLate": 8,
+      "status": "todo"
+     },
+     {
+      "title": "Common App personal statement: third draft",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-29",
+      "daysLate": 5,
+      "status": "in_progress",
+      "progressNote": "Stuck on the middle section. Not sure what to cut."
+     },
+     {
+      "title": "Ask Ms. Brandt (AP CSA) to upload her recommendation",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-01",
+      "daysLate": 3,
+      "status": "todo"
+     },
+     {
+      "title": "Finish UC activities and awards section",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "in_progress"
+     },
+     {
+      "title": "Send Kevin’s family the NYU cost estimate",
+      "ownerType": "counselor",
+      "owner": "Counselor",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Pay UC application fees (4 campuses)",
+      "ownerType": "parent",
+      "owner": "Mom (Liu Min)",
+      "ownerParentId": "p-kevin-mom",
+      "dueDate": "2026-12-09",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Submit UC application",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-10",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Carnegie Mellon supplements: three short essays",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-24",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Georgia Tech “Why this major” essay",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-28",
+      "daysLate": 0,
+      "status": "todo"
+     }
+    ],
+    "recentlyDone": [
+     {
+      "title": "UC PIQ 1 and 2: final drafts",
+      "completedOn": "2026-11-19"
+     }
+    ],
+    "colleges": [
+     {
+      "name": "UIUC (Grainger)",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "Purdue",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "UC Berkeley",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC San Diego",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Irvine",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Santa Barbara",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "NYU (Tandon)",
+      "plan": "ED2",
+      "deadline": "2026-12-16",
+      "status": "in_progress",
+      "daysUntilDeadline": 12
+     },
+     {
+      "name": "Carnegie Mellon (SCS)",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "in_progress",
+      "daysUntilDeadline": 40
+     },
+     {
+      "name": "Georgia Tech",
+      "plan": "RD",
+      "deadline": "2027-01-14",
+      "status": "in_progress",
+      "daysUntilDeadline": 41
+     },
+     {
+      "name": "Northeastern",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "considering",
+      "daysUntilDeadline": 40
+     }
+    ],
+    "nextMeeting": {
+     "title": "UC submission check",
+     "date": "2026-12-07"
+    },
+    "lastMeeting": {
+     "title": "Weekly check-in: ED2 decision and essay triage",
+     "date": "2026-12-03"
+    }
+   },
+   "notes": "Agreed: Kevin drafts the Why NYU essay by Friday. Dad sends the tax return for the CSS Profile."
+  },
+  "preMeetingBrief": {
+   "facts": {
+    "today": "2026-12-04",
+    "counselorFirstName": "Sarah",
+    "student": {
+     "firstName": "Kevin",
+     "localGivenName": "凯文",
+     "yearLabel": "Senior",
+     "gradYear": 2027,
+     "gpa": 3.78,
+     "sat": 1490,
+     "majors": [
+      "Computer Science",
+      "Data Science"
+     ],
+     "interests": [
+      "Robotics",
+      "Competitive programming",
+      "Teaching"
+     ],
+     "activities": [
+      {
+       "name": "Varsity robotics team",
+       "role": "Software lead",
+       "detail": "Leads six programrs; Innovation in Control award at regionals."
+      },
+      {
+       "name": "Computing olympiad",
+       "role": "Gold division"
+      },
+      {
+       "name": "Math Club",
+       "role": "Treasurer"
+      }
+     ]
+    },
+    "parents": [
+     {
+      "id": "p-kevin-dad",
+      "name": "Zhang Wei",
+      "localName": "张伟",
+      "zhAddress": "张先生",
+      "relationship": "Father",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     },
+     {
+      "id": "p-kevin-mom",
+      "name": "Liu Min",
+      "localName": "刘敏",
+      "zhAddress": "刘女士",
+      "relationship": "Mother",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     }
+    ],
+    "openTasks": [
+     {
+      "title": "Upload 2025 tax return for the CSS Profile",
+      "ownerType": "parent",
+      "owner": "Dad (Zhang Wei)",
+      "ownerParentId": "p-kevin-dad",
+      "dueDate": "2026-11-24",
+      "daysLate": 10,
+      "status": "todo"
+     },
+     {
+      "title": "UC PIQ 3 and 4: first drafts",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-26",
+      "daysLate": 8,
+      "status": "todo"
+     },
+     {
+      "title": "Common App personal statement: third draft",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-29",
+      "daysLate": 5,
+      "status": "in_progress",
+      "progressNote": "Stuck on the middle section. Not sure what to cut."
+     },
+     {
+      "title": "Ask Ms. Brandt (AP CSA) to upload her recommendation",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-01",
+      "daysLate": 3,
+      "status": "todo"
+     },
+     {
+      "title": "Finish UC activities and awards section",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "in_progress"
+     },
+     {
+      "title": "Send Kevin’s family the NYU cost estimate",
+      "ownerType": "counselor",
+      "owner": "Counselor",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Pay UC application fees (4 campuses)",
+      "ownerType": "parent",
+      "owner": "Mom (Liu Min)",
+      "ownerParentId": "p-kevin-mom",
+      "dueDate": "2026-12-09",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Submit UC application",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-10",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Carnegie Mellon supplements: three short essays",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-24",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Georgia Tech “Why this major” essay",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-28",
+      "daysLate": 0,
+      "status": "todo"
+     }
+    ],
+    "recentlyDone": [
+     {
+      "title": "UC PIQ 1 and 2: final drafts",
+      "completedOn": "2026-11-19"
+     }
+    ],
+    "colleges": [
+     {
+      "name": "UIUC (Grainger)",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "Purdue",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "UC Berkeley",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC San Diego",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Irvine",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Santa Barbara",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "NYU (Tandon)",
+      "plan": "ED2",
+      "deadline": "2026-12-16",
+      "status": "in_progress",
+      "daysUntilDeadline": 12
+     },
+     {
+      "name": "Carnegie Mellon (SCS)",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "in_progress",
+      "daysUntilDeadline": 40
+     },
+     {
+      "name": "Georgia Tech",
+      "plan": "RD",
+      "deadline": "2027-01-14",
+      "status": "in_progress",
+      "daysUntilDeadline": 41
+     },
+     {
+      "name": "Northeastern",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "considering",
+      "daysUntilDeadline": 40
+     }
+    ],
+    "nextMeeting": {
+     "title": "UC submission check",
+     "date": "2026-12-07"
+    },
+    "lastMeeting": {
+     "title": "Weekly check-in: ED2 decision and essay triage",
+     "date": "2026-12-03"
+    }
+   },
+   "meeting": {
+    "title": "Weekly check-in",
+    "date": "2026-12-04"
+   },
+   "computed": {
+    "changesSinceLastMeeting": [
+     "October SAT 1530"
+    ],
+    "overdue": [
+     "UC PIQ 3 and 4"
+    ],
+    "deadlinesNext14Days": [
+     "UC application, Dec 9"
+    ],
+    "waitingOnCounselor": []
+   },
+   "counselorNotes": "Prefers short meetings.",
+   "lastRecap": "Chose NYU Tandon for ED2."
+  },
+  "parentReport": {
+   "facts": {
+    "today": "2026-12-04",
+    "counselorFirstName": "Sarah",
+    "student": {
+     "firstName": "Kevin",
+     "localGivenName": "凯文",
+     "yearLabel": "Senior",
+     "gradYear": 2027,
+     "gpa": 3.78,
+     "sat": 1490,
+     "majors": [
+      "Computer Science",
+      "Data Science"
+     ],
+     "interests": [
+      "Robotics",
+      "Competitive programming",
+      "Teaching"
+     ],
+     "activities": [
+      {
+       "name": "Varsity robotics team",
+       "role": "Software lead",
+       "detail": "Leads six programrs; Innovation in Control award at regionals."
+      },
+      {
+       "name": "Computing olympiad",
+       "role": "Gold division"
+      },
+      {
+       "name": "Math Club",
+       "role": "Treasurer"
+      }
+     ]
+    },
+    "parents": [
+     {
+      "id": "p-kevin-dad",
+      "name": "Zhang Wei",
+      "localName": "张伟",
+      "zhAddress": "张先生",
+      "relationship": "Father",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     },
+     {
+      "id": "p-kevin-mom",
+      "name": "Liu Min",
+      "localName": "刘敏",
+      "zhAddress": "刘女士",
+      "relationship": "Mother",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     }
+    ],
+    "openTasks": [
+     {
+      "title": "Upload 2025 tax return for the CSS Profile",
+      "ownerType": "parent",
+      "owner": "Dad (Zhang Wei)",
+      "ownerParentId": "p-kevin-dad",
+      "dueDate": "2026-11-24",
+      "daysLate": 10,
+      "status": "todo"
+     },
+     {
+      "title": "UC PIQ 3 and 4: first drafts",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-26",
+      "daysLate": 8,
+      "status": "todo"
+     },
+     {
+      "title": "Common App personal statement: third draft",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-29",
+      "daysLate": 5,
+      "status": "in_progress",
+      "progressNote": "Stuck on the middle section. Not sure what to cut."
+     },
+     {
+      "title": "Ask Ms. Brandt (AP CSA) to upload her recommendation",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-01",
+      "daysLate": 3,
+      "status": "todo"
+     },
+     {
+      "title": "Finish UC activities and awards section",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "in_progress"
+     },
+     {
+      "title": "Send Kevin’s family the NYU cost estimate",
+      "ownerType": "counselor",
+      "owner": "Counselor",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Pay UC application fees (4 campuses)",
+      "ownerType": "parent",
+      "owner": "Mom (Liu Min)",
+      "ownerParentId": "p-kevin-mom",
+      "dueDate": "2026-12-09",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Submit UC application",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-10",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Carnegie Mellon supplements: three short essays",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-24",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Georgia Tech “Why this major” essay",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-28",
+      "daysLate": 0,
+      "status": "todo"
+     }
+    ],
+    "recentlyDone": [
+     {
+      "title": "UC PIQ 1 and 2: final drafts",
+      "completedOn": "2026-11-19"
+     }
+    ],
+    "colleges": [
+     {
+      "name": "UIUC (Grainger)",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "Purdue",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "UC Berkeley",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC San Diego",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Irvine",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Santa Barbara",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "NYU (Tandon)",
+      "plan": "ED2",
+      "deadline": "2026-12-16",
+      "status": "in_progress",
+      "daysUntilDeadline": 12
+     },
+     {
+      "name": "Carnegie Mellon (SCS)",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "in_progress",
+      "daysUntilDeadline": 40
+     },
+     {
+      "name": "Georgia Tech",
+      "plan": "RD",
+      "deadline": "2027-01-14",
+      "status": "in_progress",
+      "daysUntilDeadline": 41
+     },
+     {
+      "name": "Northeastern",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "considering",
+      "daysUntilDeadline": 40
+     }
+    ],
+    "nextMeeting": {
+     "title": "UC submission check",
+     "date": "2026-12-07"
+    },
+    "lastMeeting": {
+     "title": "Weekly check-in: ED2 decision and essay triage",
+     "date": "2026-12-03"
+    }
+   },
+   "parentId": "p-kevin-dad",
+   "reportFacts": [
+    "Finished on Nov 19: UC PIQ 1 and 2: final drafts",
+    "Overdue by 8 days (was due Nov 26): UC PIQ 3 and 4: first drafts",
+    "Overdue by 5 days (was due Nov 29): Common App personal statement: third draft",
+    "Overdue by 3 days (was due Dec 1): Ask Ms. Brandt (AP CSA) to upload her recommendation",
+    "In progress, due Dec 6: Finish UC activities and awards section",
+    "In progress, due Dec 10: Submit UC application",
+    "In progress, due Dec 24: Carnegie Mellon supplements: three short essays",
+    "In progress, due Dec 28: Georgia Tech “Why this major” essay",
+    "Needed from this parent, overdue by 10 days (was due Nov 24): Upload 2025 tax return for the CSS Profile",
+    "Application submitted: UIUC (Grainger) (EA)",
+    "Application submitted: Purdue (EA)",
+    "Application in progress: UC Berkeley (UC), deadline Dec 10",
+    "Application in progress: UC San Diego (UC), deadline Dec 10",
+    "Application in progress: UC Irvine (UC), deadline Dec 10",
+    "Application in progress: UC Santa Barbara (UC), deadline Dec 10",
+    "Application in progress: NYU (Tandon) (ED2), deadline Dec 16",
+    "Application in progress: Carnegie Mellon (SCS) (RD), deadline Jan 13, 2027",
+    "Application in progress: Georgia Tech (RD), deadline Jan 14, 2027",
+    "Next meeting: Dec 7"
+   ]
+  },
+  "essayFeedback": {
+   "studentFirstName": "Kevin",
+   "prompt": "Common App prompt 2: The lessons we take from obstacles we encounter can be fundamental to later success. Recount a time when you faced a challenge, setback, or failure. How did it affect you, and what did you learn from the experience?",
+   "essay": "The robot stopped moving eleven seconds into the match. I knew before anyone else did, because I wrote the code that was supposed to keep it moving.\n\nI joined the robotics team in ninth grade. In tenth grade I became software lead. I taught myself computer vision, reached the top division of a computing olympiad, and built a path-planning library that three other teams now use. Junior year I led six programmers and we won the Innovation in Control award at our regional. I also served as treasurer of the math club and tutored students in Python.\n\nAt the regional qualifier, a null pointer in my autonomous routine froze the robot in front of four hundred people. We lost the match and did not qualify. It was the worst day of my high school career.\n\nAfter that I learned that testing matters and that I should listen to my teammates more. I am now a better leader and a better programmer, and I will bring these lessons to college."
+  },
+  "reminderDraft": {
+   "facts": {
+    "today": "2026-12-04",
+    "counselorFirstName": "Sarah",
+    "student": {
+     "firstName": "Kevin",
+     "localGivenName": "凯文",
+     "yearLabel": "Senior",
+     "gradYear": 2027,
+     "gpa": 3.78,
+     "sat": 1490,
+     "majors": [
+      "Computer Science",
+      "Data Science"
+     ],
+     "interests": [
+      "Robotics",
+      "Competitive programming",
+      "Teaching"
+     ],
+     "activities": [
+      {
+       "name": "Varsity robotics team",
+       "role": "Software lead",
+       "detail": "Leads six programrs; Innovation in Control award at regionals."
+      },
+      {
+       "name": "Computing olympiad",
+       "role": "Gold division"
+      },
+      {
+       "name": "Math Club",
+       "role": "Treasurer"
+      }
+     ]
+    },
+    "parents": [
+     {
+      "id": "p-kevin-dad",
+      "name": "Zhang Wei",
+      "localName": "张伟",
+      "zhAddress": "张先生",
+      "relationship": "Father",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     },
+     {
+      "id": "p-kevin-mom",
+      "name": "Liu Min",
+      "localName": "刘敏",
+      "zhAddress": "刘女士",
+      "relationship": "Mother",
+      "language": "zh-Hans",
+      "channel": "wechat"
+     }
+    ],
+    "openTasks": [
+     {
+      "title": "Upload 2025 tax return for the CSS Profile",
+      "ownerType": "parent",
+      "owner": "Dad (Zhang Wei)",
+      "ownerParentId": "p-kevin-dad",
+      "dueDate": "2026-11-24",
+      "daysLate": 10,
+      "status": "todo"
+     },
+     {
+      "title": "UC PIQ 3 and 4: first drafts",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-26",
+      "daysLate": 8,
+      "status": "todo"
+     },
+     {
+      "title": "Common App personal statement: third draft",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-11-29",
+      "daysLate": 5,
+      "status": "in_progress",
+      "progressNote": "Stuck on the middle section. Not sure what to cut."
+     },
+     {
+      "title": "Ask Ms. Brandt (AP CSA) to upload her recommendation",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-01",
+      "daysLate": 3,
+      "status": "todo"
+     },
+     {
+      "title": "Finish UC activities and awards section",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "in_progress"
+     },
+     {
+      "title": "Send Kevin’s family the NYU cost estimate",
+      "ownerType": "counselor",
+      "owner": "Counselor",
+      "dueDate": "2026-12-06",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Pay UC application fees (4 campuses)",
+      "ownerType": "parent",
+      "owner": "Mom (Liu Min)",
+      "ownerParentId": "p-kevin-mom",
+      "dueDate": "2026-12-09",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Submit UC application",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-10",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Carnegie Mellon supplements: three short essays",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-24",
+      "daysLate": 0,
+      "status": "todo"
+     },
+     {
+      "title": "Georgia Tech “Why this major” essay",
+      "ownerType": "student",
+      "owner": "Kevin",
+      "dueDate": "2026-12-28",
+      "daysLate": 0,
+      "status": "todo"
+     }
+    ],
+    "recentlyDone": [
+     {
+      "title": "UC PIQ 1 and 2: final drafts",
+      "completedOn": "2026-11-19"
+     }
+    ],
+    "colleges": [
+     {
+      "name": "UIUC (Grainger)",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "Purdue",
+      "plan": "EA",
+      "deadline": "2026-11-12",
+      "status": "submitted",
+      "daysUntilDeadline": -22
+     },
+     {
+      "name": "UC Berkeley",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC San Diego",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Irvine",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "UC Santa Barbara",
+      "plan": "UC",
+      "deadline": "2026-12-10",
+      "status": "in_progress",
+      "daysUntilDeadline": 6
+     },
+     {
+      "name": "NYU (Tandon)",
+      "plan": "ED2",
+      "deadline": "2026-12-16",
+      "status": "in_progress",
+      "daysUntilDeadline": 12
+     },
+     {
+      "name": "Carnegie Mellon (SCS)",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "in_progress",
+      "daysUntilDeadline": 40
+     },
+     {
+      "name": "Georgia Tech",
+      "plan": "RD",
+      "deadline": "2027-01-14",
+      "status": "in_progress",
+      "daysUntilDeadline": 41
+     },
+     {
+      "name": "Northeastern",
+      "plan": "RD",
+      "deadline": "2027-01-13",
+      "status": "considering",
+      "daysUntilDeadline": 40
+     }
+    ],
+    "nextMeeting": {
+     "title": "UC submission check",
+     "date": "2026-12-07"
+    },
+    "lastMeeting": {
+     "title": "Weekly check-in: ED2 decision and essay triage",
+     "date": "2026-12-03"
+    }
+   },
+   "recipient": {
+    "kind": "parent",
+    "parentId": "p-kevin-dad"
+   },
+   "channel": "wechat",
+   "language": "zh-Hans",
+   "purpose": "late",
+   "task": {
+    "title": "Upload 2025 tax return for the CSS Profile",
+    "owner": "Dad (Zhang Wei)",
+    "dueDate": "Nov 24",
+    "dueDateZh": "11月24日",
+    "daysLate": 10
+   }
+  },
+  "weeklyText": {
+   "today": "2026-12-04",
+   "studentFirstName": "Kevin",
+   "counselorFirstName": "Sarah",
+   "language": "en",
+   "meeting": "Tue, Dec 8 at 4:00 PM",
+   "late": [
+    {
+     "id": "t1",
+     "title": "UC PIQ 3 and 4",
+     "due": "Dec 1",
+     "late": "2 days late",
+     "category": "essay",
+     "status": "todo"
+    }
+   ],
+   "due": [
+    {
+     "id": "t2",
+     "title": "Why NYU draft",
+     "due": "Dec 5",
+     "category": "essay",
+     "status": "todo"
+    }
+   ],
+   "more": 1,
+   "maxChars": 320
+  },
+  "collegeList": {
+   "student": {
+    "gradYear": 2027,
+    "majors": [
+     "Computer Science"
+    ],
+    "interests": [
+     "robotics"
+    ],
+    "activities": [
+     {
+      "name": "Robotics club",
+      "role": "Captain"
+     }
+    ]
+   },
+   "recentNotes": [
+    {
+     "date": "2026-11-20",
+     "title": "Check-in",
+     "text": "Wants a city school with strong engineering."
+    }
+   ],
+   "preferences": {
+    "majors": [
+     "Computer Science"
+    ],
+    "programs": [],
+    "states": [
+     "NY"
+    ],
+    "regions": [],
+    "control": [
+     "private_nonprofit"
+    ],
+    "sizes": [
+     "large"
+    ],
+    "netPriceCeiling": false
+   },
+   "mix": {
+    "Reach": 1,
+    "Target": 1,
+    "Likely": 1
+   },
+   "candidates": [
+    {
+     "unitid": 1,
+     "name": "Northgate Institute",
+     "state": "NY",
+     "band": "Reach",
+     "size": "large",
+     "control": "private_nonprofit",
+     "programs": []
+    },
+    {
+     "unitid": 2,
+     "name": "Harbor University",
+     "state": "NY",
+     "band": "Target",
+     "size": "large",
+     "control": "private_nonprofit",
+     "programs": []
+    },
+    {
+     "unitid": 3,
+     "name": "Lakeview College",
+     "state": "NY",
+     "band": "Likely",
+     "size": "medium",
+     "control": "private_nonprofit",
+     "programs": []
+    }
+   ]
+  }
+ },
+ "agent": {
+  "student": {
+   "counselorName": "Sarah Lindqvist",
+   "counselorFirstName": "Sarah",
+   "student": {
+    "name": "Kevin Zhang",
+    "gradYear": 2027,
+    "onboardedOn": "2026-08-15",
+    "header": "Kevin Zhang, class of 2027. Dad: Zhang Wei (zh-Hans, WeChat)."
+   },
+   "page": "The counselor is on Kevin Zhang’s page.",
+   "today": "2026-12-04"
+  },
+  "general": {
+   "counselorName": "Sarah Lindqvist",
+   "counselorFirstName": "Sarah",
+   "student": null,
+   "today": "2026-12-04"
+  }
+ }
+}
