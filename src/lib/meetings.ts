@@ -14,6 +14,7 @@ import { provideScheduleMeeting, useStore, type NewMeeting } from '../store/stor
 import type { ID, Meeting } from '../types'
 import { validateVideoLink } from '../../shared/meetingLinks'
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
+import { cancelAndNotify, notifyAfterSave, type NotifyPress } from './meetingNotify'
 
 /** What about a meeting is on the calendar. An agenda is not, and neither is its video link. */
 const ON_THE_CALENDAR = ['title', 'date', 'time', 'durationMin', 'location'] as const
@@ -45,6 +46,20 @@ export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'da
   const before = useStore.getState().data.meetings.find((m) => m.id === id)
   useStore.getState().updateMeeting(id, checkedLink(patch))
   if (before && before.status === 'scheduled' && ON_THE_CALENDAR.some((key) => key in patch)) void syncMeetingToCalendar(id)
+}
+
+/**
+ * After scheduleMeeting or changeMeeting has saved: the notices the counselor
+ * ticked in the same dialog, queued as one press (src/lib/meetingNotify.ts).
+ * Nothing ticked sends nothing.
+ */
+export function notifyAboutMeeting(press: NotifyPress): void {
+  void notifyAfterSave(press)
+}
+
+/** Cancels a meeting from its dialog, telling those ticked, and removes its event. */
+export function cancelMeeting(meeting: Meeting, press: Omit<NotifyPress, 'meetingId' | 'kind'>) {
+  return cancelAndNotify(meeting, press, () => removeMeeting(meeting))
 }
 
 /**

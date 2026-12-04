@@ -1575,6 +1575,7 @@ export type Database = {
           id: string
           kind: string
           language: string
+          meeting_id: string | null
           note: string | null
           parent_id: string | null
           provider_message_id: string | null
@@ -1606,6 +1607,7 @@ export type Database = {
           id?: string
           kind: string
           language: string
+          meeting_id?: string | null
           note?: string | null
           parent_id?: string | null
           provider_message_id?: string | null
@@ -1637,6 +1639,7 @@ export type Database = {
           id?: string
           kind?: string
           language?: string
+          meeting_id?: string | null
           note?: string | null
           parent_id?: string | null
           provider_message_id?: string | null
@@ -1665,6 +1668,13 @@ export type Database = {
             columns: ["firm_id", "student_id"]
             isOneToOne: false
             referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "outbox_meeting_in_firm"
+            columns: ["firm_id", "meeting_id"]
+            isOneToOne: false
+            referencedRelation: "meetings"
             referencedColumns: ["firm_id", "id"]
           },
         ]
@@ -2865,7 +2875,7 @@ export type Database = {
         Returns: number
       }
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
-      queue_message: { Args: { payload: Json }; Returns: Json }
+      queue_message: { Args: { payload: Json; p_meeting_id?: string }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
       save_changes: {
         Args: { firm: string; changes: Json; messages?: Json }

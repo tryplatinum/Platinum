@@ -105,7 +105,13 @@ export function undoneLine(kept: boolean): string | undefined {
  * `automatic` names who the reminders go to, since no press of the counselor's queued
  * them and the line is the only sign of what is going: "Sending to Nora in 9s".
  */
-export function countdownLine(left: number, seconds: number, automatic?: readonly string[]): string {
+export function countdownLine(left: number, seconds: number, automatic?: readonly string[], link?: 'with' | 'without'): string {
+  const line = countdownWords(left, seconds, automatic)
+  // Meeting notices that waited for the meeting's video link say whether they go with it.
+  return link === 'with' ? `${line}, with the Meet link` : link === 'without' ? `${line}, without a link` : line
+}
+
+function countdownWords(left: number, seconds: number, automatic?: readonly string[]): string {
   const s = Math.max(0, seconds)
   const names = automatic?.map((n) => n.trim().split(/\s+/)[0]).filter(Boolean) ?? []
   if (automatic && names.length > 0) {

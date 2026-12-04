@@ -19,6 +19,7 @@ const KIND_WORDS: Record<string, OutboxMessage['kind']> = {
   'meeting recap': 'meeting_recap',
   'essay feedback': 'essay_feedback',
   'weekly text': 'weekly_text',
+  'meeting notice': 'meeting_notice',
 }
 
 /** "a reminder", "a parent update", "a meeting recap", "a message": the screen's label in lower case, with its article. */

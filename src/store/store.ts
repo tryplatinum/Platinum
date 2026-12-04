@@ -678,18 +678,21 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             note: message.note,
             dedupeKey: message.dedupeKey,
             approvedBy: message.approval?.by ?? counselorName,
+            meetingId: message.meetingId,
           })
           if (!payload.ok) throw new Error(payload.message)
           payloads.push(payload.value)
         }
         tried.push(...payloads.map((p) => p.id).filter((id): id is ID => Boolean(id)))
-        // One transaction for the edits and the messages, when the database has it.
-        const together = atomicSave ? await saveTogether(firmId, changes, payloads) : undefined
+        // One transaction for the edits and the messages, when the database has it. A meeting notice names its meeting,
+        // which save_changes cannot pass on: a press that queues notices calls queue_message itself, after its meeting is saved.
+        const notices = payloads.some((p) => p.meetingId)
+        const together = atomicSave && !notices ? await saveTogether(firmId, changes, payloads) : undefined
         if (together) {
           queued.push(...together.queued)
           alreadyThere.push(...together.already)
         } else {
-          atomicSave = false
+          if (!notices) atomicSave = false
           for (const payload of payloads) {
             try {
               queued.push(await queueMessage(payload))

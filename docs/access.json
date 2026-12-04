@@ -1657,7 +1657,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger)."
+      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one."
     },
     "record_touches": {
       "owner": "allowed",

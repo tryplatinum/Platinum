@@ -149,6 +149,26 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   await db.close()
 }
 
+// ── The one message a link may go in: a meeting notice the counselor approved ─
+{
+  const { noticeText, timeZoneName } = await import('../shared/meetingNotice.js')
+  const { reminderQueue } = await import('../src/lib/reminders.js')
+  const { recapNotice, essayFeedbackNotice } = await import('../src/lib/undoSend.js')
+  const { buildSeed } = await import('../src/data/seed.js')
+  const notice = noticeText({ kind: 'scheduled', recipient: 'student', language: 'en', counselorName: 'Rowan Ashby', studentFirstName: 'Tessa', date: '2026-12-10', time: '16:00', timeZoneName: timeZoneName('America/Los_Angeles', 'en'), durationMinutes: 45, link: LINK })
+  check('the link is in the meeting notice’s text, on its "Join:" line', notice.includes(`\nJoin: ${LINK}\n`))
+  check('…and not in a cancellation', !noticeText({ kind: 'cancelled', recipient: 'parent', language: 'zh-Hant', counselorName: 'Rowan Ashby', studentFirstName: 'Tessa', date: '2026-12-10', time: '16:00', timeZoneName: 'x', durationMinutes: 45, link: LINK }).includes('video.example'))
+  // A sample firm where every meeting carries the link: nothing else built for a student may pick it up.
+  const sample = buildSeed()
+  const data = { ...sample, meetings: sample.meetings.map((m) => ({ ...m, videoLink: LINK, videoProvider: 'manual' as const })) }
+  const bodies = [
+    ...reminderQueue(data).flatMap((r) => [r.message.body, r.message.bodyEn ?? '']),
+    ...data.meetings.flatMap((m) => data.students.filter((s) => s.id === m.studentId).map((s) => recapNotice(s, m))),
+    ...data.students.map((s) => essayFeedbackNotice(s, 'Rowan', 'Personal statement')),
+  ]
+  check(`it is in no other message built for a student: reminders, recaps, essay feedback (${bodies.length} checked)`, bodies.length > 10 && bodies.every((b) => leaked(b).length === 0))
+}
+
 // ── Where a link must never go ──────────────────────────────────────────────
 process.env.VITE_SUPABASE_URL = FAKE_SUPABASE_URL
 process.env.VITE_SUPABASE_ANON_KEY = 'anon'
@@ -191,6 +211,8 @@ for (const [table, row] of [
   // Every row holds all three video fields, as a read of `*` would. What the code chooses to pass on is what is checked.
   ['meetings', { id: F.meeting, firm_id: F.firm, student_id: F.student, title: 'Princeton essay review', date: soon, time: '16:00', duration_min: 45, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, video_link: LINK, video_provider: 'manual', video_external_id: '8551234567' }],
   ['student_links', { id: 'cccccccc-0000-4000-8000-0000000000a9', firm_id: F.firm, student_id: F.student, token_hash: createHash('sha256').update(LINK_TOKEN).digest('hex'), expires_at: '2099-01-01T00:00:00.000Z', revoked_at: null }],
+  // The notice the counselor approved, which is the one message that carries the link.
+  ['outbox', { id: 'cccccccc-0000-4000-8000-0000000000b1', firm_id: F.firm, student_id: F.student, to_kind: 'student', to_name: 'Tessa Wren', parent_id: null, channel: 'text', language: 'en', kind: 'meeting_notice', body: `Hi Tessa, you have a meeting with Rowan Ashby on Thursday, December 10 at 4:00 PM Pacific Time. It runs 45 minutes.\nJoin: ${LINK}\n\nRowan Ashby`, body_en: null, trigger: 'approved', task_id: null, note: null, dedupe_key: null, status: 'sent', sent_at: '2026-12-04T20:00:00.000Z', send_after: '2026-12-04T20:00:10.000Z', approved_by: F.owner, approved_at: '2026-12-04T20:00:00.000Z', approval: { by: 'Rowan Ashby', byId: F.owner, at: '2026-12-04T20:00:00.000Z' }, provider_message_id: null, error: null, delivery_detail: null, meeting_id: F.meeting }],
 ] as const) store.table(table).push({ seq: 1, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-01T00:00:00.000Z', ...row })
 store.users.set('owner-token', F.owner)
 store.people.set(F.owner, { email: 'rowan@harborlight.example', confirmed: true })
@@ -211,7 +233,7 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
   const student = await import('../api/student.js')
   const page = await send(student.GET, { method: 'GET', headers: { 'x-student-token': LINK_TOKEN } })
   check('the student page shows the meeting', page.status === 200 && page.text.includes('Princeton essay review'), String(page.status))
-  check('…and not its link', leaked(page.text).length === 0 && !/video/i.test(page.text), leaked(page.text).join(', '))
+  check('…and not its link, though the meeting’s sent notice holds it', leaked(page.text).length === 0 && !/video/i.test(page.text) && !page.text.includes('meeting_notice'), leaked(page.text).join(', '))
   check('server/studentLink.ts reads meetings by named columns and names no video column', !/video/i.test(src('server/studentLink.ts')) && !/from\('meetings'\)\.select\('\*'\)/.test(src('server/studentLink.ts')))
   check('the student’s screens never read a video link', !/videoLink|video_link/.test(src('src/screens/student/StudentView.tsx')))
 }
@@ -232,6 +254,7 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
   for (const [tool, input] of [
     ['list_meetings', { studentId: F.student }],
     ['search_meetings', { keyword: 'Princeton' }],
+    ['list_recent_messages', { limit: 10 }],
     ['list_pending_review', {}],
     ['list_reminders_due', {}],
     ['get_student', {}],

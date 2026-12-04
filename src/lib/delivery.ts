@@ -18,6 +18,20 @@ export const canDeliver = (channel: Channel | undefined): boolean => !channel ||
 /** True when the dispatcher could send to this person on this channel: the channel is one Platinum sends on, and they have a number or address for it. */
 export const canDeliverTo = (channel: Channel, person: { phone?: string; email?: string } | undefined): boolean => Boolean(person) && resolveAddress(channel, { phone: person?.phone, email: person?.email }).ok
 
+/**
+ * Why Platinum cannot send to this person on this channel, as the screen says it, or undefined when it can.
+ * The same rule as canDeliverTo: a channel that is not connected, or no number or address for it.
+ */
+export function deliveryReason(channel: Channel, person: { phone?: string; email?: string } | undefined): string | undefined {
+  if (canDeliverTo(channel, person)) return undefined
+  if (channel === 'wechat') return 'WeChat isn’t connected'
+  if (channel === 'line') return 'LINE isn’t connected'
+  const phone = person?.phone?.trim()
+  const email = person?.email?.trim()
+  if (!phone && !email) return 'No phone or email on file'
+  return channel === 'text' ? 'No phone number on file' : 'No email address on file'
+}
+
 /** The channels a counselor has to send on themselves. */
 export const BY_HAND_CHANNELS: readonly Channel[] = QUEUE_CHANNELS.filter((c) => !canDeliver(c))
 

@@ -14,6 +14,7 @@ const SUBJECTS: Record<string, Record<QueueLanguage, string>> = {
   meeting_recap: { en: 'Notes from our meeting', 'zh-Hans': '会议纪要', 'zh-Hant': '會議紀要' },
   essay_feedback: { en: 'Feedback on your essay', 'zh-Hans': '文书反馈', 'zh-Hant': '文書回饋' },
   weekly_text: { en: 'This week', 'zh-Hans': '本周安排', 'zh-Hant': '本週安排' },
+  meeting_notice: { en: 'About your meeting', 'zh-Hans': '会面通知', 'zh-Hant': '會面通知' },
 }
 
 const FALLBACK: Record<QueueLanguage, string> = { en: 'A message from your counselor', 'zh-Hans': '来自升学顾问的消息', 'zh-Hant': '來自升學顧問的訊息' }

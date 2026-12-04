@@ -36,7 +36,7 @@ const FITS = all<CollegeFit>()('Reach', 'Target', 'Likely')
 const DOCUMENT_KINDS = all<DocumentKind>()('essay', 'transcript', 'score_report', 'recommendation', 'resume', 'other')
 const REPORT_STATUSES = ['draft', 'sent'] as const
 const OUTBOX_STATUSES = all<OutboxStatus>()('queued', 'cancelled', 'sending', 'sent', 'failed')
-const OUTBOX_KINDS = all<OutboxKind>()('parent_report', 'reminder_upcoming', 'reminder_late', 'meeting_recap', 'essay_feedback', 'weekly_text')
+const OUTBOX_KINDS = all<OutboxKind>()('parent_report', 'reminder_upcoming', 'reminder_late', 'meeting_recap', 'essay_feedback', 'weekly_text', 'meeting_notice')
 const TO_KINDS = ['student', 'parent'] as const
 const TRIGGERS = ['automatic', 'approved'] as const
 const ACTORS = all<Actor>()('student', 'parent', 'counselor', 'ai', 'system')
@@ -220,6 +220,7 @@ export const ROW_CONTRACTS = {
     id: z.string(),
     kind: z.enum(OUTBOX_KINDS),
     language: z.enum(LANGUAGES),
+    meeting_id: z.string().nullish(),
     note: z.string().nullish(),
     parent_id: z.string().nullish(),
     provider_message_id: z.string().nullish(),

@@ -8,7 +8,7 @@ export const UNDO_SECONDS = 10
 
 export const QUEUE_CHANNELS = ['email', 'wechat', 'line', 'text'] as const
 export const QUEUE_LANGUAGES = ['en', 'zh-Hans', 'zh-Hant'] as const
-export const QUEUE_KINDS = ['parent_report', 'reminder_upcoming', 'reminder_late', 'meeting_recap', 'essay_feedback', 'weekly_text'] as const
+export const QUEUE_KINDS = ['parent_report', 'reminder_upcoming', 'reminder_late', 'meeting_recap', 'essay_feedback', 'weekly_text', 'meeting_notice'] as const
 export const QUEUE_STATUSES = ['queued', 'cancelled', 'sending', 'sent', 'failed'] as const
 
 export type QueueChannel = (typeof QUEUE_CHANNELS)[number]
@@ -35,6 +35,8 @@ export interface QueuePayload {
   dedupeKey?: string
   /** The counselor's display name, stored on the approval record. */
   approvedBy?: string
+  /** The meeting a meeting notice is about. Required for that kind, refused for every other; passed to queue_message as p_meeting_id. */
+  meetingId?: string
 }
 
 export type QueueResult = { ok: true; value: QueuePayload } | { ok: false; message: string }
@@ -61,6 +63,8 @@ export function validateQueuePayload(input: unknown): QueueResult {
   if (!isOneOf(raw.kind, QUEUE_KINDS)) return fail('The message needs a kind.')
   if (typeof raw.body !== 'string' || raw.body.trim() === '') return fail('The message needs a body.')
   if (raw.taskId !== undefined && (typeof raw.taskId !== 'string' || !UUID.test(raw.taskId))) return fail('The message names a task that is not an id.')
+  if (raw.kind === 'meeting_notice' && (typeof raw.meetingId !== 'string' || !UUID.test(raw.meetingId))) return fail('The meeting notice needs a meeting of this student.')
+  if (raw.kind !== 'meeting_notice' && raw.meetingId !== undefined) return fail('Only a meeting notice names a meeting.')
 
   const value: QueuePayload = {
     id: raw.id,
@@ -79,6 +83,7 @@ export function validateQueuePayload(input: unknown): QueueResult {
   if (typeof raw.note === 'string' && raw.note !== '') value.note = raw.note
   if (typeof raw.dedupeKey === 'string' && raw.dedupeKey !== '') value.dedupeKey = raw.dedupeKey
   if (typeof raw.approvedBy === 'string' && raw.approvedBy.trim() !== '') value.approvedBy = raw.approvedBy.trim()
+  if (raw.kind === 'meeting_notice' && typeof raw.meetingId === 'string') value.meetingId = raw.meetingId
   return { ok: true, value }
 }
 

@@ -3,10 +3,14 @@
 // writes through a store action.
 
 import { refusedWhileHeld } from '../lib/heldGuard'
-import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
+import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { providerFor, videoChoiceFor, type VideoChoice } from '../lib/meetingVideo'
+import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
 import { validateVideoLink } from '../../shared/meetingLinks'
 import { useFirmVideo } from '../services/firmVideo'
+import { useFirmTimeZone } from '../services/firmTimeZone'
+import { useMeetingNoticesOffered } from '../services/meetingNotices'
+import { AlsoNotify } from './meeting/AlsoNotify'
 import { APPROVE_RULE } from '../lib/approveRule'
 import { onlyOne } from '../lib/oneAtATime'
 import { CHOOSE_STUDENT, startingStudent } from '../lib/logMeeting'
@@ -320,6 +324,24 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const video = { choice: choice ?? start.choice, link: link ?? start.link }
   const [linkProblem, setLinkProblem] = useState<string>()
 
+  // Also notify: shown once the database takes meeting notices; on a reschedule, only when the day, time or length changed.
+  const noticesOffered = useMeetingNoticesOffered(firmId)
+  const { zone } = useFirmTimeZone(firmId)
+  const firmZone = zone === 'missing' ? undefined : zone
+  const student = findStudent(data, f.studentId)
+  const noticeKind = meeting ? 'moved' : 'scheduled'
+  const when = { date: f.date, time: f.time, durationMin: Number(f.durationMin) || 45 }
+  const rows = noticesOffered === true && student && (!meeting || timeChanged(meeting, when)) ? noticeRows(student, noticeKind) : []
+  const [tickedFor, setTickedFor] = useState<{ studentId: ID; keys: Set<string> }>()
+  const ticked = tickedFor && tickedFor.studentId === student?.id ? tickedFor.keys : new Set(rows.filter((r) => r.ticked).map((r) => r.key))
+  // A link a provider makes itself (Google Meet, later) is not there yet when the dialog shows: the preview says it will be.
+  const providerActive = firmVideo === 'google_meet' && !(videoOn && video.choice === 'paste')
+  const pasted = videoOn && video.choice === 'paste' ? validateVideoLink(video.link) : undefined
+  const previewMeeting = { ...when, videoLink: pasted?.ok ? pasted.link : videoOn ? undefined : meeting?.videoLink }
+  const [cancelling, setCancelling] = useState(false)
+
+  if (meeting && cancelling) return <CancelMeetingModal meeting={meeting} zone={firmZone} offered={noticesOffered === true} onBack={() => setCancelling(false)} onDone={onClose} />
+
   return (
     <Modal title={meeting ? 'Reschedule meeting' : 'Schedule a meeting'} onClose={onClose}>
       {students.length === 0 ? (
@@ -341,11 +363,22 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             }
             setLinkProblem(undefined)
             const fields = { title: f.title.trim() || 'Check-in', date: f.date, time: f.time, durationMin: Number(f.durationMin) || 45, location: f.location.trim() || undefined }
+            // What this press tells, worked out from the dialog as it is now: a reschedule that keeps its time tells nobody.
+            const telling = meeting && !timeChanged(meeting, fields) ? [] : rows
+            const tickedNow = new Set(ticked)
             // The meeting is saved first and never waits for Google: its event follows, or it says "Not on your calendar yet".
+            // Only once it is saved are the notices queued: a save that fails tells nobody.
             void save(meeting ? 'The new time was not saved.' : 'The meeting was not scheduled.', () => {
-              if (meeting) changeMeeting(meeting.id, { ...fields, ...videoFields })
-              else scheduleMeeting({ studentId: f.studentId, ...fields, videoLink: videoFields.videoLink, videoProvider: videoFields.videoProvider })
-            }).then((saved) => saved.ok && onClose())
+              if (meeting) {
+                changeMeeting(meeting.id, { ...fields, ...videoFields })
+                return meeting.id
+              }
+              return scheduleMeeting({ studentId: f.studentId, ...fields, videoLink: videoFields.videoLink, videoProvider: videoFields.videoProvider })
+            }).then((saved) => {
+              if (!saved.ok) return
+              onClose()
+              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive })
+            })
           }}
         >
           {!meeting && !studentId && (
@@ -414,6 +447,20 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               )}
             </div>
           )}
+          {student && rows.length > 0 && (
+            <AlsoNotify
+              rows={rows}
+              ticked={ticked}
+              onTick={(key, on) => {
+                const keys = new Set(ticked)
+                if (on) keys.add(key)
+                else keys.delete(key)
+                setTickedFor({ studentId: student.id, keys })
+              }}
+              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone }, providerActive)}
+              action={meeting ? 'Save' : 'Schedule'}
+            />
+          )}
           <NotSaved>{problem}</NotSaved>
           <FormActions
             note="No invitation is sent."
@@ -425,6 +472,11 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               meeting
                 ? async () => {
                     if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
+                    // Where notices can be sent, cancelling asks in its own dialog, with nobody ticked.
+                    if (noticesOffered === true) {
+                      setCancelling(true)
+                      return
+                    }
                     if (!(await confirm({ title: 'Cancel this meeting', body: 'Cancel this meeting and remove it from the schedule?', action: 'Cancel this meeting' }))) return
                     if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
                     const removed = await save('The meeting was not cancelled.', () => removeMeeting(meeting))
@@ -435,6 +487,59 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
           />
         </form>
       )}
+    </Modal>
+  )
+}
+
+/** Cancel this meeting, with "Also notify" in the cancelled wording and nobody ticked. */
+function CancelMeetingModal({ meeting, zone, offered, onBack, onDone }: { meeting: Meeting; zone: string | undefined; offered: boolean; onBack: () => void; onDone: () => void }) {
+  const data = useData()
+  const student = findStudent(data, meeting.studentId)
+  const rows = offered && student ? noticeRows(student, 'cancelled') : []
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(rows.filter((r) => r.ticked).map((r) => r.key)))
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  return (
+    <Modal title="Cancel this meeting" onClose={onBack}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (busy) return
+          if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
+          setBusy(true)
+          setProblem(undefined)
+          const done = await cancelMeeting(meeting, { rows, ticked, zone, providerActive: false })
+          setBusy(false)
+          if (done.ok) onDone()
+          else setProblem(done.reason)
+        }}
+      >
+        <p className="text-body">
+          Cancel “{meetingName(meeting)}” on {formatDateLong(meeting.date)} at {formatTime(meeting.time)} and remove it from the schedule?
+        </p>
+        {student && rows.length > 0 && (
+          <AlsoNotify
+            rows={rows}
+            ticked={ticked}
+            onTick={(key, on) => {
+              const keys = new Set(ticked)
+              if (on) keys.add(key)
+              else keys.delete(key)
+              setTicked(keys)
+            }}
+            preview={(row) => noticeBody(row, student, meeting, { kind: 'cancelled', counselorName: data.firm.counselorName, zone })}
+            action="Cancel this meeting"
+          />
+        )}
+        <NotSaved>{problem}</NotSaved>
+        <ModalFooter className="mt-2">
+          <Button onClick={onBack}>Keep it</Button>
+          <Button type="submit" variant="danger" busy={busy}>
+            Cancel this meeting
+          </Button>
+        </ModalFooter>
+      </form>
     </Modal>
   )
 }

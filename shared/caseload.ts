@@ -285,6 +285,8 @@ export const outboxFrom = (r: Row<'outbox'>): OutboxMessage => ({
   providerMessageId: u(r.provider_message_id),
   error: u(r.error),
   detail: u(r.delivery_detail) as OutboxMessage['detail'],
+  // Absent until migration 20261215000015 is pushed.
+  meetingId: u(r.meeting_id ?? null),
 })
 
 export const replyFrom = (r: Row<'inbound_messages'>): Reply => ({
