@@ -878,14 +878,31 @@ Approvals home at `/app`, Activity, reminder skips (`20261131000001`), edit prof
 
 ## Known issues
 
+Brought up to date on Dec 4, after the `harden-and-bake` branch. The item that closed each one is in brackets.
+
+Closed:
+- ~~The AI rate limit in `server/rateLimit.ts` is still memory inside one function instance.~~ Counted in the database for every route once migration `20261215000002_rate_limits` is pushed; memory until then (1.4). Every model call also takes a unit of the firm's daily AI allowance (3.6).
+- ~~Permanent reminder skips have no Settings UI to re-enable (toast Undo only).~~ Settings, Reminders, "Skipped reminders" (first-hour branch, Part 6).
+- ~~Two devices: the last save wins.~~ For a student's profile, a parent, a task, a meeting, a template and an essay, a save over a newer one is refused and the screen says so (3.8, needs `20261215000010_integrity`).
+- ~~One press could leave a message sent while the page said nothing was sent.~~ A press's edits and messages are saved in one transaction (3.8).
+- ~~The same reminder could be queued twice from two devices.~~ A unique index allows one in flight per key (1.5, `20261215000003_outbox_once`).
+- ~~Any member's browser could send reminders automatically.~~ Owner only, on screen and in the database (1.6, `20261215000004_reminder_owner`).
+- ~~A reminder's reworded text lived on one device.~~ Shared by the firm (2.4, `20261215000005_reminder_edits`).
+
+Open:
 - Loading the sample does not write the old simulated outbox history.
-- The AI rate limit in `server/rateLimit.ts` is still memory inside one function instance.
 - The sample caseload still uses real colleges, Common App, CSS Profile, and activity organizations.
-- Permanent reminder skips have no Settings UI to re-enable (toast Undo only).
+- With `TRANSPORT_EMAIL` and `TRANSPORT_TEXT` unset, the log transport marks a message sent while nothing leaves. Production must set both (`docs/DEPLOY.md`).
+- Nothing is sent with every tab closed: dispatch and the automatic reminders run only while someone has Platinum open. There is no cron.
+- The daily AI allowance counts by the UTC day, so it resets at 4 PM Pacific.
+- Consent, the stop list and quiet hours are enforced only with `TEXT_CONSENT=required`, which is off by default.
+- Part D's prompts, the `promise` detector and the assistant's "Also…" line have not been run with the real model (`npm run eval:profile` was not run: no key on the machine).
+- The `/privacy` and `/terms` pages are marked Draft and have blanks for a lawyer: the company's legal name and address, the backup period, and the AI provider's training terms.
+- Twelve migrations from `20261215000001` to `20261215000012` (there is no `…000006`) are written and not pushed. `docs/DEPLOY.md` gives the order and the read-only checks to run first.
 
 ## Next step
 
-M4c command bar, or the signed-in panel pass on a reset demo if it was not finished in the browser. File tools stay M4d. Permanent reminder skips still have no Settings screen.
+Push the `20261215` migrations in order after their pre-checks, set the production settings in `docs/DEPLOY.md`, deploy, and run `docs/CLICK_THROUGH.md`, including "After tonight's changes". Then `npm run eval:profile` with a key, and the legal review of `/privacy` and `/terms`.
 
 ## M4b-2
 
