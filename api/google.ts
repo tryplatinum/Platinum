@@ -21,7 +21,7 @@ import { calendarEventsInput, calendarPutInput, calendarRemoveInput } from '../s
 import { browseInput, connectInput, folderInput, foldersInput, importInput, linkInput, syncInput } from '../shared/google.js'
 import { FileError } from '../server/documentSorting.js'
 import { putEvent, readCalendar, removeEvent } from '../server/google/calendar.js'
-import { GoogleError, accessTokenFor, calendarOff, clearStateCookie, connectionStatus, disconnect, finishConnect, repliesOff, scopesOf, startConnect } from '../server/google/connection.js'
+import { GoogleError, calendarOff, pickerTokenFor, clearStateCookie, connectionStatus, disconnect, finishConnect, repliesOff, scopesOf, startConnect } from '../server/google/connection.js'
 import { checkReplies } from '../server/google/replies.js'
 import { browseDrive } from '../server/google/drive.js'
 import { importDriveFile, importRemovedAgain, linkFolder, listFolders, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
@@ -53,7 +53,7 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   /** A short-lived access token so the browser can open the Google Picker. Never a refresh token. */
   picker: async (caller, ctx) => {
     checked(ctx, NOTHING)
-    return { data: { token: await accessTokenFor({ userId: caller.userId, firmId: caller.firmId }) } }
+    return { data: { token: await pickerTokenFor({ userId: caller.userId, firmId: caller.firmId }) } }
   },
   /** The address of Google's consent screen, and the cookie that ties the answer to this browser. */
   connect: async (caller, ctx) => {

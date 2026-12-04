@@ -16,7 +16,7 @@ import { MAX_FILE_BYTES, MIME } from '../shared/files.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE, REASON, SYNC_BUDGET_MS, driveKind, planSync, takeBatch, type ListedFile } from '../shared/google.js'
 import { deleteStoredFiles, sorter } from '../server/documentSorting.js'
 import { fakeMode, google } from '../server/google/config.js'
-import { GoogleError, REVOKE_TIMEOUT_MS, STATE_COOKIE, accessTokenFor, connectionStatus, disconnect, disconnectMember, finishConnect, forgetAccessTokens, startConnect } from '../server/google/connection.js'
+import { GoogleError, REVOKE_TIMEOUT_MS, STATE_COOKIE, accessTokenFor, pickerTokenFor, connectionStatus, disconnect, disconnectMember, finishConnect, forgetAccessTokens, startConnect } from '../server/google/connection.js'
 import { browseDrive } from '../server/google/drive.js'
 import { importDriveFile, importRemovedAgain, isDuplicate, linkFolder, listFolders, syncClock, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
@@ -447,6 +447,32 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
   const again = startConnect(owner, request('/api/google'), {})
   await finishConnect(request(`/api/google?code=fake-code&state=${new URL(again.url).searchParams.get('state')}`, cookieOf(again.setCookie)))
   check('reconnecting lets the folder sync again', (await connectionStatus(owner)).reconnect === false && (await syncFolder(owner, { id: folder.id })).folder.status === 'idle')
+
+  // The Picker's token is asked of Google for Drive alone, and handed over only when Google says so.
+  {
+    const real = google.fetch
+    const asked: (string | null)[] = []
+    google.fetch = (url, init) => {
+      if (String(url).includes('oauth2.googleapis.com/token')) asked.push(new URLSearchParams(String(init?.body ?? '')).get('scope'))
+      return real(url, init)
+    }
+    forgetAccessTokens()
+    const token = await pickerTokenFor(ME)
+    check('the Picker’s token is asked of Google for the Drive scope alone', asked.length === 1 && asked[0] === 'https://www.googleapis.com/auth/drive.file', JSON.stringify(asked))
+    check('…and it is that Drive-only token that is handed to the browser, not the server’s own', token === 'fake-access-token-narrow' && (await accessTokenFor(ME)) === 'fake-access-token')
+    google.fetch = async (url, init) =>
+      String(url).includes('oauth2.googleapis.com/token') ? new Response(JSON.stringify({ access_token: 'too-wide', expires_in: 3600, token_type: 'Bearer', scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send' }), { status: 200, headers: { 'content-type': 'application/json' } }) : real(url, init)
+    forgetAccessTokens()
+    check('a token Google says carries more than Drive is not handed to the browser', await throwsWith(() => pickerTokenFor(ME), 'google'))
+    google.fetch = async (url, init) =>
+      String(url).includes('oauth2.googleapis.com/token') ? new Response(JSON.stringify({ access_token: 'unsaid', expires_in: 3600, token_type: 'Bearer' }), { status: 200, headers: { 'content-type': 'application/json' } }) : real(url, init)
+    forgetAccessTokens()
+    check('…nor one whose scope Google does not state', await throwsWith(() => pickerTokenFor(ME), 'google'))
+    google.fetch = real
+    forgetAccessTokens()
+    const route = readFileSync(new URL('../api/google.ts', import.meta.url), 'utf8')
+    check('the Picker action gives the browser the Drive-only token', /picker:[\s\S]{0,200}pickerTokenFor\(/.test(route) && !/picker:[\s\S]{0,200}accessTokenFor\(/.test(route))
+  }
 
   // The person who linked the folder leaves the firm.
   const members = db.table('firm_members')

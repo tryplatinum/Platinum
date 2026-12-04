@@ -224,6 +224,9 @@ export async function fakeGoogle(url: string, init?: RequestInit): Promise<Respo
       return json({ access_token: 'fake-access-token', expires_in: 3600, refresh_token: gmail ? 'fake-refresh-token-gmail' : 'fake-refresh-token', scope: [DRIVE_SCOPE, gmail && GMAIL_SCOPE, calendar && CALENDAR_SCOPE, replies && GMAIL_READ_SCOPE].filter(Boolean).join(' '), token_type: 'Bearer' })
     }
     if (state().expired || !form.get('refresh_token')?.startsWith('fake-refresh-token')) return json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400)
+    // A refresh that asks for fewer scopes gets a token for just those, and says so, as Google does.
+    const asked = form.get('scope')
+    if (asked) return json({ access_token: 'fake-access-token-narrow', expires_in: 3600, token_type: 'Bearer', scope: asked })
     return json({ access_token: 'fake-access-token', expires_in: 3600, token_type: 'Bearer' })
   }
   if (at.hostname === 'oauth2.googleapis.com' && at.pathname === '/revoke') return json({})
