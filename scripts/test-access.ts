@@ -217,6 +217,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   reminder_rules: () => ({ mode: 'needs_approval' }),
   outbox: () => ({ status: 'queued', trigger: 'approved', send_after: new Date(Date.now() + 3_600_000).toISOString() }),
   agent_proposals: () => ({ status: 'pending' }),
+  // The path must begin with the row's own firm.
+  stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
   if (fk.refSchema === 'auth') return { id: owner }
@@ -276,6 +278,8 @@ function copyOf(t: string, row: Record<string, unknown>): Record<string, unknown
   for (const col of columns[t]) if ((checksOf[t] ?? []).some((d) => d.includes(col.name) && d.includes('{64}'))) out[col.name] = hex64()
   for (const col of columns[t]) if ((checksOf[t] ?? []).some((d) => d.includes(col.name) && d.includes('{1,32}'))) out[col.name] = randomBytes(8).toString('hex')
   if (t === 'observations') out.key = `key-${randomUUID()}`
+  // A numbered key is the database's to give.
+  if (t === 'stored_files_to_remove') delete out.id
   // A name unique in the firm (a folder, a template) gets one of its own.
   if ((t === 'document_types' || t === 'templates') && typeof out.name === 'string') out.name = `${out.name} ${randomUUID().slice(0, 8)}`
   return out
@@ -320,6 +324,8 @@ async function tryCell(t: string, cmd: (typeof CMDS)[number], who: Who, row: Rec
   const id = ident(t, row)
   if (cmd === 'select') return act(who, (tx) => tx.query(`select 1 from public.${t} where ${id.where}`, id.params))
   if (cmd === 'update') {
+    // An Activity line sent back unchanged is accepted and changes nothing, so the probe changes it.
+    if (t === 'activity') return act(who, (tx) => tx.query(`update public.activity set text = text || ' (changed)' where ${id.where}`, id.params))
     const c = firstCol(t)
     return act(who, (tx) => tx.query(`update public.${t} set "${c}" = "${c}" where ${id.where}`, id.params))
   }
@@ -434,6 +440,7 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   owner_only_file_count: (w) => q1(w, `select public.owner_only_file_count($1) v`, [firm]),
   path_uuid: (w) => q1(w, `select public.path_uuid('a/b', 1) v`),
   queue_message: (w) => q1(w, `select public.queue_message($1::jsonb)`, [JSON.stringify({ studentId: seeded.students.id, toKind: 'student', toName: 'Someone', channel: 'email', language: 'en', kind: 'reminder_upcoming', body: 'Hello.' })]),
+  record_export: (w) => q1(w, `select public.record_export(null)`),
   record_touches: (w) => q1(w, `select public.record_touches($1::jsonb) v`, [JSON.stringify([{ student_id: seeded.students.id, day: today, kind: 'opened' }])]),
   remove_member: (w) => q1(w, `select public.remove_member($1)`, [counselor]),
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),

@@ -96,6 +96,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/google replies_check` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
+| `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row. |
 | `POST /api/phone status` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone connect` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone number` | yes | yes | — | — | — | The caller’s own phone only. |
@@ -137,6 +138,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `path_uuid` | about self | about self | about self | — | — | Reads a segment of a text; touches no row. |
 | `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). |
 | `record_touches` | yes | yes | — | — | — | The caller’s own counts, for students of their firm. |
+| `record_export` | yes | yes | — | — | — | Writes one Activity line, as the caller, that the caller downloaded the firm’s data (or one student’s). Firm and caller come from who is signed in. |
 | `remove_member` | yes | — | — | — | — | Owner only; not themselves, not another owner. |
 | `rename_self` | yes | yes | — | — | — | The caller’s own name in their firm. |
 | `revoke_invitation` | yes | see note | — | — | — | A counselor may revoke a student’s invitation, not a counselor’s. |
@@ -163,6 +165,16 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `reminder_rule_owner_only` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
 | `set_updated_at` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
 | `student_link_guard` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `activity_is_append_only_` | database | database | database | database | — | Refuses any change to an Activity line by someone signed in (a trigger). |
+| `log_google_` | database | database | database | database | — | Writes the Activity line when a member connects or disconnects Google (a trigger). |
+| `log_invitation_` | database | database | database | database | — | Writes the Activity line when a counselor or a student is invited (a trigger). |
+| `log_phone_` | database | database | database | database | — | Writes the Activity line when a phone is paired or disconnected (a trigger). |
+| `log_reminder_mode_` | database | database | database | database | — | Writes the Activity line when reminder rules are set to send automatically or to wait (a trigger). |
+| `log_student_link_` | database | database | database | database | — | Writes the Activity line when a student link is made, replaced or revoked (a trigger). |
+| `log_students_deleted_` | database | database | database | database | — | Writes one Activity line, with a count and no names, when students are deleted (a trigger). |
+| `member_name_` | database | database | database | database | — | A member’s name for an Activity sentence; called only by the functions above. |
+| `note_stored_file_removal` | database | database | database | database | — | Notes a deleted file’s stored path for the server to remove (a trigger). |
+| `write_line_` | database | database | database | database | — | Writes an Activity line; called only by the functions above. |
 
 ## Tables
 
@@ -170,7 +182,7 @@ Each cell is select / insert / update / delete.
 
 | Table | Owner | Counselor | Student sign-in | Student link | Not signed in | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| `activity` | firm / as self / as self / firm | firm / as self / as self / firm | — / — / — / — | — / — / — / — | — / — / — / — | A member writes a line only as themselves (actor counselor, actor_user = the caller) and changes only their own lines. Delete is any member of the firm today; item 3.4 makes Activity append-only. |
+| `activity` | firm / as self / — / — | firm / as self / — / — | — / — / — / — | — / — / — / — | — / — / — / — | A member adds a line only as themselves (actor counselor, actor_user = the caller, no kind). A line is never changed or deleted once written: a batch that sends a line back unchanged is accepted and changes nothing. Lines for sensitive operations are written by the database, from who is signed in. Deleting a student or the firm still takes its lines with it. |
 | `agent_messages` | own / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | A conversation with the assistant is the counselor’s own; the server writes the rows. |
 | `agent_proposals` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Drafts the assistant proposed wait in the Inbox for any member; deciding goes through decide_agent_proposal. |
 | `agent_threads` | own / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | As agent_messages. |
@@ -205,6 +217,7 @@ Each cell is select / insert / update / delete.
 | `reminder_rules` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Any member edits a rule, but only an owner may store it as automatic (a trigger refuses anyone else). |
 | `reminder_skips` | firm / firm / — / firm | firm / firm / — / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `reports` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `stored_files_to_remove` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. A deleted file’s stored path, noted by the database so the server can remove the file later; no member reads or writes it. |
 | `student_account_consents` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Insert-only record, written by invite_student. |
 | `student_accounts` | firm / — / — / — | firm / — / — / — | own / — / — / — | — / — / — / — | — / — / — / — | Members read their firm’s student sign-ins; a student reads only their own row. Written by the server. |
 | `student_drive_folders` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Members read the linked folders; the server writes them. |
