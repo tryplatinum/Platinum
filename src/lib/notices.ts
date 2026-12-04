@@ -101,3 +101,74 @@ export function countdownLine(left: number, seconds: number): string {
   if (left > 1) return s > 0 ? `${left} messages, sending in ${s}s` : `${left} messages, sending now`
   return s > 0 ? `Sending in ${s}s` : 'Sending now'
 }
+
+// ── A draft is ready ────────────────────────────────────────────────────────
+
+/** A line worth showing, with the one thing it offers. */
+export interface Line {
+  message: string
+  action: { label: 'Review' | 'View' | 'See why'; to: string }
+  alert?: boolean
+  ms?: number
+}
+
+interface Place {
+  pathname: string
+  search: string
+}
+
+const param = (where: Place, name: string) => new URLSearchParams(where.search).get(name)
+const onInbox = (where: Place) => where.pathname === '/app' || where.pathname === '/app/'
+
+/**
+ * True when this student's meetings are the page on screen: Meetings with them
+ * chosen (or with nobody named, where the page chooses for itself), or their own page.
+ */
+export const seesReview = (where: Place, studentId: string) => (where.pathname === '/app/meetings' && (param(where, 'student') ?? studentId) === studentId && param(where, 'tab') !== 'calendar') || where.pathname === `/app/students/${studentId}`
+
+/**
+ * A meeting's drafts have been written (or could not be). Nothing when the
+ * counselor is waiting for them in Log meeting, which opens the review itself,
+ * or is already on that review.
+ */
+export function draftsReadyLine({ ok, firstName, studentId, where, waiting }: { ok: boolean; firstName: string; studentId: string; where: Place; waiting: boolean }): Line | null {
+  if (waiting || seesReview(where, studentId)) return null
+  const to = `/app/meetings?student=${studentId}`
+  return ok ? { message: `Drafts for ${firstName} are ready`, action: { label: 'Review', to } } : { message: `Drafts for ${firstName} could not be written`, action: { label: 'See why', to } }
+}
+
+/**
+ * The assistant made one or more drafts. Nothing when its panel is open on the
+ * thread they arrived in: the cards are there to read.
+ */
+export function assistantDraftLine({ drafts, panelShowsThem }: { drafts: readonly { about: string; studentId: string }[]; panelShowsThem: boolean }): Line | null {
+  if (drafts.length === 0 || panelShowsThem) return null
+  const first = drafts[0]
+  const same = drafts.every((d) => d.studentId === first.studentId)
+  return { message: drafts.length === 1 ? `Draft for ${first.about} is ready` : `${drafts.length} drafts are ready`, action: { label: 'Review', to: same ? `/app?student=${first.studentId}` : '/app' } }
+}
+
+/**
+ * Reminders that became due as drafts since this device last said so: one line
+ * a load. `told` is what was announced before on this device for this firm
+ * (null on the first load there, which says nothing: the Inbox count is on the
+ * page). Nothing on the Inbox itself. Either way everything due now counts as told.
+ */
+export function remindersLine({ due, told, where }: { due: readonly string[]; told: readonly string[] | null; where: Place }): { line: Line | null; told: string[] } {
+  const fresh = told === null ? [] : due.filter((key) => !told.includes(key))
+  const line: Line | null = fresh.length === 0 || onInbox(where) ? null : { message: fresh.length === 1 ? '1 reminder to review' : `${fresh.length} reminders to review`, action: { label: 'Review', to: '/app?tab=send' } }
+  return { line, told: [...due] }
+}
+
+/**
+ * Replies that arrived while the app was open. `before` is the ids already
+ * here (null until the firm has loaded: what is there at load is not news).
+ * Nothing for a reply the counselor is looking at: its conversation is open.
+ */
+export function replyLine({ before, now, where, openConversation }: { before: readonly string[] | null; now: readonly { id: string; fromName?: string; fromAddress: string; seenAt?: string; conversation?: string }[]; where: Place; openConversation?: string }): Line | null {
+  if (before === null) return null
+  const fresh = now.filter((r) => !before.includes(r.id) && !r.seenAt && !(where.pathname === '/app/messages' && r.conversation !== undefined && r.conversation === openConversation))
+  if (fresh.length === 0) return null
+  if (fresh.length === 1) return { message: `${fresh[0].fromName?.trim() || fresh[0].fromAddress} replied`, action: { label: 'View', to: `/app/messages?message=reply-${fresh[0].id}` } }
+  return { message: `${fresh.length} replies`, action: { label: 'View', to: '/app?tab=replies' } }
+}

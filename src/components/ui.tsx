@@ -1416,7 +1416,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
   const show = useCallback((message: string) => push({ kind: 'text', message }), [push])
   // The store reports failed saves and queued messages through lib/notify.
-  useEffect(() => onNotify(push), [push])
+  useEffect(() => onNotify(push, true), [push])
   const visible = new Set(showing(toasts.map((t) => ({ id: t.id, held: heldNotice(t) }))).show.map((t) => t.id))
   const stack = useRef<HTMLDivElement>(null)
   const place = useNoticePlace(stack, toasts.length > 0)
@@ -1442,7 +1442,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 leaving={t.leaving}
                 tone={t.alert ? 'alert' : 'plain'}
                 stays={t.alert}
-                ms={t.ms ?? 5000}
+                // One with something to press is given longer to be pressed.
+                ms={t.ms ?? (t.action ? 8000 : 5000)}
                 onClose={() => close(t.id)}
                 action={
                   t.action

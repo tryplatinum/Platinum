@@ -10,6 +10,7 @@
 
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchAutomaticReminders } from '../services/automaticReminders'
+import { watchDraftNotices } from '../services/draftNotices'
 import { watchReplies } from '../services/replies'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -112,6 +113,8 @@ export function CounselorLayout() {
   useEffect(() => watchReplies(), [])
   // With "Send reminders automatically" on, due reminders are queued when the app loads and once an hour. Off, this does nothing.
   useEffect(() => watchAutomaticReminders(), [])
+  // One line when reminders became due as drafts, and one when a reply arrives.
+  useEffect(() => watchDraftNotices(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])

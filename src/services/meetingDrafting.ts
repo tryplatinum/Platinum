@@ -10,6 +10,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { reviewSections } from '../lib/derive'
 import { DRAFT_TIME_LIMIT_MS, attemptsVersion, draftingState, readAttempt, subscribeAttempts, writeAttempt, type DraftMode, type DraftingState } from '../lib/drafting'
+import { draftsReadyLine } from '../lib/notices'
+import { notify } from '../lib/notify'
+import { whereNow } from '../lib/where'
 import { useStore } from '../store/store'
 import type { ID } from '../types'
 import { AiFailure, draftFromMeeting, draftTasksOnly } from './ai'
@@ -29,19 +32,32 @@ class TookTooLong extends Error {}
  * when drafts were stored. Never rejects: a failure is recorded for the
  * meeting's review to show, with "Try again".
  */
-export function draftMeetingNow(meetingId: ID, mode: DraftMode = 'full'): Promise<boolean> {
+export function draftMeetingNow(meetingId: ID, mode: DraftMode = 'full', /** True while the caller is waiting on screen and will open the review itself (Log meeting). */ waiting: () => boolean = () => false): Promise<boolean> {
   const out = running.get(meetingId)
   if (out) return out
-  const attempt = work(meetingId, mode).finally(() => running.delete(meetingId))
+  const attempt = work(meetingId, mode)
+    .then((done) => {
+      // Said only to a counselor who has gone to another page: on the review itself the drafts, or the sentence that they could not be written, are the sign.
+      if (done === 'written' || done === 'failed') {
+        const line = draftsReadyLine({ ok: done === 'written', firstName: nameOf(meetingId), studentId: studentOf(meetingId), where: whereNow(), waiting: waiting() })
+        if (line) notify(line.message, { action: line.action })
+      }
+      return done === 'written'
+    })
+    .finally(() => running.delete(meetingId))
   running.set(meetingId, attempt)
   return attempt
 }
 
-async function work(meetingId: ID, mode: DraftMode): Promise<boolean> {
+const studentOf = (meetingId: ID) => useStore.getState().data.meetings.find((m) => m.id === meetingId)?.studentId ?? ''
+const nameOf = (meetingId: ID) => useStore.getState().data.students.find((s) => s.id === studentOf(meetingId))?.firstName ?? 'the student'
+
+/** `dropped`: a late answer the counselor's own decisions made unwanted. `gone`: the meeting is no longer there. */
+async function work(meetingId: ID, mode: DraftMode): Promise<'written' | 'failed' | 'dropped' | 'gone'> {
   const { data } = useStore.getState()
   const meeting = data.meetings.find((m) => m.id === meetingId)
   const student = data.students.find((s) => s.id === meeting?.studentId)
-  if (!meeting || !student) return false
+  if (!meeting || !student) return 'gone'
   // Drafting again over drafts that are there: if it fails, those stay and nothing is remembered.
   const again = Boolean(meeting.ai ?? meeting.recap)
   const at = Date.now()
@@ -56,19 +72,19 @@ async function work(meetingId: ID, mode: DraftMode): Promise<boolean> {
     ])
     // Drafts the counselor has started on are theirs: a late answer does not replace them.
     const now = useStore.getState().data.meetings.find((m) => m.id === meetingId)
-    if (!now) return false
+    if (!now) return 'gone'
     if (reviewSections(now).some((s) => s.pending < s.total)) {
       writeAttempt(meetingId, undefined)
-      return false
+      return 'dropped'
     }
     useStore.getState().setMeetingDrafts(meetingId, drafts)
     writeAttempt(meetingId, undefined)
-    return true
+    return 'written'
   } catch (error) {
     // Only a sentence the server wrote for a counselor is kept. Anything else is not shown.
     const reason = error instanceof TookTooLong ? 'The assistant took too long to answer.' : error instanceof AiFailure ? error.message : undefined
     writeAttempt(meetingId, again ? undefined : { status: 'failed', mode, at, reason })
-    return false
+    return 'failed'
   } finally {
     clearTimeout(timer)
   }

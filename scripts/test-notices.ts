@@ -3,7 +3,7 @@
 //   node --import tsx scripts/test-notices.ts
 
 import { readFileSync } from 'node:fs'
-import { NOTICES_AT_ONCE, NOTICE_EDGE, countdownLine, countdowns, noticePlace, showing } from '../src/lib/notices.js'
+import { NOTICES_AT_ONCE, NOTICE_EDGE, assistantDraftLine, countdownLine, countdowns, draftsReadyLine, noticePlace, remindersLine, replyLine, seesReview, showing } from '../src/lib/notices.js'
 import { asOneNotice, notifyQueued, onNotify, type Notice } from '../src/lib/notify.js'
 
 let failed = 0
@@ -110,6 +110,46 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   check('the ring is 14px and the figures are tabular, so the line does not change width as it counts', ui.includes('size={14}') && /NOTICE_TEXT = 'nums /.test(ui))
   check('the automatic reminders and the Inbox’s "Approve all" each run as one notice', src('services/automaticReminders.ts').includes('await asOneNotice(') && src('components/ApprovalCard.tsx').includes('await asOneNotice('))
   check('the store tells what one save queued through the one rule', /notifyQueued\(queued\.map\(/.test(src('store/store.ts')))
+}
+
+// ── C4: a draft is ready ────────────────────────────────────────────────────
+{
+  const at = (pathname: string, search = '') => ({ pathname, search })
+  const ready = draftsReadyLine({ ok: true, firstName: 'Nora', studentId: 's1', where: at('/app/today'), waiting: false })
+  check('a meeting’s drafts finish while the counselor is elsewhere: one line, with Review opening them', ready?.message === 'Drafts for Nora are ready' && ready.action.label === 'Review' && ready.action.to === '/app/meetings?student=s1')
+  check('…nothing while Log meeting is still open and waiting for them', draftsReadyLine({ ok: true, firstName: 'Nora', studentId: 's1', where: at('/app/today'), waiting: true }) === null)
+  check('…nothing on that student’s review, or on their own page', draftsReadyLine({ ok: true, firstName: 'Nora', studentId: 's1', where: at('/app/meetings', '?student=s1'), waiting: false }) === null && draftsReadyLine({ ok: true, firstName: 'Nora', studentId: 's1', where: at('/app/students/s1', '?tab=meetings'), waiting: false }) === null)
+  check('…but it is said on another student’s review, and on the calendar', seesReview(at('/app/meetings', '?student=s2'), 's1') === false && seesReview(at('/app/meetings', '?tab=calendar'), 's1') === false)
+  const failedLine = draftsReadyLine({ ok: false, firstName: 'Nora', studentId: 's1', where: at('/app'), waiting: false })
+  check('drafts that could not be written are said too, with See why', failedLine?.message === 'Drafts for Nora could not be written' && failedLine.action.label === 'See why')
+
+  const one = assistantDraftLine({ drafts: [{ about: 'Helen Vale', studentId: 's1' }], panelShowsThem: false })
+  check('the assistant makes a draft: "Draft for Helen Vale is ready", with Review', one?.message === 'Draft for Helen Vale is ready' && one.action.label === 'Review' && one.action.to === '/app?student=s1')
+  check('…nothing while its panel is open on that thread', assistantDraftLine({ drafts: [{ about: 'Helen Vale', studentId: 's1' }], panelShowsThem: true }) === null)
+  check('…several are one line', assistantDraftLine({ drafts: [{ about: 'Helen Vale', studentId: 's1' }, { about: 'Nora Vale', studentId: 's2' }], panelShowsThem: false })?.message === '2 drafts are ready')
+  check('…and a reply that proposed nothing says nothing', assistantDraftLine({ drafts: [], panelShowsThem: false }) === null)
+
+  const first = remindersLine({ due: ['a', 'b'], told: null, where: at('/app/today') })
+  check('reminders: the first load on a device says nothing, and remembers what is due', first.line === null && first.told.join() === 'a,b')
+  const again = remindersLine({ due: ['a', 'b'], told: ['a', 'b'], where: at('/app/today') })
+  check('…a reload with the same reminders says nothing', again.line === null)
+  const more = remindersLine({ due: ['a', 'b', 'c', 'd'], told: ['a', 'b'], where: at('/app/today') })
+  check('…two that became due since are one line: "2 reminders to review"', more.line?.message === '2 reminders to review' && more.line.action.label === 'Review' && more.told.length === 4)
+  check('…one reads "1 reminder to review"', remindersLine({ due: ['a', 'c'], told: ['a'], where: at('/app/students') }).line?.message === '1 reminder to review')
+  const inbox = remindersLine({ due: ['a', 'c'], told: ['a'], where: at('/app') })
+  check('…nothing on the Inbox, where they are on the page, and they count as told', inbox.line === null && inbox.told.join() === 'a,c')
+
+  const reply = { id: 'r1', fromName: 'Helen Vale', fromAddress: 'helen.vale@example.com', conversation: 'c1' }
+  check('a reply that was there at load is not news', replyLine({ before: null, now: [reply], where: at('/app/today') }) === null)
+  const came = replyLine({ before: [], now: [reply], where: at('/app/today') })
+  check('a reply arrives: "Helen Vale replied", with View opening it', came?.message === 'Helen Vale replied' && came.action.label === 'View' && came.action.to === '/app/messages?message=reply-r1')
+  check('…nothing while its conversation is the one open', replyLine({ before: [], now: [reply], where: at('/app/messages', '?c=c1'), openConversation: 'c1' }) === null)
+  check('…said on Messages when another conversation is open', replyLine({ before: [], now: [reply], where: at('/app/messages', '?c=c2'), openConversation: 'c2' })?.message === 'Helen Vale replied')
+  check('…nothing for one already seen, or already here', replyLine({ before: [], now: [{ ...reply, seenAt: '2026-12-03T10:00:00Z' }], where: at('/app') }) === null && replyLine({ before: ['r1'], now: [reply], where: at('/app') }) === null)
+  check('…several are one line', replyLine({ before: [], now: [reply, { ...reply, id: 'r2' }], where: at('/app/today') })?.message === '2 replies')
+
+  check('Log meeting waits for its own drafts and opens the review itself, with no line', /draftMeetingNow\(id, mode, \(\) => here\.current\)/.test(src('components/forms.tsx')) && !src('components/forms.tsx').includes('Drafts are ready for your review'))
+  check('the reminders line is said once a load, and remembered on the device by firm', /if \(!toldAtLoad\)/.test(src('services/draftNotices.ts')) && src('services/draftNotices.ts').includes('platinum.reminders-told.'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} notification checks passed.` : `\n${failed} of ${count} notification checks FAILED.`)

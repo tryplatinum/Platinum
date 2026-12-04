@@ -432,6 +432,13 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   // The draft follows what is typed, a moment behind, and is written at once when the form goes away.
   // Once the meeting has been handed to the store the draft is left alone: it is cleared when the save is known to have landed.
   const handedOver = useRef(false)
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
   const [notLogged, setNotLogged] = useState<string>()
   const current = useRef({ key: student ? keyOf(student, which) : undefined, notes, title, heldOn, mode })
   useEffect(() => {
@@ -530,8 +537,11 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
         clearDraft(key)
       }
       // The meeting is saved either way. If the drafts cannot be written, its review says so and offers "Try again".
-      const drafted = notes.trim() ? await draftMeetingNow(id, mode) : undefined
-      toast(drafted === undefined ? 'Meeting logged.' : drafted ? 'Meeting logged. Drafts are ready for your review.' : 'Meeting logged. The drafts could not be written.')
+      // While this form is open the counselor is waiting here, and it opens the review itself: the drafts, or the
+      // sentence that they could not be written, are there. Closed meanwhile, a notification says when they are ready.
+      const drafted = notes.trim() ? await draftMeetingNow(id, mode, () => here.current) : undefined
+      if (!here.current) return
+      if (drafted === undefined) toast('Meeting logged.')
       open(student)
     })
 

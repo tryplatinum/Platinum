@@ -736,6 +736,8 @@ export default function Styleguide() {
               Your change to the task was not saved. There is no connection right now.
             </NoticeLine>
             <NoticeLine action={{ label: 'Reload', onPress: () => {} }}>Platinum was updated.</NoticeLine>
+            <NoticeLine action={{ label: 'Review', onPress: () => {} }}>Drafts for Nora are ready</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>Helen Vale replied</NoticeLine>
             <NoticeLine lead={<HoldRing key={hold.from} {...hold} size={14} className="mt-0.5" />} action={{ label: 'Undo', onPress: () => setHold(span()) }}>
               {countdownLine(1, 9)}
             </NoticeLine>

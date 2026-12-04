@@ -15,6 +15,8 @@ import { assistantPrompts } from '../../lib/assistantPrompts'
 import { agentItemFor, agentRouteFor, proposalSummary, type AgentHistoryMessage, type AgentPage, type AgentProposalKind, type AgentProposalOut, type AgentProposalStatus, type AgentTurnSource } from '../../../shared/agent'
 import { useApprovalSends } from '../../lib/approvalSends'
 import { findStudent, fullName, proposalApproval } from '../../lib/derive'
+import { assistantDraftLine } from '../../lib/notices'
+import { notify } from '../../lib/notify'
 import agentClient, { AgentNetworkError, AgentRequestError } from '../../services/agentClient'
 import { useData, useStore } from '../../store/store'
 import { runNew } from '../actions'
@@ -233,6 +235,11 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const [threads, setThreads] = useState<Record<string, ThreadUi>>({})
   const thread = threads[threadKey] ?? EMPTY_THREAD
   const pendingGuard = useRef<Record<string, boolean>>({})
+  /** What the panel shows now, for a reply that arrives later. */
+  const showing = useRef({ open, threadKey })
+  useEffect(() => {
+    showing.current = { open, threadKey }
+  }, [open, threadKey])
   const startedAt = useRef(0)
   const [tick, setTick] = useState(0)
   const [progress, setProgress] = useState('')
@@ -446,6 +453,16 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
         const seconds = (Date.now() - startedAt.current) / 1000
         console.debug(`[agent] reply in ${seconds.toFixed(1)}s`)
         if (response.proposals.length > 0) void useStore.getState().reload(true)
+        // Said only when the panel is closed, or open on another thread: here the cards are the sign.
+        const made = assistantDraftLine({
+          drafts: response.proposals.map((p) => {
+            const to = p.payload && typeof p.payload === 'object' && 'toName' in p.payload ? (p.payload as { toName?: unknown }).toName : undefined
+            const about = findStudent(useStore.getState().data, p.studentId)
+            return { about: typeof to === 'string' && to.trim() ? to.trim() : about ? fullName(about) : 'a student', studentId: p.studentId }
+          }),
+          panelShowsThem: showing.current.open && showing.current.threadKey === key,
+        })
+        if (made) notify(made.message, { action: made.action })
         patch(key, (current) => ({
           ...current,
           pending: false,

@@ -28,9 +28,19 @@ export type Notice =
 type Listener = (notice: Notice) => void
 
 const listeners = new Set<Listener>()
+/** Said before the page was listening (the firm can be ready before the notifications are): shown as soon as it is. */
+let early: { notice: Notice; at: number }[] = []
+/** How many of the listeners draw notifications on the page. */
+let pages = 0
+
+function emit(notice: Notice): void {
+  // Only a plain line is worth keeping for a moment. A countdown is the page's own business once it is there.
+  if (pages === 0 && notice.kind === 'text') early.push({ notice, at: Date.now() })
+  listeners.forEach((listener) => listener(notice))
+}
 
 export function notify(message: string, options?: NoticeOptions): void {
-  listeners.forEach((listener) => listener({ kind: 'text', message, ...options }))
+  emit({ kind: 'text', message, ...options })
 }
 
 /** Messages queued while `asOneNotice` is running, kept back to be told as one. */
@@ -42,7 +52,7 @@ export function notifyQueued(queued: readonly Queued[]): void {
     collecting.push(...queued)
     return
   }
-  for (const c of countdowns(queued)) listeners.forEach((listener) => listener({ kind: 'queue', ...c }))
+  for (const c of countdowns(queued)) emit({ kind: 'queue', ...c })
 }
 
 /**
@@ -65,22 +75,29 @@ export async function asOneNotice<T>(work: () => Promise<T>): Promise<T> {
 
 /** Toast with an Undo skip link after a reminder is skipped. */
 export function notifySkipUndo(skipId: string, message: string): void {
-  listeners.forEach((listener) => listener({ kind: 'skip_undo', skipId, message }))
+  emit({ kind: 'skip_undo', skipId, message })
 }
 
 /** A save that failed: what did not happen, with "Try again". It stays until it is pressed or closed. */
 export function notifyRetry(message: string, retry: () => void): void {
-  listeners.forEach((listener) => listener({ kind: 'retry', message, retry }))
+  emit({ kind: 'retry', message, retry })
 }
 
 /** Something was removed and can be put back: what went, with "Undo" for ten seconds. */
 export function notifyUndo(message: string, undo: () => void): void {
-  listeners.forEach((listener) => listener({ kind: 'undo', message, undo }))
+  emit({ kind: 'undo', message, undo })
 }
 
-export function onNotify(listener: Listener): () => void {
+export function onNotify(listener: Listener, /** This listener draws them on the page (ToastProvider). */ page = false): () => void {
   listeners.add(listener)
+  if (page) {
+    pages++
+    const waiting = early
+    early = []
+    waiting.filter((w) => Date.now() - w.at < 5000).forEach((w) => listener(w.notice))
+  }
   return () => {
     listeners.delete(listener)
+    if (page) pages--
   }
 }
