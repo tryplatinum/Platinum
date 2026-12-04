@@ -233,6 +233,16 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
     if (!el) return
     ;(el.querySelector<HTMLElement>('[data-season-row]') ?? el).focus({ preventScroll: true })
     const key = (e: globalThis.KeyboardEvent) => {
+      // The sheet covers the page on a phone, so Tab stays inside it, as in every other dialog.
+      if (e.key === 'Tab' && sheet) {
+        const stops = [...el.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        e.preventDefault()
+        if (stops.length === 0) return el.focus()
+        const at = stops.indexOf(document.activeElement as HTMLElement)
+        const to = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === -1 || at === stops.length - 1 ? 0 : at + 1
+        stops[to].focus()
+        return
+      }
       if (e.key !== 'Escape') return
       e.stopPropagation()
       onClose()

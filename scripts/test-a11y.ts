@@ -21,5 +21,13 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   check('…and a screen reader hears how far away it is', /sr-only[^<]*\{dueText\(d\.date\)\}/.test(deadline))
 }
 
+// ── The season line's phone sheet holds the keyboard, as a modal dialog must ──
+{
+  const line = src('src/components/today/SeasonLine.tsx')
+  const pop = line.slice(line.indexOf('function SeasonPopover'))
+  check('the sheet says it is modal', /role="dialog" aria-modal/.test(pop))
+  check('…and Tab and Shift+Tab stay inside it', /e\.key === 'Tab' && sheet/.test(pop) && /e\.shiftKey/.test(pop))
+}
+
 console.log(failed === 0 ? `\nAll ${count} accessibility checks passed.` : `\n${failed} of ${count} accessibility checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
