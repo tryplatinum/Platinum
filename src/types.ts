@@ -910,6 +910,11 @@ export interface Firm {
   sortFilesAutomatically: boolean
   counselorName: string
   counselorFirstName: string
+  /**
+   * The name of every member of the firm, by their sign-in id, so a line one member wrote is
+   * shown under that member's name to everyone else. Absent when it could not be read.
+   */
+  members?: Readonly<Record<ID, string>>
 }
 
 /** One reusable thing in the firm's library. `content` has the shape for its kind (shared/templates.ts). */

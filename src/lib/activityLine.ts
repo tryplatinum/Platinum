@@ -44,6 +44,8 @@ export interface LineContext {
   /** The counselor's name as the firm has it, and their first name. */
   counselorName: string
   counselorFirstName: string
+  /** Every member's name by sign-in id (Firm.members), so a line is shown under the member who wrote it, not the reader. */
+  members?: Readonly<Record<string, string>>
   /** The messages the browser holds, to tell a typed or drafted "message" from a reminder, and to name who approved it. */
   outbox?: readonly OutboxMessage[]
 }
@@ -70,13 +72,23 @@ const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 const firstNameOf = (name: string | undefined) => name?.trim().split(/\s+/)[0] || undefined
 
+/** Who wrote a counselor's line: the member it names, "A former member" when they have left, else the reader as before. */
+function writerOf(event: Pick<ActivityEvent, 'actorUser'>, ctx: LineContext, reader: string): string {
+  if (!event.actorUser || !ctx.members) return reader
+  const name = ctx.members[event.actorUser]
+  return name === undefined ? 'A former member' : firstNameOf(name) || 'A counselor'
+}
+
 /** The one sentence shown for an Activity row. */
-export function activityLine(event: Pick<ActivityEvent, 'actor' | 'text' | 'studentId' | 'at'>, ctx: LineContext): string {
+export function activityLine(event: Pick<ActivityEvent, 'actor' | 'text' | 'studentId' | 'at' | 'actorUser'>, ctx: LineContext): string {
   let text = event.text.trim()
-  const first = ctx.counselorFirstName.trim() || firstNameOf(ctx.counselorName) || 'A counselor'
+  const reader = ctx.counselorFirstName.trim() || firstNameOf(ctx.counselorName) || 'A counselor'
+  // A line the browser wrote starts with its writer's name, or with none; it is never the reader's to claim.
+  const first = event.actor === 'counselor' ? writerOf(event, ctx, reader) : reader
 
   // A name written twice: "Sarah Lindqvist Sarah approved…", "Sarah Sarah approved…".
-  for (const name of [ctx.counselorName.trim(), first]) {
+  const writerFull = event.actor === 'counselor' && event.actorUser ? ctx.members?.[event.actorUser]?.trim() : undefined
+  for (const name of [writerFull || ctx.counselorName.trim(), first]) {
     if (name && text.startsWith(`${name} ${first} `)) text = text.slice(name.length + 1)
   }
 

@@ -184,7 +184,7 @@ function entryOf(event: ActivityEvent, data: AppData): LineEntry {
     when: new Date(event.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
     title: (
       <span className="text-body font-normal text-ink">
-        {activityLine(event, { counselorName: data.firm.counselorName, counselorFirstName: data.firm.counselorFirstName, outbox: data.outbox })}
+        {activityLine(event, { counselorName: data.firm.counselorName, counselorFirstName: data.firm.counselorFirstName, members: data.firm.members, outbox: data.outbox })}
       </span>
     ),
     // An import is about many students: it is stored under the first of them, and naming that one here misleads.

@@ -417,10 +417,12 @@ export async function loadCaseload(
   fail: Fail = thrown,
   options: { replies?: boolean; seen?: (table: 'students' | 'parents' | 'tasks' | 'meetings' | 'templates' | 'documents', rows: readonly Record<string, unknown>[]) => void } = {},
 ): Promise<AppData> {
-  const [replies, firm, member, students, parents, tasks, meetings, colleges, documents, reports, outbox, activity, rules, weeklyTexts, personalNotes, documentTypes, listDrafts, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
+  const [replies, firm, member, colleagues, students, parents, tasks, meetings, colleges, documents, reports, outbox, activity, rules, weeklyTexts, personalNotes, documentTypes, listDrafts, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
     options.replies ? loadReplies(client, firmId) : Promise.resolve<Reply[]>([]),
     client.from('firms').select('name, weekly_text_day, sort_files_automatically').eq('id', firmId).single(),
     client.from('firm_members').select('display_name').eq('firm_id', firmId).eq('user_id', userId).single(),
+    // Every member's name, so the Activity log names who did each thing. Not required: a failed read names nobody.
+    client.from('firm_members').select('user_id, display_name').eq('firm_id', firmId).limit(500),
     all(client, fail, 'students', firmId, false),
     all(client, fail, 'parents', firmId, false),
     all(client, fail, 'tasks', firmId, false),
@@ -464,7 +466,7 @@ export async function loadCaseload(
   const parentsOf = new Map<ID, Parent[]>()
   for (const p of parents) parentsOf.set(p.student_id, [...(parentsOf.get(p.student_id) ?? []), parentFrom(p)])
   const saved = new Map(rules.data.map((r) => [r.rule, r]))
-  const info: Firm = { name: firm.data.name, weeklyTextDay: firm.data.weekly_text_day, sortFilesAutomatically: firm.data.sort_files_automatically, counselorName: member.data.display_name, counselorFirstName: firstNameOf(member.data.display_name) }
+  const info: Firm = { name: firm.data.name, weeklyTextDay: firm.data.weekly_text_day, sortFilesAutomatically: firm.data.sort_files_automatically, counselorName: member.data.display_name, counselorFirstName: firstNameOf(member.data.display_name), members: colleagues.error ? undefined : Object.fromEntries((colleagues.data ?? []).map((m) => [m.user_id, m.display_name])) }
 
   return {
     firm: info,
