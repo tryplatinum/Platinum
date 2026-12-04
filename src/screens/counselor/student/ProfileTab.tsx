@@ -24,6 +24,7 @@ import type { Channel, Student } from "../../../types";
 import { ContactConsent } from '../../../components/ContactConsent';
 import { downloadExport, sizeWords, storedBytes } from "../../../services/exportDownload";
 import { forStudent } from "../../../lib/exportData";
+import { recordExport } from "../../../data/repo";
 
 const toList = (s: string) =>
   s
@@ -312,6 +313,8 @@ export default function ProfileTab({ student }: { student: Student }) {
               try {
                 const { missing } = await downloadExport({ studentId: student.id });
                 toast(missing ? `Downloaded. ${missing === 1 ? "1 file" : `${missing} files`} could not be added; read-me.txt names them.` : "Downloaded.");
+                // The firm's Activity log says who downloaded it. Not waited for, and never in the way.
+                void recordExport(student.id);
               } catch {
                 toast("The download could not be made.");
               } finally {
