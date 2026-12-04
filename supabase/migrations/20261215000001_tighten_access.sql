@@ -157,3 +157,11 @@ as $$
     from public.documents d where d.id = document), true)
 $$;
 
+-- ── 4. Signed-in people cannot create objects in public ────────────────────
+--
+-- The app never creates a table or function as a signed-in person. Postgres 15
+-- no longer grants this by default; this makes sure, whatever the project's
+-- history. If the grant was made by another role, Postgres leaves it and says
+-- so as a warning; the pre-check in the release notes shows the state.
+
+revoke create on schema public from anon, authenticated;
