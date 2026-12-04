@@ -253,11 +253,19 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
       if (el.contains(target) || target.closest?.('[data-season-dot]')) return
       onClose('free')
     }
+    // On a laptop the popover is not modal: when Tab takes the focus out of it, it closes, so it never sits over what has the focus.
+    const left = (e: FocusEvent) => {
+      const to = e.relatedTarget as HTMLElement | null
+      if (sheet || !to || el.contains(to) || to.closest?.('[data-season-dot]')) return
+      onClose('none')
+    }
     document.addEventListener('keydown', key, true)
     document.addEventListener('pointerdown', away, true)
+    el.addEventListener('focusout', left)
     return () => {
       document.removeEventListener('keydown', key, true)
       document.removeEventListener('pointerdown', away, true)
+      el.removeEventListener('focusout', left)
     }
     // Opened once for this dot.
     // eslint-disable-next-line react-hooks/exhaustive-deps

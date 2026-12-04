@@ -28,6 +28,7 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   const pop = line.slice(line.indexOf('function SeasonPopover'))
   check('the sheet says it is modal', /role="dialog" aria-modal/.test(pop))
   check('…and Tab and Shift+Tab stay inside it', /e\.key === 'Tab' && sheet/.test(pop) && /e\.shiftKey/.test(pop))
+  check('on a laptop the popover closes when Tab takes the focus out of it', /addEventListener\('focusout', left\)/.test(pop) && /onClose\('none'\)/.test(pop))
 }
 
 // ── A dialog opened from a menu item gives the focus back to the menu's button ──
