@@ -24,7 +24,7 @@
 //
 // Nothing here logs a file name, a folder name or a token.
 
-import { DOCUMENTS_BUCKET, MAX_FILE_BYTES, sniffMime } from '../../shared/files.js'
+import { DOCUMENTS_BUCKET, MAX_FILE_BYTES, isOwnStoragePath, sniffMime } from '../../shared/files.js'
 import {
   GOOGLE_FOLDER,
   REASON,
@@ -356,10 +356,7 @@ export const isDuplicate = (hash: string, held: { content_hash: string | null; d
   held.some((d) => d.content_hash === hash && d.drive_file_id !== driveFileId && d.file_status !== 'uploading')
 
 /** A stored object's path must be this firm's and this document's before the service role writes to it. */
-const ownPath = (doc: { id: string; firm_id: string; storage_path: string | null }) => {
-  const parts = (doc.storage_path ?? '').split('/')
-  return parts.length === 4 && parts[0] === doc.firm_id && parts[2] === doc.id
-}
+const ownPath = isOwnStoragePath
 
 /**
  * One file of a sync: a new file is checked, its folder decided, and only then

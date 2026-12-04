@@ -1,0 +1,249 @@
+// Offline checks of who reaches which stored file, and that a document row can
+// only ever name its own object. No network and no keys.
+//
+//   1. The database (PGlite, the whole migration chain): a documents row's
+//      storage_path must be its own firm's and its own document's, on insert and
+//      on update; the migration refuses to apply over rows that break that; and
+//      objects are reached only by the people who may read their row.
+//   2. The server (server/documentSorting.ts behind POST /api/documents, against
+//      the in-memory Supabase): even a row that names another firm's object
+//      (as one could before the constraint) never makes the service role read,
+//      sign or remove that object.
+
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { MIGRATIONS, asService, asUser, chain, refusal, type Db } from './pgliteChain.js'
+import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
+import { isOwnStoragePath, storagePathFor } from '../shared/files.js'
+
+let failed = 0
+let count = 0
+function check(name: string, pass: boolean, detail?: unknown): void {
+  count++
+  if (!pass) failed++
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail === undefined || pass ? '' : `  (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`}`)
+}
+
+// ── The shape of a path ─────────────────────────────────────────────────────
+
+{
+  const firm = randomUUID()
+  const student = randomUUID()
+  const doc = randomUUID()
+  const own = storagePathFor(firm, student, doc, 'Transcript (final).pdf')
+  check('a path made by storagePathFor is its own row’s', isOwnStoragePath({ id: doc, firm_id: firm, storage_path: own }))
+  check('…and so is one with no student', isOwnStoragePath({ id: doc, firm_id: firm, storage_path: storagePathFor(firm, null, doc, 'a.pdf') }))
+  check('another firm’s path is not', !isOwnStoragePath({ id: doc, firm_id: randomUUID(), storage_path: own }))
+  check('another document’s path is not', !isOwnStoragePath({ id: randomUUID(), firm_id: firm, storage_path: own }))
+  const odd = [`${firm}/${student}/${doc}`, `${firm}/${student}/${doc}/a/b.pdf`, `${firm}/${student}/${doc}/..`, `${firm}/../${doc}/a.pdf`, `/${firm}/${student}/${doc}/a.pdf`, `${firm.toUpperCase()}/${student}/${doc}/a.pdf`, '', null]
+  check('a path in any other shape is not', odd.every((p) => !isOwnStoragePath({ id: doc, firm_id: firm, storage_path: p })))
+}
+
+// ── 1. The database ─────────────────────────────────────────────────────────
+
+const { db, applied } = await chain()
+check('the whole migration chain applies', applied.includes('20261215000007_file_paths.sql'), applied.at(-1))
+
+const one = async <T>(tx: Db, sql: string, params: unknown[] = []) => (await tx.query<T>(sql, params)).rows[0]
+const service = (sql: string, params: unknown[] = []) => asService(db, (tx) => tx.query(sql, params))
+const as = (user: string, sql: string, params: unknown[] = []) => asUser(db, user, (tx) => tx.query(sql, params))
+const refused = (user: string, sql: string, params: unknown[] = []) => refusal(() => as(user, sql, params))
+async function person(email: string): Promise<string> {
+  const id = randomUUID()
+  await db.query('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())', [id, email])
+  return id
+}
+
+const ownerA = await person('avery@northgate.example')
+const counselorA = await person('dana@northgate.example')
+const ownerB = await person('rowan@elsewhere.example')
+const counselorB = await person('kit@elsewhere.example')
+const stranger = await person('sam@nowhere.example')
+const firmA = (await asUser(db, ownerA, (tx) => one<{ id: string }>(tx, `select public.create_firm('Northgate College Counseling', 'Avery Stone') as id`))).id
+const firmB = (await asUser(db, ownerB, (tx) => one<{ id: string }>(tx, `select public.create_firm('Elsewhere Advising', 'Rowan Hale') as id`))).id
+await service(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Dana Ruiz'), ($3, $4, 'counselor', 'Kit Moreno')`, [firmA, counselorA, firmB, counselorB])
+const studentA = randomUUID()
+const studentB = randomUUID()
+await service(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Emily', 'Chen', 2027), ($3, $4, 'Nia', 'Okafor', 2027)`, [studentA, firmA, studentB, firmB])
+const openFolderA = randomUUID()
+const ownerFolderA = randomUUID()
+await service(`insert into public.document_types (id, firm_id, name, sensitivity, position) values ($1, $3, 'Open test folder', 'standard', 91), ($2, $3, 'Owner-only test folder', 'firm_only', 92)`, [openFolderA, ownerFolderA, firmA])
+
+/** A stored file as the server makes it: a filed row and its object. */
+async function storedFile(firm: string, student: string | null, folder: string | null, name: string): Promise<{ id: string; path: string }> {
+  const id = randomUUID()
+  const path = storagePathFor(firm, student, id, name)
+  await service(
+    `insert into public.documents (id, firm_id, student_id, name, title, kind, category, added_by, storage_path, original_filename, mime_type, size_bytes, file_status, type_id, uploaded_by_kind)
+     values ($1, $2, $3, $4, $4, 'other', 'other', 'counselor', $5, $4, 'application/pdf', 10, 'filed', $6, 'counselor')`,
+    [id, firm, student, name, path, folder],
+  )
+  await service(`insert into storage.objects (bucket_id, name) values ('documents', $1)`, [path])
+  return { id, path }
+}
+
+const folderB = (await service(`select id from public.document_types where firm_id = $1 order by position limit 1`, [firmB])).rows[0] as { id: string }
+const fileB = await storedFile(firmB, studentB, folderB.id, 'transcript.pdf')
+const openA = await storedFile(firmA, studentA, openFolderA, 'transcript.pdf')
+const ownerOnlyA = await storedFile(firmA, studentA, ownerFolderA, 'tax-return.pdf')
+
+// Two objects with no row: what deleting a student through apply_changes alone leaves behind. A row
+// already holding a path is protected by storage_path's unique rule; these are not.
+const orphanB = storagePathFor(firmB, studentB, randomUUID(), 'left-behind.pdf')
+const orphanA = storagePathFor(firmA, studentA, randomUUID(), 'left-behind.pdf')
+await service(`insert into storage.objects (bucket_id, name) values ('documents', $1), ('documents', $2)`, [orphanB, orphanA])
+
+/** Refused by this rule, not by another one. */
+const isOurs = (r: { code?: string; message: string } | undefined) => r?.code === '23514' && r.message.includes('documents_storage_path_is_own')
+
+// A row a member writes: the columns the browser and the server would send.
+const plant = (user: string, id: string, firm: string, path: string, status = 'uploading') =>
+  refused(
+    user,
+    `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by, storage_path, file_status, uploaded_by_kind, updated_at)
+     values ($1, $2, null, 'planted', 'other', 'other', 'counselor', $3, $4, 'counselor', now() - interval '2 hours')`,
+    [id, firm, path, status],
+  )
+
+{
+  const planted = await plant(counselorA, randomUUID(), firmA, orphanB)
+  check('a member cannot add a row that names another firm’s object', isOurs(planted), planted)
+  const sameFirm = await plant(counselorA, randomUUID(), firmA, orphanA)
+  check('…nor one that names another document’s object in their own firm', isOurs(sameFirm), sameFirm)
+  const freshId = randomUUID()
+  const ownPath = await plant(counselorA, freshId, firmA, storagePathFor(firmA, null, freshId, 'notes.pdf'))
+  check('a row naming its own path is added as before', ownPath === undefined, ownPath)
+  const essay = await refused(counselorA, `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by) values ($1, $2, $3, 'Essay', 'essay', 'application', 'counselor')`, [randomUUID(), firmA, studentA])
+  check('a row with no stored file is added as before', essay === undefined, essay)
+
+  // A row with no path yet cannot be given someone else's later.
+  const bare = randomUUID()
+  await as(counselorA, `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by) values ($1, $2, $3, 'Essay', 'essay', 'application', 'counselor')`, [bare, firmA, studentA])
+  const moved = await refused(counselorA, `update public.documents set storage_path = $1, file_status = 'uploading' where id = $2`, [orphanB, bare])
+  check('a member cannot point an existing row at another firm’s object', isOurs(moved), moved)
+  const movedService = await refusal(() => service(`update public.documents set storage_path = $1, file_status = 'uploading', uploaded_by_kind = 'counselor' where id = $2`, [orphanB, bare]))
+  check('…and neither can the server by mistake', isOurs(movedService), movedService)
+}
+
+{
+  // The migration refuses to apply over a row that already breaks the rule, and changes nothing.
+  const before = await chain('20261215000004_reminder_owner.sql')
+  const bad = randomUUID()
+  const oldFirm = randomUUID()
+  await before.db.query(`insert into public.firms (id, name) values ($1, 'Old Firm')`, [oldFirm])
+  await before.db.query(
+    `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by, storage_path, file_status, uploaded_by_kind) values ($1, $2, null, 'old', 'other', 'other', 'counselor', $3, 'uploading', 'counselor')`,
+    [bad, oldFirm, `${randomUUID()}/_/${randomUUID()}/elsewhere.pdf`],
+  )
+  const migration = readFileSync(join(MIGRATIONS, '20261215000007_file_paths.sql'), 'utf8')
+  const applying = await refusal(() => before.db.transaction((tx) => tx.exec(migration)))
+  check('the migration does not apply over a row that names another object, and fails whole', isOurs(applying), applying)
+  const left = await before.db.query(`select 1 from pg_constraint where conname = 'documents_storage_path_is_own'`)
+  check('…leaving no half-made constraint behind', left.rows.length === 0)
+  await before.db.close()
+}
+
+{
+  // Objects: exactly the people who may read the row.
+  const reads = async (user: string, path: string) => (await as(user, `select 1 from storage.objects where bucket_id = 'documents' and name = $1`, [path])).rows.length === 1
+  check('a counselor of another firm who knows the exact path cannot read the object', !(await reads(counselorB, openA.path)) && !(await reads(ownerB, openA.path)))
+  const removeB = await as(counselorB, `delete from storage.objects where bucket_id = 'documents' and name = $1 returning name`, [openA.path])
+  check('…nor delete it', removeB.rows.length === 0)
+  check('a counselor of another firm cannot read an object left behind either', !(await reads(counselorB, orphanA)) && !(await reads(ownerA, orphanA)))
+  const putB = await refused(counselorB, `insert into storage.objects (bucket_id, name) values ('documents', $1)`, [storagePathFor(firmA, studentA, randomUUID(), 'planted.pdf')])
+  check('…nor put an object under that firm', putB !== undefined)
+  check('someone signed in who belongs to no firm reads nothing', !(await reads(stranger, openA.path)) && !(await reads(stranger, fileB.path)))
+  check('a counselor reads a file in an open folder of their own firm', await reads(counselorA, openA.path))
+  check('a counselor cannot read an owner-only file of their own firm', !(await reads(counselorA, ownerOnlyA.path)))
+  check('the owner reads both', (await reads(ownerA, openA.path)) && (await reads(ownerA, ownerOnlyA.path)))
+
+  // A student deleted: the rows go with them, and what is left in storage is readable by no one.
+  await service(`delete from public.students where id = $1`, [studentA])
+  const rowsLeft = await service(`select 1 from public.documents where student_id = $1`, [studentA])
+  check('deleting a student removes their documents’ rows', rowsLeft.rows.length === 0)
+  check('…and no member, not even the owner, can read an object that was left behind', !(await reads(ownerA, ownerOnlyA.path)) && !(await reads(counselorA, ownerOnlyA.path)) && !(await reads(ownerA, openA.path)))
+}
+
+await db.close()
+
+// ── 2. The server, behind POST /api/documents ───────────────────────────────
+
+process.env.VITE_SUPABASE_URL = FAKE_SUPABASE_URL
+process.env.VITE_SUPABASE_ANON_KEY = 'anon'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
+delete process.env.SUPABASE_URL
+delete process.env.SUPABASE_ANON_KEY
+delete process.env.VERCEL
+delete process.env.NODE_ENV
+delete process.env.ANTHROPIC_API_KEY
+
+const fake = fakeSupabase()
+const realFetch = globalThis.fetch
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const answer = await fake.fetch(input, init)
+  if (answer) return answer
+  throw new Error(`An offline test tried to reach ${new URL(input instanceof Request ? input.url : String(input)).origin}`)
+}) as typeof fetch
+for (const method of ['warn', 'error', 'info'] as const) console[method] = () => undefined
+
+const FIRM = randomUUID()
+const OTHER = randomUUID()
+const OWNER = randomUUID()
+const STUDENT = randomUUID()
+fake.table('firms').push({ id: FIRM, name: 'Northgate College Counseling', sort_files_automatically: false })
+fake.table('firm_members').push({ id: randomUUID(), firm_id: FIRM, user_id: OWNER, role: 'owner', display_name: 'Avery Stone', created_at: '2026-09-01T00:00:00.000Z' })
+fake.table('document_types').push({ id: randomUUID(), firm_id: FIRM, name: 'Other', sensitivity: 'standard', position: 1, archived_at: null, is_catch_all: true })
+fake.users.set('owner-token', OWNER)
+
+// Another firm's object, and a row in this firm that names it: what a member could make before the constraint.
+const foreignPath = storagePathFor(OTHER, randomUUID(), randomUUID(), 'transcript.pdf')
+fake.objects.set(`documents/${foreignPath}`, new TextEncoder().encode('%PDF-1.4 someone else’s file'))
+const longAgo = new Date(Date.now() - 3 * 3_600_000).toISOString()
+const plantedRow = (status: string) => {
+  const id = randomUUID()
+  fake.table('documents').push({ id, firm_id: FIRM, student_id: STUDENT, name: 'planted', title: 'planted', kind: 'other', category: 'other', added_by: 'counselor', storage_path: foreignPath, original_filename: 'planted.pdf', mime_type: 'application/pdf', size_bytes: 10, file_status: status, uploaded_by_kind: 'counselor', updated_at: longAgo, created_at: longAgo, seq: fake.table('documents').length + 1 })
+  return id
+}
+
+const api = await import('../api/documents.js')
+let address = 0
+async function post(body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await api.POST(new Request('http://localhost/api/documents', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer owner-token', 'x-forwarded-for': `10.7.0.${address++}` }, body: JSON.stringify(body) }))
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+}
+const stillThere = () => fake.objects.has(`documents/${foreignPath}`)
+
+{
+  const id = plantedRow('uploading')
+  await post({ action: 'settle' })
+  check('clearing abandoned uploads never removes an object another row names', stillThere())
+  check('…and the row that named it is gone', !fake.table('documents').some((d) => d.id === id))
+}
+{
+  const id = plantedRow('uploading')
+  fake.table('documents').find((d) => d.id === id)!.updated_at = new Date().toISOString()
+  const finish = await post({ action: 'finish', documentId: id })
+  check('finishing an upload whose row names another object refuses, and removes only the row', finish.status === 409 && stillThere() && !fake.table('documents').some((d) => d.id === id), finish)
+}
+{
+  const id = plantedRow('filed')
+  const open = await post({ action: 'open', documentId: id })
+  check('opening such a row signs nothing', open.status === 404 && JSON.stringify(open.body).indexOf('url') === -1, open)
+  fake.table('documents').splice(fake.table('documents').findIndex((d) => d.id === id), 1)
+}
+{
+  const id = plantedRow('filed')
+  const gone = await post({ action: 'delete', studentId: STUDENT })
+  check('deleting a student’s files never removes an object another row names', stillThere(), gone)
+  check('…and the row that named it is gone', !fake.table('documents').some((d) => d.id === id))
+}
+{
+  const id = plantedRow('filed')
+  const gone = await post({ action: 'delete', documentId: id })
+  check('deleting one file never removes an object another row names', stillThere() && gone.status === 200, gone)
+}
+
+globalThis.fetch = realFetch
+console.log(failed === 0 ? `\nAll ${count} file access checks passed.` : `\n${failed} of ${count} file access checks FAILED.`)
+process.exit(failed === 0 ? 0 : 1)

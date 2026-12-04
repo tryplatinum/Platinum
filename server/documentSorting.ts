@@ -33,6 +33,7 @@ import {
   SIGNED_URL_SECONDS,
   STUCK_SORTING_MS,
   declaredMime,
+  isOwnStoragePath,
   sniffMime,
   storagePathFor,
   titleFromFilename,
@@ -193,6 +194,11 @@ export const plausibleDay = (value: unknown): string => {
  * copied from Google Drive) and so already holds the bytes: the checks are the same.
  */
 export async function confirmUpload(db: Db, row: DocumentRow, given?: Uint8Array): Promise<{ bytes: Uint8Array; hash: string }> {
+  // A row whose path is not its own is removed, and nothing is read or removed at that path.
+  if (!isOwnStoragePath(row)) {
+    await db.from('documents').delete().eq('id', row.id).eq('firm_id', row.firm_id)
+    throw new FileError('The file did not arrive. Please add it again.', 409)
+  }
   const path = row.storage_path!
   const reject = async (message: string, status = 400): Promise<never> => {
     await removeObjects(db, [path]).catch(() => undefined)
@@ -318,6 +324,7 @@ export async function contentFor(bytes: Uint8Array, mime: string | null): Promis
  * cannot be asked or does not answer; the callers below decide what happens then.
  */
 export async function classifyDocument(db: Db, row: DocumentRow, given?: Uint8Array, driveFolder?: string): Promise<FileSuggestion> {
+  if (!given && !isOwnStoragePath(row)) throw new FileError('The file could not be read from storage.', 409)
   const bytes = given ?? (await download(db, row.storage_path!))
   if (!bytes) throw new FileError('The file could not be read from storage.', 409)
   const folders = await foldersOf(db, row.firm_id)
@@ -590,6 +597,7 @@ export async function renameDocument(caller: SignedIn, input: { documentId?: unk
 export async function openDocument(caller: SignedIn, input: { documentId?: unknown; mode?: unknown }): Promise<{ url: string; document: DocumentRow }> {
   const row = await ownRow(caller, input.documentId)
   if (row.file_status === 'uploading') throw new FileError('That file is still uploading.', 409)
+  if (!isOwnStoragePath(row)) throw new FileError('That file could not be opened.', 404)
   const download = input.mode === 'download'
   const signed = await bucket(caller.client).createSignedUrl(row.storage_path!, SIGNED_URL_SECONDS, download ? { download: row.original_filename ?? true } : undefined)
   if (signed.error || !signed.data?.signedUrl) throw new FileError('That file could not be opened.', 404)
@@ -646,7 +654,8 @@ export async function deleteStoredFiles(caller: SignedIn, scope: DeleteScope): P
       return { removed }
     }
 
-    await removeObjects(db, data.map((d) => d.storage_path!))
+    // Only each row's own object: a row that names another path loses its row, never that object.
+    await removeObjects(db, data.filter(isOwnStoragePath).map((d) => d.storage_path!))
     const gone = await db.from('documents').delete().eq('firm_id', caller.firmId).in('id', data.map((d) => d.id)).select('id')
     if (gone.error) throw failed('deleting the document rows failed', gone.error)
     if (gone.data.length === 0) throw new FileError('Those files could not be deleted.', 403)
@@ -664,12 +673,12 @@ export async function deleteStoredFiles(caller: SignedIn, scope: DeleteScope): P
 
 /** Removes rows left 'uploading' for over an hour, with any object that did arrive. */
 export async function removeAbandonedUploads(db: Db, firmId: string, studentId?: string, olderThanMs = ABANDONED_UPLOAD_MS): Promise<string[]> {
-  let query = db.from('documents').select('id, storage_path').eq('firm_id', firmId).eq('file_status', 'uploading').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(200)
+  let query = db.from('documents').select('id, firm_id, storage_path').eq('firm_id', firmId).eq('file_status', 'uploading').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(200)
   if (studentId) query = query.eq('student_id', studentId)
   const { data, error } = await query
   if (error) throw failed('reading abandoned uploads failed', error)
   if (data.length === 0) return []
-  await removeObjects(db, data.map((d) => d.storage_path!))
+  await removeObjects(db, data.filter(isOwnStoragePath).map((d) => d.storage_path!))
   const gone = await db.from('documents').delete().eq('firm_id', firmId).eq('file_status', 'uploading').in('id', data.map((d) => d.id)).select('id')
   if (gone.error) throw failed('deleting abandoned uploads failed', gone.error)
   return gone.data.map((d) => d.id)

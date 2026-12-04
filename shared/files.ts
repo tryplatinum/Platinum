@@ -103,6 +103,21 @@ export function safeFileName(filename: string): string {
 export const storagePathFor = (firmId: string, studentId: string | undefined | null, documentId: string, filename: string) =>
   `${firmId}/${studentId || '_'}/${documentId}/${safeFileName(filename)}`
 
+const UUID_PART = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * True when a row's stored path is its own: this firm's and this document's, in
+ * the shape storagePathFor makes. The server checks it before the service role
+ * reads, removes or signs an object, and the database refuses any other path
+ * (constraint documents_storage_path_is_own).
+ */
+export function isOwnStoragePath(row: { id: string; firm_id: string; storage_path?: string | null }): boolean {
+  const parts = (row.storage_path ?? '').split('/')
+  if (parts.length !== 4) return false
+  const [firm, student, document, name] = parts
+  return firm === row.firm_id && document === row.id && UUID_PART.test(firm) && UUID_PART.test(document) && (student === '_' || UUID_PART.test(student)) && name !== '' && name !== '.' && name !== '..'
+}
+
 /** A file name without its extension, as a first title. */
 export const titleFromFilename = (filename: string) => (filename.replace(/\.[A-Za-z0-9]{1,8}$/, '').replace(/[_]+/g, ' ').trim() || filename).slice(0, 200)
 
