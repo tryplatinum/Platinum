@@ -116,6 +116,7 @@ async function send(handler: Handler, body: unknown): Promise<{ status: number; 
   return { status: response.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : {} }
 }
 
+let inputs_reminder: unknown
 // ── 1. Every drafting feature on /api/ai, the promise check among them ──────
 {
   const inputs = (JSON.parse(readFileSync(new URL('./fixtures/prompts-before-pr55/inputs.json', import.meta.url), 'utf8')) as { features: Record<string, unknown> }).features
@@ -130,6 +131,7 @@ async function send(handler: Handler, body: unknown): Promise<{ status: number; 
     ['promises', { notes: 'I will send Emily the scholarship list by Friday. We agreed on two safety schools.' }],
   ]
   const ai = await import('../api/ai.js')
+  inputs_reminder = inputs.reminderDraft
   for (const [feature, input] of features) {
     for (const f of FAULTS) {
       fault = f
@@ -139,6 +141,29 @@ async function send(handler: Handler, body: unknown): Promise<{ status: number; 
       check(`/api/ai ${feature}, the model ${f === 'timeout' ? 'times out' : f === 'malformed' ? 'answers in the wrong shape' : 'refuses'}: a refusal with a sentence to read`, a.status >= 400 && a.body.ok === false && plain(a.body.message), a)
       check(`…${feature} (${f}): the model was asked, and nothing was written`, asked > 0 && snapshot() === before)
     }
+  }
+}
+
+// The model's settings are wrong on the server: the key is refused, or the model is not there.
+// The counselor reads that drafting is not working, never a setting's name.
+{
+  const ai = await import('../api/ai.js')
+  const list = await import('../server/collegeListDrafts.js')
+  const pool = { student: { id: STUDENT, firmId: FIRM, gradYear: 2027, majors: [], interests: [], activities: [] }, preferences: { mix: { Reach: 1, Target: 0, Likely: 0 }, majors: [], programs: [], states: [], regions: [], control: [], sizes: [], mustInclude: [] }, candidates: [{ unitid: 1, name: 'Harrow University', fit: 'Reach', basis: 'full', programs: [], undergradSize: 5000 }], matched: 1 } as never
+  const headers = new Headers()
+  for (const [name, wrong] of [['the key is refused', new Anthropic.AuthenticationError(401, { error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 'invalid x-api-key', headers)], ['the model is not found', new Anthropic.NotFoundError(404, { error: { type: 'not_found_error', message: 'model: claude-x' } }, 'model: claude-x', headers)]] as const) {
+    const saved = [model.messages.parse, model.beta.messages.parse]
+    const fail = async () => {
+      throw wrong
+    }
+    ;(model.messages as unknown as Record<string, unknown>).parse = fail
+    ;(model.beta.messages as unknown as Record<string, unknown>).parse = fail
+    const a = await send(ai.POST, { feature: 'reminderDraft', input: inputs_reminder })
+    const explained = await list.explainCandidates(pool, [], async () => true)
+    ;(model.messages as unknown as Record<string, unknown>).parse = saved[0]
+    ;(model.beta.messages as unknown as Record<string, unknown>).parse = saved[1]
+    check(`/api/ai when ${name}: no setting's name in what is said`, a.status >= 400 && (a.body.code === 'no_key' || plain(a.body.message)) && !/ANTHROPIC_|api key/i.test(String(a.body.message)), a.body)
+    check(`…the college list when ${name}: the counselor is told without a setting's name`, plain((explained.source as { reason?: string }).reason), (explained.source as { reason?: string }).reason)
   }
 }
 
