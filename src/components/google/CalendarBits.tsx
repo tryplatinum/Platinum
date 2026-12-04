@@ -12,6 +12,7 @@ import { alreadyKept, googleChange, suggestStudent, type CalendarEvent, type Goo
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from '../../lib/calendarSync'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../../lib/meetings'
 import { formatDateLong, formatTime } from '../../lib/dates'
+import { meetingName } from '../../lib/meetingName'
 import { activeStudents, fullName } from '../../lib/derive'
 import { calendarReady, useGoogleStatus } from '../../services/google'
 import { useData, useStore } from '../../store/store'
@@ -171,7 +172,7 @@ export function CalendarLine({ meeting, className }: { meeting: Meeting; classNa
       <Button
         variant="text"
         busy={busy}
-        aria-label={`Put “${meeting.title}” on your Google Calendar`}
+        aria-label={`Put “${meetingName(meeting)}” on your Google Calendar`}
         onClick={() => {
           setBusy(true)
           void syncMeetingToCalendar(meeting.id).finally(() => setBusy(false))

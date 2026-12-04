@@ -1162,7 +1162,11 @@ const TOAST = 'text-label pointer-events-auto flex min-h-11 max-w-md items-cente
 const TOAST_LONG = TOAST.replace('rounded-full', 'rounded-control')
 const TOAST_ACTION = 'text-label min-h-8 shrink-0 rounded-full px-3 font-semibold text-on-primary underline underline-offset-4 pointer-coarse:min-h-11'
 
-function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; sendAfter: string; onClose: () => void }) {
+/**
+ * The 10 seconds of one message, or of every message one press queued (`also`):
+ * then it is one notice, "2 messages, sending in 9s", and its Undo cancels them all.
+ */
+function QueueToast({ messageId, sendAfter, also, onClose }: { messageId: string; sendAfter: string; also?: string[]; onClose: () => void }) {
   const [now, setNow] = useState(Date.now())
   const [opened] = useState(() => new Date().toISOString())
   const [busy, setBusy] = useState(false)
@@ -1172,8 +1176,11 @@ function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; send
     return () => clearInterval(timer)
   }, [])
   const open = Date.parse(sendAfter) > now
-  // Undone somewhere else, on the approval card.
-  const cancelled = useStore((s) => s.data.outbox.some((m) => m.id === messageId && m.status === 'cancelled'))
+  // Undone somewhere else, on the approval card. With several, the ones still going are counted.
+  const ids = also ? [messageId, ...also] : [messageId]
+  const going = useStore((s) => ids.filter((id) => !s.data.outbox.some((m) => m.id === id && m.status === 'cancelled')).join())
+  const left = going ? going.split(',') : []
+  const cancelled = left.length === 0
   useEffect(() => {
     if (cancelled) onClose()
   }, [cancelled]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1187,7 +1194,8 @@ function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; send
   }, [open, dispatched, cancelled])
   // On a channel that is not connected, the toast says it was approved to send by hand, never that it is being sent.
   const channel = useStore((s) => s.data.outbox.find((m) => m.id === messageId)?.channel) ?? 'text'
-  const label = messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
+  const seconds = Math.max(0, Math.ceil((Date.parse(sendAfter) - now) / 1000))
+  const label = ids.length > 1 && left.length > 1 ? (open ? `${left.length} messages, sending in ${seconds}s` : `${left.length} messages, sending now`) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
     <>
       {open && <HoldRing from={opened} until={sendAfter} />}
@@ -1199,9 +1207,10 @@ function QueueToast({ messageId, sendAfter, onClose }: { messageId: string; send
           className={TOAST_ACTION}
           onClick={() => {
             setBusy(true)
-            void useStore
-              .getState()
-              .cancelQueued(messageId)
+            // Every message of the press, one after another: each is cancelled in the database and its draft comes back.
+            void (async () => {
+              for (const id of left) await useStore.getState().cancelQueued(id)
+            })()
               .then(onClose)
               .catch((error: unknown) => {
                 setBusy(false)
@@ -1268,7 +1277,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
-              <QueueToast messageId={t.messageId} sendAfter={t.sendAfter} onClose={() => close(t.id)} />
+              <QueueToast messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onClose={() => close(t.id)} />
             )}
           </div>
         ))}

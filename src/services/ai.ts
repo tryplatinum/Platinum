@@ -34,6 +34,7 @@ import {
   sophiaEssayFeedback,
 } from '../data/fixtures'
 import { addDays, daysBetween, formatDate, formatDateZh, todayISO } from '../lib/dates'
+import { meetingName } from '../lib/meetingName'
 import { currentDraft, daysLate, fullName, isLate, isOpen, nextMeeting, primaryParent, tasksFor } from '../lib/derive'
 import { briefFacts, buildFacts, parentReportInput, reminderRequest, type BriefFacts, type NoteForDraft, type ReminderRecipient } from '../lib/facts'
 import { zhGiven, zhGreeting } from '../lib/language'
@@ -207,7 +208,7 @@ export function draftFromMeeting(data: AppData, meeting: Meeting, student: Stude
       checkLength(meeting.transcript, 'The meeting transcript')
       const { draft, model } = await callAi('draftFromMeeting', {
         facts: buildFacts(data, student),
-        meeting: { title: meeting.title, date: meeting.date },
+        meeting: { title: meetingName(meeting), date: meeting.date },
         source: meeting.transcript,
       })
       return meetingDraftsFrom(draft, student, data, claude(model))
@@ -317,7 +318,7 @@ export function preMeetingBrief(data: AppData, meeting: Meeting, student: Studen
     async () => {
       const { draft, model } = await callAi('preMeetingBrief', {
         facts: buildFacts(data, student),
-        meeting: { title: meeting.title, date: meeting.date },
+        meeting: { title: meetingName(meeting), date: meeting.date },
         computed: {
           changesSinceLastMeeting: facts.changes,
           overdue: facts.overdue.map((o) => `${o.title} — owner: ${o.owner}; ${o.daysLate} days late${o.progressNote ? `; their note: "${o.progressNote}"` : ''}`),

@@ -3,6 +3,7 @@
 // the student's Overview draw it as a line.
 
 import { formatDate, formatTime, todayISO, type ISODate } from './dates.js'
+import { meetingName } from './meetingName.js'
 import { deadlinesFor, meetingsFor } from './derive.js'
 import type { AppData, ID } from '../types'
 
@@ -18,7 +19,7 @@ export interface Coming {
 export function comingUp(data: AppData, studentId: ID, limit: number, today: ISODate = todayISO()): Coming[] {
   const meetings: Coming[] = meetingsFor(data, studentId)
     .filter((m) => m.status === 'scheduled' && m.date >= today)
-    .map((m) => ({ key: `m:${m.id}`, date: m.date, kind: 'meeting', title: m.title, when: `${formatDate(m.date)} · ${formatTime(m.time)}` }))
+    .map((m) => ({ key: `m:${m.id}`, date: m.date, kind: 'meeting', title: meetingName(m), when: `${formatDate(m.date)} · ${formatTime(m.time)}` }))
   const dated: Coming[] = deadlinesFor(data, studentId)
     .filter((d) => d.date >= today)
     .map((d) => ({ key: `${d.kind}:${d.id}`, date: d.date, kind: d.kind, title: d.label, when: formatDate(d.date) }))

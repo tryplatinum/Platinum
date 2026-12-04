@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MAX_TEXT_CHARS } from '../../shared/constants'
 import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../lib/dates'
+import { meetingName } from '../lib/meetingName'
 import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { clearDraft, draftKey, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
@@ -568,7 +569,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
               <select className={inputClass} value={which} disabled={Boolean(logged)} onChange={(e) => moveTo(student, e.target.value)}>
                 {scheduled.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.title} · {formatDateLong(m.date)}, {formatTime(m.time)}
+                    {meetingName(m)} · {formatDateLong(m.date)}, {formatTime(m.time)}
                   </option>
                 ))}
                 <option value={NEW_MEETING}>Not on the schedule</option>

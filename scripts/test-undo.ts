@@ -1,6 +1,8 @@
 // Offline checks for Undo: a message cancelled inside its 10 seconds gives its
-// draft back, for every kind of thing a counselor approves. Through the real
-// store, with Supabase's requests answered here. No keys and no network.
+// draft back, for every kind of thing a counselor approves. And for the one
+// Approve after a meeting: one press, one notice, one Undo for all of it.
+// Through the real store, with Supabase's requests answered here. No keys and
+// no network.
 
 type Row = Record<string, unknown>
 const outbox = new Map<string, Row>()
@@ -50,6 +52,9 @@ const { inboxCount } = (await vite.ssrLoadModule('/src/lib/inbox.ts')) as typeof
 const { reminderQueue } = (await vite.ssrLoadModule('/src/lib/reminders.ts')) as typeof import('../src/lib/reminders')
 const { conversations } = (await vite.ssrLoadModule('/src/lib/conversations.ts')) as typeof import('../src/lib/conversations')
 const { recapNotice, settleProposals, returnToDraft, backAsDraft } = (await vite.ssrLoadModule('/src/lib/undoSend.ts')) as typeof import('../src/lib/undoSend')
+const { meetingName } = (await vite.ssrLoadModule('/src/lib/meetingName.ts')) as typeof import('../src/lib/meetingName')
+const { onNotify } = (await vite.ssrLoadModule('/src/lib/notify.ts')) as typeof import('../src/lib/notify')
+type Notice = import('../src/lib/notify').Notice
 type AppData = import('../src/types').AppData
 type AgentProposal = import('../src/types').AgentProposal
 
@@ -164,6 +169,40 @@ const undone = settleProposals({ ...loaded, outbox: loaded.outbox.map((m) => ({ 
 check('assistant draft: when every message of it was undone it stays pending', undone.data.agentProposals[0].status === 'pending' && undone.record.length === 0 && undone.held.length === 0)
 const older = settleProposals({ ...loaded, agentProposals: [{ ...proposal, createdAt: new Date(Date.now() + 60_000).toISOString() }] }, Date.now())
 check('assistant draft: a message from before the draft was made is not taken for it', older.data.agentProposals[0].status === 'pending')
+
+// ── One press after a meeting ───────────────────────────────────────────────
+await store().cancelQueued(parentUpdate.second.id)
+await store().cancelQueued(recap.second.id)
+await saved()
+// The one notice covers messages Platinum sends itself; this parent is put on email so both are.
+useStore.setState((s) => ({ data: { ...s.data, students: s.data.students.map((x) => (x.id === student.id ? { ...x, preferredChannel: 'email' as const, parents: x.parents.map((p) => ({ ...p, channel: 'email' as const })) } : x)) } }))
+const notices: Notice[] = []
+const stop = onNotify((notice) => notices.push(notice))
+store().together(() => {
+  store().reviewParentUpdate(meetingId, updateId, 'approved')
+  store().reviewRecap(meetingId, 'approved')
+})
+await saved()
+const press = notices.filter((n) => n.kind === 'queue')
+const both = press[0]?.kind === 'queue' ? [press[0].messageId, ...(press[0].also ?? [])] : []
+check('one press that queues two messages gives one notice that holds both', press.length === 1 && both.length === 2 && both.every((id) => data().outbox.some((m) => m.id === id && m.status === 'queued')), notices)
+check('…and nothing asks a second time: both are approved', update().review === 'approved' && theMeeting().recap!.review === 'approved')
+for (const id of both) await store().cancelQueued(id)
+await saved()
+check('the one Undo cancels every message of the press and each is a pending draft again', update().review === 'pending' && theMeeting().recap!.review === 'pending' && both.every((id) => data().outbox.find((m) => m.id === id)?.status === 'cancelled'))
+notices.length = 0
+store().together(() => store().reviewRecap(meetingId, 'approved'))
+await saved()
+check('a press that queues one message gives the ordinary notice', notices.filter((n) => n.kind === 'queue').length === 1 && notices.every((n) => n.kind !== 'queue' || n.also === undefined), notices)
+store().reviewParentUpdate(meetingId, updateId, 'approved')
+await saved()
+stop()
+
+// ── An untitled meeting is named by its date ────────────────────────────────
+const year = new Date().getFullYear()
+check('a meeting logged with no title is "Meeting on Dec 3"', meetingName({ title: 'Meeting', date: `${year}-12-03` }) === 'Meeting on Dec 3' && meetingName({ title: '  ', date: `${year}-12-03` }) === 'Meeting on Dec 3')
+check('…a meeting with a title keeps it', meetingName({ title: 'Fall check-in', date: `${year}-12-03` }) === 'Fall check-in')
+check('…and the notice a student is sent quotes that name, with its next steps counted', recapNotice({ firstName: 'Nora' }, { title: 'Meeting', date: `${year}-12-03`, recap: { summary: 'x', nextSteps: ['a'], review: 'pending' } }) === 'Hi Nora, your recap from “Meeting on Dec 3” is ready, with 1 next step. Open Platinum to see it.')
 
 // ── Things with nothing behind them ─────────────────────────────────────────
 const lone = { studentId: student.id, toKind: 'student' as const, kind: 'reminder_upcoming' as const, body: 'Typed on a task, kept nowhere.' }

@@ -4,6 +4,7 @@
 
 import { useState } from 'react'
 import { formatDate, formatDateLong } from '../../lib/dates'
+import { untitled } from '../../lib/meetingName'
 import { findParent, taskProgress, tasksFromMeeting } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { useData } from '../../store/store'
@@ -108,4 +109,5 @@ export function MeetingReport({ meeting, student }: { meeting: Meeting; student:
 }
 
 /** "Tuesday, Nov 10 · UC essays and campus list" */
-export const meetingHeading = (m: Meeting) => `${formatDateLong(m.date)} · ${m.title}`
+/** The day and what it was about. An untitled meeting is its day alone: "Meeting on Thursday, December 3". */
+export const meetingHeading = (m: Meeting) => (untitled(m) ? `Meeting on ${formatDateLong(m.date)}` : `${formatDateLong(m.date)} · ${m.title}`)

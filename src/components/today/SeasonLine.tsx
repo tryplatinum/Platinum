@@ -10,6 +10,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { daysBetween, formatDate, formatDateLong, formatTime, todayISO, type ISODate } from '../../lib/dates'
+import { meetingName } from '../../lib/meetingName'
 import { activeStudents, collegeLabel, fullName, isOpen } from '../../lib/derive'
 import { tickStops, type Season, type SeasonTick } from '../../lib/today'
 import { useData } from '../../store/store'
@@ -72,7 +73,7 @@ function todayRows(data: AppData, today: ISODate, due: SeasonTick | undefined): 
   const meetings = data.meetings
     .filter((m) => m.date === today && students.has(m.studentId))
     .sort((a, b) => a.time.localeCompare(b.time))
-    .map((m): Row => ({ key: `m:${m.id}`, studentId: m.studentId, student: fullName(students.get(m.studentId)!), what: `${formatTime(m.time)} · ${m.title}`, state: m.status === 'completed' ? 'Held' : 'Meeting' }))
+    .map((m): Row => ({ key: `m:${m.id}`, studentId: m.studentId, student: fullName(students.get(m.studentId)!), what: `${formatTime(m.time)} · ${meetingName(m)}`, state: m.status === 'completed' ? 'Held' : 'Meeting' }))
   const tasks = data.tasks
     .filter((t) => t.dueDate === today && isOpen(t) && students.has(t.studentId))
     .map((t): Row => ({ key: `t:${t.id}`, studentId: t.studentId, student: fullName(students.get(t.studentId)!), what: t.title, state: 'Task due' }))

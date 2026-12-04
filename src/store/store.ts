@@ -10,6 +10,8 @@
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
 import { applyProposal } from '../lib/proposals'
+import { canDeliver } from '../lib/delivery'
+import { meetingName } from '../lib/meetingName'
 import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from '../lib/undoSend'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
@@ -160,6 +162,8 @@ interface Actions {
   revokeStudentLink: (linkId: ID) => Promise<void>
   /** Undoes a queued message during its 10-second window. */
   cancelQueued: (id: ID) => Promise<void>
+  /** Several approvals as one press: saved together, and the messages they queue share one notice and one Undo. */
+  together: (work: () => void) => void
   updateFirm: (firm: Partial<Pick<Firm, 'name' | 'counselorName' | 'weeklyTextDay' | 'sortFilesAutomatically'>>) => void
   /**
    * Takes in rows the server has already saved (a file it sorted, a draft list it made):
@@ -675,7 +679,13 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
               activity: [...queued.map((q) => q.activity).reverse(), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
             },
           }))
-          for (const q of queued) notifyQueued(q.message.id, q.message.sendAfter)
+          // Messages queued by one press are one notice with one Undo. One copied to send by hand has its own.
+          const going = queued.filter((q) => canDeliver(q.message.channel))
+          if (going.length > 1) {
+            const last = going.reduce((a, b) => (a.message.sendAfter > b.message.sendAfter ? a : b))
+            notifyQueued(going[0].message.id, last.message.sendAfter, going.slice(1).map((q) => q.message.id))
+          }
+          for (const q of queued) if (going.length <= 1 || !going.includes(q)) notifyQueued(q.message.id, q.message.sendAfter)
         }
       } catch (error) {
         for (const q of queued) {
@@ -935,6 +945,8 @@ export const useStore = create<State & Actions>()((set, get) => {
       set((s) => ({ studentLinks: s.studentLinks.map((l) => (l.id === linkId ? link : l)) }))
       return token
     },
+    together: (work) => batch(work),
+
     cancelQueued: async (id) => {
       const result = await cancelMessage(id)
       set((s) => ({
@@ -1301,7 +1313,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         const meeting = data.meetings.find((m) => m.id === id)
         if (!meeting) return data
         const next = patchMeeting(data, id, (m) => ({ ...m, status: 'completed', date: heldOn ?? (m.date > todayISO() ? todayISO() : m.date), transcript: notes.trim() || m.transcript }))
-        return logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} logged the meeting “${meeting.title}”`)
+        return logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} logged the meeting “${meetingName(meeting)}”`)
       }),
 
     deleteMeeting: (id) =>
@@ -1320,7 +1332,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         const meeting = data.meetings.find((m) => m.id === meetingId)
         if (!meeting) return data
         const next = patchMeeting(data, meetingId, (m) => ({ ...m, ai: drafts.ai, recap: drafts.recap }))
-        return logActivity(next, meeting.studentId, 'ai', `Drafts from “${meeting.title}” are ready for review`)
+        return logActivity(next, meeting.studentId, 'ai', `Drafts from “${meetingName(meeting)}” are ready for review`)
       })
       // The line above is shown at once. The saved one is written by the database.
       if (get().data.meetings.some((m) => m.id === meetingId)) afterWrites(() => logMeetingDraftsReady(meetingId), 'The activity log was not updated.')
@@ -1403,7 +1415,7 @@ export const useStore = create<State & Actions>()((set, get) => {
             status: 'sent',
             language: parent.language,
             channel: parent.channel,
-            subject: `Update after “${meeting.title}”`,
+            subject: `Update after “${meetingName(meeting)}”`,
             bodyEn: update.bodyEn,
             bodyLocal: update.bodyLocal,
             sentOn: today,
@@ -1589,7 +1601,7 @@ export const useStore = create<State & Actions>()((set, get) => {
             personalNotes: [...next.personalNotes, { id: newId(), studentId: meeting.studentId, text, eventDate: draft.eventDate, eventDateApprox: draft.eventDate ? draft.eventDateApprox : undefined, uses: [], source: 'meeting', meetingId, createdAt: approval.at, approval }],
           }
           // The log says that something was saved, not what: it is the student's own detail.
-          next = logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} saved something to remember from “${meeting.title}”`)
+          next = logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} saved something to remember from “${meetingName(meeting)}”`)
         }
         return next
       }),

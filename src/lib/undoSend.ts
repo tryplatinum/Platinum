@@ -10,11 +10,12 @@
 // pure function of the firm's data. Nothing here writes to the outbox.
 
 import type { AgentProposal, AppData, Meeting, OutboxMessage, Student } from '../types.js'
+import { meetingName } from './meetingName.js'
 
 /** The short notice a student is sent when a meeting's recap is approved. The recap itself is on their page. */
-export function recapNotice(student: Pick<Student, 'firstName'>, meeting: Pick<Meeting, 'title' | 'recap'>): string {
+export function recapNotice(student: Pick<Student, 'firstName'>, meeting: Pick<Meeting, 'title' | 'date' | 'recap'>): string {
   const steps = meeting.recap?.nextSteps.length ?? 0
-  return `Hi ${student.firstName}, your recap from “${meeting.title}” is ready${steps === 0 ? '' : steps === 1 ? ', with 1 next step' : `, with ${steps} next steps`}. Open Platinum to see it.`
+  return `Hi ${student.firstName}, your recap from “${meetingName(meeting)}” is ready${steps === 0 ? '' : steps === 1 ? ', with 1 next step' : `, with ${steps} next steps`}. Open Platinum to see it.`
 }
 
 /** The short notice a student is sent when feedback on an essay is approved. */
@@ -131,14 +132,17 @@ export function returnToDraft(data: AppData, cancelled: Message): AppData {
 }
 
 /**
- * True for a cancelled message whose draft is waiting again. Messages leaves
- * such a row out of the thread: the draft itself is there, and the same words
- * are not shown twice. `reminderKeys` are the rule reminders that are due now.
+ * True for a cancelled message whose draft is waiting again, or was approved
+ * again since. Messages leaves such a row out of the thread: the draft, or the
+ * message that went, is there, and the same words are not shown twice.
+ * `reminderKeys` are the rule reminders that are due now.
  */
 export function backAsDraft(data: AppData, m: OutboxMessage, reminderKeys?: ReadonlySet<string>): boolean {
   if (m.status !== 'cancelled') return false
   if (m.dedupeKey && reminderKeys?.has(m.dedupeKey)) return true
-  return originOf(data, m, 'pending') !== undefined
+  if (originOf(data, m, 'pending') !== undefined) return true
+  // Approved again since: the message that went is in the thread, and the undone attempt is in Activity.
+  return data.outbox.some((o) => o.id !== m.id && o.status !== 'cancelled' && o.studentId === m.studentId && o.toKind === m.toKind && o.toName === m.toName && o.body === m.body && o.sentAt >= m.sentAt)
 }
 
 /**

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { comingUp, lateOrDue, shortOwner } from '../lib/comingUp'
 import { formatDateLong, formatTime, todayISO } from '../lib/dates'
+import { meetingName } from '../lib/meetingName'
 import { daysLate, findStudent, fullName, isOpen, nextMeeting, ownerLabel, sortByUrgency, summarize, tasksFor } from '../lib/derive'
 import { prepareBrief } from '../services/workflows'
 import { useData } from '../store/store'
@@ -254,7 +255,7 @@ function PeekPage({ studentId, leaving }: { studentId: ID; leaving: boolean }) {
                 labelWidth="w-20"
                 facts={[
                   { label: 'When', value: `${formatDateLong(meeting.date)} · ${formatTime(meeting.time)}` },
-                  { label: 'About', value: meeting.title },
+                  { label: 'About', value: meetingName(meeting) },
                   { label: 'Brief', value: meeting.brief?.headline, hide: !meeting.brief?.headline || busy },
                 ]}
               />

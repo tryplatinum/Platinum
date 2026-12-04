@@ -11,6 +11,7 @@ import { changeMeeting, removeMeeting } from '../../../lib/meetings'
 import { Line } from '../../../components/Line'
 import { Button, Columns, Empty, Field, Modal, ModalFooter, Section, inputClass, useConfirm } from '../../../components/ui'
 import { formatDate, formatDateLong, formatTime, todayISO } from '../../../lib/dates'
+import { meetingName } from '../../../lib/meetingName'
 import { meetingBuckets, meetingOneLine, pendingInMeeting, taskProgress, tasksFromMeeting } from '../../../lib/derive'
 import { attempt, useData } from '../../../store/store'
 import type { Meeting, Student } from '../../../types'
@@ -96,7 +97,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
                   key: m.id,
                   kind: waiting > 0 ? 'ai' : 'past',
                   when: formatDate(m.date),
-                  title: m.title,
+                  title: meetingName(m),
                   caption: waiting > 0 ? <span className="text-accent">{waiting} to review</span> : `${meetingOneLine(m)}${progress.total ? ` · ${progress.done} of ${progress.total} tasks done` : ''}`,
                   action: (
                     <Button variant="text" onClick={() => setViewing(open ? undefined : m.id)} aria-expanded={open} aria-label={`${open ? 'Hide' : waiting > 0 ? 'Review' : 'View report of'} the ${formatDate(m.date)} meeting`}>
@@ -121,7 +122,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
         {upcoming ? <BriefCard meeting={upcoming} student={student} /> : <NoMeeting onSchedule={() => setModal('schedule')} />}
         {later.length > 0 && (
           <Section title="Also scheduled">
-            <Line label="Also scheduled" entries={later.map((m) => ({ key: m.id, kind: 'later' as const, title: m.title, caption: `${formatDateLong(m.date)} · ${formatTime(m.time)}` }))} />
+            <Line label="Also scheduled" entries={later.map((m) => ({ key: m.id, kind: 'later' as const, title: meetingName(m), caption: `${formatDateLong(m.date)} · ${formatTime(m.time)}` }))} />
           </Section>
         )}
       </div>

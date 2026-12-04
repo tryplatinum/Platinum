@@ -3,7 +3,7 @@
 
 export type Notice =
   | { kind: 'text'; message: string }
-  | { kind: 'queue'; messageId: string; sendAfter: string }
+  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[] }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
   | { kind: 'undo'; message: string; undo: () => void }
@@ -16,9 +16,9 @@ export function notify(message: string): void {
   listeners.forEach((listener) => listener({ kind: 'text', message }))
 }
 
-/** An undo toast for a message the database just queued. */
-export function notifyQueued(messageId: string, sendAfter: string): void {
-  listeners.forEach((listener) => listener({ kind: 'queue', messageId, sendAfter }))
+/** An undo toast for a message the database just queued, or for all the messages one press queued. */
+export function notifyQueued(messageId: string, sendAfter: string, also?: string[]): void {
+  listeners.forEach((listener) => listener({ kind: 'queue', messageId, sendAfter, ...(also && also.length > 0 ? { also } : {}) }))
 }
 
 /** Toast with an Undo skip link after a reminder is skipped. */
