@@ -14,6 +14,7 @@
 
 import { AiError } from './claude.js'
 import { env } from './env.js'
+import { log } from './log.js'
 import { serviceClient } from './supabase.js'
 import { AI_BUDGET_MESSAGE } from '../shared/contract.js'
 
@@ -61,11 +62,11 @@ export async function takeAi(firmId: string, who: AiWho, options: { assistant?: 
   if (missing(error)) {
     if (!warned) {
       warned = true
-      console.warn('[ai-budget] take_ai_budget is not in the database yet; counting the assistant only, as before.')
+      log.warn('ai budget function is missing; counting the assistant only, as before')
     }
     return options.assistant ? legacyAssistantCall(db, firmId) : true
   }
-  console.error('[ai-budget] taking a unit failed:', error.code ?? '', error.message ?? '')
+  log.error('ai budget unit could not be taken', {}, error)
   return options.assistant ? legacyAssistantCall(db, firmId) : true
 }
 
