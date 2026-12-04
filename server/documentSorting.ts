@@ -684,6 +684,36 @@ export async function removeAbandonedUploads(db: Db, firmId: string, studentId?:
   return gone.data.map((d) => d.id)
 }
 
+/** Notes the server reads at most per call. */
+const LEFT_BEHIND_PER_CALL = 200
+
+/**
+ * Removes objects whose rows were deleted some other way than deleteStoredFiles
+ * (a cascade from deleting a student, or apply_changes clearing the caseload).
+ * The database notes each deleted row's path in stored_files_to_remove; this
+ * removes those objects and forgets the notes. A note is acted on only when its
+ * path is this firm's and no row holds that path any more. Needs the service
+ * role (members cannot read the notes). With the table missing (its migration
+ * not yet pushed) it does nothing. Returns the paths removed.
+ */
+export async function removeLeftBehind(db: Db, firmId: string): Promise<string[]> {
+  const notes = await db.from('stored_files_to_remove').select('id, path').eq('firm_id', firmId).order('id').limit(LEFT_BEHIND_PER_CALL)
+  if (notes.error) {
+    if (['PGRST205', '42P01'].includes(notes.error.code ?? '')) return []
+    throw failed('reading files left behind failed', notes.error)
+  }
+  if (notes.data.length === 0) return []
+  const firmPaths = notes.data.filter((n) => n.path.startsWith(`${firmId}/`)).map((n) => n.path)
+  const held = firmPaths.length ? await db.from('documents').select('storage_path').eq('firm_id', firmId).in('storage_path', firmPaths) : { data: [], error: null }
+  if (held.error) throw failed('reading files left behind failed', held.error)
+  const kept = new Set((held.data ?? []).map((d) => d.storage_path))
+  const remove = firmPaths.filter((p) => !kept.has(p))
+  await removeObjects(db, remove)
+  const forget = await db.from('stored_files_to_remove').delete().eq('firm_id', firmId).in('id', notes.data.map((n) => n.id))
+  if (forget.error) throw failed('forgetting files left behind failed', forget.error)
+  return remove
+}
+
 // ── Settling ────────────────────────────────────────────────────────────────
 
 /**
@@ -697,6 +727,8 @@ export async function removeAbandonedUploads(db: Db, firmId: string, studentId?:
 export async function settleFiles(caller: SignedIn, input: { ids?: unknown }): Promise<{ documents: DocumentRow[]; missing: string[] }> {
   const db = serviceConfigured() ? serviceClient() : caller.client
   await removeAbandonedUploads(db, caller.firmId)
+  // Objects left behind by rows deleted another way. Never in the way of loading documents.
+  if (serviceConfigured()) await removeLeftBehind(db, caller.firmId).catch((error: unknown) => console.error('[documents] files left behind were not removed:', error instanceof Error ? error.message : 'unknown'))
   const stuck = await db.from('documents').select('id, firm_id, uploaded_by_kind').eq('firm_id', caller.firmId).eq('file_status', 'sorting').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - STUCK_SORTING_MS).toISOString()).limit(200)
   if (stuck.error) throw failed('reading unfinished files failed', stuck.error)
   if (stuck.data.length) {

@@ -163,6 +163,7 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   google_connections: (f) => ({ user_id: f.owner }),
   student_drive_folders: (f) => ({ drive_folder_id: `folder-${f.key}` }),
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
+  stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
 }
 

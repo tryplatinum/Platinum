@@ -165,6 +165,31 @@ const plant = (user: string, id: string, firm: string, path: string, status = 'u
   check('…and no member, not even the owner, can read an object that was left behind', !(await reads(ownerA, ownerOnlyA.path)) && !(await reads(counselorA, ownerOnlyA.path)) && !(await reads(ownerA, openA.path)))
 }
 
+{
+  // What a deleted row leaves behind is noted for the server, and only for the server.
+  const noted = (await service(`select path from public.stored_files_to_remove where firm_id = $1`, [firmA])).rows.map((r) => (r as { path: string }).path)
+  check('a row deleted with its student notes its object for removal', noted.includes(openA.path) && noted.includes(ownerOnlyA.path))
+  await service(`delete from public.documents where id = $1`, [fileB.id])
+  const notedB = (await service(`select firm_id, path from public.stored_files_to_remove where path = $1`, [fileB.path])).rows as { firm_id: string }[]
+  check('…and so does one file deleted on its own, under its own firm', notedB.length === 1 && notedB[0].firm_id === firmB)
+  const essayGone = randomUUID()
+  await as(counselorA, `insert into public.documents (id, firm_id, name, kind, category, added_by) values ($1, $2, 'Essay', 'essay', 'application', 'counselor')`, [essayGone, firmA])
+  const before = (await service(`select count(*)::int n from public.stored_files_to_remove`)).rows[0] as { n: number }
+  await as(counselorA, `delete from public.documents where id = $1`, [essayGone])
+  const after = (await service(`select count(*)::int n from public.stored_files_to_remove`)).rows[0] as { n: number }
+  check('a row with no stored file notes nothing', before.n === after.n)
+  for (const [who, user] of [['the owner', ownerA], ['a counselor', counselorA], ['someone of another firm', ownerB]] as const) {
+    const read = await refusal(() => as(user, `select path from public.stored_files_to_remove`))
+    const add = await refusal(() => as(user, `insert into public.stored_files_to_remove (firm_id, path) values ($1, $2)`, [firmA, `${firmA}/_/${randomUUID()}/x.pdf`]))
+    const forget = await refusal(() => as(user, `delete from public.stored_files_to_remove`))
+    check(`${who} cannot read, add or forget a note`, read !== undefined && add !== undefined && forget !== undefined)
+  }
+  const anon = await refusal(() => db.transaction(async (tx) => { await tx.exec('set local role anon'); return tx.query(`select 1 from public.stored_files_to_remove`) }))
+  check('someone not signed in cannot read a note', anon !== undefined)
+  const wrongFirm = await refusal(() => service(`insert into public.stored_files_to_remove (firm_id, path) values ($1, $2)`, [firmA, fileB.path]))
+  check('a note’s path is always under its own firm', wrongFirm?.code === '23514', wrongFirm)
+}
+
 await db.close()
 
 // ── 2. The server, behind POST /api/documents ───────────────────────────────
@@ -242,6 +267,27 @@ const stillThere = () => fake.objects.has(`documents/${foreignPath}`)
   const id = plantedRow('filed')
   const gone = await post({ action: 'delete', documentId: id })
   check('deleting one file never removes an object another row names', stillThere() && gone.status === 200, gone)
+}
+
+{
+  // Files left behind: removed on the next load, only this firm's, never one a row still holds.
+  const left = storagePathFor(FIRM, STUDENT, randomUUID(), 'left-behind.pdf')
+  const heldId = randomUUID()
+  const held = storagePathFor(FIRM, STUDENT, heldId, 'still-here.pdf')
+  for (const p of [left, held]) fake.objects.set(`documents/${p}`, new TextEncoder().encode('%PDF-1.4'))
+  fake.table('documents').push({ id: heldId, firm_id: FIRM, student_id: STUDENT, name: 'still here', title: 'still here', kind: 'other', category: 'other', added_by: 'counselor', storage_path: held, original_filename: 'still-here.pdf', mime_type: 'application/pdf', size_bytes: 8, file_status: 'filed', uploaded_by_kind: 'counselor', updated_at: new Date().toISOString(), created_at: new Date().toISOString(), seq: 999 })
+  const notes = fake.table('stored_files_to_remove')
+  // Ids as the fake compares them (text); the real column is a number.
+  notes.push({ id: '1', firm_id: FIRM, path: left }, { id: '2', firm_id: FIRM, path: held }, { id: '3', firm_id: FIRM, path: foreignPath }, { id: '4', firm_id: OTHER, path: foreignPath })
+  const settled = await post({ action: 'settle' })
+  check('loading documents removes an object whose row was deleted another way', settled.status === 200 && !fake.objects.has(`documents/${left}`), settled)
+  check('…but never one a row still holds', fake.objects.has(`documents/${held}`))
+  check('…nor one a note of this firm names under another firm', stillThere())
+  check('…and this firm’s notes are forgotten, another firm’s are left for it', fake.table('stored_files_to_remove').length === 1 && fake.table('stored_files_to_remove')[0].firm_id === OTHER, fake.table('stored_files_to_remove'))
+  // A project where the migration is not pushed: loading documents works as before.
+  fake.missing.add('stored_files_to_remove')
+  const without = await post({ action: 'settle' })
+  check('with the table missing, loading documents works as before', without.status === 200, without)
 }
 
 globalThis.fetch = realFetch

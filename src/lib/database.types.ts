@@ -2094,6 +2094,12 @@ export type Database = {
           },
         ]
       }
+      stored_files_to_remove: {
+        Row: { firm_id: string; id: number; noted_at: string; path: string }
+        Insert: { firm_id: string; id?: number; noted_at?: string; path: string }
+        Update: { firm_id?: string; id?: number; noted_at?: string; path?: string }
+        Relationships: []
+      }
       student_account_consents: {
         Row: {
           at: string
