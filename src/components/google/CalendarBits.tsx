@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { alreadyKept, googleChange, suggestStudent, type CalendarEvent, type GoogleChange } from '../../../shared/calendar'
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from '../../lib/calendarSync'
+import { refusedWhileHeld } from '../../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../../lib/meetings'
 import { formatDateLong, formatTime } from '../../lib/dates'
 import { meetingName } from '../../lib/meetingName'
@@ -145,6 +146,7 @@ export function GoogleChangeNote({ meeting, events, className, name }: { meeting
           <Button
             variant="danger"
             onClick={async () => {
+              if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
               if (await confirm({ title: 'Remove meeting', body: 'Remove this meeting from Platinum? Its notes go with it. Tasks that came from it are kept.', action: 'Remove meeting' })) removeMeeting(meeting, { calendar: false })
             }}
           >

@@ -5,6 +5,7 @@
 
 import { Bell, Ellipsis } from 'lucide-react'
 import { useState } from 'react'
+import { refusedWhileHeld } from '../lib/heldGuard'
 import { formatDate } from '../lib/dates'
 import { DOC_CATEGORIES, daysLate, isLate, isOpen, ownerLabel } from '../lib/derive'
 import { useData, useStore } from '../store/store'
@@ -231,7 +232,9 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
           <Button
             variant="danger"
             onClick={async () => {
+              if (refusedWhileHeld({ task: task.id }, 'this task')) return
               if (!(await confirm({ title: 'Delete task', body: `Delete “${task.title}”?`, action: 'Delete task' }))) return
+              if (refusedWhileHeld({ task: task.id }, 'this task')) return
               deleteTask(task.id)
               onDeleted()
               notifyUndo('Task deleted.', () => useStore.getState().restoreTask(task))

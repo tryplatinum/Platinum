@@ -16,6 +16,7 @@ import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
+import { heldReason } from '../lib/held'
 import { notify, notifyQueued, notifyRetry, notifySkipUndo } from '../lib/notify'
 import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
 import { studentLinkWrite, type StudentWrite } from '../services/studentLink'
@@ -1065,6 +1066,11 @@ export const useStore = create<State & Actions>()((set, get) => {
     removeStudents: async (ids) => {
       const gone = new Set(ids.filter((id) => get().data.students.some((s) => s.id === id)))
       if (gone.size === 0) return 0
+      // A message still on its way is undone or let go first: a delete never decides whether something is sent.
+      for (const id of gone) {
+        const held = heldReason(get().data, { student: id }, get().data.students.find((s) => s.id === id)?.firstName ?? 'this student')
+        if (held) return held
+      }
       // Their stored files first, through the server (objects, then rows), as clearing the firm does.
       try {
         await clearStudentFiles(get().data, [...gone])
@@ -1112,6 +1118,11 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     removeParent: (studentId, parentId) =>
       change((data) => {
+        const held = heldReason(data, { parent: parentId }, data.students.find((s) => s.id === studentId)?.parents.find((p) => p.id === parentId)?.name ?? 'this parent')
+        if (held) {
+          notify(held)
+          return data
+        }
         const next = patchStudent(data, studentId, (s) => {
           const parents = s.parents.filter((p) => p.id !== parentId)
           if (parents.length && !parents.some((p) => p.isPrimary)) parents[0] = { ...parents[0], isPrimary: true }
@@ -1201,7 +1212,15 @@ export const useStore = create<State & Actions>()((set, get) => {
         )
       }, attachment.kind === 'link' && attachment.url ? { action: 'attach_link', taskId: id, name: attachment.name, url: attachment.url, today: todayISO() } : undefined),
 
-    deleteTask: (id) => change((data) => ({ ...data, tasks: data.tasks.filter((t) => t.id !== id) })),
+    deleteTask: (id) =>
+      change((data) => {
+        const held = heldReason(data, { task: id }, 'this task')
+        if (held) {
+          notify(held)
+          return data
+        }
+        return { ...data, tasks: data.tasks.filter((t) => t.id !== id) }
+      }),
     restoreTask: (task) =>
       change((data) => {
         const student = data.students.find((s) => s.id === task.studentId)
@@ -1317,12 +1336,19 @@ export const useStore = create<State & Actions>()((set, get) => {
       }),
 
     deleteMeeting: (id) =>
-      change((data) => ({
-        ...data,
-        meetings: data.meetings.filter((m) => m.id !== id),
-        // Notes saved from the meeting stay; they just no longer point at it.
-        personalNotes: data.personalNotes.map((n) => (n.meetingId === id ? { ...n, meetingId: undefined } : n)),
-      })),
+      change((data) => {
+        const held = heldReason(data, { meeting: id }, 'this meeting')
+        if (held) {
+          notify(held)
+          return data
+        }
+        return {
+          ...data,
+          meetings: data.meetings.filter((m) => m.id !== id),
+          // Notes saved from the meeting stay; they just no longer point at it.
+          personalNotes: data.personalNotes.map((n) => (n.meetingId === id ? { ...n, meetingId: undefined } : n)),
+        }
+      }),
 
     setMeetingBrief: (id, brief) => change((data) => patchMeeting(data, id, (m) => ({ ...m, brief, agenda: m.agenda ?? brief.agenda.map((a) => a.topic) }))),
 

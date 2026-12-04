@@ -7,6 +7,7 @@ import { LogMeetingModal, MeetingFormModal } from '../../../components/forms'
 import { BriefCard, NoMeeting } from '../../../components/meeting/BriefCard'
 import { MeetingReport, meetingHeading } from '../../../components/meeting/MeetingReport'
 import { MeetingReview } from '../../../components/meeting/MeetingReview'
+import { refusedWhileHeld } from '../../../lib/heldGuard'
 import { changeMeeting, removeMeeting } from '../../../lib/meetings'
 import { Line } from '../../../components/Line'
 import { Button, Columns, Empty, Field, Modal, ModalFooter, Section, inputClass, useConfirm } from '../../../components/ui'
@@ -32,6 +33,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
         variant="danger"
         aria-label={`Delete the ${formatDate(m.date)} meeting`}
         onClick={async () => {
+          if (refusedWhileHeld({ meeting: m.id }, 'this meeting')) return
           if (await confirm({ title: 'Delete meeting', body: `Delete “${m.title}” and its notes? Drafts from it that are still waiting go with it. Tasks that came from it are kept, and nothing already sent is changed.`, action: 'Delete meeting' })) removeMeeting(m)
         }}
       >

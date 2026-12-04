@@ -15,6 +15,7 @@ import {
   useConfirm,
   useToast,
 } from "../../../components/ui";
+import { heldReason } from "../../../lib/held";
 import { fullName } from "../../../lib/derive";
 import { notifyUndo } from "../../../lib/notify";
 import { CHANNEL_LABEL } from "../../../lib/language";
@@ -36,7 +37,7 @@ export default function ProfileTab({ student }: { student: Student }) {
   const owner = useStore((s) => s.account.status === "ready" && s.account.role === "owner");
   const [deleting, setDeleting] = useState(false);
   // A message still inside its undo window is let go or undone first, so deleting never decides a send.
-  const queued = data.outbox.some((m) => m.studentId === student.id && m.status === "queued");
+  const queued = heldReason(data, { student: student.id }, student.firstName);
   const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : "");
   const of = <T extends { studentId: string }>(list: T[]) => list.filter((item) => item.studentId === student.id).length;
   const goesWith =
@@ -321,7 +322,7 @@ export default function ProfileTab({ student }: { student: Student }) {
               busy={deleting}
               onClick={async () => {
                 if (queued) {
-                  toast(`A message about ${student.firstName} is waiting to go. Undo it or let it go first.`);
+                  toast(queued);
                   return;
                 }
                 if (

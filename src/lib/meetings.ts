@@ -41,5 +41,7 @@ export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'da
  */
 export function removeMeeting(meeting: Pick<Meeting, 'id' | 'googleEventId'>, options: { calendar?: boolean } = {}): void {
   useStore.getState().deleteMeeting(meeting.id)
+  // The store refuses while a message about the meeting is still on its way, and says so. Its event stays too.
+  if (useStore.getState().data.meetings.some((m) => m.id === meeting.id)) return
   if (options.calendar !== false) void removeMeetingFromCalendar(meeting)
 }

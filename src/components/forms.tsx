@@ -2,6 +2,7 @@
 // meetings, and logging a meeting that has happened. Each is a modal that
 // writes through a store action.
 
+import { refusedWhileHeld } from '../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { APPROVE_RULE } from '../lib/approveRule'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -261,7 +262,9 @@ export function ParentFormModal({ studentId, parent, onClose }: { studentId: ID;
           onDelete={
             parent
               ? async () => {
+                  if (refusedWhileHeld({ parent: parent.id }, parent.name)) return
                   if (!(await confirm({ title: 'Remove parent', body: `Remove ${parent.name}? Their open tasks move to you.`, action: 'Remove parent' }))) return
+                  if (refusedWhileHeld({ parent: parent.id }, parent.name)) return
                   const was = removedParent(useStore.getState().data, studentId, parent.id)
                   const removed = await save('The parent was not removed.', () => removeParent(studentId, parent.id))
                   if (!removed.ok) return
@@ -348,7 +351,9 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             onDelete={
               meeting
                 ? async () => {
+                    if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
                     if (!(await confirm({ title: 'Cancel this meeting', body: 'Cancel this meeting and remove it from the schedule?', action: 'Cancel this meeting' }))) return
+                    if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
                     const removed = await save('The meeting was not cancelled.', () => removeMeeting(meeting))
                     if (removed.ok) onClose()
                   }
