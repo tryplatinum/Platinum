@@ -95,6 +95,35 @@ function brandHtml(): Plugin {
   }
 }
 
+/**
+ * The Content Security Policy in vercel.json allows the browser to call any Supabase project
+ * (`https://*.supabase.co`), because vercel.json cannot read the build's settings. A build that
+ * knows its project narrows that to the one project here: the page carries a second policy, for
+ * connections only, and a browser enforces both. Without a project URL nothing is added.
+ */
+export function connectOnlyTo(projectUrl: string | undefined): string | undefined {
+  if (!projectUrl) return undefined
+  let url: URL
+  try {
+    url = new URL(projectUrl)
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== 'https:' || !/^[a-z0-9.-]+$/i.test(url.host)) return undefined
+  return `connect-src 'self' blob: https://${url.host} wss://${url.host}`
+}
+
+function connectPolicy(projectUrl: string | undefined): Plugin {
+  return {
+    name: 'connect-policy',
+    apply: 'build',
+    transformIndexHtml: (html) => {
+      const policy = connectOnlyTo(projectUrl)
+      return policy ? html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`) : html
+    },
+  }
+}
+
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '')
   // The invented Google Drive is for `npm run dev` only. A build, or anything on Vercel, refuses to start with it.
@@ -109,5 +138,5 @@ export default defineConfig(({ mode, command }) => {
   // The version "Report a problem" writes into its email: the package version and, on Vercel, the commit that was built.
   const commit = (process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)
   const version = [process.env.npm_package_version ?? '0.0.0', commit && `(${commit})`].filter(Boolean).join(' ')
-  return { plugins: [react(), tailwindcss(), devApi(), brandHtml()], define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(version) } }
+  return { plugins: [react(), tailwindcss(), devApi(), brandHtml(), connectPolicy(env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL)], define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(version) } }
 })

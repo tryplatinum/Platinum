@@ -27,6 +27,7 @@
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
 // Every person, firm and address here is invented.
+import './src/lib/zodConfig'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
