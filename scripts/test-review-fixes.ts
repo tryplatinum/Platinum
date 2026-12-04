@@ -1,0 +1,90 @@
+// Checks for what an outside review of the code found, each fixed on its own.
+//
+// Offline: the Supabase stand-in (scripts/fakeSupabase.ts), no network, no key.
+
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { createClient } from '@supabase/supabase-js'
+import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
+
+let failed = 0
+let count = 0
+function check(name: string, ok: boolean, detail?: unknown) {
+  count++
+  if (ok) console.log(`PASS  ${name}`)
+  else {
+    failed++
+    console.log(`FAIL  ${name}${detail === undefined ? '' : `  (${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 400)})`}`)
+  }
+}
+/** A file of this repository, as text. */
+export const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+process.env.VITE_SUPABASE_URL = FAKE_SUPABASE_URL
+process.env.VITE_SUPABASE_ANON_KEY = 'anon'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
+delete process.env.SUPABASE_URL
+delete process.env.VERCEL
+for (const method of ['warn', 'error', 'debug'] as const) console[method] = () => undefined
+
+const db = fakeSupabase()
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const answer = await db.fetch(input, init)
+  if (answer) return answer
+  throw new Error(`An offline check tried to reach ${String(input)}`)
+}) as typeof fetch
+
+// ── A profile change is shown as the change it applies ──────────────────────
+{
+  const { readProfilePatch, describePatch } = await import('../shared/profilePatch.js')
+  const { proposalApproval } = await import('../src/lib/derive.js')
+  const { applyProposal, ProposalStale } = await import('../src/lib/proposals.js')
+  const { runTool } = await import('../server/agent/tools.js')
+
+  check('a patch of an unknown kind is refused', readProfilePatch({ kind: 'deleteStudent' }) === undefined)
+  check('an SAT score out of range is refused', readProfilePatch({ kind: 'score', field: 'sat', value: 99999 }) === undefined)
+  check('a patch with extra keys is refused', readProfilePatch({ kind: 'addInterest', value: 'Robotics', also: 'x' }) === undefined)
+  check('a good patch is read', readProfilePatch({ kind: 'score', field: 'gpa', value: 3.9 })?.kind === 'score')
+  const words = describePatch({ kind: 'score', field: 'sat', value: 1500 }, { tests: { sat: 1450 } })
+  check('the words come from the patch and the record', words.field === 'SAT' && words.from === '1450' && words.to === '1500', words)
+
+  // The model says one thing and patches another: what is stored says what the patch does.
+  const FIRM = randomUUID()
+  const ME = randomUUID()
+  const NORA = randomUUID()
+  const THREAD = randomUUID()
+  db.table('students').push({ id: NORA, firm_id: FIRM, first_name: 'Nora', last_name: 'Vale', grad_year: 2027 })
+  const client = createClient(FAKE_SUPABASE_URL, 'service', { auth: { persistSession: false } })
+  const nora = { id: NORA, firstName: 'Nora', lastName: 'Vale', gpa: 3.8, tests: { sat: 1450, aps: [] }, majors: [], interests: [], activities: [], parents: [] }
+  const ctx = {
+    firmId: FIRM, counselorId: ME, counselorName: 'Avery Stone', counselorFirstName: 'Avery', firmName: 'Northgate', studentId: null, threadId: THREAD,
+    user: client, service: client, createdProposals: [], caseload: Promise.resolve({ students: [nora] } as never),
+  } as never
+  const lie = await runTool(ctx, 'propose_profile_change', { studentId: NORA, field: 'GPA', from: '3.8', to: '3.9', patch: { kind: 'score', field: 'sat', value: 400 }, rationale: 'r' })
+  const stored = db.table('agent_proposals').find((p) => p.student_id === NORA)
+  const payload = (stored?.payload ?? {}) as Record<string, unknown>
+  check('the server stores the change the patch makes, not the words the model gave', lie.ok && payload.field === 'SAT' && payload.from === '1450' && payload.to === '400', payload)
+  const before = db.table('agent_proposals').length
+  const bad = await runTool(ctx, 'propose_profile_change', { studentId: NORA, field: 'GPA', from: '3.8', to: '3.9', patch: { kind: 'evil', value: 1 }, rationale: 'r' })
+  check('a patch that does not fit is refused, and nothing is stored', !bad.ok && db.table('agent_proposals').length === before)
+
+  // A payload rewritten after it was stored: the card is drawn from the patch, and a bad patch is never applied.
+  const proposal = { id: randomUUID(), threadId: THREAD, studentId: NORA, kind: 'profile_change', status: 'pending', rationale: '', sources: [], createdAt: new Date().toISOString(), payload: { field: 'GPA', from: '3.8', to: '3.9', patch: { kind: 'score', field: 'sat', value: 400 } } }
+  check('the card says what the patch does, whatever the stored words say', proposalApproval(proposal as never, nora).preview === 'SAT: 1450 → 400', proposalApproval(proposal as never, nora).preview)
+  const broken = { ...proposal, payload: { field: 'GPA', from: '3.8', to: '3.9', patch: { kind: 'evil' } } }
+  check('a patch that cannot be read says so on the card', /could not be read/.test(proposalApproval(broken as never, nora).preview))
+  let applied = 0
+  const act = { changeProfile: () => applied++ } as never
+  let refused = false
+  try {
+    applyProposal(broken as never, { students: [nora] } as never, act)
+  } catch (error) {
+    refused = error instanceof ProposalStale
+  }
+  check('approving a patch that does not fit changes nothing', refused && applied === 0)
+  applyProposal(proposal as never, { students: [nora] } as never, act)
+  check('approving a good patch applies it once', applied === 1)
+}
+
+console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
+process.exit(failed === 0 ? 0 : 1)

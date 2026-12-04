@@ -9,6 +9,7 @@ import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskCh
 import { classifyAttention, needsAttention } from '../../shared/attention.js'
 import { CALENDAR_SCOPE } from '../../shared/calendar.js'
 import { loadCaseload } from '../../shared/caseload.js'
+import { describePatch, readProfilePatch } from '../../shared/profilePatch.js'
 import { PLACEHOLDERS, parseTemplateContent, planDates, planNeedsDate, type MessageContent, type TaskPlanContent } from '../../shared/templates.js'
 import { inboxContents, inboxGroups } from '../../src/lib/inbox.js'
 import { REPEAT_AFTER_DAYS, reminderQueue } from '../../src/lib/reminders.js'
@@ -532,19 +533,27 @@ async function proposeTask(ctx: AgentContext, input: Record<string, unknown>): P
 async function proposeProfile(ctx: AgentContext, input: Record<string, unknown>): Promise<ToolResult> {
   const studentId = await resolveStudentId(ctx, input)
   if (typeof studentId !== 'string') return studentId
+  // The patch is what would be applied. It must fit the schema, and the card's words are worked
+  // out from it and the record here (shared/profilePatch.ts), never taken from the model's own field/from/to.
+  const patch = readProfilePatch(input.patch)
+  if (!patch) {
+    return {
+      ok: false,
+      error:
+        'patch must be one of: {kind:"score",field:"sat"|"act"|"toefl"|"gpa",value:number}, {kind:"addActivity",activity:{name,role,detail?}}, {kind:"setMajors",value:string[]}, {kind:"addInterest",value:string}, with the value in range.',
+    }
+  }
+  const student = (await caseload(ctx)).students.find((s) => s.id === studentId)
+  if (!student) return { ok: false, error: 'That student is not on this counselor’s record.' }
+  const { field, from, to } = describePatch(patch, student)
   const { confirmation } = await insertProposal(ctx, {
     kind: 'profile_change',
     studentId,
     rationale: String(input.rationale ?? ''),
     sources: sourcesOf(input),
-    payload: {
-      field: String(input.field ?? ''),
-      from: String(input.from ?? ''),
-      to: String(input.to ?? ''),
-      patch: input.patch,
-    },
+    payload: { field, from, to, patch },
   })
-  return { ok: true, data: { confirmation } }
+  return { ok: true, data: { confirmation, change: `${field}: ${from ? `${from} → ` : ''}${to}` } }
 }
 
 async function resolveChannel(

@@ -217,7 +217,8 @@ export const AGENT_TOOLS = [
   },
   {
     name: 'propose_profile_change',
-    description: 'Draft a profile field change for the Inbox. Never edits the profile directly.',
+    description:
+      'Draft a profile change for the Inbox. Never edits the profile directly. Only the patch is applied, and the card shows the change worked out from the patch: patch is {kind:"score",field:"sat"|"act"|"toefl"|"gpa",value}, {kind:"addActivity",activity:{name,role,detail?}}, {kind:"setMajors",value:[...]} or {kind:"addInterest",value}.',
     input_schema: {
       type: 'object',
       properties: {
@@ -236,7 +237,7 @@ export const AGENT_TOOLS = [
           },
         },
       },
-      required: ['field', 'from', 'to', 'patch', 'rationale'],
+      required: ['patch', 'rationale'],
       additionalProperties: false,
     },
   },

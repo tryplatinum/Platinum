@@ -674,20 +674,20 @@ function Notice({ message, pending, onRetry }: { message: NoticeBubble; pending:
 
 /** "Approve all" under a reply that still holds two or more pending proposals. */
 function ApproveAllInReply({ proposals }: { proposals: CardProposal[] }) {
-  const rows = useData().agentProposals
+  const { agentProposals: rows, students } = useData()
   const messageOf = useApprovalSends((s) => s.messageOf)
   // One already queued is on its way, even if its row has not caught up.
   const pending = rows.filter((row) => row.status === 'pending' && !messageOf[row.id] && proposals.some((p) => p.id === row.id))
   if (pending.length < 2) return null
   return (
     <div>
-      <ApproveAll items={pending.map(proposalApproval)} title="Approve all in this reply?" />
+      <ApproveAll items={pending.map((row) => proposalApproval(row, students.find((s) => s.id === row.studentId)))} title="Approve all in this reply?" />
     </div>
   )
 }
 
 function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showStudent: boolean }) {
-  const { agentProposals, outbox } = useData()
+  const { agentProposals, outbox, students } = useData()
   const row = agentProposals.find((p) => p.id === proposal.id)
   const messageId = useApprovalSends((s) => s.messageOf[proposal.id])
   const status = row?.status ?? proposal.status
@@ -699,7 +699,7 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
   if (row && status === 'pending') {
     return (
       <div data-paper className="paper w-full p-4!">
-        <ApprovalCard item={proposalApproval(row)} compact showStudent={showStudent} />
+        <ApprovalCard item={proposalApproval(row, students.find((s) => s.id === row.studentId))} compact showStudent={showStudent} />
       </div>
     )
   }

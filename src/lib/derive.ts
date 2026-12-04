@@ -4,6 +4,7 @@
 
 import { byId, rowsOf } from './byStudent.js'
 import { proposalSummary } from '../../shared/agent.js'
+import { describePatch, readProfilePatch, type ProfileNow } from '../../shared/profilePatch.js'
 import { draftProblems } from '../../shared/templates.js'
 import type {
   MessageDraft,
@@ -445,10 +446,23 @@ const PROPOSAL_KIND = {
 /** The proposal kinds whose card is drawn from the payload itself, in src/components/ApprovalCard.tsx. */
 const DRAWN_ON_THE_CARD = ['schedule_meeting', 'apply_template', 'task_change', 'add_college']
 
+/**
+ * A profile change as the card says it: worked out from the patch that approving applies and the
+ * student's record now (shared/profilePatch.ts), never from the stored field/from/to words.
+ */
+export function profileChangeWords(payload: Record<string, unknown>, student: ProfileNow | undefined): string {
+  const patch = readProfilePatch(payload.patch)
+  if (!patch) return 'This change could not be read. Discard it and ask again.'
+  const { field, from, to } = describePatch(patch, student ?? {})
+  return from ? `${field}: ${from} → ${to}` : `${field}: ${to}`
+}
+
 /** An assistant proposal as an approval. The assistant panel and the Inbox both build their card from this. */
-export function proposalApproval(p: AgentProposal): ApprovalItem {
+export function proposalApproval(p: AgentProposal, student?: ProfileNow): ApprovalItem {
   const payload = p.payload
-  const preview = DRAWN_ON_THE_CARD.includes(p.kind)
+  const preview = p.kind === 'profile_change'
+    ? profileChangeWords(payload, student)
+    : DRAWN_ON_THE_CARD.includes(p.kind)
     ? proposalSummary(p)
     : typeof payload.body === 'string'
       ? payload.body
@@ -666,7 +680,7 @@ export function pendingApprovals(data: AppData, studentId?: ID): ApprovalItem[] 
   }
 
   for (const p of data.agentProposals ?? []) {
-    if (p.status === 'pending' && mine(p.studentId)) items.push(proposalApproval(p))
+    if (p.status === 'pending' && mine(p.studentId)) items.push(proposalApproval(p, p.studentId ? byId(data.students).get(p.studentId) : undefined))
   }
 
   for (const d of data.messageDrafts ?? []) {
