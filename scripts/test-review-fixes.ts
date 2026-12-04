@@ -109,5 +109,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('English the counselor types is recorded as written for the message as it then reads', /bodyEn: e\.target\.value, bodyEnOf: String\(payload\.body \?\? ''\)/.test(card))
 }
 
+// ── A message grown far past a draft is not sent to the model to translate ──
+{
+  const { MAX_TRANSLATE_CHARS } = await import('../api/translate.js')
+  const route = src('api/translate.ts')
+  check('the translate route has a length cap, checked before the model is asked', MAX_TRANSLATE_CHARS > 0 && route.indexOf('MAX_TRANSLATE_CHARS)') > 0 && route.indexOf('MAX_TRANSLATE_CHARS)') < route.indexOf('translateForCounselor(message'))
+  check('…and it comes before the day’s allowance is spent', route.indexOf('MAX_TRANSLATE_CHARS)') < route.indexOf('takeAi('))
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

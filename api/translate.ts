@@ -19,6 +19,8 @@ const Body = z.object({ proposalId: z.uuid() })
 /** Requests per address and per person per five minutes. Each may be one model call. */
 const MAX_PER_ADDRESS = 60
 const MAX_PER_USER = 30
+/** The longest message translated for the counselor. A drafted email is at most about 200 words. */
+export const MAX_TRANSLATE_CHARS = 6_000
 
 export const POST = route(
   {
@@ -44,6 +46,8 @@ export const POST = route(
     const payload = data.payload && typeof data.payload === 'object' && !Array.isArray(data.payload) ? (data.payload as Record<string, unknown>) : {}
     const message = typeof payload.body === 'string' ? payload.body.trim() : ''
     if (!message) throw new HttpError(400, 'bad_request', 'That draft has no message.')
+    // A draft is a short message. One grown far past that is not sent to the model to translate.
+    if (message.length > MAX_TRANSLATE_CHARS) throw new HttpError(413, 'too_large', 'That message is too long to show in English. Shorten it first.')
     const language = typeof payload.language === 'string' ? payload.language : 'en'
     // Stored English is given back only when it was written for the message as it reads now.
     if (language === 'en') return ok({ ok: true, bodyEn: message })
