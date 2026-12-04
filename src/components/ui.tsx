@@ -12,6 +12,7 @@ import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, Cir
 import { notify, onNotify, type Notice } from '../lib/notify'
 import { countdownLine, noticePlace, showing } from '../lib/notices'
 import { goTo } from '../lib/where'
+import { onlyOne } from '../lib/oneAtATime'
 import { canDeliver, messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
@@ -1755,17 +1756,20 @@ export function Thinking({ label = 'AI is drafting…', inline }: { label?: stri
 export function useAi(): { busy: boolean; error?: string; run: (work: () => Promise<void>) => Promise<void> } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true)
-    setError(undefined)
-    try {
-      await work()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
-    } finally {
-      aiFinishedAt = Date.now()
-      setBusy(false)
-    }
-  }
+  // A second press while the first is still running (Enter twice, a double click) starts nothing.
+  const [guard] = useState(onlyOne)
+  const run = (work: () => Promise<void>) =>
+    guard(async () => {
+      setBusy(true)
+      setError(undefined)
+      try {
+        await work()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
+      } finally {
+        aiFinishedAt = Date.now()
+        setBusy(false)
+      }
+    }).then(() => undefined)
   return { busy, error, run }
 }

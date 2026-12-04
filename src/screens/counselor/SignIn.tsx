@@ -18,6 +18,7 @@ import { MIN_PASSWORD } from '../../../shared/account'
 import { Button, Field, LinkButton, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
 import { returnPath } from '../../lib/returnPath'
+import { onlyOne } from '../../lib/oneAtATime'
 import { supabaseConfigured } from '../../lib/supabase'
 import { homeOf, pendingFirm, sendPasswordReset, setPassword, setUpFirm, signIn, signOut, signUp, startFirm } from '../../store/session'
 import { useStore } from '../../store/store'
@@ -69,17 +70,20 @@ export function PasswordInput({ value, onChange, autoComplete }: { value: string
 export function useSubmit() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true)
-    setError('')
-    try {
-      await work()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
+  // A second submit while the first is still running (Enter twice, a double click) sends nothing.
+  const [guard] = useState(onlyOne)
+  const run = (work: () => Promise<void>) =>
+    guard(async () => {
+      setBusy(true)
+      setError('')
+      try {
+        await work()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
+      } finally {
+        setBusy(false)
+      }
+    }).then(() => undefined)
   return { busy, error, run, clear: () => setError('') }
 }
 

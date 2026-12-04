@@ -5,6 +5,7 @@
 import { refusedWhileHeld } from '../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { APPROVE_RULE } from '../lib/approveRule'
+import { onlyOne } from '../lib/oneAtATime'
 import { CHOOSE_STUDENT, startingStudent } from '../lib/logMeeting'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -56,13 +57,18 @@ function FormActions({ onClose, submit, onDelete, deleteLabel, disabled, busy, n
 function useSave() {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
+  // Enter pressed twice, or a second press before `busy` has drawn, saves nothing more.
+  const [guard] = useState(onlyOne)
   const save = async <T,>(notDone: string, work: () => T): Promise<Attempt<T>> => {
-    setBusy(true)
-    setProblem(undefined)
-    const saved = await attempt(work)
-    setBusy(false)
-    if (!saved.ok) setProblem(`${notDone} ${saved.reason}`)
-    return saved
+    const saved = await guard(async () => {
+      setBusy(true)
+      setProblem(undefined)
+      const result = await attempt(work)
+      setBusy(false)
+      if (!result.ok) setProblem(`${notDone} ${result.reason}`)
+      return result
+    })
+    return saved ?? { ok: false, reason: '' }
   }
   return { busy, problem, save }
 }

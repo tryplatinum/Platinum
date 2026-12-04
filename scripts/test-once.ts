@@ -69,6 +69,44 @@ check('…and no other refusal is taken for it', !isAlreadyQueued({ code: '23505
   check('…and a reminder queued alongside it still went', outbox.some((m) => m.id === fresh && m.status === 'queued'))
 }
 
+// ── A second press while the first is still running does nothing ────────────
+{
+  const { onlyOne } = (await vite.ssrLoadModule('/src/lib/oneAtATime.ts')) as typeof import('../src/lib/oneAtATime')
+  const guard = onlyOne()
+  let runs = 0
+  let release = () => {}
+  const work = () =>
+    new Promise<string>((done) => {
+      runs++
+      release = () => done('saved')
+    })
+  const first = guard(work)
+  const second = guard(work)
+  release()
+  const [a, b] = await Promise.all([first, second])
+  check('two presses while the first is running start one piece of work', runs === 1 && a === 'saved' && b === undefined, { runs, a, b })
+  check('once it has finished, the next press runs again', (await guard(async () => 'again')) === 'again')
+  check('a press after a failure runs again', await (async () => {
+    await guard(async () => {
+      throw new Error('no')
+    }).catch(() => undefined)
+    return (await guard(async () => 'ok')) === 'ok'
+  })())
+
+  // Each form and button that creates something on the server goes through such a guard.
+  const { readFileSync } = await import('node:fs')
+  const src = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+  const guarded: [string, string, RegExp][] = [
+    ['Add student, add parent, schedule (a form’s own save)', 'src/components/forms.tsx', /function useSave\(\)[\s\S]{0,400}useState\(onlyOne\)/],
+    ['Log meeting and every AI button (useAi)', 'src/components/ui.tsx', /export function useAi\(\)[\s\S]{0,300}useState\(onlyOne\)/],
+    ['Sign up, sign in, create firm, accept an invitation (useSubmit)', 'src/screens/counselor/SignIn.tsx', /export function useSubmit\(\)[\s\S]{0,300}useState\(onlyOne\)/],
+    ['Import', 'src/screens/counselor/ImportStudents.tsx', /const run = \(\) => guard\(importTicked\)/],
+    ['Invite a counselor', 'src/screens/counselor/Firm.tsx', /void guard\(\(\) => sendInvite\(address\)\)/],
+  ]
+  for (const [what, file, pattern] of guarded) check(`a second press does nothing: ${what}`, pattern.test(src(file)))
+  check('Accept invitation uses useSubmit', /useSubmit\(\)/.test(src('src/screens/Join.tsx')))
+}
+
 console.log(failed === 0 ? `\nAll ${count} once checks passed.` : `\n${failed} of ${count} once checks FAILED.`)
 await vite.close()
 process.exit(failed === 0 ? 0 : 1)

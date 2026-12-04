@@ -19,6 +19,7 @@ import { Button, Columns, ErrorLine, Field, FilterChips, Modal, ModalFooter, Not
 import { formatTimestamp } from '../../lib/dates'
 import { AccountFailure, inviteCounselor, leaveFirm, loadFirm, newInvitationLink, removalSummary, removeMember, revokeInvitation, setMemberRole } from '../../services/account'
 import { reenter } from '../../store/session'
+import { onlyOne } from '../../lib/oneAtATime'
 import { useData } from '../../store/store'
 
 const ROW = 'flex min-h-16 flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'
@@ -212,13 +213,18 @@ function Invitations({ invitations, reload, inviting, onInvited }: { invitations
   /** The invitation an address already has waiting, when the owner asked for a second. */
   const [waiting, setWaiting] = useState<PendingInvitation>()
 
+  // Enter pressed twice makes one invitation; the database also keeps one waiting invitation an address.
+  const [guard] = useState(onlyOne)
   const invite = (e: FormEvent) => {
     e.preventDefault()
     const address = email.trim().toLowerCase()
+    void guard(() => sendInvite(address))
+  }
+  const sendInvite = (address: string) => {
     setBusy('new')
     setError('')
     setWaiting(undefined)
-    inviteCounselor(address)
+    return inviteCounselor(address)
       .then(async (made) => {
         setFresh(made)
         setEmail('')
