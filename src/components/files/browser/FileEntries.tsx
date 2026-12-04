@@ -25,7 +25,9 @@ export const DRAG_TYPE = 'application/x-platinum-files'
 export const draggedIds = (e: DragEvent): ID[] | undefined => {
   if (!e.dataTransfer.types.includes(DRAG_TYPE)) return undefined
   try {
-    return JSON.parse(e.dataTransfer.getData(DRAG_TYPE)) as ID[]
+    // A drag can come from another page that names the same type: only a list of ids is taken.
+    const value: unknown = JSON.parse(e.dataTransfer.getData(DRAG_TYPE))
+    return Array.isArray(value) ? value.filter((id): id is ID => typeof id === 'string').slice(0, 500) : []
   } catch {
     return []
   }

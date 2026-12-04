@@ -4,7 +4,8 @@
 
 import { AGENT_ENDPOINT } from '../../shared/constants'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract'
-import type { AgentHistory, AgentResponse, AgentPage } from '../../shared/agent'
+import { AgentHistorySchema, AgentResponseSchema, type AgentHistory, type AgentResponse, type AgentPage } from '../../shared/agent'
+import { z } from 'zod'
 import { accessToken } from '../store/session'
 import { mockAgentClient } from './agentClient.mock'
 import { withRef } from '../lib/requestRef'
@@ -76,8 +77,13 @@ function messageOf(status: number, body: unknown): string {
   return 'Something went wrong in the assistant. Please try again.'
 }
 
-function asOk<T extends { ok: true }>(status: number, body: unknown): T {
-  if (body && typeof body === 'object' && 'ok' in body && body.ok === true) return body as T
+/** The answer when it is a success of the expected shape; otherwise the sentence for the failure. */
+function asOk<T extends { ok: true }>(status: number, body: unknown, schema: z.ZodType<T>): T {
+  if (body && typeof body === 'object' && 'ok' in body && body.ok === true) {
+    // Checked against the schema, then handed on as it came, so a field the schema does not name is not lost.
+    if (schema.safeParse(body).success) return body as T
+    throw new AgentRequestError(status, 'The assistant answered in a shape the app cannot read. Try again.')
+  }
   throw new AgentRequestError(status, withRef(messageOf(status, body), { status, headers: new Headers() }, body))
 }
 
@@ -92,7 +98,7 @@ const realAgentClient: AgentClient = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )
-    return asOk<AgentResponse>(response.status, await readJson(response))
+    return asOk(response.status, await readJson(response), AgentResponseSchema)
   },
 
   async progress(requestId) {
@@ -102,7 +108,7 @@ const realAgentClient: AgentClient = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )
-    const body = asOk<{ ok: true; step: string | null }>(response.status, await readJson(response))
+    const body = asOk(response.status, await readJson(response), z.object({ ok: z.literal(true), step: z.string().nullable() }))
     return body.step
   },
 
@@ -114,7 +120,7 @@ const realAgentClient: AgentClient = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )
-    return asOk<AgentHistory>(response.status, await readJson(response))
+    return asOk(response.status, await readJson(response), AgentHistorySchema)
   },
 }
 
@@ -133,7 +139,7 @@ export async function translateProposal(proposalId: string): Promise<string> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     }),
   )
-  const body = asOk<{ ok: true; bodyEn: string }>(response.status, await readJson(response))
+  const body = asOk(response.status, await readJson(response), z.object({ ok: z.literal(true), bodyEn: z.string() }))
   return body.bodyEn
 }
 

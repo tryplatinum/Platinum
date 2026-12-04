@@ -6,6 +6,7 @@
 import { ACCOUNT_ENDPOINT, type AccountErrorCode, type AccountRequest, type FirmOverview, type InvitationKind, type InvitationPreview, type NewInvitation, type RemovalSummary, type StudentSignIn } from '../../shared/account'
 import { supabase } from '../lib/supabase'
 import { withRef } from '../lib/requestRef'
+import { readReply } from '../lib/reply'
 
 /** A refusal from /api/account. Screens choose their words from `code`. */
 export class AccountFailure extends Error {
@@ -15,8 +16,6 @@ export class AccountFailure extends Error {
     this.code = code
   }
 }
-
-type Reply<T> = { ok: true; data: T } | { ok: false; code: AccountErrorCode; message: string }
 
 async function call<T>(body: AccountRequest, signedIn = true): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json', 'content-type': 'application/json' }
@@ -32,8 +31,8 @@ async function call<T>(body: AccountRequest, signedIn = true): Promise<T> {
     throw new AccountFailure('server', 'There is no connection right now. Try again in a moment.')
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new AccountFailure('server', 'This is not available right now.')
-  const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new AccountFailure(reply.code, withRef(reply.message, res, reply))
+  const reply = await readReply<T>(res)
+  if (!reply.ok) throw new AccountFailure(reply.code as AccountErrorCode, withRef(reply.message, res))
   return reply.data
 }
 

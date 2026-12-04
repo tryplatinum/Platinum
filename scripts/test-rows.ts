@@ -171,5 +171,37 @@ for (const table of tables) {
   }
 }
 
+// ── What a route answers ────────────────────────────────────────────────────
+// A body that is not JSON, or not `{ ok, data }` / `{ ok: false, message }`, is a plain failure
+// with one sentence; data with a schema is checked against it.
+
+{
+  const { UNREADABLE, checkReply, readReply } = await import('../src/lib/reply.js')
+  const shape = z.object({ name: z.string() })
+  const answer = (text: string, status = 200) => new Response(text, { status, headers: { 'content-type': 'application/json' } })
+  check('a success is handed on', JSON.stringify(checkReply({ ok: true, data: { name: 'x' } }, shape)) === JSON.stringify({ ok: true, data: { name: 'x' } }))
+  check('a refusal keeps its own sentence and code', JSON.stringify(checkReply({ ok: false, code: 'forbidden', message: 'Only the owner can.' })) === JSON.stringify({ ok: false, code: 'forbidden', message: 'Only the owner can.' }))
+  for (const [what, body] of [['nothing', undefined], ['a list', []], ['text', 'oops'], ['no ok', { data: 1 }], ['ok as a word', { ok: 'yes' }]] as const) {
+    const r = checkReply(body)
+    check(`${what} is a failure with the plain sentence`, !r.ok && r.message === UNREADABLE, r)
+  }
+  const wrongData = checkReply({ ok: true, data: { name: 4 } }, shape)
+  check('data of the wrong shape is a failure, not handed on', !wrongData.ok && wrongData.message === UNREADABLE)
+  const blank = checkReply({ ok: false, code: 7, message: '' })
+  check('a refusal with no sentence gets the plain one', !blank.ok && blank.message === UNREADABLE && blank.code === 'server')
+  check('a cut-off body is a failure, not an exception', !(await readReply(answer('{"ok":true,"da'))).ok)
+  check('an HTML error page is a failure, not an exception', !(await readReply(answer('<html>502 Bad Gateway</html>', 502))).ok)
+  check('an empty body is a failure, not an exception', !(await readReply(answer(''))).ok)
+}
+
+// ── No reply is read without the checked reader ─────────────────────────────
+
+{
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const dir = new URL('../src/services/', import.meta.url)
+  const raw = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.mock\./.test(f)).filter((f) => /await res\.json\(\)\)? as /.test(readFileSync(new URL(f, dir), 'utf8')))
+  check('no service casts a reply body without checking it', raw.length === 0, raw)
+}
+
 console.log(failed === 0 ? `\nAll ${count} row checks passed.` : `\n${failed} of ${count} row checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

@@ -11,11 +11,13 @@
 import { STUDENT_ENDPOINT } from '../../shared/constants'
 import { DOCUMENTS_BUCKET, DOCUMENTS_ENDPOINT, FILE_TYPES_LABEL, MAX_FILE_BYTES, RESUMABLE_ABOVE_BYTES, declaredMime } from '../../shared/files'
 import type { StudentUploadTicket } from '../../shared/student'
+import { z } from 'zod'
 import type { Database } from '../lib/database.types'
 import { todayISO } from '../lib/dates'
 import { accessToken } from '../store/session'
 import { studentHeaders } from './studentLink'
 import { withRef } from '../lib/requestRef'
+import { bodyOf, readReply, UNREADABLE } from '../lib/reply'
 
 export type DocumentRow = Database['public']['Tables']['documents']['Row']
 
@@ -32,8 +34,6 @@ export class FileFailure extends Error {
 }
 
 // ── /api/documents ──────────────────────────────────────────────────────────
-
-type Reply<T> = { ok: true; data: T } | { ok: false; code: string; message: string }
 
 async function post(token: string, body: string, timeoutMs: number): Promise<Response> {
   try {
@@ -55,8 +55,8 @@ export async function callDocuments<T>(action: string, body: Record<string, unkn
     if (fresh) res = await post(fresh, payload, timeoutMs)
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new FileFailure('The server did not answer as expected. Please try again.', 404)
-  const reply = (await res.json()) as Reply<T>
-  if (!reply.ok) throw new FileFailure(withRef(reply.message, res, reply), res.status)
+  const reply = await readReply<T>(res)
+  if (!reply.ok) throw new FileFailure(withRef(reply.message, res), res.status)
   return reply.data
 }
 
@@ -162,6 +162,14 @@ export async function uploadToStorage(path: string, file: Blob, mime: string, on
 
 // ── A student link ──────────────────────────────────────────────────────────
 
+const studentReply = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    upload: z.object({ documentId: z.string(), path: z.string(), token: z.string() }).optional(),
+    added: z.object({ name: z.string() }).optional(),
+  }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+])
 type StudentReply = { ok: true; upload?: StudentUploadTicket; added?: { name: string } } | { ok: false; message: string }
 
 async function studentCall(token: string | undefined, body: Record<string, unknown>): Promise<Extract<StudentReply, { ok: true }>> {
@@ -173,9 +181,11 @@ async function studentCall(token: string | undefined, body: Record<string, unkno
     throw new FileFailure('There is no connection right now. Try again in a moment.')
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new FileFailure('Files cannot be added right now.')
-  const reply = (await res.json()) as StudentReply
-  if (!reply.ok) throw new FileFailure(withRef(reply.message, res, reply), res.status)
-  return reply
+  // This route answers its own shape, not `{ ok, data }`: the ticket and the name sit beside `ok`.
+  const reply = studentReply.safeParse(await bodyOf(res))
+  if (!reply.success) throw new FileFailure(UNREADABLE, res.status)
+  if (!reply.data.ok) throw new FileFailure(withRef(reply.data.message, res), res.status)
+  return reply.data
 }
 
 /**

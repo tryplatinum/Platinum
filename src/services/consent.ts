@@ -6,9 +6,29 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import type { ConsentRow } from '../../shared/consent'
+import { z } from 'zod'
 
 export type Consent = ConsentRow & { id: string; student_id: string; agreed_on: string; wording_version: string; recorded_at: string; note: string | null }
 export type Stop = { id: string; channel: 'text' | 'email'; value: string; added_at: string }
+
+// The rows are checked before a screen shows them; one that does not fit is left out.
+const consentRow = z.object({
+  id: z.string(),
+  student_id: z.string(),
+  contact_kind: z.enum(['student', 'parent']),
+  parent_id: z.string().nullable(),
+  agreed_by: z.enum(['self', 'guardian']),
+  agreed_on: z.string(),
+  wording_version: z.string(),
+  recorded_at: z.string(),
+  withdrawn_at: z.string().nullable(),
+  note: z.string().nullable(),
+}) satisfies z.ZodType<Consent>
+const stopRow = z.object({ id: z.string(), channel: z.enum(['text', 'email']), value: z.string(), added_at: z.string() }) satisfies z.ZodType<Stop>
+const fitting = <T>(schema: z.ZodType<T>, rows: readonly unknown[]): T[] => rows.flatMap((row) => {
+  const parsed = schema.safeParse(row)
+  return parsed.success ? [parsed.data] : []
+})
 export type ConsentState = { consents: Consent[]; stops: Stop[] }
 export type NewConsent = { studentId: string; contactKind: 'student' | 'parent'; parentId?: string; agreedBy: 'self' | 'guardian'; agreedOn: string; wordingVersion: string; note?: string }
 
@@ -35,7 +55,7 @@ export const databaseConsent: ConsentBackend = {
         supabase.from('contact_stops').select('id, channel, value, added_at').eq('firm_id', firmId).limit(2000),
       ])
       if (c.error || s.error) return tableMissing(c.error ?? s.error, c.error ? c.status : s.status) ? 'missing' : 'failed'
-      return { consents: (c.data ?? []) as Consent[], stops: (s.data ?? []) as Stop[] }
+      return { consents: fitting(consentRow, c.data ?? []), stops: fitting(stopRow, s.data ?? []) }
     } catch {
       return 'failed'
     }

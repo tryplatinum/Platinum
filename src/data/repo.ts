@@ -10,6 +10,7 @@
 import { studentLinkExpiry } from '../../shared/dispatch'
 import { activityFrom, collegeFrom, listDraftFrom, listDraftItemFrom, loadCaseload, outboxFrom, reminderSkipFrom, stamp } from '../../shared/caseload'
 import type { QueuePayload } from '../../shared/outbox'
+import { ROW_CONTRACTS, keepRows } from '../../shared/rowContracts'
 import { expectedFor, forgetVersions, sawRows, sawSaved } from './versions'
 import type { Database, Json } from '../lib/database.types'
 import { supabase } from '../lib/supabase'
@@ -560,6 +561,7 @@ export async function skipReminder(firmId: ID, dedupeKey: string, userId: ID, un
     .select('*')
     .single()
   if (error) fail(error, 'Could not skip the reminder')
+  if (!ROW_CONTRACTS.reminder_skips.safeParse(data).success) throw new RepoError('Could not skip the reminder: the server returned an unexpected result.')
   return reminderSkipFrom(data)
 }
 
@@ -632,9 +634,12 @@ interface Queued {
 }
 
 function queuedFrom(data: Json): Queued {
-  const body = data as { message?: Row<'outbox'>; activity?: Row<'activity'> }
-  if (!body?.message || !body.activity) throw new RepoError('Could not queue the message: the server returned an unexpected result.')
-  return { message: outboxFrom(body.message), activity: activityFrom(body.activity) }
+  // Both rows are checked as the caseload checks them before the screens see them.
+  const body = data && typeof data === 'object' && !Array.isArray(data) ? (data as { message?: unknown; activity?: unknown }) : undefined
+  if (!body || !ROW_CONTRACTS.outbox.safeParse(body.message).success || !ROW_CONTRACTS.activity.safeParse(body.activity).success) {
+    throw new RepoError('Could not queue the message: the server returned an unexpected result.')
+  }
+  return { message: outboxFrom(body.message as Row<'outbox'>), activity: activityFrom(body.activity as Row<'activity'>) }
 }
 
 /** The only insert into the outbox. The database records the approver and the 10-second hold. */
@@ -683,6 +688,7 @@ export async function cancelMessage(id: ID): Promise<Queued> {
 export async function logMeetingDraftsReady(meetingId: ID): Promise<ActivityEvent> {
   const { data, error } = await supabase.rpc('log_meeting_drafts_ready', { meeting: meetingId })
   if (error) fail(error, 'Could not record the drafts in the activity log')
+  if (!ROW_CONTRACTS.activity.safeParse(data).success) throw new RepoError('Could not record the drafts in the activity log: the server returned an unexpected result.')
   return activityFrom(data as unknown as Row<'activity'>)
 }
 
@@ -717,7 +723,8 @@ export async function loadListDraft(draftId: ID): Promise<{ draft: CollegeListDr
   ])
   if (draft.error) fail(draft.error, 'Could not load the draft list')
   if (items.error) fail(items.error, 'Could not load the draft list')
-  return { draft: listDraftFrom(draft.data), items: items.data.map(listDraftItemFrom) }
+  if (!ROW_CONTRACTS.college_list_drafts.safeParse(draft.data).success) throw new RepoError('Could not load the draft list: the server returned an unexpected result.')
+  return { draft: listDraftFrom(draft.data), items: keepRows('college_list_draft_items', items.data).map(listDraftItemFrom) }
 }
 
 /**
@@ -741,5 +748,6 @@ export async function loadAfterListApproval(studentId: ID, draftId: ID): Promise
   if (colleges.error) fail(colleges.error, 'Could not load the college list')
   if (draft.error) fail(draft.error, 'Could not load the draft list')
   if (activity.error) fail(activity.error, 'Could not load the activity log')
-  return { colleges: colleges.data.map(collegeFrom), draft: listDraftFrom(draft.data), activity: activity.data.map(activityFrom) }
+  if (!ROW_CONTRACTS.college_list_drafts.safeParse(draft.data).success) throw new RepoError('Could not load the draft list: the server returned an unexpected result.')
+  return { colleges: keepRows('colleges', colleges.data).map(collegeFrom), draft: listDraftFrom(draft.data), activity: keepRows('activity', activity.data).map(activityFrom) }
 }

@@ -5,11 +5,17 @@
 // the server's environment.
 
 import { AI_ENDPOINT } from '../../shared/constants'
-import type { AiErrorCode, AiResponse, AiStatus, Feature, FeatureInput, FeatureOutput } from '../../shared/contract'
+import { OUTPUTS, type AiErrorCode, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../../shared/contract'
+import { bodyOf } from '../lib/reply'
+import { z } from 'zod'
 import { accessToken } from '../store/session'
 import { withRef } from '../lib/requestRef'
 
 const TIMEOUT_MS = 120_000
+
+const statusReply = z.object({ ok: z.literal(true), hasKey: z.boolean(), hasAuth: z.boolean(), model: z.string() })
+const failureReply = z.object({ ok: z.literal(false), code: z.string(), message: z.string() })
+const draftReply = z.object({ ok: z.literal(true), draft: z.unknown(), model: z.string() })
 
 /** A failure from a reachable, configured endpoint. Screens show `message` to the counselor. */
 export class AiFailure extends Error {
@@ -34,8 +40,8 @@ export async function fetchStatus(): Promise<AiStatus | undefined> {
     if (!token) return undefined
     const res = await fetch(AI_ENDPOINT, { headers: { accept: 'application/json', authorization: `Bearer ${token}` } })
     if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return undefined
-    const body = (await res.json()) as AiStatus
-    return body.ok ? body : undefined
+    const body = statusReply.safeParse(await bodyOf(res))
+    return body.success ? body.data : undefined
   } catch {
     return undefined
   }
@@ -74,8 +80,16 @@ export async function callAi<F extends Feature>(feature: F, input: FeatureInput<
     throw new AiUnavailable('This deployment has no AI endpoint.')
   }
 
-  const body = (await res.json()) as AiResponse<F>
-  if (body.ok) return { draft: body.draft, model: body.model }
-  if (body.code === 'no_key' || body.code === 'not_configured') throw new AiUnavailable(body.message)
-  throw new AiFailure(body.code, withRef(body.message, res, body))
+  // The draft is checked against the same contract the server held the model to, before any screen shows it.
+  const body = await bodyOf(res)
+  const done = draftReply.safeParse(body)
+  if (done.success) {
+    // Checked, then handed on as it came, exactly as before.
+    if ((OUTPUTS[feature] as z.ZodType).safeParse(done.data.draft).success) return { draft: done.data.draft as FeatureOutput<F>, model: done.data.model }
+    throw new AiFailure('server', 'The draft came back in a shape the app cannot read. Try again.')
+  }
+  const failure = failureReply.safeParse(body)
+  if (!failure.success) throw new AiFailure('server', withRef('The server did not answer as expected. Try again.', res))
+  if (failure.data.code === 'no_key' || failure.data.code === 'not_configured') throw new AiUnavailable(failure.data.message)
+  throw new AiFailure(failure.data.code as AiErrorCode, withRef(failure.data.message, res))
 }
