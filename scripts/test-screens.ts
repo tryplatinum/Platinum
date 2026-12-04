@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
-import { answeredByHand, badgeOf, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
+import { answeredByHand, badgeOf, notSentCount, notSentLine, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
 import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
@@ -26,6 +26,7 @@ import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQu
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
+import type { Conversation } from '../src/lib/conversations.js'
 
 let failed = 0
 let count = 0
@@ -181,7 +182,33 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
 
   const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
   check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
-  check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+  check('badge: then Draft, then Scheduled', /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, sent: [message('fine', 0, {})], counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+
+  // The row's word is its newest message's. An older one that did not go is said after it.
+  const quietCounts = { drafts: 0, attention: 0, scheduled: 0, weekly: 0, unseen: 0 }
+  const row = (sent: OutboxMessage[], counts: Partial<typeof quietCounts> = {}) => ({ sent, counts: { ...quietCounts, attention: sent.filter((m) => needsAttention(sent, m)).length, ...counts } }) as Conversation
+  const okOld = message('ok-old', 6, {})
+  const failedOld = message('failed-old', 5, { status: 'failed', body: 'older words' })
+  const okNew = message('ok-new', 1, { body: 'newer words' })
+  const failedNew = message('failed-new', 0, { status: 'failed', body: 'newest words' })
+  const sentThenFailedOlder = row([failedOld, okNew])
+  check('newest sent, one older failed: the word is not "Failed", and the row adds "1 not sent"', badgeOf(sentThenFailedOlder) === undefined && notSentLine(sentThenFailedOlder) === '1 not sent', JSON.stringify([badgeOf(sentThenFailedOlder), notSentLine(sentThenFailedOlder)]))
+  check('…and it still counts under "Needs attention"', sentThenFailedOlder.counts.attention === 1 && passesFilter(sentThenFailedOlder, 'attention'))
+  const newestFailed = row([okOld, failedNew])
+  check('newest failed: "Failed", and nothing more to add', badgeOf(newestFailed)?.label === 'Failed' && badgeOf(newestFailed)?.tone === 'bad' && notSentLine(newestFailed) === undefined)
+  const twoFailed = row([failedOld, failedNew])
+  check('newest failed and an older one too: "Failed" and "1 not sent"', badgeOf(twoFailed)?.label === 'Failed' && notSentCount(twoFailed) === 1)
+  const draftNewest = row([failedOld, okNew], { drafts: 1 })
+  check('a draft newest with an older failed: "Draft" and "1 not sent"', badgeOf(draftNewest)?.label === 'Draft' && notSentLine(draftNewest) === '1 not sent')
+  const draftOverFailed = row([okOld, failedNew], { drafts: 2 })
+  check('…a draft waiting is newer than a failed send before it: "2 drafts" and "1 not sent"', badgeOf(draftOverFailed)?.label === '2 drafts' && notSentLine(draftOverFailed) === '1 not sent')
+  const onlySent = row([okOld, okNew])
+  check('only sent: no word and nothing added', badgeOf(onlySent) === undefined && notSentLine(onlySent) === undefined)
+  const undone = row([failedOld, okNew, message('undone', 0, { status: 'cancelled' })])
+  check('a message that was undone is not the newest', badgeOf(undone) === undefined && notSentLine(undone) === '1 not sent')
+  const notConfirmed = row([okOld, message('unknown', 0, { status: 'sending', detail: 'phone_unknown' })])
+  check('newest not confirmed by the phone: "Not confirmed"', badgeOf(notConfirmed)?.label === 'Not confirmed' && notSentLine(notConfirmed) === undefined)
+  check('the sample conversation: its newest is a draft, so "Failed" is not its word, and its two failures are counted', !/Failed/.test(badgeOf(mine)?.label ?? '') && notSentCount(mine) === mine.counts.attention)
 }
 
 // ── Replies: in the thread, in the list, and in the Inbox ────────────────────

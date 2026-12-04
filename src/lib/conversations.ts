@@ -331,14 +331,42 @@ export const localDay = (iso: string) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
 }
 
-/** The one small badge on a row: what most needs saying about this conversation. */
+/** The newest message sent to them that was not undone. A draft still waiting counts as newer than anything sent. */
+const newestSent = (c: Pick<Conversation, 'sent'>) => c.sent.filter((m) => m.status !== 'cancelled').at(-1)
+
+/** True when the row's word is about its newest sent message not going: nothing newer is waiting, and that message needs attention. */
+const newestNotSent = (c: Pick<Conversation, 'sent' | 'counts'>): OutboxMessage | undefined => {
+  const newest = newestSent(c)
+  return c.counts.drafts === 0 && newest && needsAttention(c.sent, newest) ? newest : undefined
+}
+
+/**
+ * How many messages in the conversation were not sent and still need the
+ * counselor, beyond the one the row's word already names. The row says
+ * "1 not sent" after its state, so an old failure is neither the row's whole
+ * story nor lost: the conversation stays under "Needs attention".
+ */
+export function notSentCount(c: Pick<Conversation, 'sent' | 'counts'>): number {
+  const named = newestNotSent(c)
+  return c.sent.filter((m) => m !== named && needsAttention(c.sent, m)).length
+}
+
+/** "1 not sent", "2 not sent", or nothing. */
+export const notSentLine = (c: Pick<Conversation, 'sent' | 'counts'>): string | undefined => {
+  const n = notSentCount(c)
+  return n > 0 ? `${n} not sent` : undefined
+}
+
+/**
+ * The one small badge on a row. Its word is the newest message's: "Failed"
+ * only when the newest message sent is the one that failed, never because of
+ * an older one (that is `notSentLine`).
+ */
 export function badgeOf(c: Conversation, now = Date.now()): { label: string; tone: 'accent' | 'bad' | 'warn' | 'neutral' } | undefined {
   const holding = c.sent.filter((m) => m.status === 'queued' && Date.parse(m.sendAfter) > now).at(-1)
   if (holding) return { label: `${canDeliver(holding.channel) ? 'Sending in' : 'Undo for'} ${Math.ceil((Date.parse(holding.sendAfter) - now) / 1000)}s`, tone: 'accent' }
-  if (c.counts.attention > 0) {
-    const failed = c.sent.some((m) => m.status === 'failed' && needsAttention(c.sent, m))
-    return { label: failed ? 'Failed' : 'Not confirmed', tone: 'bad' }
-  }
+  const notSent = newestNotSent(c)
+  if (notSent) return { label: notSent.status === 'failed' ? 'Failed' : 'Not confirmed', tone: 'bad' }
   if (c.counts.drafts > 0) return { label: c.counts.drafts > 1 ? `${c.counts.drafts} drafts` : 'Draft', tone: 'warn' }
   if (c.counts.scheduled > 0) return { label: 'Scheduled', tone: 'neutral' }
   if (c.counts.weekly > 0) return { label: 'Weekly text', tone: 'neutral' }
