@@ -2,6 +2,7 @@
 // are computed here from the data, and nowhere else, so every screen agrees.
 // The AI is given these facts; it never produces them.
 
+import { rowsOf } from './byStudent.js'
 import { proposalSummary } from '../../shared/agent.js'
 import { draftProblems } from '../../shared/templates.js'
 import type {
@@ -79,7 +80,7 @@ export function daysLate(t: Task, today: ISODate = todayISO()): number {
 }
 
 export function tasksFor(data: AppData, studentId: ID): Task[] {
-  return data.tasks.filter((t) => t.studentId === studentId)
+  return rowsOf(data.tasks, studentId)
 }
 
 /** Open tasks first by due date (so the most overdue lead), then done tasks, newest first. */
@@ -165,7 +166,7 @@ export const collegeLabel = (c: CollegeApp) => (!c.plan || c.plan === 'UC' ? c.n
 
 export function collegesFor(data: AppData, studentId: ID): CollegeApp[] {
   // Colleges with no deadline set yet come last.
-  return data.colleges.filter((c) => c.studentId === studentId).sort((a, b) => (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'))
+  return rowsOf(data.colleges, studentId).sort((a, b) => (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'))
 }
 
 /** Open tasks and unsubmitted applications, soonest first. Includes late tasks. UC campuses count as one application. */
@@ -210,9 +211,7 @@ export function nextApplicationDeadline(data: AppData, studentId: ID): Deadline 
 
 /** All of a student's meetings, newest first. */
 export function meetingsFor(data: AppData, studentId: ID): Meeting[] {
-  return data.meetings
-    .filter((m) => m.studentId === studentId)
-    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
+  return rowsOf(data.meetings, studentId).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
 }
 
 export interface MeetingBuckets {
@@ -820,7 +819,7 @@ const COLLEGE_DEADLINE_WARNING_DAYS = 10
  *
  * Status thresholds live in shared/attention.ts (also used by the assistant).
  */
-export function summarize(data: AppData, student: Student): StudentSummary {
+export function summarize(data: AppData, student: Student, approvalCounts?: ReadonlyMap<ID, number>): StudentSummary {
   const today = todayISO()
   const tasks = tasksFor(data, student.id)
   const progress = taskProgress(tasks, today)
@@ -861,7 +860,7 @@ export function summarize(data: AppData, student: Student): StudentSummary {
     waitingOn: waitingOn(data, student),
     lastMeeting: recent,
     nextMeeting: upcoming,
-    pendingApprovalCount: pendingApprovalCount(data, student.id),
+    pendingApprovalCount: approvalCounts ? (approvalCounts.get(student.id) ?? 0) : pendingApprovalCount(data, student.id),
   }
 }
 
@@ -869,8 +868,11 @@ const STATUS_ORDER: Record<StudentStatus, number> = { behind: 0, slipping: 1, ne
 
 /** Active students, most urgent first: by status, then by nearest deadline. */
 export function summarizeAll(data: AppData): StudentSummary[] {
+  // Every student's waiting drafts, counted in one pass rather than one pass a student.
+  const approvalCounts = new Map<ID, number>()
+  for (const item of pendingApprovals(data)) approvalCounts.set(item.studentId, (approvalCounts.get(item.studentId) ?? 0) + 1)
   return activeStudents(data)
-    .map((s) => summarize(data, s))
+    .map((s) => summarize(data, s, approvalCounts))
     .sort(
       (a, b) =>
         STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||

@@ -1,0 +1,60 @@
+// Offline checks that the screens' work grows with the size of a firm, not
+// with its square (item 4.5). Run on the large invented firm in
+// preview.large.ts: 300 students, 3,000 tasks, 1,500 meetings, 5,000 messages.
+//
+// Each check counts how many times a function reads the rows of a list, by
+// wrapping the list so every read of a row is counted. A function that looks
+// rows up once per student reads the list hundreds of times over; one that
+// groups them first reads it about once. Counts, not timings, so a busy
+// machine cannot make a check fail.
+
+import { buildLarge, LARGE } from '../preview.large'
+import type { AppData } from '../src/types'
+import { summarizeAll } from '../src/lib/derive'
+
+let failed = 0
+let count = 0
+function check(name: string, ok: boolean, detail?: unknown) {
+  count++
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === undefined ? '' : `  (${typeof detail === 'string' ? detail : JSON.stringify(detail)})`}`)
+}
+
+const LISTS = ['tasks', 'meetings', 'colleges', 'outbox', 'documents', 'reports', 'students', 'activity'] as const
+type Counted = (typeof LISTS)[number]
+
+/** A copy of the firm whose big lists count every read of a row. */
+function counted(data: AppData): { data: AppData; reads: Record<Counted, number>; reset: () => void } {
+  const reads = Object.fromEntries(LISTS.map((k) => [k, 0])) as Record<Counted, number>
+  const out = { ...data } as AppData
+  for (const key of LISTS) {
+    const list = data[key] as unknown as object[]
+    ;(out as unknown as Record<string, unknown>)[key] = new Proxy(list, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) reads[key]++
+        return Reflect.get(target, prop, receiver)
+      },
+    })
+  }
+  return { data: out, reads, reset: () => LISTS.forEach((k) => (reads[k] = 0)) }
+}
+
+const large = buildLarge('2026-12-04')
+check('the large firm has the sizes it says', large.students.length === LARGE.students && large.tasks.length === LARGE.tasks && large.meetings.length === LARGE.meetings && large.outbox.length === LARGE.messages, { students: large.students.length, tasks: large.tasks.length, meetings: large.meetings.length, messages: large.outbox.length })
+check('…and only invented addresses', large.students.every((s) => !s.email || s.email.endsWith('@example.com')) && large.students.every((s) => s.parents.every((p) => !p.email || p.email.endsWith('@example.com'))))
+check('…and the same firm every time', JSON.stringify(buildLarge('2026-12-04').students.map((s) => s.id + s.firstName)) === JSON.stringify(large.students.map((s) => s.id + s.firstName)))
+
+/** At most `times` reads of each row of a list, for the whole call. */
+const within = (reads: number, length: number, times: number) => reads <= length * times
+
+// The roster, Today and the student page all summarize every student.
+{
+  const c = counted(large)
+  summarizeAll(c.data)
+  check('summarizing every student reads each task a few times, not once per student', within(c.reads.tasks, large.tasks.length, 6), c.reads)
+  check('…each meeting a few times', within(c.reads.meetings, large.meetings.length, 6), c.reads.meetings)
+  check('…each college a few times', within(c.reads.colleges, large.colleges.length, 6), c.reads.colleges)
+}
+
+console.log(failed === 0 ? `\nAll ${count} size checks passed.` : `\n${failed} of ${count} size checks FAILED.`)
+process.exit(failed === 0 ? 0 : 1)
