@@ -1,5 +1,11 @@
 # Build log
 
+## No link field in the meeting dialog (branch `feat/no-link-input`, from `main` at `a0ee82e`)
+
+Decided by Aaron on Dec 4: a meeting's link is made automatically after the counselor schedules it, not typed while scheduling. So Z0's "Video link" field (No video link / Paste a link) is gone from Schedule and Reschedule (`MeetingFormModal` in `src/components/forms.tsx`), with `videoChoiceFor` and `providerFor` (`src/lib/meetingVideo.ts`). A new meeting starts with no link; a rescheduled one keeps whatever link it has. "Join link" on the meeting's card, the video columns, `validateVideoLink` in `scheduleMeeting`/`changeMeeting`, and the notice's "Join:" line are unchanged, for the link a provider will write.
+- `availableProviders` offers nothing until Z1 (Meet) or Z2 (Zoom) adds one: pasting is not a choice any more. Settings lists Meetings only once a provider can be chosen, so it is hidden now (Aaron's choice); an old `?section=meetings` address opens You. A firm that stored "Paste a link" as its default keeps the value; nothing reads it.
+- Checks: `scripts/test-meeting-links.ts` (73) now checks the form has no link field and leaves a meeting's link alone, that no provider is offered, and that Settings hides Meetings. `typecheck`, `lint`, `test:notes`, `test:outbox` and `build` pass.
+
 ## Schedule and notify (branch `feat/schedule-and-notify`, from `main` at `68703d3`)
 
 Scheduling, rescheduling or cancelling a meeting can tell the student and parents in the same dialog. The counselor reads each exact message under the person's name, and pressing the dialog's button is the approval of what is ticked. Each message is a `meeting_notice` queued by `queue_message` with the meeting's id, held 10 seconds with one Undo for the press. Decided by Aaron on Dec 4: this replaces the planned Inbox meeting notice; no .ics file and no calendar guests. Builds on Z0 (meeting video links).
