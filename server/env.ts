@@ -166,7 +166,7 @@ export const env = {
     if (!platform.production()) return true
     if (!warned.has('ALLOW_LOG_TRANSPORT:production')) {
       warned.add('ALLOW_LOG_TRANSPORT:production')
-      console.warn('[env] ALLOW_LOG_TRANSPORT is ignored on the production deployment.')
+      log.warn('setting is ignored on the production deployment', { setting: 'ALLOW_LOG_TRANSPORT' })
     }
     return false
   },
