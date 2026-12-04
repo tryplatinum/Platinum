@@ -202,6 +202,14 @@ function accountApi(body: Record<string, unknown>): Response {
     }
     case 'delete_my_signin':
       return reply(null)
+    // As server/account.ts answers them, so the two rows in Settings, Data can be pressed here.
+    // Nothing is deleted from this page's memory: the preview has no database to delete from.
+    case 'delete_firm':
+      if (members.length > 1) return refuse('members_remain', 'Remove the other members first. Then the firm can be deleted.', 409)
+      return reply(null)
+    case 'delete_account':
+      if (members.length === 1) return refuse('members_remain', 'You are the firm’s last member. Delete the firm first, in Settings, Data. Then delete your account.', 409)
+      return reply(null)
     default:
       return refuse('invalid', 'The request was not valid.')
   }
