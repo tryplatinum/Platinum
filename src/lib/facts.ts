@@ -172,7 +172,7 @@ export function briefFacts(data: AppData, meeting: Meeting, student: Student): B
   for (const r of data.reports) {
     if (r.studentId === student.id && r.status === 'sent' && (r.sentOn ?? '') >= since) {
       const parent = student.parents.find((p) => p.id === r.parentId)
-      changes.push(`Parent report sent to ${parent?.name ?? 'parent'}`)
+      changes.push(`Parent update sent to ${parent?.name ?? 'parent'}`)
     }
   }
 

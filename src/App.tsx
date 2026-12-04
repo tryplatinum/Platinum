@@ -12,7 +12,9 @@
 import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { CounselorLayout, StudentLayout } from './components/Layout'
-import { RequireFirm, RequireOwner, Splash } from './components/RequireFirm'
+import { PageBoundary } from './components/ErrorBoundary'
+import { RequireFirm, RequireOwner, SPLASH_PAGE, Splash } from './components/RequireFirm'
+import { loadPart } from './lib/updated'
 import { homeOf } from './store/session'
 import { useStore } from './store/store'
 import Activity from './screens/counselor/Activity'
@@ -57,7 +59,7 @@ function StudentHomeRedirect() {
 }
 
 // The landing page is its own chunk. Here it is only for a visitor the entry took for signed in and who is not.
-const Landing = lazy(() => import('./landing/Landing'))
+const Landing = lazy(() => loadPart(() => import('./landing/Landing')))
 
 /** "/": a signed-in visitor goes to their home; anyone else sees the landing page. */
 function Front() {
@@ -68,9 +70,11 @@ function Front() {
   // Signed in, but the account could not be looked up: the workspace's own screen says so and offers to try again.
   if (account.status === 'error') return <Navigate to="/app/today" replace />
   return (
-    <Suspense fallback={<Splash>{null}</Splash>}>
-      <Landing />
-    </Suspense>
+    <PageBoundary name="Platinum" frame={(content) => <Splash><div className={SPLASH_PAGE}>{content}</div></Splash>}>
+      <Suspense fallback={<Splash>{null}</Splash>}>
+        <Landing />
+      </Suspense>
+    </PageBoundary>
   )
 }
 

@@ -10,9 +10,10 @@ import type { CalendarEvent } from '../../../shared/calendar'
 import { Link, useNavigate } from 'react-router-dom'
 import { useCalendarEvents } from '../../lib/calendarSync'
 import { addDays, formatRelative, formatTime, todayISO } from '../../lib/dates'
+import { meetingName } from '../../lib/meetingName'
 import { fullName, pendingInMeeting } from '../../lib/derive'
 import { notify } from '../../lib/notify'
-import { todaySchedule, type ScheduleEntry, type TodayMeeting, type meetingsForToday } from '../../lib/today'
+import { isLogged, todaySchedule, type ScheduleEntry, type TodayMeeting, type meetingsForToday } from '../../lib/today'
 import { prepareBrief } from '../../services/workflows'
 import { useData } from '../../store/store'
 import type { ID } from '../../types'
@@ -65,7 +66,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
       key: e.key,
       kind: kindOf(e),
       when: e.unlogged ? <span className="text-bad">Not logged</span> : shortTime(m.time),
-      hint: [m.title, m.location, earlier ? formatRelative(m.date) : formatTime(m.time)].filter(Boolean).join(' · '),
+      hint: [meetingName(m), m.location, earlier ? formatRelative(m.date) : formatTime(m.time)].filter(Boolean).join(' · '),
       title: (
         <button type="button" data-student-name onClick={() => peek.open(student.id)} className="max-w-full truncate text-left hover:text-accent">
           {fullName(student)}
@@ -109,7 +110,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
         <Line times label="Today’s schedule" entries={lines} />
       )}
       {linkedTomorrow.map((m) => (
-        <GoogleChangeNote key={m.id} meeting={m} events={google.events} name={m.title} className="mt-2" />
+        <GoogleChangeNote key={m.id} meeting={m} events={google.events} name={meetingName(m)} className="mt-2" />
       ))}
     </Section>
   )
@@ -128,7 +129,7 @@ function MeetingAction({ item, onLog }: { item: TodayMeeting } & ScheduleActions
     if (error) notify(`No brief was prepared. ${error}`)
   }, [error])
   const name = fullName(student)
-  if (!m.transcript && (held || over))
+  if (!isLogged(m) && (held || over))
     return (
       <Button variant="text" aria-label={`Log this meeting: ${name}`} onClick={() => onLog(student.id, m.id)}>
         Log

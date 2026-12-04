@@ -12,6 +12,23 @@ Three things are different in the preview, and are the founders' to check on the
 
 Everyone in the pictures is invented.
 
+**The pictures and the two tables below are from December 3.** The screens changed on December 4 (branch `approve-only`); the path as it is now, with new pictures, is in [`docs/approve-only/`](../approve-only/README.md). What reads differently now:
+
+| On December 3 (below) | Now |
+| --- | --- |
+| The review's filled button is `Approve and send the rest`, and it asks again in a dialog. | It is `Approve all and send 2 messages` (the count follows), one press, no dialog. Parent update and Recap are open when the review opens. |
+| Toasts "Meeting logged. Drafts are ready for your review." and "Approved." | Neither is shown. The review opening, and the row changing, are the sign. |
+| "Queued, sends in 9s" in a wide pill at the bottom middle, one for each message. | "Sending in 9s", or "2 messages, sending in 9s" for one press, in a small notification at the bottom left that does not cover a button. Then "Sent to Helen Vale" or "2 messages sent". |
+| `Undo` stops the send and the update stays "Approved". | `Undo` stops the send and puts each message back as a draft, in the review and the Inbox. |
+| Under the recap: nothing about what the student gets. | "What Nora is sent", with the one line that goes to her. |
+| An untitled meeting is "Meeting". | It is "Meeting on Dec 3". |
+| Log meeting from Today picks the first student. | With more than one student it starts on "Choose a student" and `Draft follow-ups` is off until one is chosen. |
+| Log meeting says "Nothing is sent until you approve." | "Nothing from a meeting is sent until you approve it.", the same sentence as the empty Inbox and the last Getting started row. |
+| "Parent report" in Messages and Activity. | "Parent update" everywhere a message's label is read. The student page's "Parent reports" tab keeps its name. |
+| Activity: "Sarah Lindqvist  Sarah approved a new task". | One sentence, the name once: "Sarah approved a new task: …". |
+| The Getting started list leaves without a word; greyed buttons explain themselves in a tooltip. | It shows once more with every row ticked and "You are set up."; a greyed row says "Add a student first." under it. |
+| A meeting logged today shows under Today's Schedule and counts in "Meetings". | It does not. |
+
 ## Run A: one student, by hand
 
 | Step | Pressed | The screen said | Pictures | A stranger would not understand |
@@ -26,7 +43,7 @@ Everyone in the pictures is invented.
 | 8 | Today, then `Log meeting` on row 4. Typed four lines of notes. | "Log a meeting. Nora Vale · Not on the schedule · today", the notes box, "Draft from these notes: Everything / Tasks only", "Nothing is sent until you approve.", and the button `Draft follow-ups`. | [1440](path/a-1440-08-log-meeting.webp) · [390](path/a-390-08-log-meeting.webp) | "Not on the schedule" means the meeting was not booked beforehand; `Change` beside it opens the student, the day and what it was about. |
 | 9 | `Draft follow-ups`. | Toast: "Meeting logged. Drafts are ready for your review." Meetings opens on Nora: "0 of 4 approved", `Approve and send the rest`, and four parts: Meeting notes (open), Tasks, Parent update, Recap for Nora. | [1440](path/a-1440-09-review.webp) · [390](path/a-390-09-review.webp) | In the preview the drafts are prepared text and carry an amber "Sample"; on the live site the model writes them from the notes and this takes some seconds. The meeting is titled "Meeting" because nothing was typed under About. |
 | 10 | `Approve` under Meeting notes, then `Approve` on the Tasks row. | "Approved." twice; "2 of 4 approved"; Parent update opens by itself with the whole message: "To Helen Vale · Email · English". | [1440](path/a-1440-10-notes-and-tasks-approved.webp) · [390](path/a-390-10-notes-and-tasks-approved.webp) | On a phone the "Approved." toasts sit over the open part's buttons for a few seconds. |
-| 11 | `Approve and send` under the parent update. | Toast: "Queued, sends in 9s", with `Undo`. "3 of 4 approved". Recap for Nora opens: "To Nora · on Nora's page after you approve". | [1440](path/a-1440-11-parent-update-undo.webp) · [390](path/a-390-11-parent-update-undo.webp) | On a phone the countdown toast covers the next part's `Approve and send` for its ten seconds. The recap says "on Nora's page", but Nora has no page until the counselor makes her a student link; what is sent to her is a short notice, not the recap itself (see "What is left"). |
+| 11 | `Approve and send` under the parent update. | Toast: "Queued, sends in 9s", with `Undo`. "3 of 4 approved". Recap for Nora opens: "To Nora · On Nora's page once you approve". | [1440](path/a-1440-11-parent-update-undo.webp) · [390](path/a-390-11-parent-update-undo.webp) | On a phone the countdown toast covers the next part's `Approve and send` for its ten seconds. The recap says "on Nora's page", but Nora has no page until the counselor makes her a student link; what is sent to her is a short notice, not the recap itself (see "What is left"). |
 | 12 | `Approve and send` under the recap, then waited for both countdowns. | The review is replaced by the meeting's record: "Last meeting", the notes, "Tasks 0 of 1 done", "Parent update. Sent to Helen Vale, Dec 3. Read", "Recap for Nora". Nora moves from "To review" to "Not scheduled" in the list. | [1440](path/a-1440-12-all-approved.webp) · [390](path/a-390-12-all-approved.webp) | Nothing says "all done"; the review just becomes the record. |
 | 13 | Messages. | Two conversations: Nora Vale (Student) and Helen Vale (Parent of Nora). Nora's is open, because her row has a weekly text waiting. | [1440](path/a-1440-13-messages.webp) · [390](path/a-390-13-messages.webp) | The open conversation is the student's, not the parent update just sent. Its "This week's text … Not drafted" row is something the counselor has not met yet. |
 | 13b | The row for Helen Vale. | "Helen Vale. Email · English · Parent of Nora Vale · Replies go to your email." The message in full, "Parent report · Email", and under it "Sent" with the time. | [1440](path/a-1440-13b-parent-update-sent.webp) · [390](path/a-390-13b-parent-update-sent.webp) | It is called "Parent update" in the review and "Parent report" here and in Activity. |
@@ -72,22 +89,25 @@ The sheet is [`sample-caseload.csv`](sample-caseload.csv): twelve invented stude
 
 ## What is left
 
-Inside tonight's parts, not fixed:
+Fixed since, on branch `approve-only` (see [`docs/approve-only/`](../approve-only/README.md)):
 
-- **On a phone, toasts cover the review's buttons.** "Approved." for a few seconds, and "Queued, sends in 9s · Undo" for ten, sit over the open part's `Approve and send`. The countdown toast is part of how a send is shown and was left alone tonight.
-- **"Parent update" and "Parent report" are the same thing** under two names (the review, and Messages and Activity).
+- **Toasts covering the review's buttons on a phone.** Notifications are one small line at the bottom left, above the bar on a phone, and move clear of a filled button.
+- **"Parent update" and "Parent report".** It is "Parent update" wherever a message's label is read.
+- **The Getting started list leaving without a word.** It shows once with every row ticked and "You are set up."
+- **A meeting logged today under Today's Schedule.** Once a meeting has notes it leaves Schedule and the Meetings number.
+- **Activity repeating the counselor's name.** Each line is one sentence.
+- **Greyed `Add parent` and `Log meeting`.** The reason is a line of text under the row.
+- **Undo on a meeting's parent update.** `Undo` puts the update and the recap back as drafts, in the review and the Inbox.
+- **What a student is sent when a recap is approved.** The line is on the page under the recap, as "What Nora is sent".
+- **"Meeting" as a title.** An untitled meeting is named by its date.
+- **The first student chosen in Log meeting.** With more than one student the form asks who.
+- **Deleting what a queued message is about.** A parent, task or meeting cannot be deleted while a message about it is still on its way, as a student already could not.
+
+Still as it was:
+
 - **Messages opens the student's conversation first** after this path, because a weekly text is waiting there, not the parent update just sent.
-- **The Getting started list disappears without a word** when its last required row is ticked.
-- **A meeting logged today shows under Today's Schedule** with a time and `Open`, and counts in "1 Meetings", as if it were still to come.
-- **Activity on a phone** gives the sentence a narrow column, and a counselor's line repeats their name ("Sarah Lindqvist  Sarah approved…").
-- **`Add parent` and `Log meeting` greyed out on the list** explain themselves only in a tooltip.
-
-For a founder to decide:
-
-- **Undo on a meeting's parent update.** Pressing `Undo` in the 10 seconds stops the send, but the update still reads "Approved" in the meeting's review and does not come back to the Inbox. This is as on `main`, and it is in the part of the code this run was told to leave alone.
-- **What a student is sent when a recap is approved.** The review shows the recap in full and says "on Nora's page after you approve". What is queued to the student is a one-line notice ("Hi Nora, your recap from "Meeting" is ready, with 1 next step. Open Platinum to see it."), and that line is not on screen before `Approve and send`. A student with no link yet has no page to open. Either show the notice in the review, or do not send it until the student has a link.
-- **An untitled meeting is called "Meeting"**, and the notice quotes it ("your recap from "Meeting""). A date would read better.
-- **The first student in the list is chosen** when Log meeting is opened from Today with several students.
+- **Activity on a phone** gives the sentence a narrow column.
+- **A student with no link yet has no page to open.** The recap notice says "Open Platinum to see it." whether or not the student has a link. For a founder to decide: hold the notice until the student has a link, or word it differently.
 
 ## All 26 routes
 

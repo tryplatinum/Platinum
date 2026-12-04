@@ -546,6 +546,18 @@ export async function undoReminderSkip(id: ID): Promise<void> {
   if (error) fail(error, 'Could not undo the skip')
 }
 
+/**
+ * Which of these reminder keys already have a message that was not cancelled, since `since`.
+ * Asked just before reminders are queued automatically, so a second tab or a teammate's
+ * browser does not queue the same reminder again. It throws when it cannot ask: then nothing is queued.
+ */
+export async function reminderKeysTaken(firmId: ID, keys: string[], since: string): Promise<Set<string>> {
+  if (keys.length === 0) return new Set()
+  const { data, error } = await supabase.from('outbox').select('dedupe_key').eq('firm_id', firmId).in('dedupe_key', keys).neq('status', 'cancelled').gte('sent_at', since)
+  if (error) fail(error, 'Could not check the reminders')
+  return new Set(data.flatMap((row) => (row.dedupe_key ? [row.dedupe_key] : [])))
+}
+
 // ── Student links ───────────────────────────────────────────────────────────
 
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')

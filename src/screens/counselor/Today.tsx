@@ -27,6 +27,7 @@ import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
+import { NoticedLine } from '../../components/today/NoticedLine'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
@@ -70,8 +71,9 @@ export default function Today() {
   const name = data.firm.counselorFirstName.trim()
   // The first hour's list: ticked from the firm's data, gone once it is done or hidden.
   const google = useGoogleStatus()
-  const steps = useMemo(() => gettingStarted(data, google?.available ? google.connected : undefined), [data, google])
-  const [starting, hideStarting] = useGettingStartedShown(steps)
+  const steps = useMemo(() => gettingStarted(data, google === undefined ? 'loading' : google.available ? google.connected : undefined), [data, google])
+  const [startView, hideStarting] = useGettingStartedShown(steps)
+  const starting = startView !== 'none'
 
   const schedule = <ScheduleCard meetings={meetings} onLog={(studentId, meetingId) => setOpen({ kind: 'log', studentId, meetingId })} onSchedule={() => setOpen({ kind: 'schedule' })} />
   const review = <ToReview waiting={waiting} inbox={inbox} />
@@ -114,11 +116,13 @@ export default function Today() {
           </HeaderActions>
         </div>
         <InventedLine className="mt-2" />
+        {/* One thing worth saying, when there is one. Not on an empty firm, and not during the first hour's list. */}
+        {!none && !starting && <NoticedLine className="mt-3" />}
       </header>
 
       <SeasonLine season={season} />
 
-      {starting && <GettingStarted steps={steps} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
+      {starting && <GettingStarted steps={steps} done={startView === 'done'} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
 
       {none ? (
         !starting && <NewFirm onAddStudent={() => setOpen({ kind: 'student' })} />
@@ -206,7 +210,7 @@ function ToReview({ waiting, inbox }: { waiting: number; inbox: ReturnType<typeo
   )
 }
 
-/** "Weekly text", "Parent report to Chen Chih-hao": the kind, and who it goes to when that is not the student. */
+/** "Weekly text", "Parent update to Chen Chih-hao": the kind, and who it goes to when that is not the student. */
 function whatItIs(row: InboxRow, studentNames: string): string {
   const kind = row.pill.replace(/ (to parent|for student)$/, '')
   const to = row.item?.toName

@@ -1,6 +1,8 @@
 // What a page shows when it throws while rendering: its name, one sentence,
 // Reload, and Report a problem. Nothing about the error is put on the screen,
-// kept, or sent anywhere. Moving to another page clears it.
+// kept, or sent anywhere. Moving to another page clears it. One failure has its
+// own sentence: a part of the app that could not be fetched because the page is
+// older than the deploy (lib/updated.ts), where Reload is the whole answer.
 //
 // There is one of these around each counselor page (inside the sidebar, so the
 // way out stays on screen), one around the signed-in app as a whole, and one
@@ -9,27 +11,34 @@
 import { Component, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { pageName, reportProblemHref } from '../lib/report'
+import { UPDATED_MESSAGE, isStaleChunk, reloadPage } from '../lib/updated'
 import { Button } from './ui'
 
 interface Props {
   /** Where the visitor is. A change of place tries the page again. */
   place: string
-  fallback: ReactNode
+  fallback: (updated: boolean) => ReactNode
   children: ReactNode
 }
 
-class Boundary extends Component<Props, { failedAt?: string }> {
-  state: { failedAt?: string } = {}
+interface Failed {
+  failedAt?: string
+  /** The page is older than the deploy. */
+  updated?: boolean
+}
 
-  static getDerivedStateFromError(): { failedAt: string } {
+class Boundary extends Component<Props, Failed> {
+  state: Failed = {}
+
+  static getDerivedStateFromError(error: unknown): Failed {
     // The place is filled in by getDerivedStateFromProps, which runs next.
-    return { failedAt: '' }
+    return { failedAt: '', updated: isStaleChunk(error) }
   }
 
-  static getDerivedStateFromProps(props: Props, state: { failedAt?: string }): { failedAt?: string } | null {
+  static getDerivedStateFromProps(props: Props, state: Failed): Failed | null {
     if (state.failedAt === undefined) return null
     if (state.failedAt === '') return { failedAt: props.place }
-    return state.failedAt === props.place ? null : { failedAt: undefined }
+    return state.failedAt === props.place ? null : { failedAt: undefined, updated: false }
   }
 
   componentDidCatch(): void {
@@ -37,19 +46,19 @@ class Boundary extends Component<Props, { failedAt?: string }> {
   }
 
   render() {
-    return this.state.failedAt === undefined ? this.props.children : this.props.fallback
+    return this.state.failedAt === undefined ? this.props.children : this.props.fallback(Boolean(this.state.updated))
   }
 }
 
 /** The screen in place of a page that failed. */
-export function PageProblem({ name, pathname }: { name: string; pathname: string }) {
-  const report = reportProblemHref(pathname)
+export function PageProblem({ name, pathname, updated = false }: { name: string; pathname: string; /** The page is older than the deploy: one sentence and Reload. */ updated?: boolean }) {
+  const report = updated ? undefined : reportProblemHref(pathname)
   return (
     <div role="alert" data-page-problem className="flex flex-col items-start gap-4 py-2">
       <h1 className="text-title">{name}</h1>
-      <p className="text-body">Something went wrong on this page.</p>
+      <p className="text-body">{updated ? UPDATED_MESSAGE : 'Something went wrong on this page.'}</p>
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={() => window.location.reload()}>
+        <Button variant="primary" onClick={reloadPage}>
           Reload
         </Button>
         {report && (
@@ -68,9 +77,12 @@ export function PageProblem({ name, pathname }: { name: string; pathname: string
  */
 export function PageBoundary({ children, name, frame }: { children: ReactNode; name?: string; frame?: (content: ReactNode) => ReactNode }) {
   const { pathname } = useLocation()
-  const content = <PageProblem name={name ?? pageName(pathname)} pathname={pathname} />
+  const fallback = (updated: boolean) => {
+    const content = <PageProblem name={name ?? pageName(pathname)} pathname={pathname} updated={updated} />
+    return frame ? frame(content) : content
+  }
   return (
-    <Boundary place={pathname} fallback={frame ? frame(content) : content}>
+    <Boundary place={pathname} fallback={fallback}>
       {children}
     </Boundary>
   )

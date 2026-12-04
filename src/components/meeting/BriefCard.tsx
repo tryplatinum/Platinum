@@ -8,6 +8,7 @@ import { CalendarLine } from '../google/CalendarBits'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDateLong, formatRelative, formatTime } from '../../lib/dates'
+import { meetingName } from '../../lib/meetingName'
 import { briefFacts } from '../../lib/facts'
 import { prepareBrief } from '../../services/workflows'
 import { useData } from '../../store/store'
@@ -94,7 +95,7 @@ export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meet
               </>
             ),
           },
-          { label: 'About', value: meeting.title },
+          { label: 'About', value: meetingName(meeting) },
           { label: 'Length and place', value: `${meeting.durationMin} min${meeting.location ? ` · ${meeting.location}` : ''}` },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },

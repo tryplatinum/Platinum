@@ -49,7 +49,7 @@ export function pageHelp(page: HelpPage, { name = 'the student', mod = 'Ctrl ' }
     case 'meetings':
       return [
         'After a meeting, press Log meeting and paste your notes. The notes, tasks, parent update and recap are drafted for you.',
-        'Open each part to read it, then approve, edit or discard it. Nothing reaches a student or a family before you approve.',
+        'Read the parent update and the recap, then press Approve all. You can edit or discard any part first. Nothing reaches a student or a family before you approve, and Undo gives a message back for 10 seconds.',
         `Schedule adds a meeting that has not happened yet. In a review, J and K move, Enter opens a part and ${mod}↵ approves it.`,
       ]
     case 'messages':
@@ -84,8 +84,8 @@ export function pageHelp(page: HelpPage, { name = 'the student', mod = 'Ctrl ' }
       ]
     case 'settings':
       return [
-        'Each section is one group of settings: your name, folders, reminders, how the app looks, and your data.',
-        'Reminders decides which reminders are drafted and whether each waits for you. None is sent until you approve it or press Send now.',
+        'Each section is one group of settings: your name, folders, reminders, how you work, how the app looks, and your data.',
+        'Reminders decides which reminders are drafted. Each waits for you, unless the firm’s owner turns on Send reminders automatically.',
         'Data has Download my data, and for an owner Delete all data.',
       ]
   }

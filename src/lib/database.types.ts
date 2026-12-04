@@ -615,6 +615,86 @@ export type Database = {
           },
         ]
       }
+      counselor_profiles: {
+        Row: {
+          created_at: string
+          firm_id: string
+          learned: Json
+          learned_at: string | null
+          stated: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          firm_id: string
+          learned?: Json
+          learned_at?: string | null
+          stated?: Json
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          firm_id?: string
+          learned?: Json
+          learned_at?: string | null
+          stated?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "counselor_profiles_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
+          },
+        ]
+      }
+      counselor_touches: {
+        Row: {
+          count: number
+          day: string
+          firm_id: string
+          kind: string
+          student_id: string
+          user_id: string
+        }
+        Insert: {
+          count?: number
+          day: string
+          firm_id: string
+          kind: string
+          student_id: string
+          user_id: string
+        }
+        Update: {
+          count?: number
+          day?: string
+          firm_id?: string
+          kind?: string
+          student_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "counselor_touches_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
+          },
+          {
+            foreignKeyName: "counselor_touches_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
       document_events: {
         Row: {
           action: string
@@ -1288,6 +1368,63 @@ export type Database = {
             columns: ["firm_id", "template_id"]
             isOneToOne: false
             referencedRelation: "templates"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      observations: {
+        Row: {
+          created_at: string
+          decided_at: string | null
+          fact: Json
+          firm_id: string
+          id: string
+          key: string
+          kind: string
+          snooze_until: string | null
+          status: string
+          student_id: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          decided_at?: string | null
+          fact?: Json
+          firm_id: string
+          id?: string
+          key: string
+          kind: string
+          snooze_until?: string | null
+          status?: string
+          student_id?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          decided_at?: string | null
+          fact?: Json
+          firm_id?: string
+          id?: string
+          key?: string
+          kind?: string
+          snooze_until?: string | null
+          status?: string
+          student_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "observations_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
+          },
+          {
+            foreignKeyName: "observations_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
             referencedColumns: ["firm_id", "id"]
           },
         ]
@@ -2549,6 +2686,7 @@ export type Database = {
       }
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json }; Returns: Json }
+      record_touches: { Args: { touches: Json }; Returns: number }
       reserve_agent_call: {
         Args: { day_limit: number; firm: string }
         Returns: boolean

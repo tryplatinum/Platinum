@@ -13,9 +13,13 @@
 //   savefail=2                                      the second save of an import is refused (Import students, a failure partway)
 //   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
+//   reminders=auto                                  "Send reminders automatically" is on: every rule that is on is stored as automatic, as after a reload with the switch on
 //   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
+//   profile=sample|empty|off                        The counselor's own profile. Default: a few learned values and enough invented history that Today has something to say (a meeting that is due, a quiet record, a meeting with no parent update, students who share a deadline).
+//                                                   sample adds five meetings tomorrow and one stopped kind; empty is a new firm's (nothing learned, nothing noticed, no line on Today); off keeps no profile, as before the migration is pushed (How I work is not listed)
+//   stop=kind,kind                                  with a profile: these kinds of observation start out stopped, so the next one in line can be seen on Today (also __dismissed(kind, n) from a script: n earlier dismissals of a kind)
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
@@ -38,12 +42,24 @@ import { buildSeed } from './src/data/seed'
 import { previewBackend } from './preview.backend'
 import { installPreviewFiles, previewFiles } from './preview.files'
 import { addPreviewSample } from './preview.sample'
+import { addPreviewHistory } from './preview.history'
 import { supabase } from './src/lib/supabase'
 import { allowPreparedDrafts } from './src/services/ai'
 import { setDraftTimeLimit } from './src/services/meetingDrafting'
 import { emptyAppData, useStore } from './src/store/store'
+import { notify } from './src/lib/notify'
+import { useProfileStore } from './src/services/profile'
+import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
+import { shownKey } from './src/lib/profile/shown'
+import { OBSERVATION_KINDS, emptyStated, type CounselorProfile, type Observation, type ObservationKind } from './src/lib/profile/types'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
+
+/** `&reminders=auto`: the firm as it loads once the owner has turned on "Send reminders automatically". */
+function automaticOn<T extends { reminderRules: { mode: string }[] }>(data: T): T {
+  if (new URLSearchParams(location.search).get('reminders') !== 'auto') return data
+  return { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' })) }
+}
 
 const params = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = params.get('theme') ?? 'light'
@@ -194,7 +210,105 @@ let draftRequests = 0
 // connection, so each write can be seen failing. `__preview.expire()`: the session ends, as it does when it has run out;
 // the next save is refused, and signing in again comes back as the same counselor.
 const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
+
+// ── The counselor's own profile (How I work) ────────────────────────────────
+// An in-memory stand-in for the three profile tables, so How I work, its saves, "Forget this" and what
+// Today has to say can be seen. Nothing is kept past a reload. With no `profile` the sample firm gets the
+// history; a firm with no students gets a new firm's empty profile.
+const profileMode = params.get('profile') ?? (params.get('empty') ? 'empty' : 'history')
+if (profileMode !== 'off') {
+  const sample = profileMode === 'sample'
+  const filled = sample || profileMode === 'history'
+  // The invented records the observations rest on, and the learned values that go with them.
+  const history = filled ? addPreviewHistory(seed, { heavyDay: sample }) : { students: {} }
+  const named = (first: string) => seed.students.find((s) => s.firstName === first)?.id
+  const rhythm = (first: string, gap: number, meetings: number) => {
+    const id = named(first)
+    return id && !history.students[id] ? { [id]: { meetings, usualGapDays: { value: gap, n: meetings - 1 } } } : {}
+  }
+  let kept: CounselorProfile = filled
+    ? {
+        stated: {
+          ...emptyStated(),
+          words: 'I meet juniors every two weeks and seniors weekly in the fall. Parents hear from me after every meeting.',
+          stopped: [...(sample ? [{ kind: 'waiting' as const }] : []), ...(params.get('stop') ?? '').split(',').filter((k): k is ObservationKind => (OBSERVATION_KINDS as readonly string[]).includes(k)).map((kind) => ({ kind }))],
+        },
+        learned: {
+          // Counted today, so the daily count does not replace these on load.
+          asOf: new Date().toLocaleDateString('en-CA'),
+          meetingMinutes: { value: 45, n: 13 },
+          workDays: { value: [1, 2, 3, 4, 5], n: 120 },
+          workHours: { value: { from: 9, to: 18 }, n: 120 },
+          draftWaitHours: { value: 5, n: 12 },
+          parentUpdateShare: { value: 0.7, n: 10 },
+          usualTasks: [{ title: 'Send the updated activities list', key: 'send the updated activities list', n: 4, meetings: 9 }],
+          taskLeadDays: { value: 10, n: 8 },
+          longestQuietDays: { value: 12, n: 8 },
+          drafts: { parent_update: { unchanged: 9, edited: 2, discarded: 1, n: 12 }, reminder_upcoming: { unchanged: 20, edited: 0, discarded: 0, n: 20 } },
+          students: { ...rhythm('Kevin', 14, 5), ...rhythm('Emily', 21, 4), ...history.students },
+        },
+      }
+    : // A new firm: counted today and found empty, so the daily count does not fill it from the sample's records.
+      { stated: emptyStated(), learned: { asOf: new Date().toLocaleDateString('en-CA') } }
+  let observations: Observation[] = []
+  const memory: ProfileBackend = {
+    available: async () => true,
+    loadProfile: async () => kept,
+    saveProfile: async (_who, patch) => {
+      if (net.offline) return false
+      kept = { ...kept, ...(patch.stated ? { stated: patch.stated } : {}), ...(patch.learned ? { learned: patch.learned } : {}), ...(patch.learnedAt ? { learnedAt: patch.learnedAt } : {}) }
+      return true
+    },
+    loadTouches: async () => [],
+    recordTouches: async () => true,
+    loadObservations: async () => observations,
+    addObservations: async (_who, list) => {
+      // A new firm's profile holds nothing noticed, whatever the sample's records would support.
+      if (!filled) return []
+      const made = list.filter((o) => !observations.some((x) => x.key === o.key)).map((o, i): Observation => ({ ...o, id: `obs-${observations.length + i}`, status: 'new', createdAt: new Date().toISOString() }))
+      observations = [...made, ...observations]
+      return made
+    },
+    updateObservation: async (id, patch) => {
+      observations = observations.map((o) => (o.id === id ? { ...o, status: patch.status, snoozeUntil: patch.snoozeUntil ?? undefined, decidedAt: patch.decidedAt ?? o.decidedAt } : o))
+      return true
+    },
+    removeObservations: async (ids) => {
+      observations = observations.filter((o) => !ids.includes(o.id))
+      return true
+    },
+    forgetEverything: async () => {
+      if (net.offline) return false
+      kept = { ...kept, learned: {}, learnedAt: undefined }
+      observations = []
+      return true
+    },
+  }
+  setProfileBackend(memory)
+  // With no `profile` named, the two small notifications count as already said today, so they do not
+  // show on every page of every preview. `&profile=sample` shows them.
+  if (!params.get('profile')) {
+    try {
+      const key = shownKey('f', 'u')
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ day: new Date().toLocaleDateString('en-CA'), ids: [], told: ['reply_waiting', 'heavy_day'], waiting: [] }))
+    } catch {
+      // Private mode: they show.
+    }
+  }
+  // For a script: what the counselor's profile store holds now.
+  ;(window as never as { __profileStore: () => unknown }).__profileStore = () => useProfileStore.getState()
+  // For a script: what the stand-in holds, and a way to mark what was decided as decided a while ago.
+  ;(window as never as { __observations: () => Observation[] }).__observations = () => observations
+  ;(window as never as { __dismissed: (kind: ObservationKind, n: number) => void }).__dismissed = (kind, n) => {
+    const earlier = Array.from({ length: n }, (_, i): Observation => ({ id: `earlier-${kind}-${i}`, kind, key: `earlier:${kind}:${i}`, fact: {}, status: 'dismissed', createdAt: new Date(Date.now() - (i + 2) * 86_400_000).toISOString(), decidedAt: new Date(Date.now() - (i + 1) * 86_400_000).toISOString() }))
+    observations = [...observations, ...earlier]
+    useProfileStore.setState({ observations: [...useProfileStore.getState().observations, ...earlier] })
+  }
+}
+
 ;(window as unknown as { __preview: typeof net }).__preview = net
+// For a script driving the preview: `__notify('Saved.')` shows a notification.
+;(window as unknown as { __notify: typeof notify }).__notify = notify
 
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
@@ -272,7 +386,7 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
 } else if (who === 'student' || who === 'off') {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
 } else {
-  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed })
+  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed) })
 }
 ;(window as never as { seed: unknown }).seed = seed
 // `&crash=1`: the firm's activity (or, on a student's page, their tasks) is not a list, so the Activity page

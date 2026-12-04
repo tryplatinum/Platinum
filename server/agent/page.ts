@@ -51,7 +51,7 @@ async function openItem(user: Db, firmId: string, kind: string, id: string): Pro
     }
     case 'report': {
       const row = await one('reports', 'student_id')
-      return row && { what: 'a drafted parent report', studentId: row.student_id }
+      return row && { what: 'a drafted parent update', studentId: row.student_id }
     }
     case 'essay': {
       const row = await one('documents', 'student_id')

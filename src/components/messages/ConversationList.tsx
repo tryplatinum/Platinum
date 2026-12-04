@@ -1,10 +1,10 @@
 // The left pane of Messages: search with the kind filter at its end, the text filters on one row, and one
 // row per person with the student's portrait. The batch work (this week's
-// texts, the daily send) is on the Queue tab (Queue.tsx).
+// texts, reminders) is on the Queue tab (Queue.tsx).
 
 import { ListFilter, Search, X } from 'lucide-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { KIND_LABEL, badgeOf, newestLine, timeline, whenShort, whoLine, type Conversation, type ConversationFilter } from '../../lib/conversations'
+import { KIND_LABEL, badgeOf, newestLine, notSentLine, timeline, whenShort, whoLine, type Conversation, type ConversationFilter } from '../../lib/conversations'
 import { weeklyTextRows } from '../../lib/derive'
 import { useData } from '../../store/store'
 import type { OutboxKind } from '../../types'
@@ -14,7 +14,6 @@ import { Button, Empty, LinkButton, ScrollRow, StateDot, cx, searchClass } from 
 const FILTERS: { value: ConversationFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'approve', label: 'Drafts' },
-  { value: 'scheduled', label: 'Scheduled' },
   { value: 'attention', label: 'Needs attention' },
   { value: 'weekly', label: 'Weekly' },
 ]
@@ -138,6 +137,8 @@ export function ConversationList({
           <ul aria-label="Conversations" onKeyDown={onKeys}>
             {list.map((c) => {
               const badge = badgeOf(c, now)
+              // An older message that did not go: said after the state, which is the newest message's.
+              const notSent = notSentLine(c)
               const open = c.id === openId
               return (
                 <li key={c.id}>
@@ -161,9 +162,10 @@ export function ConversationList({
                       </span>
                       <span className="flex items-baseline justify-between gap-2">
                         <span className={cx('text-caption min-w-0 flex-1 truncate', c.counts.unseen > 0 ? 'text-heading' : 'text-muted')}>{clip(newestLine(c))}</span>
-                        {badge && (
-                          <span data-row-status className="nums shrink-0">
-                            <StateDot tone={badge.tone}>{badge.label}</StateDot>
+                        {(badge || notSent) && (
+                          <span data-row-status className="nums flex shrink-0 items-baseline gap-2">
+                            {badge && <StateDot tone={badge.tone}>{badge.label}</StateDot>}
+                            {notSent && (badge ? <span data-not-sent className="text-caption text-bad">{notSent}</span> : <StateDot tone="bad">{notSent}</StateDot>)}
                           </span>
                         )}
                       </span>

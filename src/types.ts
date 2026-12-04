@@ -34,7 +34,14 @@ export interface Approval {
  * 'placeholder' = prepared sample text, used when the endpoint is unreachable
  * or has no key. The interface labels placeholders clearly.
  */
-export type AiSource = { kind: 'claude'; model: string } | { kind: 'placeholder'; reason: string }
+export type AiSource = ({ kind: 'claude'; model: string } | { kind: 'placeholder'; reason: string }) & {
+  /**
+   * On a parent report or a weekly text: the text as it was drafted, kept from the
+   * first time the counselor changes it. Only used to count how often their drafts
+   * are approved as written. Never shown to a family and never sent.
+   */
+  original?: string
+}
 
 // ── People ──────────────────────────────────────────────────────────────────
 
@@ -569,6 +576,8 @@ export interface DraftTask {
   dueDateBasis?: 'stated' | 'inferred'
   review: Review
   approval?: Approval
+  /** The title as it was drafted, kept from the first time the counselor changes it. Never shown or sent. */
+  original?: string
 }
 
 /** A change to a student's profile that the AI suggests. Plain data so it can be persisted. */
@@ -611,6 +620,8 @@ export interface DraftParentUpdate {
   bodyLocal?: string
   review: Review
   approval?: Approval
+  /** The text as it was drafted (the parent's language when there is one), kept from the first change. Never shown or sent. */
+  original?: string
 }
 
 export interface Recap {
@@ -619,6 +630,8 @@ export interface Recap {
   /** The student sees the recap only once this is 'approved'. */
   review: Review
   approval?: Approval
+  /** The summary and next steps as they were drafted, kept from the first change. Never shown or sent. */
+  original?: string
 }
 
 /** Everything the AI drafted from one meeting. Each part is reviewed by the counselor. */
@@ -631,11 +644,22 @@ export interface MeetingAI {
   notes: string[]
   notesReview: Review
   notesApproval?: Approval
+  /** The three lists and the notes as they were drafted, kept from the first change. Never shown or sent. */
+  notesOriginal?: string
   draftTasks: DraftTask[]
   parentUpdates: DraftParentUpdate[]
   profileChanges: ProfileChange[]
   /** "Things to remember". Absent on drafts made before the feature existed. */
   personalNotes?: DraftPersonalNote[]
+  /**
+   * Things the notes say the counselor would do, each an exact quote from the
+   * approved notes. Asked of the model once, when the notes are approved. Read
+   * only by the counselor's own observations: never a draft, never shown to a
+   * family, never sent.
+   */
+  promises?: { quote: string; askedAt: string }[]
+  /** Set once the question was answered, so it is asked once a meeting. */
+  promisesAsked?: true
   source: AiSource
 }
 
@@ -716,7 +740,7 @@ export interface OutboxMessage {
   body: string
   /** English version, when body is in another language. */
   bodyEn?: string
-  /** 'automatic' = a rule the counselor ran. 'approved' = the counselor pressed the button. Both are approved. */
+  /** 'automatic' = a rule reminder queued without a press, because the firm turned on "Send reminders automatically". 'approved' = someone pressed the button. */
   trigger: 'automatic' | 'approved'
   taskId?: ID
   /** How it went out, when that is worth saying: "Sent from your own phone". */

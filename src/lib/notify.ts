@@ -1,9 +1,26 @@
+import { countdowns, type Queued } from './notices'
+
 // Lets code outside React (the store, the session) show a toast. ToastProvider
 // in components/ui.tsx listens; screens keep using useToast().
 
+/** The one thing a notification offers: a page to open, or something to do. It is drawn as a text link. */
+export interface NoticeAction {
+  label: 'Undo' | 'Review' | 'View' | 'See why' | 'Try again' | 'Reload' | 'Open it' | 'Prepare briefs'
+  to?: string
+  run?: () => void
+}
+
+export interface NoticeOptions {
+  action?: NoticeAction
+  /** Stays until it is pressed or closed, in the alert colour: a message that was not sent. */
+  alert?: boolean
+  /** How long it shows, when not the usual five seconds. */
+  ms?: number
+}
+
 export type Notice =
-  | { kind: 'text'; message: string }
-  | { kind: 'queue'; messageId: string; sendAfter: string }
+  | ({ kind: 'text'; message: string } & NoticeOptions)
+  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[] }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
   | { kind: 'undo'; message: string; undo: () => void }
@@ -11,34 +28,84 @@ export type Notice =
 type Listener = (notice: Notice) => void
 
 const listeners = new Set<Listener>()
+/** Said before the page was listening (the firm can be ready before the notifications are): shown as soon as it is. */
+let early: { notice: Notice; at: number }[] = []
+/** How many of the listeners draw notifications on the page. */
+let pages = 0
 
-export function notify(message: string): void {
-  listeners.forEach((listener) => listener({ kind: 'text', message }))
+function emit(notice: Notice): void {
+  // Only a plain line is worth keeping for a moment. A countdown is the page's own business once it is there.
+  if (pages === 0 && notice.kind === 'text') early.push({ notice, at: Date.now() })
+  listeners.forEach((listener) => listener(notice))
 }
 
-/** An undo toast for a message the database just queued. */
-export function notifyQueued(messageId: string, sendAfter: string): void {
-  listeners.forEach((listener) => listener({ kind: 'queue', messageId, sendAfter }))
+export function notify(message: string, options?: NoticeOptions): void {
+  emit({ kind: 'text', message, ...options })
+}
+
+/** The messages this tab has queued and not yet said the end of ("Sent to …", services/sentNotices.ts). */
+const queuedHere = new Set<string>()
+export const queuedInThisTab = (): ReadonlySet<string> => queuedHere
+export function settleQueued(ids: readonly string[]): void {
+  for (const id of ids) queuedHere.delete(id)
+}
+
+/** Messages queued while `asOneNotice` is running, kept back to be told as one. */
+let collecting: Queued[] | undefined
+
+/** The countdown for the messages one save queued: one notification for those Platinum sends, with one Undo for all. */
+export function notifyQueued(queued: readonly Queued[]): void {
+  for (const q of queued) queuedHere.add(q.id)
+  if (collecting) {
+    collecting.push(...queued)
+    return
+  }
+  for (const c of countdowns(queued)) emit({ kind: 'queue', ...c })
+}
+
+/**
+ * Runs `work`, which approves several things in several saves (the Inbox's
+ * "Approve all", the reminders sent automatically at load), and tells every
+ * message it queued as one countdown with one Undo. `work` resolves once its
+ * saves have landed.
+ */
+export async function asOneNotice<T>(work: () => Promise<T>): Promise<T> {
+  if (collecting) return work()
+  collecting = []
+  try {
+    return await work()
+  } finally {
+    const got = collecting
+    collecting = undefined
+    notifyQueued(got)
+  }
 }
 
 /** Toast with an Undo skip link after a reminder is skipped. */
 export function notifySkipUndo(skipId: string, message: string): void {
-  listeners.forEach((listener) => listener({ kind: 'skip_undo', skipId, message }))
+  emit({ kind: 'skip_undo', skipId, message })
 }
 
 /** A save that failed: what did not happen, with "Try again". It stays until it is pressed or closed. */
 export function notifyRetry(message: string, retry: () => void): void {
-  listeners.forEach((listener) => listener({ kind: 'retry', message, retry }))
+  emit({ kind: 'retry', message, retry })
 }
 
 /** Something was removed and can be put back: what went, with "Undo" for ten seconds. */
 export function notifyUndo(message: string, undo: () => void): void {
-  listeners.forEach((listener) => listener({ kind: 'undo', message, undo }))
+  emit({ kind: 'undo', message, undo })
 }
 
-export function onNotify(listener: Listener): () => void {
+export function onNotify(listener: Listener, /** This listener draws them on the page (ToastProvider). */ page = false): () => void {
   listeners.add(listener)
+  if (page) {
+    pages++
+    const waiting = early
+    early = []
+    waiting.filter((w) => Date.now() - w.at < 5000).forEach((w) => listener(w.notice))
+  }
   return () => {
     listeners.delete(listener)
+    if (page) pages--
   }
 }

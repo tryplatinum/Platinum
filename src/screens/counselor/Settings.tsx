@@ -1,11 +1,10 @@
 // Settings: a list of sections at the left and the chosen one at the right.
 // Which section is open is in the address (?section=you|folders|google|phone|
-// reminders|appearance|data). Older links that point at a section by its id
+// reminders|how|appearance|data). Older links that point at a section by its id
 // (/app/settings#reminder-rules, #google, #appearance …) open that section.
 // Each setting is a row: its name, at most one caption line, its control at
 // the right. What explains how the product works is behind the page's "?".
 
-import { REMINDER_MODE_LABEL } from '../../lib/reminders'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderSettings } from '../../components/files/FolderSettings'
@@ -13,18 +12,18 @@ import { GoogleAccount } from '../../components/google/GoogleAccount'
 import { YourPhone } from '../../components/phone/YourPhone'
 import { useGoogleStatus } from '../../services/google'
 import { usePhoneOffered } from '../../services/phone'
+import { ReminderSettings } from '../../components/ReminderSettings'
+import { HowIWork } from '../../components/HowIWork'
+import { useProfileKept } from '../../services/profile'
 import { SettingRow } from '../../components/settings'
-import { SkippedReminders } from '../../components/SkippedReminders'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { todayISO } from '../../lib/dates'
-import { WEEKDAYS } from '../../lib/derive'
 import { exportFileName, exportFiles } from '../../lib/exportData'
 import { allSampleStudents } from '../../lib/sample'
 import { zipFiles } from '../../lib/zip'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
-import type { ReminderMode } from '../../types'
 
 const SECTIONS = [
   { key: 'you', label: 'You' },
@@ -32,6 +31,7 @@ const SECTIONS = [
   { key: 'google', label: 'Google' },
   { key: 'phone', label: 'Phone' },
   { key: 'reminders', label: 'Reminders' },
+  { key: 'how', label: 'How I work' },
   { key: 'appearance', label: 'Appearance' },
   { key: 'data', label: 'Data' },
 ] as const
@@ -51,8 +51,10 @@ export default function Settings() {
   const phoneOffered = usePhoneOffered()
   const google = googleStatus?.available === true
   const phone = phoneOffered === true
-  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : true))
-  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined)
+  // "How I work" is listed only where a profile can be kept: not before its tables exist.
+  const profileKept = useProfileKept()
+  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : true))
+  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined)
   const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'
   // An older link's #id becomes the address of the section it meant.
   useEffect(() => {
@@ -85,7 +87,8 @@ export default function Settings() {
           {section === 'folders' && <FolderSettings />}
           {section === 'google' && <GoogleAccount />}
           {section === 'phone' && <YourPhone />}
-          {section === 'reminders' && <ReminderRules />}
+          {section === 'reminders' && <ReminderSettings />}
+          {section === 'how' && <HowIWork />}
           {section === 'appearance' && <AppearanceSetting />}
           {section === 'data' && <DemoData />}
         </div>
@@ -148,42 +151,6 @@ function FirmForm() {
   )
 }
 
-// ── Reminders ───────────────────────────────────────────────────────────────
-
-const MODES: { value: ReminderMode; label: string }[] = (['automatic', 'needs_approval', 'off'] as const).map((value) => ({ value, label: REMINDER_MODE_LABEL[value] }))
-
-function ReminderRules() {
-  const { reminderRules: rules, firm } = useData()
-  const { updateRule, updateFirm } = useStore.getState()
-  return (
-    <Section title="Reminders" sub="Nothing sends on a timer.">
-      <div>
-        {rules.map((rule) => (
-          <SettingRow key={rule.id} label={<span title={rule.description}>{rule.label}</span>}>
-            {rule.id !== 'student_late' && rule.id !== 'parent_late' && (
-              <label className="text-caption flex items-center gap-2 text-muted">
-                <input type="number" min={1} max={14} className={cx(inputBase, 'nums w-16 text-center')} value={rule.days} onChange={(e) => updateRule(rule.id, { days: Math.max(1, Number(e.target.value) || 1) })} aria-label={`Days for: ${rule.label}`} />
-                {rule.id === 'parent_escalation' ? 'days late' : 'days before'}
-              </label>
-            )}
-            <SegmentedControl label={`Mode for: ${rule.label}`} value={rule.mode} onChange={(mode) => updateRule(rule.id, { mode })} options={MODES} />
-          </SettingRow>
-        ))}
-        <SettingRow label={<label htmlFor="settings-weekly-day">Weekly text day</label>}>
-          <select id="settings-weekly-day" className={inputBase} value={firm.weeklyTextDay} onChange={(e) => updateFirm({ weeklyTextDay: Number(e.target.value) })}>
-            {WEEKDAYS.map((name, day) => (
-              <option key={name} value={day}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </SettingRow>
-      </div>
-      <SkippedReminders />
-    </Section>
-  )
-}
-
 // ── Appearance ──────────────────────────────────────────────────────────────
 
 /** Light, dark, or whatever the device is showing. Kept in this browser, not with the firm. It changes at once. */
@@ -242,9 +209,9 @@ function DemoData() {
               link.click()
               link.remove()
               window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-              toast('Your data was downloaded. The zip is in your downloads folder.')
+              toast('Your data was downloaded.')
             } catch {
-              toast('The download could not be made. Try again.')
+              toast('The download could not be made.')
             }
           }}
         >
@@ -323,7 +290,7 @@ function DemoData() {
                       setBusy(undefined)
                       if (!done) return
                       navigate('/app/students')
-                      toast('Empty firm ready. Add your first student.')
+                      toast('All data was deleted.')
                     }}
                   >
                     Delete all data

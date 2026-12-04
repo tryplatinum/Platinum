@@ -5,7 +5,7 @@
 //
 //   * a draft that needs approval and would be sent to them (the Inbox's own
 //     list, allPendingApprovals);
-//   * a reminder scheduled for the next daily send (reminderQueue, mode automatic);
+//   * a reminder that will go out by itself (reminderQueue, mode automatic: the firm's switch is on);
 //   * this week's text to a student, drafted or not (weeklyTextRows), and its
 //     parent copy in that parent's conversation.
 //
@@ -19,9 +19,14 @@ import { todayISO } from './dates.js'
 import { canDeliver } from './delivery.js'
 import { allPendingApprovals, fullName, weeklyTextRows, weeklyTextWeek, type ApprovalItem, type WeeklyTextRow } from './derive.js'
 import { reminderQueue, type ReminderDraft } from './reminders.js'
+import { backAsDraft } from './undoSend.js'
 
+// One name: what goes to a parent is a "Parent update", after a meeting or
+// drafted on its own, in the review, the Inbox, Messages and Activity. The
+// stored kind stays `parent_report`, and so do the student page's "Parent
+// reports" tab and the email's subject.
 export const KIND_LABEL: Record<OutboxKind, string> = {
-  parent_report: 'Parent report',
+  parent_report: 'Parent update',
   reminder_upcoming: 'Reminder: due soon',
   reminder_late: 'Reminder: late',
   meeting_recap: 'Meeting recap',
@@ -48,7 +53,7 @@ export function kindLabelOf(m: Pick<OutboxMessage, 'kind' | 'taskId' | 'dedupeKe
 export type WaitingItem =
   /** A draft in the Inbox that would be sent to this person. */
   | { type: 'draft'; key: string; text: string; item: ApprovalItem }
-  /** A reminder a rule has scheduled for the next daily send. */
+  /** A reminder that will go out by itself the next time the app checks: "Send reminders automatically" is on. */
   | { type: 'scheduled'; key: string; text: string; reminder: ReminderDraft }
   /** This week's text to the student, drafted or not. */
   | { type: 'weekly'; key: string; text: string; row: WeeklyTextRow }
@@ -186,7 +191,11 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   }
 
   // ── Sent, oldest first ──
+  const queue = reminderQueue(data)
+  const due = new Set(queue.map((r) => r.key))
   for (const m of [...data.outbox].sort((a, b) => a.sentAt.localeCompare(b.sentAt))) {
+    // Undone, and its draft is waiting again below: the same words are not shown twice.
+    if (backAsDraft(data, m, due)) continue
     const c = fromId(conversationOfMessage(data, m), m.toName)
     c.sent.push(m)
     c.newestAt = m.sentAt
@@ -204,7 +213,6 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
   }
 
   // ── Waiting ──
-  const queue = reminderQueue(data)
   for (const item of allPendingApprovals(data, queue)) {
     const id = conversationOfDraft(data, item, queue)
     if (!id) continue
@@ -323,14 +331,42 @@ export const localDay = (iso: string) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
 }
 
-/** The one small badge on a row: what most needs saying about this conversation. */
+/** The newest message sent to them that was not undone. A draft still waiting counts as newer than anything sent. */
+const newestSent = (c: Pick<Conversation, 'sent'>) => c.sent.filter((m) => m.status !== 'cancelled').at(-1)
+
+/** True when the row's word is about its newest sent message not going: nothing newer is waiting, and that message needs attention. */
+const newestNotSent = (c: Pick<Conversation, 'sent' | 'counts'>): OutboxMessage | undefined => {
+  const newest = newestSent(c)
+  return c.counts.drafts === 0 && newest && needsAttention(c.sent, newest) ? newest : undefined
+}
+
+/**
+ * How many messages in the conversation were not sent and still need the
+ * counselor, beyond the one the row's word already names. The row says
+ * "1 not sent" after its state, so an old failure is neither the row's whole
+ * story nor lost: the conversation stays under "Needs attention".
+ */
+export function notSentCount(c: Pick<Conversation, 'sent' | 'counts'>): number {
+  const named = newestNotSent(c)
+  return c.sent.filter((m) => m !== named && needsAttention(c.sent, m)).length
+}
+
+/** "1 not sent", "2 not sent", or nothing. */
+export const notSentLine = (c: Pick<Conversation, 'sent' | 'counts'>): string | undefined => {
+  const n = notSentCount(c)
+  return n > 0 ? `${n} not sent` : undefined
+}
+
+/**
+ * The one small badge on a row. Its word is the newest message's: "Failed"
+ * only when the newest message sent is the one that failed, never because of
+ * an older one (that is `notSentLine`).
+ */
 export function badgeOf(c: Conversation, now = Date.now()): { label: string; tone: 'accent' | 'bad' | 'warn' | 'neutral' } | undefined {
   const holding = c.sent.filter((m) => m.status === 'queued' && Date.parse(m.sendAfter) > now).at(-1)
   if (holding) return { label: `${canDeliver(holding.channel) ? 'Sending in' : 'Undo for'} ${Math.ceil((Date.parse(holding.sendAfter) - now) / 1000)}s`, tone: 'accent' }
-  if (c.counts.attention > 0) {
-    const failed = c.sent.some((m) => m.status === 'failed' && needsAttention(c.sent, m))
-    return { label: failed ? 'Failed' : 'Not confirmed', tone: 'bad' }
-  }
+  const notSent = newestNotSent(c)
+  if (notSent) return { label: notSent.status === 'failed' ? 'Failed' : 'Not confirmed', tone: 'bad' }
   if (c.counts.drafts > 0) return { label: c.counts.drafts > 1 ? `${c.counts.drafts} drafts` : 'Draft', tone: 'warn' }
   if (c.counts.scheduled > 0) return { label: 'Scheduled', tone: 'neutral' }
   if (c.counts.weekly > 0) return { label: 'Weekly text', tone: 'neutral' }

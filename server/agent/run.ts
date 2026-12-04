@@ -11,6 +11,8 @@ import type { AgentPage } from '../../shared/agent.js'
 import { pageLine } from './page.js'
 import { clearProgress, setProgress, stepFor } from './progress.js'
 import { dedupeSources, sourcesFromTool } from './sources.js'
+import { observationsFor } from '../observations.js'
+import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
 import { formatAnswer } from './format.js'
 import { joinAssistantText } from './text.js'
@@ -225,6 +227,8 @@ export async function runAgent(args: {
   requestId?: string
   /** Where the counselor is. Already checked against the fixed list of routes; the item is looked up again here. */
   page?: AgentPage
+  /** Ids of the caller's own observations the assistant may know of. Read here as the caller; never text from the browser. */
+  noticed?: string[]
 }): Promise<AgentRunResult> {
   if (!process.env.ANTHROPIC_API_KEY?.trim()) {
     throw new AgentHttpError('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
@@ -281,6 +285,8 @@ export async function runAgent(args: {
   })
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
+  // The profile of the counselor who is asking, read with their own client: never anyone else's.
+  ctx.profile = await profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId })
   const system = agentSystemPrompt({
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
@@ -289,6 +295,9 @@ export async function runAgent(args: {
       : null,
     page,
     today: new Date().toISOString().slice(0, 10),
+    profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined }),
+    // What the app noticed for this counselor: their own rows, read as them, written into lines on the server.
+    observations: await observationsFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }, args.noticed, ctx.profile),
   })
 
   const client = new Anthropic()

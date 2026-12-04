@@ -3,7 +3,7 @@
 // filled button; then six tabs kept in the URL. A reminder starts from the
 // task itself.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { StudentSignInModal } from '../../components/account/StudentSignIn'
 import type { MenuItem } from '../../components/files/browser/Menu'
@@ -14,6 +14,7 @@ import { PageHelp } from '../../components/PageHelp'
 import { Button, HeaderActions, LinkButton, Status, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { MEETING_APPROVAL_KINDS, essaysFor, findStudent, fullName, summarize } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
+import { touch } from '../../services/touches'
 import { useData } from '../../store/store'
 import DocumentsTab from './student/DocumentsTab'
 import EssaysTab from './student/EssaysTab'
@@ -30,6 +31,9 @@ export default function StudentPage() {
   const { studentId } = useParams()
   const student = findStudent(data, studentId)
   const [modal, setModal] = useState<'log' | 'link' | 'signin'>()
+  // Opening a student's page counts as working on them, once a day.
+  const openedId = student?.id
+  useEffect(() => touch(openedId, 'opened'), [openedId])
 
   const inbox = inboxContents(data, studentId)
   const approvals = student ? inbox.approvals : []

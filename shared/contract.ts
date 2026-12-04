@@ -236,6 +236,12 @@ export const INPUTS = {
     /** On the second ask only: what was wrong with the first answer. */
     problems: z.array(text()).max(40).optional(),
   }),
+  // Things the notes say the counselor would do. Asked once, when a meeting's notes are approved.
+  // Only the approved notes go: no name, no record, nothing else about the student.
+  promises: z.object({
+    /** The approved notes of one meeting, one line each. */
+    notes: z.string().min(10).max(MAX_TEXT_CHARS),
+  }),
 } as const
 
 export type Feature = keyof typeof INPUTS
@@ -376,6 +382,10 @@ export const OUTPUTS = {
     ),
     /** One short paragraph for the counselor about the list as a whole. */
     note: z.string(),
+  }),
+  promises: z.object({
+    /** At most three, each copied word for word from the notes. The server drops any that is not. */
+    promises: z.array(z.object({ quote: z.string() })),
   }),
 } as const
 

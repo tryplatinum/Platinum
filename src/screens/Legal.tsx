@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom'
 import { PRODUCT_NAME } from '../brand'
 import { Logo } from '../components/Logo'
 import { usePageTitle } from '../components/ui'
+import { SORTING_SENT } from '../lib/sortingFacts'
 
 const UPDATED = 'November 30, 2026'
 const CONTACT = (import.meta.env.VITE_CONTACT_EMAIL as string | undefined)?.trim()
@@ -86,6 +87,12 @@ export function Privacy() {
           <li>Messages a counselor approves, and a record of who approved each one and when.</li>
         </ul>
         <p>Each firm’s data is kept apart from every other firm’s and can be read only by the people in that firm.</p>
+        <p>
+          <strong>How a counselor works.</strong> So the assistant can fit the way you work, {PRODUCT_NAME} counts a little about how you use it. For each student and each day it keeps one of five words (opened, met, messaged, task, file) and a
+          count, and nothing else: no page text and no time finer than a day. From your firm’s own records it works out a few habits, such as how often you meet a student and how long a draft waits for you, and from those it may point out
+          one thing on Today. This, with anything you type or paste under “How I work”, is visible to you alone: the owner of your firm cannot see it. What you type and paste there, and the habits counted, are given to the AI that drafts
+          for you. You can delete what was counted in Settings, How I work, with “Forget this” or “Forget everything”, and clear what you typed there yourself.
+        </p>
       </Section>
 
       <Section title="Google user data">
@@ -108,7 +115,7 @@ export function Privacy() {
           <strong>How it is stored.</strong> To stay connected, we store your Google address and a refresh token. The token is encrypted and can be read only by our server. Files you import are stored with the rest of the firm’s documents.
         </p>
         <p>
-          <strong>Who else handles it.</strong> Our hosting and database providers store and process data for us. If a firm has automatic filing turned on, the first pages of an imported file are sent to our AI provider so it can suggest a folder and a title. That provider processes the text for us for that purpose only. With automatic filing turned off in Settings, nothing from a file is sent to it.
+          <strong>Who else handles it.</strong> Our hosting and database providers store and process data for us. If a firm has automatic filing turned on, our AI provider suggests a folder and a title for each file that is uploaded or imported. {SORTING_SENT} That provider processes it for us for that purpose only. With automatic filing turned off in Settings, nothing from a file is sent to it.
         </p>
         <p>
           <strong>What we never do.</strong> We do not sell Google user data. We do not use it for advertising. We do not use it to develop, improve or train generalized AI or machine learning models. No person on our side reads it, unless you ask us to for support, it is needed for security, or the law requires it.

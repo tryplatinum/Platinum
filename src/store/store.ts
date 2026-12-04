@@ -10,9 +10,19 @@
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
 import { applyProposal } from '../lib/proposals'
+import { canDeliver } from '../lib/delivery'
+import { meetingName } from '../lib/meetingName'
+import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from '../lib/undoSend'
+import { loadPart } from '../lib/updated'
+import { notesText, recapText } from '../lib/profile/learn'
+import { notesApproved, reminderDecided } from '../lib/profile/signals'
+import { reminderQueue } from '../lib/reminders'
+import { setReminderEdit } from '../lib/reminderEdits'
+import { touch } from '../services/touches'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
+import { heldReason } from '../lib/held'
 import { notify, notifyQueued, notifyRetry, notifySkipUndo } from '../lib/notify'
 import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
 import { studentLinkWrite, type StudentWrite } from '../services/studentLink'
@@ -159,6 +169,8 @@ interface Actions {
   revokeStudentLink: (linkId: ID) => Promise<void>
   /** Undoes a queued message during its 10-second window. */
   cancelQueued: (id: ID) => Promise<void>
+  /** Several approvals as one press: saved together, and the messages they queue share one notice and one Undo. */
+  together: (work: () => void) => void
   updateFirm: (firm: Partial<Pick<Firm, 'name' | 'counselorName' | 'weeklyTextDay' | 'sortFilesAutomatically'>>) => void
   /**
    * Takes in rows the server has already saved (a file it sorted, a draft list it made):
@@ -256,6 +268,8 @@ interface Actions {
   // Meeting drafts and their review
   setMeetingDrafts: (meetingId: ID, drafts: MeetingDrafts) => void
   reviewNotes: (meetingId: ID, decision: Decision) => void
+  /** What the approved notes say the counselor would do, as quotes. Stored once a meeting; see src/services/promises.ts. */
+  setMeetingPromises: (meetingId: ID, quotes: string[], askedAt: string) => void
   updateDraftTask: (meetingId: ID, draftId: ID, patch: Partial<DraftTask>) => void
   reviewDraftTask: (meetingId: ID, draftId: ID, decision: Decision) => void
   updateRecap: (meetingId: ID, patch: Partial<Recap>) => void
@@ -302,6 +316,8 @@ interface Actions {
 
   // Messages
   updateRule: (id: ReminderRule['id'], patch: Partial<Pick<ReminderRule, 'mode' | 'days'>>) => void
+  /** Several rules' modes in one save: flipping "Send reminders automatically" rewrites every rule that is on. */
+  setRuleModes: (modes: { id: ReminderRule['id']; mode: ReminderRule['mode'] }[]) => void
   // Weekly texts
   /** Stores this week's draft for a student, replacing an earlier draft. Nothing is sent. */
   setWeeklyDraft: (studentId: ID, weekStart: string, draft: Pick<WeeklyText, 'body' | 'facts' | 'source' | 'usedNote' | 'lead'>) => void
@@ -672,7 +688,8 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
               activity: [...queued.map((q) => q.activity).reverse(), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
             },
           }))
-          for (const q of queued) notifyQueued(q.message.id, q.message.sendAfter)
+          // Messages queued by one press are one notice with one Undo. One copied to send by hand has its own.
+          notifyQueued(queued.map((q) => ({ id: q.message.id, sendAfter: q.message.sendAfter, byHand: !canDeliver(q.message.channel) })))
         }
       } catch (error) {
         for (const q of queued) {
@@ -689,7 +706,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
         if (await sessionEnded(error)) {
           lastFailure = SIGNED_OUT
           // Said even to a form that reports on itself: the form is gone with the page.
-          notify(SIGNED_OUT)
+          notify(SIGNED_OUT, { alert: true })
           return
         }
         lastFailure = plainReason(error)
@@ -697,7 +714,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
           const what = whatWasNotSaved(changes, fresh.length > 0, before)
           // An approval is never repeated from a toast: the draft is back in the Inbox, with its full text, to approve again.
           if (redo && fresh.length === 0) notifyRetry(`${what} ${lastFailure}`, redo)
-          else notify(`${what} ${lastFailure}${fresh.length > 0 ? ' The draft is back where it was.' : ''}`)
+          else notify(`${what} ${lastFailure}${fresh.length > 0 ? ' The draft is back where it was.' : ''}`, { alert: true })
         }
         void useStore.getState().reload(true)
       }
@@ -705,6 +722,34 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
     .finally(() => {
       pendingWrites--
     })
+}
+
+/** Assistant drafts whose message is inside its 10 seconds: message id to proposal id. Undo takes one out. */
+const held = new Map<ID, ID>()
+
+/** Tells the database an assistant draft was approved. Quiet: a later load records it if this one does not arrive. */
+async function recordApproved(proposalId: ID): Promise<void> {
+  try {
+    await decideAgentProposal(proposalId, 'approved')
+  } catch {
+    // settleProposals finds it again on the next load, from the message in the outbox.
+  }
+}
+
+/** Records the approval when the message's 10 seconds are over, unless it was undone or never queued. */
+function recordAfterHold(proposalId: ID, messageId: ID, until: string): void {
+  if (held.has(messageId)) return
+  held.set(messageId, proposalId)
+  setTimeout(
+    () => {
+      void writes.then(() => {
+        if (!held.delete(messageId)) return
+        const message = useStore.getState().data.outbox.find((m) => m.id === messageId)
+        if (message && message.status !== 'cancelled') void recordApproved(proposalId)
+      })
+    },
+    Math.max(0, Date.parse(until) - Date.now()) + 1000,
+  )
 }
 
 /** Runs after every write queued so far, so the rows it relies on are already saved. */
@@ -736,6 +781,16 @@ let batchBefore: AppData | undefined
 
 // ── Store ───────────────────────────────────────────────────────────────────
 
+/**
+ * lib/meetings hands over its scheduleMeeting when it loads. It imports this
+ * store, so the store cannot import it back; and loading it only when a draft
+ * is approved failed in a tab left open across a deploy.
+ */
+let scheduleFromMeetings: ((meeting: NewMeeting, options?: { calendar?: boolean }) => ID) | undefined
+export const provideScheduleMeeting = (schedule: NonNullable<typeof scheduleFromMeetings>): void => {
+  scheduleFromMeetings = schedule
+}
+
 export const useStore = create<State & Actions>()((set, get) => {
   /**
    * Every action goes through here: take the data, return the new data.
@@ -757,7 +812,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         .catch((error) => {
           if (!still()) return
           set({ data: before })
-          notify(`That was not saved. ${reasonOf(error)}`)
+          notify(`That was not saved. ${reasonOf(error)}`, { alert: true })
         })
       return
     }
@@ -837,7 +892,11 @@ export const useStore = create<State & Actions>()((set, get) => {
         // A change made while this was loading is newer than what came back.
         if (quiet && (startedAt !== revision || pendingWrites > 0)) return
         if (get().account.status !== 'ready' || get().mode !== 'firm') return
-        set({ data, studentLinks, load: 'ready', loadError: undefined })
+        // An assistant draft whose message is in the outbox reads as approved, and is recorded so once its 10 seconds are over.
+        const settled = settleProposals(data, Date.now())
+        set({ data: settled.data, studentLinks, load: 'ready', loadError: undefined })
+        for (const proposalId of settled.record) void recordApproved(proposalId)
+        for (const h of settled.held) recordAfterHold(h.proposalId, h.messageId, h.until)
         // Files still being sorted when this loaded: bring them up to date, and let the server finish any it was cut off on.
         void get().refreshFiles()
       } catch (error) {
@@ -900,6 +959,8 @@ export const useStore = create<State & Actions>()((set, get) => {
       set((s) => ({ studentLinks: s.studentLinks.map((l) => (l.id === linkId ? link : l)) }))
       return token
     },
+    together: (work) => batch(work),
+
     cancelQueued: async (id) => {
       const result = await cancelMessage(id)
       set((s) => ({
@@ -909,6 +970,9 @@ export const useStore = create<State & Actions>()((set, get) => {
           activity: [result.activity, ...s.data.activity].slice(0, ACTIVITY_LIMIT),
         },
       }))
+      // The database has cancelled the send. What was approved is a pending draft again (src/lib/undoSend.ts).
+      held.delete(id)
+      change((d) => returnToDraft(d, result.message))
     },
     revokeStudentLink: async (linkId) => {
       await revokeStudentLink(linkId)
@@ -1015,6 +1079,11 @@ export const useStore = create<State & Actions>()((set, get) => {
     removeStudents: async (ids) => {
       const gone = new Set(ids.filter((id) => get().data.students.some((s) => s.id === id)))
       if (gone.size === 0) return 0
+      // A message still on its way is undone or let go first: a delete never decides whether something is sent.
+      for (const id of gone) {
+        const held = heldReason(get().data, { student: id }, get().data.students.find((s) => s.id === id)?.firstName ?? 'this student')
+        if (held) return held
+      }
       // Their stored files first, through the server (objects, then rows), as clearing the firm does.
       try {
         await clearStudentFiles(get().data, [...gone])
@@ -1062,6 +1131,11 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     removeParent: (studentId, parentId) =>
       change((data) => {
+        const held = heldReason(data, { parent: parentId }, data.students.find((s) => s.id === studentId)?.parents.find((p) => p.id === parentId)?.name ?? 'this parent')
+        if (held) {
+          notify(held)
+          return data
+        }
         const next = patchStudent(data, studentId, (s) => {
           const parents = s.parents.filter((p) => p.id !== parentId)
           if (parents.length && !parents.some((p) => p.isPrimary)) parents[0] = { ...parents[0], isPrimary: true }
@@ -1089,18 +1163,24 @@ export const useStore = create<State & Actions>()((set, get) => {
       }),
 
     // ── Tasks ──
-    addTask: (task) =>
+    addTask: (task) => {
+      touch(task.studentId, 'task')
       change((data) => ({
         ...data,
         tasks: [...data.tasks, { category: 'planning', ...task, id: newId(), source: 'counselor', status: 'todo', createdOn: todayISO(), attachments: [] }],
-      })),
+      }))
+    },
 
-    updateTask: (id, patch) => change((data) => ({ ...data, tasks: patchById(data.tasks, id, (t) => ({ ...t, ...patch })) })),
+    updateTask: (id, patch) => {
+      touch(get().data.tasks.find((t) => t.id === id)?.studentId, 'task')
+      change((data) => ({ ...data, tasks: patchById(data.tasks, id, (t) => ({ ...t, ...patch })) }))
+    },
 
     updateTaskProgress: (id, patch, actor) =>
       change((data) => {
         const before = data.tasks.find((t) => t.id === id)
         if (!before) return data
+        if (actor === 'counselor') touch(before.studentId, 'task')
         const status = patch.status ?? before.status
         const done = status === 'done'
         const after: Task = {
@@ -1151,7 +1231,15 @@ export const useStore = create<State & Actions>()((set, get) => {
         )
       }, attachment.kind === 'link' && attachment.url ? { action: 'attach_link', taskId: id, name: attachment.name, url: attachment.url, today: todayISO() } : undefined),
 
-    deleteTask: (id) => change((data) => ({ ...data, tasks: data.tasks.filter((t) => t.id !== id) })),
+    deleteTask: (id) =>
+      change((data) => {
+        const held = heldReason(data, { task: id }, 'this task')
+        if (held) {
+          notify(held)
+          return data
+        }
+        return { ...data, tasks: data.tasks.filter((t) => t.id !== id) }
+      }),
     restoreTask: (task) =>
       change((data) => {
         const student = data.students.find((s) => s.id === task.studentId)
@@ -1238,7 +1326,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           next = deliver(next, {
             ...toStudent(student),
             kind: 'essay_feedback',
-            body: `Hi ${student.firstName}, ${data.firm.counselorFirstName} shared feedback on “${doc.name}”. Open Platinum to read it.`,
+            body: essayFeedbackNotice(student, data.firm.counselorFirstName, doc.name),
             trigger: 'approved',
           })
         }
@@ -1262,17 +1350,25 @@ export const useStore = create<State & Actions>()((set, get) => {
       change((data) => {
         const meeting = data.meetings.find((m) => m.id === id)
         if (!meeting) return data
+        touch(meeting.studentId, 'met')
         const next = patchMeeting(data, id, (m) => ({ ...m, status: 'completed', date: heldOn ?? (m.date > todayISO() ? todayISO() : m.date), transcript: notes.trim() || m.transcript }))
-        return logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} logged the meeting “${meeting.title}”`)
+        return logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} logged the meeting “${meetingName(meeting)}”`)
       }),
 
     deleteMeeting: (id) =>
-      change((data) => ({
-        ...data,
-        meetings: data.meetings.filter((m) => m.id !== id),
-        // Notes saved from the meeting stay; they just no longer point at it.
-        personalNotes: data.personalNotes.map((n) => (n.meetingId === id ? { ...n, meetingId: undefined } : n)),
-      })),
+      change((data) => {
+        const held = heldReason(data, { meeting: id }, 'this meeting')
+        if (held) {
+          notify(held)
+          return data
+        }
+        return {
+          ...data,
+          meetings: data.meetings.filter((m) => m.id !== id),
+          // Notes saved from the meeting stay; they just no longer point at it.
+          personalNotes: data.personalNotes.map((n) => (n.meetingId === id ? { ...n, meetingId: undefined } : n)),
+        }
+      }),
 
     setMeetingBrief: (id, brief) => change((data) => patchMeeting(data, id, (m) => ({ ...m, brief, agenda: m.agenda ?? brief.agenda.map((a) => a.topic) }))),
 
@@ -1282,22 +1378,42 @@ export const useStore = create<State & Actions>()((set, get) => {
         const meeting = data.meetings.find((m) => m.id === meetingId)
         if (!meeting) return data
         const next = patchMeeting(data, meetingId, (m) => ({ ...m, ai: drafts.ai, recap: drafts.recap }))
-        return logActivity(next, meeting.studentId, 'ai', `Drafts from “${meeting.title}” are ready for review`)
+        return logActivity(next, meeting.studentId, 'ai', `Drafts from “${meetingName(meeting)}” are ready for review`)
       })
       // The line above is shown at once. The saved one is written by the database.
       if (get().data.meetings.some((m) => m.id === meetingId)) afterWrites(() => logMeetingDraftsReady(meetingId), 'The activity log was not updated.')
     },
 
-    reviewNotes: (meetingId, decision) =>
+    reviewNotes: (meetingId, decision) => {
+      const wasPending = get().data.meetings.some((m) => m.id === meetingId && m.ai?.notesReview === 'pending')
       change((data) =>
         patchMeeting(data, meetingId, (m) =>
           m.ai && m.ai.notesReview === 'pending' ? { ...m, ai: { ...m.ai, notesReview: decision, notesApproval: stamp(data, decision) } } : m,
+        ),
+      )
+      // Said after the approval is in place, to whoever listens. It never waits and never fails the approval.
+      if (wasPending && decision === 'approved') notesApproved(meetingId)
+    },
+
+    // Kept with the meeting's drafts. Not a draft: nothing here is reviewed, shown to a family or sent.
+    setMeetingPromises: (meetingId, quotes, askedAt) =>
+      change((data) =>
+        patchMeeting(data, meetingId, (m) =>
+          m.ai && m.ai.notesReview === 'approved' && !m.ai.promisesAsked ? { ...m, ai: { ...m.ai, promisesAsked: true, promises: quotes.slice(0, 3).map((quote) => ({ quote, askedAt })) } } : m,
         ),
       ),
 
     updateDraftTask: (meetingId, draftId, patch) =>
       change((data) =>
-        patchMeeting(data, meetingId, (m) => (m.ai ? { ...m, ai: { ...m.ai, draftTasks: patchById(m.ai.draftTasks, draftId, (t) => ({ ...t, ...patch })) } } : m)),
+        patchMeeting(data, meetingId, (m) =>
+          m.ai
+            ? {
+                ...m,
+                // The title as drafted is kept from the first change, to count how often drafts are approved as written.
+                ai: { ...m.ai, draftTasks: patchById(m.ai.draftTasks, draftId, (t) => ({ ...t, ...patch, original: t.original ?? (patch.title !== undefined && patch.title !== t.title ? t.title : undefined) })) },
+              }
+            : m,
+        ),
       ),
 
     reviewDraftTask: (meetingId, draftId, decision) =>
@@ -1317,7 +1433,14 @@ export const useStore = create<State & Actions>()((set, get) => {
         return next
       }),
 
-    updateRecap: (meetingId, patch) => change((data) => patchMeeting(data, meetingId, (m) => (m.recap ? { ...m, recap: { ...m.recap, ...patch } } : m))),
+    updateRecap: (meetingId, patch) =>
+      change((data) =>
+        patchMeeting(data, meetingId, (m) => {
+          if (!m.recap) return m
+          const next = { ...m.recap, ...patch }
+          return { ...m, recap: { ...next, original: m.recap.original ?? (recapText(next) !== recapText(m.recap) ? recapText(m.recap) : undefined) } }
+        }),
+      ),
 
     reviewRecap: (meetingId, decision) =>
       change((data) => {
@@ -1329,7 +1452,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           next = deliver(next, {
             ...toStudent(student),
             kind: 'meeting_recap',
-            body: `Hi ${student.firstName}, your recap from “${meeting.title}” is ready${meeting.recap.nextSteps.length === 0 ? '' : meeting.recap.nextSteps.length === 1 ? ', with 1 next step' : `, with ${meeting.recap.nextSteps.length} next steps`}. Open Platinum to see it.`,
+            body: recapNotice(student, meeting),
             trigger: 'approved',
           })
         }
@@ -1339,7 +1462,19 @@ export const useStore = create<State & Actions>()((set, get) => {
     updateParentUpdate: (meetingId, updateId, patch) =>
       change((data) =>
         patchMeeting(data, meetingId, (m) =>
-          m.ai ? { ...m, ai: { ...m.ai, parentUpdates: patchById(m.ai.parentUpdates, updateId, (u) => ({ ...u, ...patch })) } } : m,
+          m.ai
+            ? {
+                ...m,
+                ai: {
+                  ...m.ai,
+                  parentUpdates: patchById(m.ai.parentUpdates, updateId, (u) => {
+                    const next = { ...u, ...patch }
+                    const was = u.bodyLocal ?? u.bodyEn
+                    return { ...next, original: u.original ?? ((next.bodyLocal ?? next.bodyEn) !== was ? was : undefined) }
+                  }),
+                },
+              }
+            : m,
         ),
       ),
 
@@ -1365,7 +1500,7 @@ export const useStore = create<State & Actions>()((set, get) => {
             status: 'sent',
             language: parent.language,
             channel: parent.channel,
-            subject: `Update after “${meeting.title}”`,
+            subject: `Update after “${meetingName(meeting)}”`,
             bodyEn: update.bodyEn,
             bodyLocal: update.bodyLocal,
             sentOn: today,
@@ -1426,7 +1561,7 @@ export const useStore = create<State & Actions>()((set, get) => {
     updateMeetingNotes: (meetingId, patch) =>
       change((data) =>
         patchMeeting(data, meetingId, (m) =>
-          m.ai && m.ai.notesReview === 'pending' ? { ...m, ai: { ...m.ai, ...patch } } : m,
+          m.ai && m.ai.notesReview === 'pending' ? { ...m, ai: { ...m.ai, ...patch, notesOriginal: m.ai.notesOriginal ?? (notesText({ ...m.ai, ...patch }) !== notesText(m.ai) ? notesText(m.ai) : undefined) } } : m,
         ),
       ),
 
@@ -1434,6 +1569,9 @@ export const useStore = create<State & Actions>()((set, get) => {
       const { account } = get()
       if (account.status !== 'ready') throw new Error('Sign in first.')
       const until: ISODate | null = mode === 'once' ? addDays(todayISO(), 1) : null
+      // Which kind of reminder this is, read before the skip takes it out of the queue.
+      const waiting = reminderQueue(get().data).find((r) => r.key === dedupeKey)?.message.kind
+      const skipped = waiting === 'reminder_upcoming' || waiting === 'reminder_late' ? waiting : undefined
       const skip = await writeSkip(account.firmId, dedupeKey, account.userId, until)
       const text =
         mode === 'once'
@@ -1445,6 +1583,9 @@ export const useStore = create<State & Actions>()((set, get) => {
         return next
       })
       notifySkipUndo(skip.id, mode === 'once' ? 'Reminder skipped for now.' : 'Reminder skipped until you turn it back on.')
+      if (skipped) reminderDecided({ kind: skipped, outcome: 'discarded' })
+      // A skipped reminder's reworded text is finished with.
+      setReminderEdit(dedupeKey, undefined)
     },
 
     undoSkipReminder: async (skipId) => {
@@ -1472,8 +1613,9 @@ export const useStore = create<State & Actions>()((set, get) => {
       if (account.status !== 'ready') throw new Error('Sign in first.')
       const proposal = data.agentProposals.find((p) => p.id === id && p.status === 'pending')
       if (!proposal) return undefined
-      // The meeting path keeps the calendar in step; it is loaded here because it uses this store.
-      const { scheduleMeeting } = await import('../lib/meetings')
+      // The meeting path keeps the calendar in step. It is given to the store when lib/meetings loads; where nothing
+      // has loaded it yet it is fetched here, before anything is approved, so a failure leaves the draft pending.
+      const scheduleMeeting = scheduleFromMeetings ?? (await loadPart(() => import('../lib/meetings'))).scheduleMeeting
       // Every kind is carried out in one place (src/lib/proposals.ts), by the actions the screens already use.
       const { messageId } = applyProposal(proposal, data, {
         sendMessage: (message) => get().sendMessage(message),
@@ -1489,10 +1631,12 @@ export const useStore = create<State & Actions>()((set, get) => {
         addCollege: (college) => get().addCollege(college),
       })
 
-      try {
+      if (messageId) {
+        // A draft that sends is recorded as approved once its 10 seconds are over, so Undo can give it back.
+        const queued = get().data.outbox.find((m) => m.id === messageId)
+        recordAfterHold(id, messageId, queued?.sendAfter ?? new Date(Date.now() + UNDO_SECONDS * 1000).toISOString())
+      } else {
         await decideAgentProposal(id, 'approved')
-      } catch (error) {
-        throw messageId ? new ProposalNotDecided(messageId, error) : error
       }
       change((d) => {
         const next = {
@@ -1549,7 +1693,7 @@ export const useStore = create<State & Actions>()((set, get) => {
             personalNotes: [...next.personalNotes, { id: newId(), studentId: meeting.studentId, text, eventDate: draft.eventDate, eventDateApprox: draft.eventDate ? draft.eventDateApprox : undefined, uses: [], source: 'meeting', meetingId, createdAt: approval.at, approval }],
           }
           // The log says that something was saved, not what: it is the student's own detail.
-          next = logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} saved something to remember from “${meeting.title}”`)
+          next = logActivity(next, meeting.studentId, 'counselor', `${data.firm.counselorFirstName} saved something to remember from “${meetingName(meeting)}”`)
         }
         return next
       }),
@@ -1599,7 +1743,17 @@ export const useStore = create<State & Actions>()((set, get) => {
     addReportDraft: (report) =>
       change((data) => ({ ...data, reports: [{ ...report, id: newId(), createdOn: todayISO(), status: 'draft' }, ...data.reports] })),
 
-    updateReport: (id, patch) => change((data) => ({ ...data, reports: patchById(data.reports, id, (r) => ({ ...r, ...patch })) })),
+    updateReport: (id, patch) =>
+      change((data) => ({
+        ...data,
+        reports: patchById(data.reports, id, (r) => {
+          const next = { ...r, ...patch }
+          const was = r.bodyLocal ?? r.bodyEn
+          // A drafted report keeps its text as drafted from the first change. One the counselor wrote by hand has no source and keeps nothing.
+          const source = r.source && r.source.original === undefined && (next.bodyLocal ?? next.bodyEn) !== was ? { ...r.source, original: was } : r.source
+          return { ...next, source }
+        }),
+      })),
 
     approveReport: (id) =>
       change((data) => {
@@ -1627,6 +1781,10 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     // ── Messages ──
     updateRule: (id, patch) => change((data) => ({ ...data, reminderRules: data.reminderRules.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
+    setRuleModes: (modes) => {
+      const next = new Map(modes.map((m) => [m.id, m.mode]))
+      change((data) => ({ ...data, reminderRules: data.reminderRules.map((r) => (next.has(r.id) ? { ...r, mode: next.get(r.id)! } : r)) }))
+    },
 
     // ── Weekly texts ──
     setWeeklyDraft: (studentId, weekStart, draft) =>
@@ -1645,7 +1803,7 @@ export const useStore = create<State & Actions>()((set, get) => {
       change((data) => {
         const text = data.weeklyTexts.find((w) => w.id === id)
         if (!text || text.status !== 'draft' || text.body === body) return data
-        return { ...data, weeklyTexts: patchById(data.weeklyTexts, id, (w) => ({ ...w, body })) }
+        return { ...data, weeklyTexts: patchById(data.weeklyTexts, id, (w) => ({ ...w, body, source: w.source && w.source.original === undefined ? { ...w.source, original: w.body } : w.source })) }
       }),
 
     sendWeeklyText: (id, via) =>
@@ -1724,6 +1882,12 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     sendMessage: (message, usedNote) => {
       const id = newId()
+      touch(message.studentId, 'messaged')
+      // A rule reminder a person approved: was it sent as drafted, or changed first? One sent by the switch is not a decision.
+      if ((message.kind === 'reminder_upcoming' || message.kind === 'reminder_late') && message.dedupeKey && message.trigger === 'approved') {
+        const drafted = reminderQueue(get().data).find((r) => r.key === message.dedupeKey)
+        if (drafted) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
+      }
       change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder'))
       return id
     },

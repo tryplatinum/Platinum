@@ -98,6 +98,7 @@ export async function POST(request: Request): Promise<Response> {
       message: body.data.message.trim(),
       requestId: body.data.requestId,
       page: body.data.page,
+      noticed: body.data.noticed,
     })
     return json({ ok: true, threadId: result.threadId, reply: result.reply, proposals: result.proposals, sources: result.sources, timing: result.timing })
   } catch (error) {

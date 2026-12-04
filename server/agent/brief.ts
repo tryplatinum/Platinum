@@ -3,6 +3,7 @@
 
 import type { StudentFacts } from '../../shared/contract.js'
 import { fastModelName, runFeature } from '../claude.js'
+import { profileBlock } from '../profilePrompt.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
 
 function daysBetween(a: string, b: string): number {
@@ -140,7 +141,7 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
         counselorNotes: student.counselor_notes || undefined,
         lastRecap: lastRecapText,
       },
-      { maxTokens: 4_000, model: fastModelName() || undefined },
+      { maxTokens: 4_000, model: fastModelName() || undefined, profile: ctx.profile ? profileBlock(ctx.profile, 'brief', { studentId }) : undefined },
     )
     return {
       ok: true,

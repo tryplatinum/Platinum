@@ -9,12 +9,15 @@
 // the calendar's Retry in scripts/test-calendar.ts.
 
 import { readFileSync } from 'node:fs'
+import { activityLine, kindPhrase } from '../src/lib/activityLine.js'
 import { KIND_LABEL, TYPED_NOTE, kindLabelOf } from '../src/lib/conversations.js'
 import { DRAFT_TIME_LIMIT_MS, draftingState, parseAttempt, type DraftAttempt } from '../src/lib/drafting.js'
 import { staleSide } from '../src/lib/language.js'
 import { pageName, reportHref, reportPath } from '../src/lib/report.js'
-import { parentHello, parentText, reminderQueue } from '../src/lib/reminders.js'
-import { buildSeed } from '../src/data/seed.js'
+import { canDeliver } from '../src/lib/delivery.js'
+import { automaticReminders, parentHello, parentText, reminderQueue, reminderSwitch } from '../src/lib/reminders.js'
+import { buildSeed, DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
+import { AppUpdated, UPDATED_MESSAGE, isStaleChunk, loadPart } from '../src/lib/updated.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
 
 let failed = 0
@@ -25,6 +28,34 @@ function check(name: string, pass: boolean, detail = ''): void {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
 }
 
+// ── A tab left open across a deploy ─────────────────────────────────────────
+{
+  const gone = [
+    new TypeError('Failed to fetch dynamically imported module: https://app.example.com/assets/meetings-i9d-Zund.js'),
+    new TypeError('error loading dynamically imported module: https://app.example.com/assets/meetings-i9d-Zund.js'),
+    new TypeError('Importing a module script failed.'),
+    new Error('Unable to preload CSS for /assets/Landing-BXFU9D6N.css'),
+    new TypeError("'text/html' is not a valid JavaScript MIME type."),
+  ]
+  check('a part of the app that is gone is recognised in Chrome, Firefox and Safari', gone.every(isStaleChunk), gone.filter((e) => !isStaleChunk(e)).map((e) => e.message).join(' | '))
+  const other = [new Error('Sign in first.'), new TypeError('Failed to fetch'), new Error('NetworkError when attempting to fetch resource.'), undefined, null, 'no', { message: 'Failed to fetch dynamically imported module' }]
+  check('…and nothing else is: a lost connection, a refused save, something that is not an error', other.every((e) => !isStaleChunk(e)))
+  const caught = async (load: () => Promise<unknown>) => load().then(() => undefined, (e: unknown) => e)
+  const updated = await caught(() => loadPart(() => Promise.reject(gone[0])))
+  check('loading a part that is gone says "Platinum was updated. Reload to continue."', updated instanceof AppUpdated && updated.message === UPDATED_MESSAGE && UPDATED_MESSAGE === 'Platinum was updated. Reload to continue.' && isStaleChunk(updated))
+  const offline = new TypeError('Failed to fetch')
+  check('…any other failure is passed on as it was, and a part that loads is returned', (await caught(() => loadPart(() => Promise.reject(offline)))) === offline && (await loadPart(() => Promise.resolve({ ok: 1 }))).ok === 1)
+  const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const store = src('store/store.ts')
+  const approve = store.slice(store.indexOf('approveAgentProposal: async (id) => {'))
+  check('approving an assistant draft loads nothing new once the app has loaded: lib/meetings hands its scheduleMeeting to the store', /provideScheduleMeeting\(scheduleMeeting\)/.test(src('lib/meetings.ts')) && approve.includes('scheduleFromMeetings ??'))
+  check('…and where it must be fetched, that happens before anything is approved, so a failure leaves the draft pending', approve.indexOf("loadPart(() => import('../lib/meetings'))") > 0 && approve.indexOf("loadPart(() => import('../lib/meetings'))") < approve.indexOf('applyProposal(proposal') && approve.indexOf('applyProposal(proposal') < approve.indexOf("decideAgentProposal(id, 'approved')"))
+  const awaited = ['App.tsx', 'main.tsx', 'store/store.ts'].flatMap((file) => [...src(file).matchAll(/import\('\.[^']+'\)/g)].map((m) => `${file} ${m[0]}`))
+  const guarded = ['App.tsx', 'store/store.ts'].every((file) => [...src(file).matchAll(/(.{0,20})import\('\.[^']+'\)/g)].every((m) => m[1].endsWith('loadPart(() => '))) && src('main.tsx').includes('if (!isStaleChunk(error)) throw error')
+  check('every part loaded later is guarded: the landing page, the assistant’s meeting path, and the app’s own entry', awaited.length === 4 && guarded, awaited.join(' | '))
+  check('a page that fails that way shows the same sentence with Reload, and the card offers Reload beside it', src('components/ErrorBoundary.tsx').includes('updated ? UPDATED_MESSAGE') && /error === UPDATED_MESSAGE &&[\s\S]{0,200}onClick=\{reloadPage\}/.test(src('components/ApprovalCard.tsx')))
+}
+
 // ── What a message is called ────────────────────────────────────────────────
 {
   check('a message the assistant drafted is a "Message", not a reminder', kindLabelOf({ kind: 'reminder_upcoming' }) === 'Message')
@@ -32,7 +63,11 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('a reminder about a task, pressed from the task, keeps its name', kindLabelOf({ kind: 'reminder_upcoming', taskId: 't1' }) === 'Reminder: due soon')
   check('a late reminder is never renamed', kindLabelOf({ kind: 'reminder_late' }) === 'Reminder: late')
   check('a message the counselor typed is a "Message", to a parent or a student', kindLabelOf({ kind: 'parent_report', note: TYPED_NOTE }) === 'Message' && kindLabelOf({ kind: 'weekly_text', note: TYPED_NOTE }) === 'Message')
-  check('a parent report and a weekly text keep their names', kindLabelOf({ kind: 'parent_report' }) === 'Parent report' && kindLabelOf({ kind: 'weekly_text', note: 'Sent from your own phone' }) === 'Weekly text')
+  check('what goes to a parent is a Parent update, and a weekly text keeps its name', kindLabelOf({ kind: 'parent_report' }) === 'Parent update' && kindLabelOf({ kind: 'weekly_text', note: 'Sent from your own phone' }) === 'Weekly text')
+  // One name. The student page's tab ("Parent reports") and the email subject keep their words.
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const says = ['../src/lib/derive.ts', '../src/lib/conversations.ts', '../src/components/ui.tsx', '../src/components/ApprovalCard.tsx', '../src/screens/counselor/Activity.tsx', '../src/screens/counselor/Messages.tsx', '../src/components/messages/Queue.tsx', '../src/components/agent/AgentPanel.tsx'].filter((file) => /['"`>]Parent report\b(?!s)/.test(read(file)))
+  check('no label a counselor reads says "Parent report": the Inbox, Messages, the Queue, Activity and the assistant’s cards say "Parent update"', says.length === 0, says.join())
   check('every other kind is called what it was', (Object.keys(KIND_LABEL) as OutboxKind[]).every((kind) => kind === 'reminder_upcoming' || kindLabelOf({ kind }) === KIND_LABEL[kind]))
   const store = readFileSync(new URL('../src/store/templates.ts', import.meta.url), 'utf8')
   check('the note the store puts on a typed message is the one read here', store.includes(`'${TYPED_NOTE}'`))
@@ -87,7 +122,7 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('both changed: neither is called behind', staleSide(start, { local: '您好！', en: 'Hello!' }) === undefined)
   check('changed and changed back is not a change', staleSide(start, { local: '您好。 ', en: 'Hello.' }) === undefined)
   const card = readFileSync(new URL('../src/components/ApprovalCard.tsx', import.meta.url), 'utf8')
-  check('every two-language editor in the Inbox says so', (card.match(/<SidesNote /g) ?? []).length === 4 && !card.includes('TwoSides'))
+  check('every two-language editor in the Inbox says so', (card.match(/<SidesNote /g) ?? []).length === 5 && !card.includes('TwoSides'))
 }
 
 // ── Drafts from a meeting: under way, failed, or never asked for ────────────
@@ -136,6 +171,107 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('the error screen shows nothing of the error and sends nothing', !/error\.(message|stack)|console\.|fetch\(/.test(boundary) && boundary.includes('Something went wrong on this page.'))
   const env = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
   check('no address is kept in the repository', /^VITE_CONTACT_EMAIL=$/m.test(env))
+}
+
+// ── "Send reminders automatically": one switch, stored in the rules' modes ──
+{
+  type Mode = 'automatic' | 'needs_approval' | 'off'
+  const rules = (...modes: Mode[]) => modes.map((mode, i) => ({ id: DEFAULT_REMINDER_RULES[i].id, mode }))
+  const seed = buildSeed()
+  check('a new firm and the sample start with the switch off: no rule is stored as automatic', !reminderSwitch(DEFAULT_REMINDER_RULES).automatic && DEFAULT_REMINDER_RULES.every((r) => r.mode !== 'automatic') && !reminderSwitch(seed.reminderRules).automatic && seed.reminderRules.every((r) => r.mode !== 'automatic'))
+  check('no sample message claims to have been sent automatically', seed.outbox.every((m) => m.trigger !== 'automatic'))
+  const off = reminderSwitch(rules('needs_approval', 'needs_approval', 'off'))
+  const on = reminderSwitch(rules('automatic', 'automatic', 'off'))
+  const mixed = reminderSwitch(rules('automatic', 'needs_approval', 'off'))
+  const none = reminderSwitch(rules('off', 'off', 'off'))
+  check('the switch is on only when every rule that is on is automatic', !off.automatic && on.automatic && !mixed.automatic)
+  check('with no rule on the switch reads as off', !none.automatic && !none.anyOn && on.anyOn)
+  check('a rule is on unless it is stored off', on.isOn({ mode: 'automatic' }) && on.isOn({ mode: 'needs_approval' }) && !on.isOn({ mode: 'off' }))
+  check('a mixed firm reads as off and its automatic rules act as needs_approval', mixed.modeOf({ mode: 'automatic' }) === 'needs_approval' && mixed.modeOf({ mode: 'needs_approval' }) === 'needs_approval' && mixed.modeOf({ mode: 'off' }) === 'off')
+  check('a rule turned on is stored by the switch: needs_approval when off, automatic when on; turned off is off', off.stored(true) === 'needs_approval' && on.stored(true) === 'automatic' && off.stored(false) === 'off' && on.stored(false) === 'off')
+  check('flipping on rewrites exactly the rules that are on, and leaves the off ones off', JSON.stringify(off.flipped(true)) === JSON.stringify([{ id: DEFAULT_REMINDER_RULES[0].id, mode: 'automatic' }, { id: DEFAULT_REMINDER_RULES[1].id, mode: 'automatic' }]))
+  check('flipping off does the reverse', JSON.stringify(on.flipped(false)) === JSON.stringify([{ id: DEFAULT_REMINDER_RULES[0].id, mode: 'needs_approval' }, { id: DEFAULT_REMINDER_RULES[1].id, mode: 'needs_approval' }]))
+  check('flipping a mixed firm on rewrites only the rule that was not automatic, and off only the one that was', mixed.flipped(true).length === 1 && mixed.flipped(true)[0].mode === 'automatic' && mixed.flipped(false).length === 1 && mixed.flipped(false)[0].mode === 'needs_approval')
+  check('flipping to where it already is changes nothing', off.flipped(false).length === 0 && on.flipped(true).length === 0)
+
+  const firmOff = seed
+  const firmOn = { ...seed, reminderRules: seed.reminderRules.map((r) => ({ ...r, mode: r.mode === 'off' ? ('off' as const) : ('automatic' as const) })) }
+  const firmMixed = { ...seed, reminderRules: seed.reminderRules.map((r, i) => ({ ...r, mode: i === 0 ? ('automatic' as const) : r.mode })) }
+  const due = reminderQueue(firmOff)
+  check('the sample has reminders due, on more than one channel', due.length > 2 && due.some((r) => canDeliver(r.message.channel)) && due.some((r) => !canDeliver(r.message.channel)), `${due.length}`)
+  check('switch off: every due reminder is a draft to approve, and nothing is queued by itself', due.every((r) => r.mode === 'needs_approval') && automaticReminders(firmOff).length === 0)
+  check('a mixed firm: the same', reminderQueue(firmMixed).every((r) => r.mode === 'needs_approval') && automaticReminders(firmMixed).length === 0)
+  const auto = automaticReminders(firmOn)
+  const onQueue = reminderQueue(firmOn)
+  check('switch on: the same reminders are due, none added or dropped', onQueue.length === due.length && onQueue.every((r) => due.some((d) => d.key === r.key)))
+  check('…the ones Platinum can deliver are queued without asking', auto.length > 0 && auto.length === due.filter((r) => canDeliver(r.message.channel)).length && auto.every((r) => canDeliver(r.message.channel)))
+  check('…with the same key "Approve and send" would use', auto.every((r) => r.message.dedupeKey === r.key && r.key === `${r.ruleId}:${r.taskId}:${r.message.parentId ?? 'student'}`))
+  {
+    // Someone with no number or address for their channel: queued, the message could only fail.
+    const one = auto[0]
+    const bare = { ...firmOn, students: firmOn.students.map((st) => (st.id === one.studentId ? { ...st, phone: undefined, email: undefined, parents: st.parents.map((pa) => ({ ...pa, phone: undefined, email: undefined })) } : st)) }
+    const theirs = reminderQueue(bare).filter((r) => r.studentId === one.studentId)
+    check('…a reminder to someone with no number or address is never queued either: it stays a draft', theirs.length > 0 && theirs.every((r) => r.mode === 'needs_approval') && !automaticReminders(bare).some((r) => r.studentId === one.studentId))
+  }
+  check('…a reminder on WeChat or LINE is never queued: it stays a draft to send by hand', onQueue.filter((r) => !canDeliver(r.message.channel)).every((r) => r.mode === 'needs_approval' && !auto.some((a) => a.key === r.key)))
+  check('…and only rule reminders: each is a reminder from a rule that is on', auto.every((r) => r.message.kind.startsWith('reminder_') && firmOn.reminderRules.some((rule) => rule.id === r.ruleId && rule.mode === 'automatic')))
+  {
+    // Everything else that can be sent is waiting in this firm too, and none of it comes through.
+    const waiting = { reports: firmOn.reports.length, drafts: firmOn.messageDrafts.length, proposals: firmOn.agentProposals.length, meetings: firmOn.meetings.filter((m) => m.ai).length, weekly: firmOn.weeklyTexts.length }
+    const bodies = new Set(auto.map((r) => r.message.body))
+    const otherText = [...firmOn.reports.flatMap((r) => [r.bodyEn, r.bodyLocal ?? ""]), ...firmOn.messageDrafts.map((d) => d.body), ...firmOn.weeklyTexts.map((w) => w.body)].filter(Boolean)
+    check('a parent update, a recap, an assistant draft, a template message, a typed message and a weekly text are never queued by the switch', waiting.reports + waiting.drafts + waiting.proposals + waiting.meetings > 0 && otherText.every((text) => !bodies.has(text)) && auto.every((r) => due.some((d) => d.key === r.key && d.message.body === r.message.body)), JSON.stringify(waiting))
+  }
+  const one = auto[0]
+  const row = (status: 'queued' | 'sent' | 'cancelled', trigger: 'automatic' | 'approved') => ({ ...one.message, id: 'auto-1', sentAt: new Date().toISOString(), sendAfter: new Date().toISOString(), status, trigger })
+  check('once queued it is not queued again: by this tab…', !automaticReminders(firmOn, new Set([one.key])).some((r) => r.key === one.key))
+  check('…or after a reload, while its message is in the outbox', !automaticReminders({ ...firmOn, outbox: [row('queued', 'automatic'), ...firmOn.outbox] }).some((r) => r.key === one.key) && !automaticReminders({ ...firmOn, outbox: [row('sent', 'automatic'), ...firmOn.outbox] }).some((r) => r.key === one.key))
+  {
+    const undone = { ...firmOn, outbox: [row('cancelled', 'automatic'), ...firmOn.outbox] }
+    check('one that was undone is not queued again: it waits as a draft', !automaticReminders(undone).some((r) => r.key === one.key) && reminderQueue(undone).find((r) => r.key === one.key)?.mode === 'needs_approval')
+  }
+  check('a skip wins: a skipped reminder is never queued', !automaticReminders({ ...firmOn, reminderSkips: [{ id: 'k', dedupeKey: one.key, skippedAt: new Date().toISOString() }] }).some((r) => r.key === one.key))
+  check('an archived student gets none', !automaticReminders({ ...firmOn, students: firmOn.students.map((s) => (s.id === one.studentId ? { ...s, archived: true } : s)) }).some((r) => r.studentId === one.studentId))
+
+  const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const service = src('services/automaticReminders.ts')
+  check('the one place that queues without a press takes its list from automaticReminders and nothing else', (service.match(/sendMessage\(/g) ?? []).length === 1 && /for \(const r of go\)/.test(service) && /const due = automaticReminders\(/.test(service) && /trigger: 'automatic'/.test(service))
+  check('…and asks the database which keys are taken before it queues', /await reminderKeysTaken\(/.test(service) && service.indexOf('reminderKeysTaken(') < service.indexOf('sendMessage('))
+  const screens = ['components/messages/Queue.tsx', 'components/messages/Thread.tsx', 'components/ApprovalCard.tsx', 'screens/counselor/Approvals.tsx', 'screens/counselor/Messages.tsx', 'components/meeting/MeetingReview.tsx', 'components/agent/AgentPanel.tsx', 'components/messages/WriteMessage.tsx']
+  check('no screen queues anything as automatic', screens.every((f) => !/trigger: 'automatic'/.test(src(f))))
+  check('"Send now" and the scheduled strip are gone from the Queue', !/Send now|scheduled<|runDailySend/.test(src('components/messages/Queue.tsx')))
+  const settings = src('components/ReminderSettings.tsx')
+  check('the switch says what it does, off and on', settings.includes('Reminders are drafted for you. Nothing is sent until you approve it.') && settings.includes('Reminders from the rules below are sent without asking, while you or a teammate has Platinum open. Messages written after a meeting always wait for you.'))
+  check('turning it on asks once, in these words', settings.includes('Reminders will be sent without your approval. You can undo each one for 10 seconds, and turn this off at any time.') && settings.includes("action: 'Turn on'"))
+  check('only the owner flips it, and a counselor is told so', settings.includes('Only the firm’s owner can change this.') && /disabled=\{!owner/.test(settings))
+  check('flipping is one save, and a failed save says so', /attempt\(\(\) => setRuleModes\(state\.flipped\(to\)\)\)/.test(settings) && settings.includes('The switch was not changed.'))
+}
+
+// ── An Activity line is one sentence that names the person once ────────────
+{
+  const ctx = { counselorName: 'Sarah Lindqvist', counselorFirstName: 'Sarah', outbox: [] as never[] }
+  const line = (text: string, actor: 'counselor' | 'system' | 'ai' | 'student' | 'parent' = 'counselor', extra: Partial<typeof ctx> = {}) => activityLine({ actor, text, studentId: 's1', at: '2026-12-03T10:00:00Z' }, { ...ctx, ...extra })
+  check('a kind is called what the screens call it, in lower case with its article', kindPhrase({ kind: 'reminder_upcoming', taskId: 't' }) === 'a reminder' && kindPhrase({ kind: 'reminder_late' }) === 'a reminder' && kindPhrase({ kind: 'parent_report' }) === 'a parent update' && kindPhrase({ kind: 'meeting_recap' }) === 'a meeting recap' && kindPhrase({ kind: 'reminder_upcoming' }) === 'a message' && kindPhrase({ kind: 'weekly_text' }) === 'a weekly text' && kindPhrase({ kind: 'essay_feedback' }) === 'essay feedback')
+  check('the live site’s line: "confirmed your phone sent a reminder upcoming to Aaron Lin"', line('You confirmed your phone sent a reminder upcoming to Aaron Lin.') === 'Sarah confirmed the phone sent a reminder to Aaron Lin.', line('You confirmed your phone sent a reminder upcoming to Aaron Lin.'))
+  check('…and without its first word or its full stop', line('confirmed your phone sent a reminder upcoming to Aaron Lin').includes('a reminder to Aaron Lin') && !line('confirmed your phone sent a reminder upcoming to Aaron Lin').includes('upcoming'))
+  check('a name written twice is written once', line('Sarah Lindqvist Sarah approved a new task: Draft the essay') === 'Sarah approved a new task: Draft the essay.' && line('Sarah Sarah logged the meeting “Check-in”') === 'Sarah logged the meeting “Check-in”.')
+  check('a line the browser wrote with the name in it is left as it is, with a full stop', line('Sarah approved a new task: Draft the essay') === 'Sarah approved a new task: Draft the essay.' && line('Sarah imported 12 students from a spreadsheet') === 'Sarah imported 12 students from a spreadsheet.')
+  check('the database’s lines get their subject and the screen’s name for the kind', line('Approved a parent report to Helen Vale.') === 'Sarah approved a parent update to Helen Vale.' && line('Cancelled a meeting recap to Nora.') === 'Sarah cancelled a meeting recap to Nora.' && line('Approved a reminder late to Zhang Wei.') === 'Sarah approved a reminder to Zhang Wei.')
+  check('the sender’s lines say Platinum sent it, or that it was not sent and why', line('Sent a parent report to Helen Vale.', 'system') === 'Platinum sent a parent update to Helen Vale.' && line('Failed to send a weekly text to Nora: The address is not on the allowlist.', 'system') === 'A weekly text to Nora was not sent: The address is not on the allowlist.', line('Failed to send a weekly text to Nora: The address is not on the allowlist.', 'system'))
+  check('the preview’s note after a send is kept', line('Sent a meeting recap to Nora. (Preview: nothing left this page.)', 'system') === 'Platinum sent a meeting recap to Nora. (Preview: nothing left this page.)', line('Sent a meeting recap to Nora. (Preview: nothing left this page.)', 'system'))
+  check('the phone’s lines never say "you" or "your"', ['Your phone took a weekly text to Nora.', 'Your phone confirmed, late, that it sent a weekly text to Nora.', 'Sent a weekly text to Nora from your phone.', 'Failed to send a weekly text to Nora: your phone could not send it.', 'Your phone took a weekly text to Nora but did not confirm it.', 'Your phone did not answer for a weekly text to Nora.', 'Cancelled a weekly text to Nora before your phone took it.'].every((text) => !/\byou(r)?\b/i.test(line(text, 'system')) && line(text, 'system').toLowerCase().includes('a weekly text to nora')))
+  check('…for example', line('Sent a weekly text to Nora from your phone.', 'system') === 'A weekly text to Nora was sent from Sarah’s phone.' && line('Cancelled a weekly text to Nora before your phone took it.') === 'Sarah cancelled a weekly text to Nora before the phone took it.')
+  const typed = { id: 'o1', studentId: 's1', toKind: 'parent', toName: 'Helen Vale', kind: 'reminder_upcoming', sentAt: '2026-12-03T10:00:01Z', approval: { by: 'Marcus Oyelaran', at: '2026-12-03T10:00:00Z' } }
+  check('a message the assistant drafted or a counselor typed is "a message", and the approver is who the line names', line('Approved a reminder upcoming to Helen Vale.', 'counselor', { outbox: [typed] as never[] }) === 'Marcus approved a message to Helen Vale.', line('Approved a reminder upcoming to Helen Vale.', 'counselor', { outbox: [typed] as never[] }))
+  check('…a message to someone else, or another student’s, is not taken for it', line('Approved a reminder upcoming to Zhang Wei.', 'counselor', { outbox: [typed] as never[] }) === 'Sarah approved a reminder to Zhang Wei.')
+  check('the browser’s lines that start with what was done get who did it', line('Approved assistant draft (parent_update)') === 'Sarah approved a parent update the assistant drafted.' && line('Discarded assistant draft (message)') === 'Sarah discarded a message the assistant drafted.' && line('Skipped reminder about “FAFSA” until turned back on.') === 'Sarah skipped a reminder about “FAFSA” until turned back on.' && line('Added 2 tasks from the “Onboarding” template.') === 'Sarah added 2 tasks from the “Onboarding” template.' && line('Profile updated: GPA → 3.9') === 'Sarah updated the profile: GPA → 3.9.' && line('Approved profile change from the assistant: GPA') === 'Sarah approved a profile change from the assistant: GPA.')
+  check('a line from the AI, a student or a parent is not given the counselor’s name', line('Drafts from “Check-in” are ready for review', 'ai') === 'Drafts from “Check-in” are ready for review.' && line('Kevin marked “Send transcript” done', 'student') === 'Kevin marked “Send transcript” done.')
+  const seed = buildSeed()
+  const written = seed.activity.map((e) => activityLine(e, { counselorName: seed.firm.counselorName, counselorFirstName: seed.firm.counselorFirstName, outbox: seed.outbox }))
+  const odd = written.filter((text) => /reminder (upcoming|late)|parent report|\byou(r)?\b|_/.test(text) || !/[.!?](\s*\(.*\))?$/.test(text) || new RegExp(`${seed.firm.counselorFirstName} ${seed.firm.counselorFirstName}\\b`).test(text))
+  check('every line of the sample firm reads as a sentence, with no stored kind in it', written.length > 0 && odd.length === 0, odd.slice(0, 3).join(' | '))
+  const page = readFileSync(new URL('../src/screens/counselor/Activity.tsx', import.meta.url), 'utf8')
+  check('the Activity page writes each row through that one function, and has no separate name beside it', page.includes('activityLine(event') && !page.includes('whoDidIt'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)

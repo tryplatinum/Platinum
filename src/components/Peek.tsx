@@ -8,8 +8,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { comingUp, lateOrDue, shortOwner } from '../lib/comingUp'
 import { formatDateLong, formatTime, todayISO } from '../lib/dates'
+import { meetingName } from '../lib/meetingName'
 import { daysLate, findStudent, fullName, isOpen, nextMeeting, ownerLabel, sortByUrgency, summarize, tasksFor } from '../lib/derive'
 import { prepareBrief } from '../services/workflows'
+import { touch } from '../services/touches'
 import { useData } from '../store/store'
 import type { ID } from '../types'
 import { LogMeetingModal, MeetingFormModal } from './forms'
@@ -131,6 +133,9 @@ function PeekPage({ studentId, leaving }: { studentId: ID; leaving: boolean }) {
   useEffect(() => {
     showing.current = studentId
   }, [studentId])
+  // Opening a student beside the list counts as working on them, once a day.
+  const openedId = student?.id
+  useEffect(() => touch(openedId, 'opened'), [openedId])
   const step = (by: number) => {
     const from = order.indexOf(showing.current)
     if (from < 0 || order.length < 2) return
@@ -254,7 +259,7 @@ function PeekPage({ studentId, leaving }: { studentId: ID; leaving: boolean }) {
                 labelWidth="w-20"
                 facts={[
                   { label: 'When', value: `${formatDateLong(meeting.date)} · ${formatTime(meeting.time)}` },
-                  { label: 'About', value: meeting.title },
+                  { label: 'About', value: meetingName(meeting) },
                   { label: 'Brief', value: meeting.brief?.headline, hide: !meeting.brief?.headline || busy },
                 ]}
               />

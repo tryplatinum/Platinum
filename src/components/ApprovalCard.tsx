@@ -15,13 +15,16 @@ import { Link } from 'react-router-dom'
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW, previewStudentLink } from '../../shared/dispatch'
 import { UNDO_SECONDS } from '../../shared/outbox'
 import { deciding, rememberSend, useApprovalSends } from '../lib/approvalSends'
+import { UPDATED_MESSAGE, reloadPage } from '../lib/updated'
 import { messageStatusLabel, sentByHand } from '../lib/delivery'
 import { APPROVAL_TYPE_LABEL, findStudent, fullName, type ApprovalItem } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { WEEKLY_TEXT_MAX, reminderQueue } from '../lib/reminders'
+import { setReminderEdit } from '../lib/reminderEdits'
 import { copyText, textWithStudentLink } from '../lib/studentLinks'
 import { translateProposal } from '../services/agentClient'
 import { ProposalNotDecided, useData, useStore } from '../store/store'
+import { asOneNotice } from '../lib/notify'
 import { formatDate } from '../lib/dates'
 import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, ProfileChange, ProfilePatch } from '../types'
 import { SidesNote } from './Bilingual'
@@ -43,7 +46,7 @@ const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']
 export const isPaperItem = (item: Pick<ApprovalItem, 'kind'>): boolean => ON_PAPER.has(item.kind)
 
 /** A source line that only repeats what the kind's icon already says. */
-const SAYS_NOTHING = /^(Drafted as a parent report|Parent report draft|Drafted by the assistant)$/
+const SAYS_NOTHING = /^(Drafted as a parent update|Parent update draft|Drafted by the assistant)$/
 
 /**
  * `children` takes the place of the plain preview, for a screen that shows more
@@ -149,9 +152,8 @@ export function ApprovalCard({
     }
     void run(() => work, 'approved', 'Could not approve.')
       .then(() => {
-        // A message that was queued says so itself, with its Undo: one toast, not two.
+        // A message that was queued says so itself, with its Undo. Anything else approved leaves the list: that is the sign.
         if (copied && item.channel) toast(`Copied. Paste it into ${CHANNEL_LABEL[item.channel]}${item.toName ? ` to ${item.toName}` : ''}.`)
-        else if (!item.isSend) toast('Approved.')
       })
       .catch(() => undefined)
   }
@@ -174,7 +176,7 @@ export function ApprovalCard({
   const onDiscard = () => {
     setDiscarding(false)
     void run(() => discardItem(item), 'discarded', weekly ? 'Could not skip the text.' : 'Could not discard.')
-      .then(() => toast(weekly ? 'Skipped this week.' : 'Discarded.'))
+      // Nothing is said: the row leaving is the sign.
       .catch(() => undefined)
   }
 
@@ -197,7 +199,7 @@ export function ApprovalCard({
   const to = item.toName ? `To ${item.toName}${item.channel ? ` · ${CHANNEL_LABEL[item.channel]}` : ''}${item.language && item.language !== 'en' ? ` · ${LANGUAGE_LABEL[item.language]}` : ''}` : undefined
   const english = englishOf(data, item)
   const notes = item.kind === 'notes' ? meeting?.ai : undefined
-  const fromTheAssistant = item.kind.startsWith('agent_') || item.kind === 'reminder' || item.kind === 'weekly_text' || item.kind === 'weekly_parent' || Boolean(meeting) || item.sourceLine === 'Drafted as a parent report' || item.kind === 'essay'
+  const fromTheAssistant = item.kind.startsWith('agent_') || item.kind === 'weekly_text' || item.kind === 'weekly_parent' || Boolean(meeting) || item.sourceLine === 'Drafted as a parent report' || item.kind === 'essay'
   const keys = printKeys ? { approve: primary ? `${MOD_KEY}↵` : undefined, edit: 'E' } : undefined
 
   /** One line each, in amber or red, kept beside the buttons so they are read before anything is approved. */
@@ -216,6 +218,14 @@ export function ApprovalCard({
       {error && (
         <span role="alert" className="text-caption block text-bad">
           {error}
+          {error === UPDATED_MESSAGE && (
+            <>
+              {' '}
+              <button type="button" className="tap-link text-accent hover:underline" onClick={reloadPage}>
+                Reload
+              </button>
+            </>
+          )}
         </span>
       )}
     </>
@@ -435,6 +445,7 @@ function englishOf(data: ReturnType<typeof useData>, item: ApprovalItem): string
     return draft?.bodyLocal !== undefined ? draft.bodyEn : undefined
   }
   if (item.kind === 'weekly_parent') return data.weeklyTexts.find((w) => w.id === item.weeklyTextId)?.parentCopy?.bodyEn
+  if (item.kind === 'reminder') return reminderQueue(data).find((r) => r.key === item.reminderKey)?.message.bodyEn
   if (item.kind === 'agent_message' || item.kind === 'agent_parent_update') {
     const stored = data.agentProposals.find((p) => p.id === item.proposalId)?.payload.bodyEn
     return typeof stored === 'string' && stored.trim() ? stored : undefined
@@ -522,21 +533,17 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
   const approveAll = async () => {
     setConfirming(false)
     setWorking(true)
-    const results = await Promise.allSettled(approvable.map(async (item) => approveItem(item)))
+    // One press is one countdown with one Undo for every message it queued.
+    const results = await asOneNotice(async () => {
+      const settled = await Promise.allSettled(approvable.map(async (item) => approveItem(item)))
+      await useStore.getState().whenSaved()
+      return settled
+    })
     setWorking(false)
     const failed = results.filter((r) => r.status === 'rejected')
-    const sent = approvable.filter((item, i) => item.isSend && results[i]?.status === 'fulfilled').length
-    toast(
-      [
-        `Approved ${approvable.length - failed.length}.`,
-        sent > 0 && `${sent} ${sent === 1 ? 'message is' : 'messages are'} queued.`,
-        left > 0 && leftLine,
-        failed.length > 0 && `${failed.length} could not be approved. ${reasonOf(failed[0]?.reason, '')}`,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim(),
-    )
+    // The rows leaving and the one countdown are the sign. Only what did not happen is said.
+    const unsaid = [left > 0 && leftLine, failed.length > 0 && `${failed.length} could not be approved. ${reasonOf(failed[0]?.reason, '')}`].filter(Boolean).join(' ').trim()
+    if (unsaid) toast(unsaid)
   }
 
   return (
@@ -548,7 +555,7 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
         <Modal title={title} onClose={() => setConfirming(false)}>
           <p className="text-body">
             {approvable.length} {approvable.length === 1 ? 'item' : 'items'}
-            {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. Each message keeps its own ${UNDO_SECONDS}-second Undo.` : '. No messages will be queued.'}
+            {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. One Undo covers them for ${UNDO_SECONDS} seconds.` : '. No messages will be queued.'}
             {left > 0 && ` ${leftLine}`}
           </p>
           <ModalFooter>
@@ -709,9 +716,9 @@ function ShowInEnglish({ proposalId }: { proposalId: string }) {
 const DRAWN_FROM_THE_PROPOSAL: ApprovalItem['kind'][] = ['agent_schedule_meeting', 'agent_apply_template', 'agent_task_change', 'agent_add_college']
 
 function canEdit(item: ApprovalItem): boolean {
-  // Reminders use fixed wording: Skip instead of edit. A proposed change is taken or left as it is
-  // (a meeting's time is chosen on the card itself); anything else is asked of the assistant again.
-  return item.kind !== 'reminder' && !DRAWN_FROM_THE_PROPOSAL.includes(item.kind)
+  // A proposed change is taken or left as it is (a meeting's time is chosen on the card itself);
+  // anything else, a rule reminder included, can be reworded before it is approved.
+  return !DRAWN_FROM_THE_PROPOSAL.includes(item.kind)
 }
 
 function canDiscard(item: ApprovalItem): boolean {
@@ -817,6 +824,38 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
           <TypedTextarea className={paperEditClass} rows={rowsFor(draft.bodyEn)} value={draft.bodyEn} onChange={(e) => patch({ bodyEn: e.target.value })} />
         </Field>
         {draft.bodyLocal !== undefined && <SidesNote language={item.language ?? 'en'} local={draft.bodyLocal} en={draft.bodyEn} recipient={item.toName} />}
+      </EditBox>
+    )
+  }
+
+  if (item.kind === 'reminder' && item.reminderKey) {
+    // A reminder's words are the rule's sentence. A change is kept on this device for this reminder until it is sent or skipped.
+    const key = item.reminderKey
+    const draft = reminderQueue(data).find((r) => r.key === key)
+    if (!draft) return null
+    const { body, bodyEn } = draft.message
+    const base = draft.ruleBody ?? body
+    const baseEn = draft.ruleBody === undefined ? bodyEn : draft.ruleBodyEn
+    const keep = (p: { body?: string; bodyEn?: string }) => setReminderEdit(key, { base, baseEn, body: p.body ?? body, bodyEn: bodyEn === undefined ? undefined : (p.bodyEn ?? bodyEn) })
+    return (
+      <EditBox onClose={onClose}>
+        <Field label={bodyEn === undefined ? 'Message' : `${local}, as ${item.toName ?? 'the parent'} will receive it`}>
+          <TypedTextarea lang={item.language} className={paperEditClass} rows={rowsFor(body)} value={body} onChange={(e) => keep({ body: e.target.value })} />
+        </Field>
+        {bodyEn !== undefined && (
+          <Field label="English, for your records">
+            <TypedTextarea className={paperEditClass} rows={rowsFor(bodyEn)} value={bodyEn} onChange={(e) => keep({ bodyEn: e.target.value })} />
+          </Field>
+        )}
+        {bodyEn !== undefined && <SidesNote language={item.language ?? 'en'} local={body} en={bodyEn} recipient={item.toName} />}
+        {draft.ruleBody !== undefined && (
+          <p className="text-caption text-muted">
+            Changed from the rule’s wording.{' '}
+            <button type="button" className="tap-link text-accent hover:underline" onClick={() => setReminderEdit(key, undefined)}>
+              Use the rule’s wording
+            </button>
+          </p>
+        )}
       </EditBox>
     )
   }

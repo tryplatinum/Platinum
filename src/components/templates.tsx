@@ -26,6 +26,7 @@ import {
 } from '../../shared/templates'
 import { todayISO } from '../lib/dates'
 import { fullName } from '../lib/derive'
+import { notify } from '../lib/notify'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
 import { draftFor, mainParent, placeholderValues, planRows } from '../lib/templateUse'
 import type { TemplateTask } from '../store/templates'
@@ -263,7 +264,6 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
   const usesDue = Object.values(content.bodies).some((b) => b?.includes(placeholderToken('due_date')))
   const [due, setDue] = useState('')
   const addMessageDrafts = useStore((s) => s.addMessageDrafts)
-  const toast = useToast()
   const made = students.map((s) => ({ student: s, ...draftFor(data, template, s, due || undefined) }))
   const drafts = made.flatMap((m) => (m.draft ? [m.draft] : []))
   const blocked = made.filter((m) => m.draft && m.problems.length > 0).length
@@ -314,7 +314,7 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
             disabled={drafts.length === 0}
             onClick={() => {
               addMessageDrafts(drafts)
-              toast(`${plural(drafts.length, 'draft')} in the Inbox. Nothing was sent.`)
+              notify(`${plural(drafts.length, 'draft')} in the Inbox`, { action: { label: 'Review', to: '/app' } })
               onClose()
             }}
           >

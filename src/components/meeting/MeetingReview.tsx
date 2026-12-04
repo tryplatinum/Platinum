@@ -1,30 +1,37 @@
 // Review of everything the AI drafted from one meeting: a bar that says how
 // far the review is and holds the one filled button, then one ruled row for
 // each part (notes, tasks, parent updates, recap, things to remember, profile
-// changes). A row says what is inside and how it stands; the first part still
-// waiting is open. Approving a part closes it and opens the next one.
+// changes). A row says what is inside and how it stands.
 //
-// A part that sends something (parent updates, the recap) cannot be approved
-// from its closed row: the row's button is "Review", which opens it, and the
-// approval is inside, under the full text. Items that only change the record
-// are approved, edited or discarded on their own row. Approved items flow into
-// the real task list, the profile, the parent reports and the student's recap;
-// until then nothing leaves this panel.
+// The parts that send something (parent updates, the recap) are open when the
+// review opens, with their whole text on the page; so is the first other part
+// still waiting. The one filled button, "Approve all and send 2 messages",
+// approves everything not yet decided in one press, with no second dialog:
+// the text was on the page, and the one notice's Undo gives the messages back
+// as drafts. If a part that sends was closed by hand, the press opens it and
+// asks for the press again, so nothing is sent whose text was not on screen.
+//
+// A part that sends cannot be approved from its closed row: the row's button
+// is "Review", which opens it. Items that only change the record are approved,
+// edited or discarded on their own row. Approved items flow into the real task
+// list, the profile, the parent reports and the student's recap; until then
+// nothing leaves this panel.
 
 import { ChevronRight } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { formatDate, formatDateLong } from '../../lib/dates'
 import { findParent, meetingApprovals, ownerLabel, pendingInMeeting, reviewSections, type ApprovalItem, type ReviewSection } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_NATIVE } from '../../lib/language'
+import { recapNotice } from '../../lib/undoSend'
 import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
-import { useData } from '../../store/store'
+import { useData, useStore } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Language, Meeting, ProfileChange, Review, Student } from '../../types'
-import { sentByHand } from '../../lib/delivery'
+import { canDeliver, sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
 import { MOD_KEY } from '../motion'
-import { ApprovalStamp, Button, DecisionBar, Empty, Modal, ModalFooter, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
+import { ApprovalStamp, Button, DecisionBar, Empty, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
 
 type PartKey = ReviewSection['key']
 
@@ -76,7 +83,8 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
   const waitingOf = (...kinds: ApprovalItem['kind'][]) => rest.filter((i) => kinds.includes(i.kind))
   // Redrafting replaces every draft, so it is offered only while none has been reviewed.
   const untouched = Boolean(ai) && sections.every((s) => s.pending === s.total)
-  const [confirming, setConfirming] = useState(false)
+  // Said beside the button when a press opened a closed part instead of approving.
+  const [readFirst, setReadFirst] = useState<string>()
 
   const parts: PartSpec[] = []
   if (ai) {
@@ -110,9 +118,10 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
     parts.push({ key: 'profile', title: 'Profile changes', count: ai.profileChanges.length, preview: first ? `${first.label}: ${first.to}` : '', sends: false, waiting: waitingOf('profile'), pending: pendingOf('profile'), review: groupReview(ai.profileChanges), approvedLabel: 'Applied', body: <ProfileBody meeting={meeting} /> })
   }
 
-  // The first part still waiting starts open. Opening one does not close the others.
+  // The parts that send start open, their whole text on the page, and so does the first other part still waiting. Opening one does not close the others.
   const firstWaiting = () => parts.find((p) => p.pending > 0)?.key
-  const [open, setOpen] = useState<ReadonlySet<PartKey>>(() => new Set([firstWaiting()].filter((k) => k !== undefined)))
+  const sending = () => parts.filter((p) => p.sends && p.pending > 0).map((p) => p.key)
+  const [open, setOpen] = useState<ReadonlySet<PartKey>>(() => new Set([...sending(), firstWaiting()].filter((k) => k !== undefined)))
   const root = useRef<HTMLDivElement>(null)
   const focusPart = (key: PartKey) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-part="${key}"] [data-part-toggle]`)?.focus({ preventScroll: true }))
   // A part whose last draft was just decided closes, and the next one waiting opens.
@@ -122,14 +131,18 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
   if (stand !== stood) {
     const was = new Map(stood.split(',').map((x) => x.split(':') as [string, string]))
     const done = parts.filter((p) => p.pending === 0 && was.get(p.key) === '1').map((p) => p.key)
+    // Undo gave a message back: its part is waiting again, and opens with its text.
+    const back = parts.filter((p) => p.sends && p.pending > 0 && was.get(p.key) === '0').map((p) => p.key)
     setStood(stand)
-    if (done.length > 0) {
+    setReadFirst(undefined)
+    if (done.length > 0 || back.length > 0) {
       const next = new Set(open)
       done.forEach((k) => next.delete(k))
+      back.forEach((k) => next.add(k))
       const to = firstWaiting()
       if (to) next.add(to)
       setOpen(next)
-      setMoveTo(to ?? done[0])
+      if (done.length > 0) setMoveTo(to ?? done[0])
     }
   }
   useEffect(() => {
@@ -146,6 +159,24 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
     setOpen(next)
   }
   const approvePart = (part: PartSpec) => part.waiting.forEach((i) => void approveItem(i))
+
+  /**
+   * The one press. Everything not yet decided is approved together, and the
+   * messages are queued as one notice with one Undo. A message is only sent
+   * when its text is on the page: a part that sends and was closed by hand is
+   * opened instead, and the press is asked for again.
+   */
+  const approveAll = () => {
+    const closed = parts.filter((p) => p.sends && p.waiting.length > 0 && !open.has(p.key))
+    if (closed.length > 0) {
+      setOpen(new Set([...open, ...closed.map((p) => p.key)]))
+      setReadFirst(`${closed.map((p) => p.title).join(' and ')} ${closed.length === 1 ? 'was' : 'were'} closed. Read ${closed.length === 1 ? 'it' : 'them'}, then press again.`)
+      requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-part="${closed[0].key}"]`)?.scrollIntoView({ block: 'nearest' }))
+      return
+    }
+    setReadFirst(undefined)
+    useStore.getState().together(() => rest.forEach((i) => void approveItem(i)))
+  }
 
   // J and K move between the parts, Enter opens one (it is a button), and ⌘↵ or Ctrl+↵ approves the open part.
   const keys = useRef({ parts, open, approvePart })
@@ -229,9 +260,26 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {!head && redraft}
+          {readFirst ? (
+            <p role="status" className="text-caption text-warn">
+              {readFirst}
+            </p>
+          ) : (
+            byHand > 0 && (
+              <p data-by-hand className="text-caption text-muted">
+                {byHand} {byHand === 1 ? 'stays' : 'stay'} for you to copy and send by hand.
+              </p>
+            )
+          )}
           {rest.length > 0 && (
-            <Button variant="primary" onClick={() => setConfirming(true)}>
-              {sends.length > 0 ? <SendLabel>Approve and send the rest</SendLabel> : 'Approve the rest'}
+            <Button variant="primary" data-approve-all onClick={approveAll}>
+              {sends.length > 0 ? (
+                <SendLabel>
+                  Approve all and send {sends.length} {sends.length === 1 ? 'message' : 'messages'}
+                </SendLabel>
+              ) : (
+                'Approve all'
+              )}
             </Button>
           )}
         </div>
@@ -248,62 +296,7 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
         <PartRow key={part.key} part={part} open={open.has(part.key)} onToggle={(to) => toggle(part.key, to)} onApprove={() => approvePart(part)} />
       ))}
 
-      {confirming && <ApproveRest meeting={meeting} student={student} items={rest} byHand={byHand} onClose={() => setConfirming(false)} />}
     </div>
-  )
-}
-
-/** The confirmation behind "Approve and send the rest": every message that will go, in full, and what else is approved with it. */
-function ApproveRest({ meeting, student, items, byHand, onClose }: { meeting: Meeting; student: Student; items: ApprovalItem[]; byHand: number; onClose: () => void }) {
-  const toast = useToast()
-  const sends = items.filter((i) => i.isSend)
-  const others = items.length - sends.length
-  const text = (i: ApprovalItem) => {
-    if (i.kind === 'recap') return meeting.recap ? [meeting.recap.summary, ...meeting.recap.nextSteps.map((s, n) => `${n + 1}. ${s}`)].join('\n') : i.preview
-    const update = meeting.ai?.parentUpdates.find((u) => u.id === i.draftId)
-    return update ? (update.bodyLocal ?? update.bodyEn) : i.preview
-  }
-  const approve = () => {
-    onClose()
-    for (const item of items) void approveItem(item)
-    toast(
-      [
-        byHand === 0 ? 'Approved everything from this meeting.' : 'Approved the rest from this meeting.',
-        sends.length > 0 && `${sends.length} ${sends.length === 1 ? 'message is' : 'messages are'} queued.`,
-        byHand > 0 && `${byHand} ${byHand === 1 ? 'is' : 'are'} left for you to copy and send by hand.`,
-      ]
-        .filter(Boolean)
-        .join(' '),
-    )
-  }
-  return (
-    <Modal title={sends.length > 0 ? 'Approve and send the rest?' : 'Approve the rest?'} wide={sends.length > 0} onClose={onClose}>
-      <div className="flex flex-col gap-4">
-        {sends.length > 0 && (
-          <p className="text-body">
-            {sends.length === 1 ? 'This message is' : `These ${sends.length} messages are`} queued to send{others > 0 && `, and ${others} ${others === 1 ? 'other draft is' : 'other drafts are'} approved`}.
-          </p>
-        )}
-        {sends.length === 0 && (
-          <p className="text-body">
-            {others} {others === 1 ? 'draft is' : 'drafts are'} approved. No messages will be queued.
-          </p>
-        )}
-        {sends.map((i) => (
-          <Paper key={i.key} to={i.kind === 'recap' ? `To ${student.firstName}` : `To ${i.toName ?? 'a parent'}${i.channel ? ` · ${CHANNEL_LABEL[i.channel]}` : ''}`} lang={i.language}>
-            {text(i)}
-          </Paper>
-        ))}
-      </div>
-      <ModalFooter note={byHand > 0 ? `${byHand} ${byHand === 1 ? 'stays' : 'stay'} for you to copy and send by hand.` : undefined}>
-        <Button data-autofocus onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="primary" onClick={approve}>
-          {sends.length > 0 ? <SendLabel>Approve and send {items.length}</SendLabel> : `Approve ${items.length}`}
-        </Button>
-      </ModalFooter>
-    </Modal>
   )
 }
 
@@ -481,7 +474,6 @@ function EditCard({ item, bar }: { item: ApprovalItem; bar?: boolean }) {
 
 /** Approve, Edit, Discard for one row that changes the record, at its far right. The main one is a quiet button, the others are text, the destructive one last. */
 function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; onEdit: () => void }) {
-  const toast = useToast()
   const confirm = useConfirm()
   const home = (el: HTMLElement) => {
     const at = el.closest<HTMLElement>('[data-focus-home]')
@@ -497,7 +489,6 @@ function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; 
         onClick={(e) => {
           home(e.currentTarget)
           void approveItem(item)
-          toast('Approved.')
         }}
       >
         Approve
@@ -514,7 +505,6 @@ function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; 
             if (!yes) return
             home(el)
             void discardItem(item)
-            toast('Discarded.')
           })
         }}
       >
@@ -529,7 +519,6 @@ function RowActions({ item, what, onEdit }: { item: ApprovalItem; what: string; 
 function NotesBody({ meeting }: { meeting: Meeting }) {
   const ai = meeting.ai!
   const item = useApproval(meeting, 'notes')
-  const toast = useToast()
   const confirm = useConfirm()
   const [editing, setEditing] = useState(false)
   const [more, setMore] = useState<'full' | 'source'>()
@@ -575,7 +564,6 @@ function NotesBody({ meeting }: { meeting: Meeting }) {
             aria-keyshortcuts="Meta+Enter Control+Enter"
             onClick={() => {
               void approveItem(item)
-              toast('Approved.')
             }}
           >
             Approve
@@ -589,7 +577,6 @@ function NotesBody({ meeting }: { meeting: Meeting }) {
               void confirm({ title: 'Discard this draft?', body: 'It leaves the Inbox and will not be saved.', action: 'Discard' }).then((yes) => {
                 if (!yes) return
                 void discardItem(item)
-                toast('Discarded.')
               })
             }
           >
@@ -745,7 +732,8 @@ function RecapBody({ meeting, student }: { meeting: Meeting; student: Student })
   const [editing, setEditing] = useState(false)
   if (item && editing) return <EditCard item={item} bar />
   const body = (
-    <Paper to={item ? `To ${student.firstName} · on ${student.firstName}’s page after you approve` : `To ${student.firstName}`}>
+    // Where the recap goes is said here, once. What the student is sent about it is the line under the Paper.
+    <Paper to={item ? `On ${student.firstName}’s page once you approve` : `On ${student.firstName}’s page`}>
       <div className="whitespace-normal">
         <p>{recap.summary}</p>
         {recap.nextSteps.length > 0 && (
@@ -773,13 +761,42 @@ function RecapBody({ meeting, student }: { meeting: Meeting; student: Student })
             </Button>
           }
         >
-          {body}
+          <div className="flex flex-col gap-3">
+            {body}
+            <StudentNotice meeting={meeting} student={student} />
+          </div>
         </ApprovalCard>
       ) : (
         <div className="flex flex-col gap-2 pb-2">
           {body}
           {recap.approval && <ApprovalStamp approval={recap.approval} />}
         </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The one line that is queued to the student when the recap is approved. The
+ * recap itself is on their page; this is what arrives. It is built by the
+ * function the store queues with (recapNotice), so the two cannot differ.
+ */
+function StudentNotice({ meeting, student }: { meeting: Meeting; student: Student }) {
+  const channel = student.preferredChannel ?? 'text'
+  const address = channel === 'email' ? student.email : channel === 'text' ? student.phone : undefined
+  const reachable = canDeliver(channel) ? Boolean(address?.trim()) : true
+  return (
+    <div data-student-notice className="flex flex-col gap-1">
+      <p className="text-label text-heading">
+        What {student.firstName} is sent
+        <span className="text-caption ml-2 font-normal text-muted">{canDeliver(channel) ? CHANNEL_LABEL[channel] : `${CHANNEL_LABEL[channel]}, copied and sent by you`}</span>
+      </p>
+      {reachable ? (
+        <p className="text-body whitespace-pre-wrap break-words text-ink">{recapNotice(student, meeting)}</p>
+      ) : (
+        <p className="text-body text-warn">
+          Nothing: there is no {channel === 'email' ? 'email address' : 'phone number'} on {student.firstName}’s profile.
+        </p>
       )}
     </div>
   )

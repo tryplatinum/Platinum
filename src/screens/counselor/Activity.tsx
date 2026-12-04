@@ -7,10 +7,11 @@ import { Line, type LineEntry } from '../../components/Line'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, PageHeader, RuledHeading, Section, textSelectClass, usePageTitle } from '../../components/ui'
 import { ACTIVITY_LIMIT, loadOlderActivity } from '../../data/repo'
+import { activityLine } from '../../lib/activityLine'
 import { formatDateLong, toISODate, type ISODate } from '../../lib/dates'
 import { activeStudents, findStudent, fullName } from '../../lib/derive'
 import { useData, useStore } from '../../store/store'
-import type { ActivityEvent, Actor, AppData, ID } from '../../types'
+import type { ActivityEvent, AppData, ID } from '../../types'
 
 const PAGE = 50
 
@@ -32,15 +33,6 @@ function actionOf(text: string): ActionFilter {
   if (t.startsWith('sent a ') || t.startsWith('sent ')) return 'sent'
   if (t.startsWith('failed')) return 'failed'
   return 'other'
-}
-
-function whoDidIt(actor: Actor, counselorName: string): string {
-  if (actor === 'system') return 'System'
-  if (actor === 'counselor') return counselorName || 'Counselor'
-  if (actor === 'ai') return 'AI'
-  if (actor === 'student') return 'Student'
-  if (actor === 'parent') return 'Parent'
-  return actor
 }
 
 export default function Activity() {
@@ -159,7 +151,7 @@ export default function Activity() {
             {days.map((d) => (
               <div key={d.day}>
                 <RuledHeading count={d.events.length}>{formatDateLong(d.day as ISODate)}</RuledHeading>
-                <Line times label={formatDateLong(d.day as ISODate)} entries={d.events.map((e) => entryOf(e, data, data.firm.counselorName))} />
+                <Line times label={formatDateLong(d.day as ISODate)} entries={d.events.map((e) => entryOf(e, data))} />
               </div>
             ))}
           </div>
@@ -181,10 +173,10 @@ export default function Activity() {
   )
 }
 
-/** One thing that happened, on one line: the time, who did it and the sentence, the student. */
+/** One thing that happened, on one line: the time, one sentence that names who did it once, the student. */
 const IMPORT_LINE = / imported \d+ students? from a spreadsheet$/
 
-function entryOf(event: ActivityEvent, data: AppData, counselorName: string): LineEntry {
+function entryOf(event: ActivityEvent, data: AppData): LineEntry {
   const student = findStudent(data, event.studentId as ID)
   return {
     key: event.id,
@@ -192,8 +184,7 @@ function entryOf(event: ActivityEvent, data: AppData, counselorName: string): Li
     when: new Date(event.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
     title: (
       <span className="text-body font-normal text-ink">
-        <span className="text-caption mr-2 text-muted">{whoDidIt(event.actor, counselorName)}</span>
-        {event.text}
+        {activityLine(event, { counselorName: data.firm.counselorName, counselorFirstName: data.firm.counselorFirstName, outbox: data.outbox })}
       </span>
     ),
     // An import is about many students: it is stored under the first of them, and naming that one here misleads.

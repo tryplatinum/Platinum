@@ -1,17 +1,19 @@
 // The Queue tab of Messages: the batch work that is not one person's thread.
-// This week's texts, with "Draft all" and each text's own row, and the
-// reminders a rule has scheduled, with "Send now".
+// This week's texts, with "Draft all" and each text's own row, and reminders:
+// what is in its 10 seconds now, and what was sent automatically today.
 //
-// "Draft all" and "Send now" are the old strip's own actions, moved here.
-// Neither sends anything by itself: drafting only writes drafts, and the daily
-// send queues each reminder through sendMessage like any approved send. How it
-// all works is behind the page's "?".
+// Nothing is started from here. "Draft all" only writes drafts. A reminder is
+// approved in the Inbox or its thread; with "Send reminders automatically" on
+// (Settings, Reminders) the app queues the due ones itself when it loads and
+// once an hour (services/automaticReminders.ts).
 
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { kindLabelOf } from '../../lib/conversations'
 import { canDeliver } from '../../lib/delivery'
 import { weeklyTextRows } from '../../lib/derive'
-import type { ReminderDraft } from '../../lib/reminders'
-import { useData, useStore } from '../../store/store'
+import { reminderSwitch, type ReminderDraft } from '../../lib/reminders'
+import { useData } from '../../store/store'
 import { Button, ProgressBar, Section, useToast } from '../ui'
 import { WeeklyDone, WeeklyTextRow } from './WeeklyTextRow'
 import { draftAllWeekly, useWeeklyDrafting } from './weeklyDrafting'
@@ -19,19 +21,23 @@ import { draftAllWeekly, useWeeklyDrafting } from './weeklyDrafting'
 export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDraft[]; /** Shows the conversations that hold a draft to approve. */ onApprove: () => void; /** Shows the conversations that hold a weekly text, and opens the first. */ onReviewWeekly: () => void }) {
   const data = useData()
   const toast = useToast()
-  const sendMessage = useStore((s) => s.sendMessage)
   const progress = useWeeklyDrafting((s) => s.progress)
   const rows = weeklyTextRows(data)
   const undrafted = rows.filter((r) => !r.draft).length
   const waiting = queue.filter((r) => r.mode === 'needs_approval')
-  const automatic = queue.filter((r) => r.mode === 'automatic')
-  // Only what Platinum can send itself is queued. The rest stays in its thread to be copied.
-  const sendable = automatic.filter((r) => canDeliver(r.message.channel))
-  const byHand = automatic.length - sendable.length
-  const runDailySend = () => {
-    sendable.forEach((r) => sendMessage({ ...r.message, trigger: 'automatic' }))
-    toast(`${sendable.length} ${sendable.length === 1 ? 'reminder is' : 'reminders are'} queued.${byHand > 0 ? ` ${byHand} ${byHand === 1 ? 'is' : 'are'} left for you to copy and send by hand.` : ''}`)
-  }
+  const automatic = reminderSwitch(data.reminderRules).automatic
+  // What is in its 10 seconds, counted down here, and what the switch sent today.
+  const [now, setNow] = useState(() => Date.now())
+  const holding = data.outbox.filter((m) => m.status === 'queued' && m.kind.startsWith('reminder') && Date.parse(m.sendAfter) > now)
+  const counting = holding.length > 0
+  useEffect(() => {
+    if (!counting) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [counting])
+  const today = new Date(now).toDateString()
+  const sentToday = data.outbox.filter((m) => m.trigger === 'automatic' && m.status === 'sent' && new Date(m.sentAt).toDateString() === today)
+  const about = (m: (typeof data.outbox)[number]) => [kindLabelOf(m), data.tasks.find((t) => t.id === m.taskId)?.title].filter(Boolean).join(' · ')
 
   return (
     <div className="flex max-w-[680px] flex-col gap-12">
@@ -85,18 +91,28 @@ export function Queue({ queue, onApprove, onReviewWeekly }: { queue: ReminderDra
           </Link>
         }
       >
-        <ul className="-mt-4">
-          <li className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-2">
-            <span className="flex min-w-0 flex-col">
-              <span className="nums text-row">{automatic.length} scheduled</span>
-              <span className="text-caption text-muted">Nothing sends on a timer.</span>
-            </span>
-            {sendable.length > 0 && (
-              <Button onClick={runDailySend} aria-label={byHand > 0 ? `Send now, ${sendable.length} of ${automatic.length}` : 'Send now'}>
-                Send now
-              </Button>
-            )}
-          </li>
+        <ul className="-mt-4" aria-label="Reminders">
+          <li className="text-row flex min-h-12 items-center border-b border-line py-2 text-muted">{automatic ? 'Reminders from your rules are sent without asking while Platinum is open.' : 'Reminders are drafted for you. Nothing is sent until you approve it.'}</li>
+          {holding.map((m) => (
+            <li key={m.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-2">
+              <span className="flex min-w-0 flex-col">
+                <span className="text-row break-words">To {m.toName}</span>
+                <span className="text-caption break-words text-muted">{about(m)}</span>
+              </span>
+              <span className="nums text-caption shrink-0 text-muted">
+                {canDeliver(m.channel) ? 'Sending in' : 'Undo for'} {Math.max(1, Math.ceil((Date.parse(m.sendAfter) - now) / 1000))}s
+              </span>
+            </li>
+          ))}
+          {sentToday.map((m) => (
+            <li key={m.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-2">
+              <span className="flex min-w-0 flex-col">
+                <span className="text-row break-words">To {m.toName}</span>
+                <span className="text-caption break-words text-muted">{about(m)}</span>
+              </span>
+              <span className="text-caption shrink-0 text-muted">Sent automatically today</span>
+            </li>
+          ))}
           {waiting.length > 0 && (
             <li className="flex min-h-12 items-center border-b border-line py-2">
               <button type="button" className="nums text-label min-h-8 text-accent hover:underline pointer-coarse:min-h-11" onClick={onApprove}>

@@ -174,6 +174,67 @@ export {}
   check('with nothing skipped there is nothing to list', skippedReminders({ ...d, reminderSkips: [] }).length === 0)
 }
 
+// ── A message still on its way blocks deleting what it is about ────────────
+{
+  const { heldMessage, heldReason, stillToGo } = (await vite.ssrLoadModule('/src/lib/held.ts')) as typeof import('../src/lib/held')
+  reset()
+  notices.length = 0
+  const now = Date.now()
+  const soon = new Date(now + 8_000).toISOString()
+  const past = new Date(now - 60_000).toISOString()
+  const d0 = data()
+  const student = d0.students.find((s) => s.parents.length > 0 && d0.tasks.some((t) => t.studentId === s.id) && d0.meetings.some((m) => m.studentId === s.id))!
+  const parent = student.parents[0]
+  const task = d0.tasks.find((t) => t.studentId === student.id)!
+  const meeting = d0.meetings.find((m) => m.studentId === student.id)!
+  const other = d0.students.find((s) => s.id !== student.id && d0.tasks.some((t) => t.studentId === s.id))!
+  const row = (over: Record<string, unknown>) => ({ id: `q-${Math.random()}`, sentAt: new Date(now).toISOString(), studentId: student.id, toKind: 'student', toName: student.firstName, channel: 'email', language: 'en', kind: 'reminder_upcoming', body: 'x', trigger: 'approved', status: 'queued', sendAfter: soon, ...over }) as (typeof d0.outbox)[number]
+  const withRows = (...rows: (typeof d0.outbox)[number][]) => useStore.setState((s) => ({ data: { ...s.data, outbox: [...rows, ...s.data.outbox.filter((m) => m.status !== 'queued')] } }))
+  const quiet = { ...d0, outbox: d0.outbox.filter((m) => m.status !== 'queued') }
+
+  check('with nothing on its way nothing is held', !heldMessage(quiet, { student: student.id }, now) && !heldMessage(quiet, { parent: parent.id }, now) && !heldMessage(quiet, { task: task.id }, now) && !heldMessage(quiet, { meeting: meeting.id }, now))
+  check('still to go: inside its 10 seconds on any channel; past them only where Platinum sends it itself', stillToGo({ status: 'queued', sendAfter: soon, channel: 'wechat' }, now) && !stillToGo({ status: 'queued', sendAfter: past, channel: 'wechat' }, now) && stillToGo({ status: 'queued', sendAfter: past, channel: 'email' }, now) && !stillToGo({ status: 'sent', sendAfter: soon, channel: 'email' }, now) && !stillToGo({ status: 'cancelled', sendAfter: soon, channel: 'email' }, now))
+
+  const toParent = row({ toKind: 'parent', toName: parent.name, parentId: parent.id, kind: 'parent_report' })
+  const aboutTask = row({ taskId: task.id })
+  const byRule = row({ dedupeKey: `student_upcoming:${task.id}:student` })
+  check('a student is held by any message about them, and nobody else is', !!heldMessage({ ...quiet, outbox: [aboutTask] }, { student: student.id }, now) && !heldMessage({ ...quiet, outbox: [aboutTask] }, { student: other.id }, now))
+  check('a parent is held by a message to them, and not by one to the student', !!heldMessage({ ...quiet, outbox: [toParent] }, { parent: parent.id }, now) && !heldMessage({ ...quiet, outbox: [aboutTask] }, { parent: parent.id }, now))
+  check('a task is held by a message that names it, or a rule reminder made for it, and not by another message to the same student', !!heldMessage({ ...quiet, outbox: [aboutTask] }, { task: task.id }, now) && !!heldMessage({ ...quiet, outbox: [byRule] }, { task: task.id }, now) && !heldMessage({ ...quiet, outbox: [toParent] }, { task: task.id }, now))
+  const approvedMeeting = { ...meeting, recap: { ...(meeting.recap ?? { summary: 's', nextSteps: [] }), review: 'approved' }, ai: { ...(meeting.ai ?? { draftTasks: [], profileChanges: [], personalNotes: [] }), parentUpdates: [{ id: 'pu', parentId: parent.id, bodyEn: 'x', review: 'approved' }] } } as typeof meeting
+  const pendingMeeting = { ...approvedMeeting, recap: { ...approvedMeeting.recap!, review: 'pending' }, ai: { ...approvedMeeting.ai!, parentUpdates: approvedMeeting.ai!.parentUpdates.map((u) => ({ ...u, review: 'pending' })) } } as typeof meeting
+  const recap = row({ kind: 'meeting_recap' })
+  const meetings = (m: typeof meeting) => quiet.meetings.map((x) => (x.id === m.id ? m : x))
+  check('a meeting is held by its approved recap or parent update still on its way', !!heldMessage({ outbox: [recap], meetings: meetings(approvedMeeting) }, { meeting: meeting.id }, now) && !!heldMessage({ outbox: [toParent], meetings: meetings(approvedMeeting) }, { meeting: meeting.id }, now))
+  check('…and not by a reminder, nor while its own drafts are still waiting', !heldMessage({ outbox: [aboutTask], meetings: meetings(approvedMeeting) }, { meeting: meeting.id }, now) && !heldMessage({ outbox: [recap, toParent], meetings: meetings(pendingMeeting) }, { meeting: meeting.id }, now))
+  check('the sentence is the student’s, with the noun changed', heldReason({ ...quiet, outbox: [aboutTask] }, { task: task.id }, 'this task', now) === 'A message about this task is waiting to go. Undo it or let it go first.' && heldReason(quiet, { task: task.id }, 'this task', now) === null)
+
+  // The store's own actions refuse, whoever calls them.
+  withRows(aboutTask)
+  store().deleteTask(task.id)
+  check('the store does not delete a task while a message about it is on its way, and says why', data().tasks.some((t) => t.id === task.id) && notices.some((n) => 'message' in n && String(n.message).includes('A message about this task is waiting to go.')), notices)
+  notices.length = 0
+  withRows(toParent)
+  store().removeParent(student.id, parent.id)
+  check('…nor remove the parent a message is going to', data().students.find((s) => s.id === student.id)!.parents.some((p) => p.id === parent.id) && notices.some((n) => 'message' in n && String(n.message).includes(`A message about ${parent.name} is waiting to go.`)), notices)
+  notices.length = 0
+  useStore.setState((s) => ({ data: { ...s.data, meetings: s.data.meetings.map((m) => (m.id === meeting.id ? approvedMeeting : m)) } }))
+  withRows(recap)
+  store().deleteMeeting(meeting.id)
+  check('…nor delete the meeting its recap came from', data().meetings.some((m) => m.id === meeting.id) && notices.some((n) => 'message' in n && String(n.message).includes('A message about this meeting is waiting to go.')), notices)
+  notices.length = 0
+  const refused = await store().removeStudents([student.id, other.id])
+  check('…nor delete students when a message about one of them is on its way: none goes, and the reason comes back', refused === `A message about ${student.firstName} is waiting to go. Undo it or let it go first.` && data().students.some((s) => s.id === other.id) && data().students.some((s) => s.id === student.id), refused)
+  // Once it has gone (or was undone) each delete works again.
+  useStore.setState((s) => ({ data: { ...s.data, outbox: s.data.outbox.map((m) => (m.id === recap.id ? { ...m, status: 'cancelled' as const } : m)) } }))
+  store().deleteMeeting(meeting.id)
+  store().deleteTask(task.id)
+  check('once the message was undone the meeting and the task can be deleted', !data().meetings.some((m) => m.id === meeting.id) && !data().tasks.some((t) => t.id === task.id))
+  await settle()
+  reset()
+  notices.length = 0
+}
+
 await vite.close()
 if (failed > 0) {
   console.error(`${failed} record checks failed`)

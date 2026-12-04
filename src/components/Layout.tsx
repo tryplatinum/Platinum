@@ -9,7 +9,12 @@
 // The Inbox count is the only number in the navigation.
 
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { watchAutomaticReminders } from '../services/automaticReminders'
+import { watchDraftNotices } from '../services/draftNotices'
+import { watchNoticing } from '../services/noticing'
+import { watchProfile } from '../services/profile'
 import { watchReplies } from '../services/replies'
+import { watchSentNotices } from '../services/sentNotices'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
@@ -17,6 +22,7 @@ import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
 import { signOut } from '../store/session'
 import { reportProblemHref } from '../lib/report'
+import { setWhere } from '../lib/where'
 import { PageBoundary } from './ErrorBoundary'
 import { useData, useStore } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
@@ -104,8 +110,20 @@ export function CounselorLayout() {
   useGoogleReturn()
   useArrival()
   useEffect(() => setSheet(false), [location.pathname, location.search])
+  // The notifications sit outside the router: this tells them where the counselor is and how to open a page.
+  useEffect(() => setWhere(location, (to) => go(to)), [location, go])
   // Replies to emails sent from here are looked for once a minute while the app is open. It does nothing unless the counselor turned it on.
   useEffect(() => watchReplies(), [])
+  // With "Send reminders automatically" on, due reminders are queued when the app loads and once an hour. Off, this does nothing.
+  useEffect(() => watchAutomaticReminders(), [])
+  // One line when reminders became due as drafts, and one when a reply arrives.
+  useEffect(() => watchDraftNotices(), [])
+  // "Sent to …" once a message queued here has gone, and "Not sent to …" when it has not.
+  useEffect(() => watchSentNotices(), [])
+  // The counselor's own profile: loaded once the firm is, counted again at most once a day. Quiet when its tables are not there.
+  useEffect(() => watchProfile(), [])
+  // What is worth saying to this counselor, looked at when the records change. Silent, and nothing without a profile.
+  useEffect(() => watchNoticing(), [])
 
   // The only count in the navigation, so nothing is counted twice.
   const waiting = useMemo(() => inboxCount(data), [data])

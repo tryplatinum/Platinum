@@ -10,8 +10,10 @@
 import { useState } from 'react'
 import { alreadyKept, googleChange, suggestStudent, type CalendarEvent, type GoogleChange } from '../../../shared/calendar'
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from '../../lib/calendarSync'
+import { refusedWhileHeld } from '../../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../../lib/meetings'
 import { formatDateLong, formatTime } from '../../lib/dates'
+import { meetingName } from '../../lib/meetingName'
 import { activeStudents, fullName } from '../../lib/derive'
 import { calendarReady, useGoogleStatus } from '../../services/google'
 import { useData, useStore } from '../../store/store'
@@ -144,6 +146,7 @@ export function GoogleChangeNote({ meeting, events, className, name }: { meeting
           <Button
             variant="danger"
             onClick={async () => {
+              if (refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) return
               if (await confirm({ title: 'Remove meeting', body: 'Remove this meeting from Platinum? Its notes go with it. Tasks that came from it are kept.', action: 'Remove meeting' })) removeMeeting(meeting, { calendar: false })
             }}
           >
@@ -171,7 +174,7 @@ export function CalendarLine({ meeting, className }: { meeting: Meeting; classNa
       <Button
         variant="text"
         busy={busy}
-        aria-label={`Put “${meeting.title}” on your Google Calendar`}
+        aria-label={`Put “${meetingName(meeting)}” on your Google Calendar`}
         onClick={() => {
           setBusy(true)
           void syncMeetingToCalendar(meeting.id).finally(() => setBusy(false))

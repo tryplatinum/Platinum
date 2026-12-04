@@ -10,7 +10,7 @@
 // The calendar is optional. With it off, or Google unreachable, the meeting is
 // saved all the same; calendarSync marks it and the screen offers Retry.
 
-import { useStore, type NewMeeting } from '../store/store'
+import { provideScheduleMeeting, useStore, type NewMeeting } from '../store/store'
 import type { ID, Meeting } from '../types'
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
 
@@ -28,6 +28,9 @@ export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boole
   return id
 }
 
+// The store approves an assistant's meeting through this, and cannot import this file itself.
+provideScheduleMeeting(scheduleMeeting)
+
 /** Changes a meeting. When the change names its title, time, length or place, its calendar event follows. An agenda alone does not. */
 export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda'>>): void {
   const before = useStore.getState().data.meetings.find((m) => m.id === id)
@@ -41,5 +44,7 @@ export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'da
  */
 export function removeMeeting(meeting: Pick<Meeting, 'id' | 'googleEventId'>, options: { calendar?: boolean } = {}): void {
   useStore.getState().deleteMeeting(meeting.id)
+  // The store refuses while a message about the meeting is still on its way, and says so. Its event stays too.
+  if (useStore.getState().data.meetings.some((m) => m.id === meeting.id)) return
   if (options.calendar !== false) void removeMeetingFromCalendar(meeting)
 }

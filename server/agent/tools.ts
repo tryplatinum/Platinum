@@ -128,7 +128,7 @@ export const AGENT_TOOLS = [
   },
   {
     name: 'list_pending_review',
-    description: 'What is waiting in the Inbox for the counselor to decide, for one student or the whole firm: assistant proposals, meeting drafts, report drafts, template message drafts, weekly text drafts, reminders set to "Ask me first", and files to file or check. The same list the Inbox shows.',
+    description: 'What is waiting in the Inbox for the counselor to decide, for one student or the whole firm: assistant proposals, meeting drafts, report drafts, template message drafts, weekly text drafts, reminders that are due, and files to file or check. The same list the Inbox shows.',
     input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
   },
   {
@@ -142,7 +142,7 @@ export const AGENT_TOOLS = [
   },
   {
     name: 'list_reminders_due',
-    description: 'The reminder queue as the Messages screen works it out: each reminder due now with its rule, its mode (queued for the next daily send, or waiting for approval), the task and who it goes to; and which tasks already had a reminder go out in the last few days.',
+    description: 'The reminder queue as the Messages screen works it out: each reminder due now with its rule, its mode (waiting for approval, or sent without asking when the firm has turned on "Send reminders automatically"), the task and who it goes to; and which tasks already had a reminder go out in the last few days.',
     input_schema: { type: 'object', properties: { studentId: { type: 'string' } }, additionalProperties: false },
   },
   {
@@ -1071,8 +1071,8 @@ async function listRemindersDue(ctx: AgentContext, asked: string | undefined): P
       studentId: r.studentId,
       student: name.get(r.studentId),
       rule: RULE_WORDS[r.ruleId] ?? r.ruleId,
-      // Nothing sends by itself: "automatic" means it goes with the next daily send, which a person starts.
-      mode: r.mode === 'automatic' ? 'queued for the next daily send, which a person starts' : 'waiting for approval in the Inbox',
+      // "automatic" is the firm's own switch, on: the app queues it without asking while it is open. Otherwise it is a draft.
+      mode: r.mode === 'automatic' ? 'will be sent without asking: the firm turned on "Send reminders automatically"' : 'waiting for approval in the Inbox',
       to: r.message.toName,
       channel: r.message.channel,
     }))

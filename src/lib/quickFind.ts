@@ -4,6 +4,7 @@
 
 import type { AppData } from '../types'
 import { formatDate, formatTime } from './dates.js'
+import { meetingName } from './meetingName.js'
 import { activeStudents, fullName, isOpen, ownerLabel } from './derive.js'
 import { fileTitle } from './files.js'
 
@@ -66,7 +67,7 @@ export function quickFind(data: AppData, query: string, limit = 5): FoundGroup[]
       .filter((m) => byId.has(m.studentId) && has(`${m.title} ${fullName(byId.get(m.studentId)!)}`))
       // Newest first: what is coming, then what was held.
       .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
-      .map((m) => ({ key: `m:${m.id}`, label: m.title, sub: `${fullName(byId.get(m.studentId)!)} · ${formatDate(m.date)}, ${formatTime(m.time)}`, to: `/app/meetings?student=${m.studentId}` })),
+      .map((m) => ({ key: `m:${m.id}`, label: meetingName(m), sub: `${fullName(byId.get(m.studentId)!)} · ${formatDate(m.date)}, ${formatTime(m.time)}`, to: `/app/meetings?student=${m.studentId}` })),
   )
   add(
     'Files',

@@ -4,7 +4,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { OUTPUTS, type AiErrorCode, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
-import { PROMPTS } from './prompts.js'
+import { PROMPTS, withProfile } from './prompts.js'
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 
@@ -44,7 +44,7 @@ let client: Anthropic | undefined
 export async function runFeature<F extends Feature>(
   feature: F,
   input: FeatureInput<F>,
-  limits?: { maxTokens?: number; model?: string },
+  limits?: { maxTokens?: number; model?: string; /** How this counselor works (server/profilePrompt.ts). Added after the request; empty adds nothing. */ profile?: string },
 ): Promise<{ draft: FeatureOutput<F>; model: string }> {
   client ??= new Anthropic()
   const prompt = PROMPTS[feature]
@@ -55,7 +55,7 @@ export async function runFeature<F extends Feature>(
     model,
     max_tokens: limits?.maxTokens ?? MAX_TOKENS,
     system: prompt.system,
-    messages: [{ role: 'user' as const, content: prompt.user(input) }],
+    messages: [{ role: 'user' as const, content: withProfile(prompt.user(input), limits?.profile) }],
     output_config: { effort: prompt.effort, format: zodOutputFormat(OUTPUTS[feature]) },
   }
 

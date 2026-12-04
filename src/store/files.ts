@@ -14,6 +14,7 @@ import { nowTimestamp, todayISO } from '../lib/dates'
 import { isStoredFile } from '../lib/files'
 import { notify } from '../lib/notify'
 import { FileFailure, callDocuments, checkFile, uploadToStorage, type DocumentRow } from '../services/files'
+import { touch } from '../services/touches'
 import type { AppData, DocumentType, FolderSensitivity, ID, Student, StudentDocument } from '../types'
 
 export interface FileActions {
@@ -114,6 +115,7 @@ export function fileActions({ get, absorb, change }: Tools): FileActions {
       const mime = checkFile(file)
       const row = await callDocuments<DocumentRow>('start', { filename: file.name, size: file.size, type: mime, studentId: options.studentId, today: todayISO() })
       absorb(withRow(row, true))
+      touch(options.studentId, 'file')
       try {
         await uploadToStorage(row.storage_path!, file, mime, options.onProgress ?? (() => {}))
       } catch (error) {
@@ -148,6 +150,7 @@ export function fileActions({ get, absorb, change }: Tools): FileActions {
     fileDocument: async (docId, where) => {
       const filed = await callDocuments<Filed>('file', { documentId: docId, typeId: where.typeId, title: where.title, studentId: where.studentId })
       absorb(filed.document ? withRow(filed.document) : without([docId]))
+      touch(where.studentId, 'file')
       return { hidden: filed.hidden, folderName: filed.folderName }
     },
 

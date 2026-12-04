@@ -20,7 +20,7 @@ interface Sends {
 export const useApprovalSends = create<Sends>()(() => ({ messageOf: {}, confirmed: {}, deciding: {} }))
 
 onNotify((notice) => {
-  if (notice.kind === 'queue') useApprovalSends.setState((s) => ({ confirmed: { ...s.confirmed, [notice.messageId]: true } }))
+  if (notice.kind === 'queue') useApprovalSends.setState((s) => ({ confirmed: { ...s.confirmed, [notice.messageId]: true, ...Object.fromEntries((notice.also ?? []).map((id) => [id, true as const])) } }))
 })
 
 export function rememberSend(proposalId: ID, messageId: ID): void {

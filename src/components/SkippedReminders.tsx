@@ -39,8 +39,8 @@ export function SkippedReminders() {
                   .getState()
                   .undoSkipReminder(skip.id)
                   .then(
-                    () => toast('The reminder is back. Nothing was sent.'),
-                    () => toast('The reminder was not turned back on. Try again.'),
+                    () => toast('The reminder is back.'),
+                    () => toast('The reminder was not turned back on.'),
                   )
                   .finally(() => setBusy(undefined))
               }}

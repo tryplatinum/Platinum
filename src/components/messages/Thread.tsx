@@ -6,25 +6,22 @@
 //
 // A draft to approve is the Inbox's own approval card, drawn here from the same
 // item: deciding it in either place removes it from both. A scheduled reminder
-// is queued by "Send now" exactly as the daily send would queue it. A weekly
+// goes out by itself, with "Send reminders automatically" on, the next time the app checks. A weekly
 // text is the weekly text row. There is no box for typing a message here:
 // "Write a message" makes a draft, which then waits in this thread.
 
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { previewStudentLink } from '../../../shared/dispatch'
-import { UNDO_SECONDS } from '../../../shared/outbox'
 import { KIND_LABEL, needsAttention, replyMark, timeline, type Conversation, type WaitingItem } from '../../lib/conversations'
-import { canDeliver, notConnectedLine } from '../../lib/delivery'
 import { APPROVAL_TYPE_LABEL, fullName } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import type { ReminderDraft } from '../../lib/reminders'
-import { copyText, textWithStudentLink } from '../../lib/studentLinks'
 import { useStore } from '../../store/store'
 import { ApprovalCard } from '../ApprovalCard'
 import { Line, type DotKind, type LineEntry } from '../Line'
 import { usePeek } from '../Peek'
-import { Button, DecisionBar, KindIcon, Modal, ModalFooter, Paper, cx, useToast, type Kind } from '../ui'
+import { Button, DecisionBar, KindIcon, Modal, ModalFooter, Paper, cx, type Kind } from '../ui'
 import { ROW_BAR } from './WeeklyTextRow'
 import { useGoogleStatusQuietly } from '../../services/google'
 import { ReplyBubble } from './ReplyBubble'
@@ -206,28 +203,16 @@ function Waiting({ item, conversation, first }: { item: WaitingItem; conversatio
   }
 }
 
-/** A reminder a rule has scheduled. "Send now" queues this one, as the daily send would. */
+/**
+ * A reminder that will go out by itself: "Send reminders automatically" is on and Platinum can deliver it.
+ * It is queued when the app loads and once an hour, so this is only seen for one that became due since.
+ * It can be read and skipped here; there is no button to send it, because nobody has to.
+ */
 function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
-  const toast = useToast()
-  const sendMessage = useStore((s) => s.sendMessage)
   const [english, setEnglish] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const [error, setError] = useState<string>()
   const m = r.message
-  const deliverable = canDeliver(m.channel)
-
-  const sendNow = () => {
-    sendMessage({ ...m, trigger: 'automatic' })
-    toast(`Queued. Sending in ${UNDO_SECONDS} seconds.`)
-  }
-  /** On a channel that is not connected: nothing is approved or logged unless the text reached the clipboard. */
-  const copy = () =>
-    void copyText(m.toKind === 'student' ? textWithStudentLink(r.studentId, m.body) : m.body)
-      .then(() => {
-        sendMessage({ ...m, trigger: 'approved' })
-        toast(`Copied. Paste it into ${CHANNEL_LABEL[m.channel]} to ${m.toName}.`)
-      })
-      .catch((e: unknown) => toast(`${e instanceof Error ? e.message : 'Nothing was copied.'} This reminder is not marked approved.`))
   const skip = async (mode: 'once' | 'until_on') => {
     setSkipping(false)
     setError(undefined)
@@ -255,8 +240,7 @@ function Scheduled({ reminder: r }: { reminder: ReminderDraft }) {
         )}
       </Paper>
       {/* One bar under the text. Why it cannot go the usual way is inside it, not on a line above. */}
-      <DecisionBar label="This reminder" className={ROW_BAR} note={deliverable ? undefined : <span className="text-warn">{notConnectedLine(m.channel)}</span>}>
-        {deliverable ? <Button onClick={sendNow}>Send now</Button> : <Button onClick={copy}>Copy for {CHANNEL_LABEL[m.channel]}</Button>}
+      <DecisionBar label="This reminder" className={ROW_BAR} note="Sent automatically within the hour, while Platinum is open.">
         {m.bodyEn && (
           <Button variant="text" aria-expanded={english} onClick={() => setEnglish(!english)}>
             {english ? 'Hide English' : 'Show English'}

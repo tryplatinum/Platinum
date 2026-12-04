@@ -18,6 +18,7 @@ import { Portrait } from '../../components/Portrait'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, Facts, LinkButton, PageHeader, Section, SectionLink, Status, TabPanel, Tabs, cx, searchClass, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { addDays, daysFromToday, formatDate, formatTime, parseISODate, toISODate, todayISO } from '../../lib/dates'
+import { meetingName, untitled } from '../../lib/meetingName'
 import { fullName, meetingBuckets, pendingInMeeting, summarizeAll, type StudentSummary } from '../../lib/derive'
 import { reminderQueue } from '../../lib/reminders'
 import { useData } from '../../store/store'
@@ -51,7 +52,7 @@ export default function Meetings() {
   const [modal, setModal] = useState<{ kind: 'schedule' | 'log'; studentId?: ID } | undefined>(params.get('log') ? { kind: 'log' } : undefined)
   const summaries = summarizeAll(data)
   const laptop = useIsLaptop()
-  // One filled button on the page. While a review is open it is the review's "Approve and send the rest";
+  // One filled button on the page. While a review is open it is the review's "Approve all";
   // otherwise it is Log meeting. Both header buttons act on the student whose meetings are open beside the list.
   const shown = view === 'students' ? chosen(summaries, params.get('student'), laptop) : undefined
   const reviewing = Boolean(shown?.lastMeeting && pendingInMeeting(shown.lastMeeting) > 0)
@@ -219,7 +220,7 @@ function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
     key: m.id,
     kind: 'past',
     when: formatDate(m.date),
-    title: m.title,
+    title: meetingName(m),
     caption: [`${m.durationMin} min`, m.location, pendingInMeeting(m) > 0 && 'to review'].filter(Boolean).join(' · '),
   }))
 
@@ -245,7 +246,7 @@ function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
         facts={[
           { label: recent ? 'Met' : '', value: recent ? dayShort(recent.date) : 'No meetings yet' },
           { label: upcoming ? 'Next' : '', value: upcoming ? `${dayShort(upcoming.date)}, ${formatTime(upcoming.time)}` : 'Nothing scheduled' },
-          { label: '', value: reviewing ? recent.title : '', hide: !reviewing },
+          { label: '', value: reviewing ? meetingName(recent) : '', hide: !reviewing },
         ]}
       />
     </>
@@ -260,9 +261,9 @@ function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
           {upcoming && <BriefCard meeting={upcoming} student={student} heading="Next meeting" />}
           {recent ? (
             !recent.ai && !recent.recap ? (
-              <UndraftedMeeting meeting={recent} title="Last meeting" count={`${dayShort(recent.date)} · ${recent.title}`} />
+              <UndraftedMeeting meeting={recent} title="Last meeting" count={untitled(recent) ? dayShort(recent.date) : `${dayShort(recent.date)} · ${recent.title}`} />
             ) : (
-              <Section title="Last meeting" count={`${dayShort(recent.date)} · ${recent.title}`}>
+              <Section title="Last meeting" count={untitled(recent) ? dayShort(recent.date) : `${dayShort(recent.date)} · ${recent.title}`}>
                 <MeetingReport meeting={recent} student={student} />
               </Section>
             )
@@ -280,7 +281,7 @@ function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
                       {r.taskTitle}
                       <span className="text-caption block text-muted">To {r.message.toName}</span>
                     </span>
-                    <span className="text-caption shrink-0 text-muted">{r.mode === 'automatic' ? 'Next daily send' : 'Waits for you'}</span>
+                    <span className="text-caption shrink-0 text-muted">{r.mode === 'automatic' ? 'Sent automatically' : 'Waits for you'}</span>
                   </li>
                 ))}
               </ul>
@@ -397,14 +398,14 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
                     const s = byStudent.get(m.studentId)!
                     const held = m.status === 'completed'
                     return (
-                      <Link key={m.id} to={`/app/meetings?student=${m.studentId}`} title={`${m.title}${m.location ? ` · ${m.location}` : ''}`} className="group flex min-w-0 items-start gap-2 px-3">
+                      <Link key={m.id} to={`/app/meetings?student=${m.studentId}`} title={`${meetingName(m)}${m.location ? ` · ${m.location}` : ''}`} className="group flex min-w-0 items-start gap-2 px-3">
                         <span className="mt-[7px] shrink-0">
                           <Dot kind={held ? 'past' : s.status === 'behind' ? 'late' : 'next'} />
                         </span>
                         <span className="min-w-0">
                           <span className="nums text-caption block text-muted">{formatTime(m.time)}</span>
                           <span className="text-row block break-words group-hover:underline">{fullName(s.student)}</span>
-                          <span className="text-caption block break-words text-muted">{held ? (pendingInMeeting(m) > 0 ? 'Held · to review' : 'Held') : m.brief ? 'Brief ready' : m.title}</span>
+                          <span className="text-caption block break-words text-muted">{held ? (pendingInMeeting(m) > 0 ? 'Held · to review' : 'Held') : m.brief ? 'Brief ready' : meetingName(m)}</span>
                         </span>
                       </Link>
                     )

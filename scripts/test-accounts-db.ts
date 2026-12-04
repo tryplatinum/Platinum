@@ -245,6 +245,109 @@ const accept = (secretValue: string, who: string, name = 'Dana Whitlock') => ser
   check('nor does deleting its only owner', gone?.code === 'PI010', gone?.message)
 }
 
+// ── A counselor's profile, touches and observations are theirs alone ────────
+{
+  const today = new Date().toISOString().slice(0, 10)
+  const anon = (sql: string, params: unknown[] = []) =>
+    refusal(() =>
+      db.transaction(async (tx) => {
+        await tx.exec(`set local role anon`)
+        return tx.query(sql, params)
+      }),
+    )
+  const rows = async (userId: string, table: string) => (await rpc(userId, `select * from public.${table}`)).rows.length
+
+  // Each member writes their own.
+  const mine = await refused(counselor, `insert into public.counselor_profiles (firm_id, user_id, stated) values ($1, $2, '{"words":"Meets every two weeks."}')`, [firm, counselor])
+  const ownerRow = await refused(owner, `insert into public.counselor_profiles (firm_id, user_id) values ($1, $2)`, [firm, owner])
+  const elsewhere = await refused(otherOwner, `insert into public.counselor_profiles (firm_id, user_id) values ($1, $2)`, [otherFirm, otherOwner])
+  check('a member writes their own profile', mine === undefined && ownerRow === undefined && elsewhere === undefined, mine?.message ?? ownerRow?.message ?? elsewhere?.message)
+  const changed = await rpc(counselor, `update public.counselor_profiles set learned = '{"meetingMinutes":{"value":45,"n":6}}', learned_at = now() where user_id = $1 returning learned_at`, [counselor])
+  check('…and changes it', changed.rows.length === 1)
+  const twice = await refused(counselor, `insert into public.counselor_profiles (firm_id, user_id) values ($1, $2)`, [firm, counselor])
+  check('there is one profile a member', twice?.code === '23505', twice?.message)
+
+  const touched = await rpc(counselor, `select public.record_touches($1::jsonb) as n`, [JSON.stringify([{ student_id: student, day: today, kind: 'met', count: 1 }, { student_id: student, day: today, kind: 'opened' }])])
+  check('a member counts a touch on a student of their firm', (touched.rows[0] as { n: number }).n === 2)
+  await rpc(counselor, `select public.record_touches($1::jsonb)`, [JSON.stringify([{ student_id: student, day: today, kind: 'met', count: 2 }, { student_id: student, day: today, kind: 'opened', count: 5 }])])
+  const counts = (await rpc(counselor, `select kind, count from public.counselor_touches order by kind`)).rows as { kind: string; count: number }[]
+  check('the same student, day and kind is counted up, and "opened" is once a day', counts.length === 2 && counts[0].kind === 'met' && counts[0].count === 3 && counts[1].kind === 'opened' && counts[1].count === 1, JSON.stringify(counts))
+  const passedOver = await rpc(counselor, `select public.record_touches($1::jsonb) as n`, [
+    JSON.stringify([
+      { student_id: otherStudent, day: today, kind: 'met' },
+      { student_id: student, day: '2020-01-01', kind: 'met' },
+      { student_id: student, day: today, kind: 'read every page' },
+      { student_id: 'not an id', day: today, kind: 'met' },
+    ]),
+  ])
+  check('another firm’s student, a day long past and an unknown kind are passed over', (passedOver.rows[0] as { n: number }).n === 0)
+  const badKind = await refused(counselor, `insert into public.counselor_touches (firm_id, user_id, student_id, day, kind) values ($1, $2, $3, $4, 'page text')`, [firm, counselor, student, today])
+  const badCount = await refused(counselor, `insert into public.counselor_touches (firm_id, user_id, student_id, day, kind, count) values ($1, $2, $3, $4, 'file', 0)`, [firm, counselor, student, today])
+  check('only the five words and a positive count are stored', badKind?.code === '23514' && badCount?.code === '23514', `${badKind?.code} ${badCount?.code}`)
+
+  const seen = await refused(counselor, `insert into public.observations (firm_id, user_id, student_id, kind, fact, key) values ($1, $2, $3, 'rhythm', '{"days":35,"usual":14}', $4)`, [firm, counselor, student, `rhythm:${student}`])
+  const general = await refused(counselor, `insert into public.observations (firm_id, user_id, kind, key) values ($1, $2, 'heavy_day', 'heavy_day:${today}')`, [firm, counselor])
+  check('a member keeps an observation, about a student or about none', seen === undefined && general === undefined, seen?.message ?? general?.message)
+  const sameKey = await refused(counselor, `insert into public.observations (firm_id, user_id, student_id, kind, key) values ($1, $2, $3, 'rhythm', $4)`, [firm, counselor, student, `rhythm:${student}`])
+  check('the same observation is never made twice for one member', sameKey?.code === '23505', sameKey?.message)
+  const ownerSame = await refused(owner, `insert into public.observations (firm_id, user_id, student_id, kind, key) values ($1, $2, $3, 'rhythm', $4)`, [firm, owner, student, `rhythm:${student}`])
+  check('…and another member may hold their own with the same key', ownerSame === undefined, ownerSame?.message)
+  const badStatus = await refused(counselor, `update public.observations set status = 'ignored' where user_id = $1`, [counselor])
+  check('a status is one of the five', badStatus?.code === '23514', badStatus?.message)
+  const decided = await rpc(counselor, `update public.observations set status = 'later', snooze_until = now() + interval '7 days', decided_at = now() where user_id = $1 and kind = 'rhythm' returning id`, [counselor])
+  check('a member decides their own observation', decided.rows.length === 1)
+
+  // Nobody else reads it: the owner, a member of another firm, someone signed out.
+  check('a member reads their own rows', (await rows(counselor, 'counselor_profiles')) === 1 && (await rows(counselor, 'counselor_touches')) === 2 && (await rows(counselor, 'observations')) === 2)
+  check('the owner reads their own and not a counselor’s', (await rows(owner, 'counselor_profiles')) === 1 && (await rows(owner, 'counselor_touches')) === 0 && (await rows(owner, 'observations')) === 1)
+  const ownerSees = (await rpc(owner, `select user_id from public.counselor_profiles`)).rows as { user_id: string }[]
+  check('…the one profile the owner sees is the owner’s', ownerSees.every((r) => r.user_id === owner))
+  check('a member of another firm reads none of it', (await rows(otherOwner, 'counselor_profiles')) === 1 && (await rows(otherOwner, 'counselor_touches')) === 0 && (await rows(otherOwner, 'observations')) === 0)
+  for (const table of ['counselor_profiles', 'counselor_touches', 'observations']) {
+    const out = await anon(`select * from public.${table}`)
+    check(`someone who is not signed in cannot read ${table}`, out?.code === '42501', out?.message)
+  }
+  const anonTouch = await anon(`select public.record_touches('[]'::jsonb)`)
+  check('…or count a touch', anonTouch?.code === '42501', anonTouch?.message)
+
+  // Nobody else writes it.
+  const ownerChanges = await rpc(owner, `update public.counselor_profiles set stated = '{"words":"changed"}' where user_id = $1 returning user_id`, [counselor])
+  const ownerDeletes = await rpc(owner, `delete from public.observations where user_id = $1 returning id`, [counselor])
+  const ownerTouches = await rpc(owner, `delete from public.counselor_touches where user_id = $1 returning day`, [counselor])
+  check('the owner cannot change or delete a counselor’s rows', ownerChanges.rows.length === 0 && ownerDeletes.rows.length === 0 && ownerTouches.rows.length === 0)
+  const forOther = await refused(owner, `insert into public.observations (firm_id, user_id, kind, key) values ($1, $2, 'rhythm', 'planted')`, [firm, counselor])
+  const touchOther = await refused(owner, `insert into public.counselor_touches (firm_id, user_id, student_id, day, kind) values ($1, $2, $3, $4, 'task')`, [firm, counselor, student, today])
+  check('a member cannot write a row for another user', forOther?.code === '42501' && touchOther?.code === '42501', `${forOther?.code} ${touchOther?.code}`)
+  const otherFirmRow = await refused(counselor, `insert into public.observations (firm_id, user_id, kind, key) values ($1, $2, 'rhythm', 'elsewhere')`, [otherFirm, counselor])
+  const otherFirmProfile = await refused(counselor, `update public.counselor_profiles set firm_id = $1 where user_id = $2`, [otherFirm, counselor])
+  check('a member cannot write a row for a firm they are not in', otherFirmRow !== undefined && otherFirmProfile !== undefined, `${otherFirmRow?.code} ${otherFirmProfile?.code}`)
+  const takeOver = await refused(counselor, `update public.observations set user_id = $1 where user_id = $2`, [owner, counselor])
+  check('…or hand a row to someone else', takeOver?.code === '42501', takeOver?.message)
+
+  // What goes with a student, and with a member.
+  const gone = randomUUID()
+  await service(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Iris', 'Vance', 2027)`, [gone, firm])
+  await rpc(counselor, `select public.record_touches($1::jsonb)`, [JSON.stringify([{ student_id: gone, day: today, kind: 'task' }])])
+  await rpc(counselor, `insert into public.observations (firm_id, user_id, student_id, kind, key) values ($1, $2, $3, 'quiet', $4)`, [firm, counselor, gone, `quiet:${gone}`])
+  await service(`delete from public.students where id = $1`, [gone])
+  const left = await service(`select (select count(*) from public.counselor_touches where student_id = $1)::int as touches, (select count(*) from public.observations where student_id = $1)::int as seen`, [gone])
+  const after = left.rows[0] as { touches: number; seen: number }
+  check('deleting a student deletes what was counted and noticed about them', after.touches === 0 && after.seen === 0, JSON.stringify(after))
+  check('…and leaves the rest', (await rows(counselor, 'counselor_touches')) === 2 && (await rows(counselor, 'observations')) === 2)
+
+  const brief = await person('noor@northgate.example')
+  await service(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Noor Haddad')`, [firm, brief])
+  await rpc(brief, `insert into public.counselor_profiles (firm_id, user_id) values ($1, $2)`, [firm, brief])
+  await rpc(brief, `select public.record_touches($1::jsonb)`, [JSON.stringify([{ student_id: student, day: today, kind: 'file' }])])
+  await rpc(brief, `insert into public.observations (firm_id, user_id, kind, key) values ($1, $2, 'waiting', 'waiting:1')`, [firm, brief])
+  await service(`delete from public.firm_members where user_id = $1`, [brief])
+  const trace = await service(`select (select count(*) from public.counselor_profiles where user_id = $1)::int + (select count(*) from public.counselor_touches where user_id = $1)::int + (select count(*) from public.observations where user_id = $1)::int as n`, [brief])
+  check('a member who leaves the firm takes their rows with them', (trace.rows[0] as { n: number }).n === 0)
+  const noFirm = await rpc(brief, `select public.record_touches($1::jsonb) as n`, [JSON.stringify([{ student_id: student, day: today, kind: 'file' }])])
+  const noFirmRow = await refused(brief, `insert into public.counselor_profiles (firm_id, user_id) values ($1, $2)`, [firm, brief])
+  check('…and can write nothing more there', (noFirm.rows[0] as { n: number }).n === 0 && noFirmRow !== undefined, noFirmRow?.code)
+}
+
 // ── Renaming yourself, and apply_changes ────────────────────────────────────
 {
   const renamed = await refused(counselor, `select public.apply_changes($1, $2::jsonb)`, [firm, JSON.stringify({ firm: { displayName: ' Dana W. Whitlock ' } })])

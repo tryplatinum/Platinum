@@ -49,6 +49,7 @@ import {
   Thinking,
   cx,
   inputClass,
+  NoticeLine,
   paperEditClass,
   searchClass,
   textSelectClass,
@@ -61,6 +62,7 @@ import {
   type TabItem,
 } from '../../components/ui'
 import type { StudentStatus } from '../../lib/derive'
+import { countdownLine } from '../../lib/notices'
 
 // ── Tokens, read from the stylesheet so this page cannot drift from it ──────
 
@@ -723,6 +725,45 @@ export default function Styleguide() {
               Sort files automatically
             </CheckRow>
           </div>
+        </Section>
+
+        <Section title="Notification" sub="One line, 32px tall (36px under a finger), at most 320px wide. Its action is a text link. At most three show, newest at the bottom.">
+          <div data-styleguide-notices className="flex flex-col items-start gap-2">
+            <NoticeLine>Profile saved.</NoticeLine>
+            <NoticeLine action={{ label: 'Undo', onPress: () => {} }}>Task deleted.</NoticeLine>
+            <NoticeLine>The meeting is removed here, but its event could not be removed from Google Calendar. Remove it there.</NoticeLine>
+            <NoticeLine tone="alert" stays onClose={() => {}} action={{ label: 'Try again', onPress: () => {} }}>
+              Your change to the task was not saved. There is no connection right now.
+            </NoticeLine>
+            <NoticeLine action={{ label: 'Reload', onPress: () => {} }}>Platinum was updated.</NoticeLine>
+            <NoticeLine action={{ label: 'Review', onPress: () => {} }}>Drafts for Nora are ready</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>Helen Vale replied</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>Sent to Helen Vale</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>3 messages sent</NoticeLine>
+            <NoticeLine action={{ label: 'View', onPress: () => {} }}>Reminder sent to Nora automatically</NoticeLine>
+            <NoticeLine tone="alert" stays onClose={() => {}} action={{ label: 'See why', onPress: () => {} }}>
+              Not sent to Helen Vale
+            </NoticeLine>
+            <NoticeLine lead={<HoldRing key={hold.from} {...hold} size={14} className="mt-0.5" />} action={{ label: 'Undo', onPress: () => setHold(span()) }}>
+              {countdownLine(1, 9)}
+            </NoticeLine>
+            <NoticeLine lead={<HoldRing key={`${hold.from}-3`} {...hold} size={14} className="mt-0.5" />} action={{ label: 'Undo', onPress: () => setHold(span()) }}>
+              {countdownLine(3, 9)}
+            </NoticeLine>
+          </div>
+          <p className="text-caption mt-3 text-muted">A sentence that does not fit is cut, and opens in full on hover and on focus. One that stays has a close button and the alert colour.</p>
+          <Group>
+            <Button
+              onClick={() => {
+                toast('First.')
+                toast('Second.')
+                toast('Third.')
+                toast('Fourth: the first has left.')
+              }}
+            >
+              Show four
+            </Button>
+          </Group>
         </Section>
 
         <Section title="Menu, modal, toast, help">

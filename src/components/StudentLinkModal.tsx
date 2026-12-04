@@ -31,7 +31,7 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
   const copy = (url: string) =>
     attempt(async () => {
       await navigator.clipboard.writeText(url)
-      toast('Link copied. Send it to the student yourself.')
+      toast('Link copied.')
     })
 
   return (
@@ -71,7 +71,7 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
                         const token = await rotateStudentLink(link.id)
                         forgetStudentLink(student.id)
                         setFresh(studentLinkUrl(window.location.origin, token))
-                        toast('New link ready. The previous one has stopped working.')
+                        toast('New link ready. The old one is off.')
                       })
                     }
                   >
@@ -84,7 +84,7 @@ export function StudentLinkModal({ student, onClose }: { student: Student; onClo
                       void attempt(async () => {
                         await revokeStudentLink(link.id)
                         forgetStudentLink(student.id)
-                        toast('Link revoked. It no longer opens anything.')
+                        toast('Link revoked.')
                       })
                     }
                   >

@@ -6,17 +6,17 @@
 import { useState } from 'react'
 import { templateOutboxKind } from '../../../shared/templates'
 import { fullName } from '../../lib/derive'
+import { notify } from '../../lib/notify'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
 import { useData, useStore } from '../../store/store'
 import type { ID } from '../../types'
-import { Button, Field, Modal, ModalFooter, inputClass, textareaClass, useToast } from '../ui'
+import { Button, Field, Modal, ModalFooter, inputClass, textareaClass } from '../ui'
 import { useAskBeforeClose, useAskBeforeUnload } from '../unsaved'
 
 /** `onMade` is given the conversation the draft is now waiting in. */
 export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; onClose: () => void; onMade?: (conversationId: string) => void }) {
   const data = useData()
   const addMessageDrafts = useStore((s) => s.addMessageDrafts)
-  const toast = useToast()
   const students = data.students.filter((s) => !s.archived)
   const [chosen, setChosen] = useState(students.some((s) => s.id === studentId) ? studentId! : (students[0]?.id ?? ''))
   /** '' is the student; otherwise a parent's id. */
@@ -51,7 +51,7 @@ export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; o
               body: body.trim(),
             },
           ])
-          toast('Draft in the Inbox. Nothing was sent.')
+          notify('The draft is in the Inbox', { action: { label: 'Review', to: '/app' } })
           onMade?.(parent ? `parent:${student.id}:${parent.id}` : `student:${student.id}`)
           onClose()
         }}

@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
-import { answeredByHand, badgeOf, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
+import { answeredByHand, badgeOf, notSentCount, notSentLine, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
 import { allPendingApprovals, approvalGroups, messageDraftApproval, weeklyTextRows } from '../src/lib/derive.js'
 import { reminderQueue } from '../src/lib/reminders.js'
 import { canAcceptSuggestion, driveFiles, filesByFolder, filesToCheck, filesToFile, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, waitingFiles } from '../src/lib/files.js'
@@ -18,13 +18,18 @@ import { firstDir, inView, isStudentSort, lastMeetingText, sortStudents, student
 import type { StudentSummary } from '../src/lib/derive.js'
 import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, replyRows, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
 import type { ApprovalItem } from '../src/lib/derive.js'
-import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
+import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
-import { gettingStarted } from '../src/lib/gettingStarted.js'
+import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
+import { APPROVE_RULE } from '../src/lib/approveRule.js'
+import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT } from '../src/lib/sortingFacts.js'
+import { SEND_UPDATES, assertQuiet } from '../shared/calendar.js'
+import { CHOOSE_STUDENT, startingStudent } from '../src/lib/logMeeting.js'
 import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
+import type { Conversation } from '../src/lib/conversations.js'
 
 let failed = 0
 let count = 0
@@ -139,10 +144,21 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const queue = reminderQueue(data)
   const inbox = allPendingApprovals(data, queue)
   const sends = inbox.filter((i) => i.isSend && i.kind !== 'weekly_text' && i.kind !== 'weekly_parent')
+  const card = readFileSync(new URL('../src/components/ApprovalCard.tsx', import.meta.url), 'utf8')
+  const review = readFileSync(new URL('../src/components/meeting/MeetingReview.tsx', import.meta.url), 'utf8')
+  check('the recap says where it goes once: its page on the Paper, and what the student is sent under it', review.includes('`On ${student.firstName}’s page once you approve`') && !review.includes('page after you approve') && (review.match(/’s page once you approve/g) ?? []).length === 1 && review.includes('What {student.firstName} is sent'))
+  const ruleReminders = inbox.filter((i) => i.kind === 'reminder')
+  check('a rule reminder says it comes from the reminder rules, and is not marked as drafted by the assistant', ruleReminders.length > 0 && ruleReminders.every((i) => i.sourceLine.startsWith('From your reminder rules, about “')) && !/fromTheAssistant = [^\n]*item\.kind === 'reminder'/.test(card))
   const counts = filterCounts(list)
   check('drafts to approve are the Inbox’s own sends, each in one conversation', counts.approve === sends.length && sends.length > 0, `${counts.approve} of ${sends.length}`)
   check('a draft that is not a message to anyone is in no conversation', inbox.some((i) => !i.isSend) && list.every((c) => c.waiting.every((w) => w.type !== 'draft' || w.item.isSend)))
-  check('scheduled reminders are the queue’s “next daily send” ones', counts.scheduled === queue.filter((r) => r.mode === 'automatic').length && counts.scheduled > 0, String(counts.scheduled))
+  check('with the switch off (the sample), no reminder waits to go by itself: each due one is a draft', counts.scheduled === 0 && queue.length > 0 && queue.every((r) => r.mode === 'needs_approval'), String(counts.scheduled))
+  {
+    const on = { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+    const onQueue = reminderQueue(on)
+    const waitingToGo = onQueue.filter((r) => r.mode === 'automatic')
+    check('with the switch on, the ones Platinum can deliver wait to go by themselves, each in its conversation', filterCounts(conversations(on)).scheduled === waitingToGo.length && waitingToGo.length > 0, String(waitingToGo.length))
+  }
   check('weekly texts are this week’s rows, one per student', counts.weekly === weeklyTextRows(data).length && counts.weekly > 0)
   check('a reminder to a parent waits in the parent’s conversation, not the student’s', list.every((c) => c.waiting.every((w) => w.type !== 'scheduled' || (w.reminder.message.toKind === 'parent') === (c.who === 'parent'))))
   check('waiting items come from the same keys the Inbox uses', mine.waiting.filter((w) => w.type === 'draft').every((w) => inbox.some((i) => i.key === w.key)))
@@ -174,7 +190,33 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
 
   const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
   check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
-  check('badge: then Failed, then Draft, then Scheduled', badgeOf(mine)?.label === 'Failed' && /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+  check('badge: then Draft, then Scheduled', /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, sent: [message('fine', 0, {})], counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+
+  // The row's word is its newest message's. An older one that did not go is said after it.
+  const quietCounts = { drafts: 0, attention: 0, scheduled: 0, weekly: 0, unseen: 0 }
+  const row = (sent: OutboxMessage[], counts: Partial<typeof quietCounts> = {}) => ({ sent, counts: { ...quietCounts, attention: sent.filter((m) => needsAttention(sent, m)).length, ...counts } }) as Conversation
+  const okOld = message('ok-old', 6, {})
+  const failedOld = message('failed-old', 5, { status: 'failed', body: 'older words' })
+  const okNew = message('ok-new', 1, { body: 'newer words' })
+  const failedNew = message('failed-new', 0, { status: 'failed', body: 'newest words' })
+  const sentThenFailedOlder = row([failedOld, okNew])
+  check('newest sent, one older failed: the word is not "Failed", and the row adds "1 not sent"', badgeOf(sentThenFailedOlder) === undefined && notSentLine(sentThenFailedOlder) === '1 not sent', JSON.stringify([badgeOf(sentThenFailedOlder), notSentLine(sentThenFailedOlder)]))
+  check('…and it still counts under "Needs attention"', sentThenFailedOlder.counts.attention === 1 && passesFilter(sentThenFailedOlder, 'attention'))
+  const newestFailed = row([okOld, failedNew])
+  check('newest failed: "Failed", and nothing more to add', badgeOf(newestFailed)?.label === 'Failed' && badgeOf(newestFailed)?.tone === 'bad' && notSentLine(newestFailed) === undefined)
+  const twoFailed = row([failedOld, failedNew])
+  check('newest failed and an older one too: "Failed" and "1 not sent"', badgeOf(twoFailed)?.label === 'Failed' && notSentCount(twoFailed) === 1)
+  const draftNewest = row([failedOld, okNew], { drafts: 1 })
+  check('a draft newest with an older failed: "Draft" and "1 not sent"', badgeOf(draftNewest)?.label === 'Draft' && notSentLine(draftNewest) === '1 not sent')
+  const draftOverFailed = row([okOld, failedNew], { drafts: 2 })
+  check('…a draft waiting is newer than a failed send before it: "2 drafts" and "1 not sent"', badgeOf(draftOverFailed)?.label === '2 drafts' && notSentLine(draftOverFailed) === '1 not sent')
+  const onlySent = row([okOld, okNew])
+  check('only sent: no word and nothing added', badgeOf(onlySent) === undefined && notSentLine(onlySent) === undefined)
+  const undone = row([failedOld, okNew, message('undone', 0, { status: 'cancelled' })])
+  check('a message that was undone is not the newest', badgeOf(undone) === undefined && notSentLine(undone) === '1 not sent')
+  const notConfirmed = row([okOld, message('unknown', 0, { status: 'sending', detail: 'phone_unknown' })])
+  check('newest not confirmed by the phone: "Not confirmed"', badgeOf(notConfirmed)?.label === 'Not confirmed' && notSentLine(notConfirmed) === undefined)
+  check('the sample conversation: its newest is a draft, so "Failed" is not its word, and its two failures are counted', !/Failed/.test(badgeOf(mine)?.label ?? '') && notSentCount(mine) === mine.counts.attention)
 }
 
 // ── Replies: in the thread, in the list, and in the Inbox ────────────────────
@@ -278,8 +320,23 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const day = meetingsForToday({ ...seed, meetings }, new Date(2026, 11, 1, 12, 0), today)
   const event = (id: string, date: string, time?: string) => ({ id, title: id, date, time, cancelled: false })
   const schedule = todaySchedule(day.list, [event('lunch', today, '12:30'), event('holiday', today), event('other-day', addDays(today, 1), '09:00'), { ...event('off', today, '11:00'), cancelled: true }], today)
-  check('the schedule puts meetings held and not logged first, then today in time order with Google events', schedule.entries.map((e) => e.key).join() === 'old,morning,g:holiday,held,g:lunch,later', schedule.entries.map((e) => e.key).join())
+  check('the schedule puts meetings held and not logged first, then today in time order with Google events', schedule.entries.map((e) => e.key).join() === 'old,morning,g:holiday,g:lunch,later', schedule.entries.map((e) => e.key).join())
   check('…marks the unlogged ones, and counts tomorrow apart', schedule.entries.filter((e) => e.kind === 'meeting' && e.unlogged).length === 2 && schedule.tomorrow === 1)
+  // A logged meeting is not still to come.
+  {
+    const logged = [
+      meeting('at-four-logged-at-two', a.id, today, '16:00', { status: 'completed', transcript: 'Talked about the essay.' }),
+      meeting('never-scheduled', b.id, today, '16:00', { status: 'completed', transcript: 'Notes.' }),
+      meeting('later-no-notes', c.id, today, '17:00'),
+      meeting('held-blank-notes', d.id, today, '08:00', { status: 'completed', transcript: '  ' }),
+    ]
+    const at2 = meetingsForToday({ ...seed, meetings: logged }, new Date(2026, 11, 1, 14, 0), today)
+    const keys = at2.list.map((m) => m.meeting.id).join()
+    check('a meeting with notes leaves Today’s schedule, even with its time still ahead; one with no notes stays', keys === 'held-blank-notes,later-no-notes', keys)
+    check('…and the Meetings number counts only what is left', at2.list.filter((m) => m.when === 'today').length === 2)
+    check('…a held meeting with blank notes still asks to be logged', todaySchedule(at2.list, [], today).entries.find((e) => e.key === 'held-blank-notes' && e.kind === 'meeting' && e.unlogged) !== undefined)
+    check('…and no row left on the schedule is a logged meeting, so none is offered Brief or Open', at2.list.every((m) => !isLogged(m.meeting)) && isLogged({ transcript: 'x' }) && !isLogged({ transcript: ' ' }) && !isLogged({}))
+  }
 
   const load = caseload(all)
   check('the caseload lists every status with its count and share', load.total === all.length && load.parts.map((p) => p.status).join() === 'behind,slipping,on_track,new' && load.parts.reduce((x, p) => x + p.count, 0) === all.length && Math.abs(load.parts.reduce((x, p) => x + p.share, 0) - 1) < 1e-9)
@@ -357,7 +414,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const found = (q: string) => searchInbox(seed, c, q)
   check('search finds by the student’s name', found(emily.firstName).approvals.map((i) => i.key).join() === 'c,d' && found(emily.firstName).toCheck.length === 1 && found(emily.firstName).toFile.length === 0)
   check('…by who it goes to', found('zhang wei').approvals.some((i) => i.key === 'a') && found('chih-hao').approvals.map((i) => i.key).join() === 'c')
-  check('…by the kind', found('reminder').approvals.map((i) => i.key).join() === 'a,d' && found('Parent report').approvals.map((i) => i.key).join() === 'c')
+  check('…by the kind', found('reminder').approvals.map((i) => i.key).join() === 'a,d' && found('Parent update').approvals.map((i) => i.key).join() === 'c')
   check('…by the text of the draft, every word in any order', found('supplement hello').approvals.map((i) => i.key).join() === 'c' && inboxSize(found('supplement zzz')) === 0)
   check('…a file by its title, and nothing typed changes nothing', found('transcript').toFile.length === 1 && found('transcript').approvals.length === 0 && found('  ') === c)
   check('the counts follow the search', tabCounts(found(emily.firstName)).send === 2 && tabCounts(found(emily.firstName)).files === 1 && tabCounts(found(emily.firstName)).lists === 0)
@@ -461,6 +518,19 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const drafted: Meeting = { ...meeting, transcript: 'Notes', recap: { summary: 'S', nextSteps: [], review: 'pending' } }
   check('a draft waiting does not tick "Approve your first draft"; an approved one does', !gettingStarted({ ...one, meetings: [drafted] }, undefined).steps[3].done && gettingStarted({ ...one, meetings: [{ ...drafted, recap: { ...drafted.recap!, review: 'approved' } }] }, undefined).steps[3].done)
   check('a done list needs every required row: the sample caseload is finished without Google', gettingStarted(seed, false).finished)
+  const listSource = readFileSync(new URL('../src/components/today/GettingStarted.tsx', import.meta.url), 'utf8')
+  // B7: the count waits for Google, the last tick is said once, and a greyed button says why.
+  check('while Google’s state is loading its row is left out and the list says it is waiting, so no count is drawn', gettingStarted(empty, 'loading').waiting && gettingStarted(empty, 'loading').steps.length === 4 && !gettingStarted(empty, false).waiting && !gettingStarted(empty, undefined).waiting)
+  check('…and the screen draws no count then', /count=\{allDone \|\| steps\.waiting \? undefined/.test(listSource))
+  check('with no student, "Add parent" and "Log meeting" say why in text; with one they do not', gettingStarted(empty, false).steps.filter((s) => s.blocked === NEEDS_A_STUDENT).map((s) => s.key).join() === 'parent,meeting' && gettingStarted(one, false).steps.every((s) => !s.blocked) && listSource.includes('aria-describedby') && !listSource.includes('title="Add a student first"'))
+  {
+    const open = { finished: false }
+    const shut = { finished: true }
+    check('the list shows while a required row is open', gettingStartedView(open, { hidden: false, seen: false, finished: false }) === 'steps')
+    check('the last tick shows "You are set up." once, on a device that saw the list unfinished', gettingStartedView(shut, { hidden: false, seen: true, finished: false }) === 'done' && gettingStartedView(shut, { hidden: false, seen: true, finished: true }) === 'none')
+    check('a firm already finished when this device first saw it (the sample) is told nothing', gettingStartedView(shut, { hidden: false, seen: false, finished: false }) === 'none')
+    check('Hide ends it, finished or not', gettingStartedView(open, { hidden: true, seen: true, finished: false }) === 'none' && gettingStartedView(shut, { hidden: true, seen: true, finished: false }) === 'none')
+  }
 
   check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
@@ -495,6 +565,59 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const panel = read('components/agent/AgentPanel.tsx')
   check('an empty assistant thread on a firm with no students says to add one, with the button', panel.includes('Add a student first. Then ask about them here.') && panel.includes("runNew('student')"))
   check('an example request fills the box and does not send', /draft: prompt/.test(panel) && !/onClick=\{\(\) => submit\(prompt/.test(panel))
+  // ── Two facts back on screen ───────────────────────────────────────────────
+  {
+    const server = (file: string) => readFileSync(new URL(`../server/${file}`, import.meta.url), 'utf8')
+    const sorting = server('documentSorting.ts')
+    const prompts = server('prompts.ts')
+    const input = prompts.slice(prompts.indexOf('export interface SortPromptInput'), prompts.indexOf('export const SORT_PROMPT'))
+    const fields = [...input.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]).join()
+    check('what is sent to sort a file is what the server sends: these fields and no others', fields === 'filename,uploadedBy,folders,corrections,extractedText,hasFile,driveFolder', fields)
+    check('…two pages of a PDF and 4,000 characters of text, as the sentence says', /PDF_PAGES = 2\b/.test(server('fileText.ts')) && /TEXT_CHARS = 4_000\b/.test(server('fileText.ts')) && SORTING_SENT.includes('first two pages') && SORTING_SENT.includes('first 4,000 characters'))
+    check('…the sentence names each thing sent', ['file’s name', 'a student or a counselor added it', 'a photo', 'folders’ names and descriptions', 'titles of files you recently moved', 'Drive subfolder'].every((part) => SORTING_SENT.includes(part)))
+    check('…and with the switch off nothing is sent: every path that asks the model checks the switch first', (sorting.match(/if \(!\(await sortsAutomatically\(/g) ?? []).length === 3 && (sorting.match(/await classifyDocument\(/g) ?? []).length === 5 && (sorting.match(/retrySuggestion\(/g) ?? []).length === 2 && SORTING_OFF === 'With this off, nothing is sent.')
+    check('Settings, Folders says it beside the switch, and /privacy says the same', /data-sorting-facts[\s\S]{0,80}\{SORTING_SENT\} \{SORTING_OFF\}/.test(read('components/files/FolderSettings.tsx')) && read('screens/Legal.tsx').includes('{SORTING_SENT}') && !read('screens/Legal.tsx').includes('the first pages of an imported file'))
+    const calendar = server('google/calendar.ts')
+    check('the Calendar row says "Never invites anyone.", and the server never sends a guest', CALENDAR_NO_GUESTS === 'Never invites anyone.' && read('components/google/GoogleAccount.tsx').includes('${CALENDAR_NO_GUESTS}') && /sendUpdates=\$\{SEND_UPDATES\}/.test(calendar) && calendar.includes('assertQuiet(url, body)') && SEND_UPDATES === 'none' && (() => { try { assertQuiet('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', { summary: 'x', attendees: [{ email: 'guest@example.com' }] }); return false } catch { return true } })())
+  }
+  // ── Log meeting asks who ───────────────────────────────────────────────────
+  check('Log meeting opened with nobody named, on a firm with several students, starts with no student', startingStudent(undefined, undefined, ['a', 'b', 'c']) === '')
+  check('…a firm with one student has only one answer, and an empty firm none', startingStudent(undefined, undefined, ['a']) === 'a' && startingStudent(undefined, undefined, []) === '')
+  check('…a student named by the page wins, then the student whose unsaved notes are on this device', startingStudent('b', 'c', ['a', 'b', 'c']) === 'b' && startingStudent(undefined, 'c', ['a', 'b', 'c']) === 'c')
+  {
+    const form = read('components/forms.tsx')
+    check('…the button is off until one is chosen and says why in text', form.includes('disabled={tooLong || !student}') && form.includes('{CHOOSE_STUDENT}') && CHOOSE_STUDENT === 'Choose a student first.' && form.includes('if (!student) return'))
+    check('…the student field has the focus then, and the first student in the list is never taken', form.includes('data-autofocus={asking || undefined}') && !form.slice(form.indexOf('export function LogMeetingModal')).includes('students[0]?.id'))
+  }
+  // ── The rule, in the same words in three places ────────────────────────────
+  check('the rule is one sentence', APPROVE_RULE === 'Nothing from a meeting is sent until you approve it.')
+  check('…under the notes box of Log meeting, at the top of an empty Inbox, and in Getting started’s last row',
+    /data-approve-rule[^>]*>\s*\{APPROVE_RULE\}/.test(read('components/forms.tsx')) &&
+      /data-approve-rule[^>]*>\{APPROVE_RULE\}/.test(read('screens/counselor/Approvals.tsx')) &&
+      gettingStarted(buildSeed(), undefined).steps.at(-1)?.note === APPROVE_RULE &&
+      read('components/today/GettingStarted.tsx').includes('{step.note}'))
+  check('…and Log meeting does not also say it a second way', !read('components/forms.tsx').includes('Nothing is sent until you approve.'))
+}
+
+// ── Settings, How I work ────────────────────────────────────────────────────
+{
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const settings = read('screens/counselor/Settings.tsx')
+  const how = read('components/HowIWork.tsx')
+  const panel = read('components/agent/AgentPanel.tsx')
+  check('Settings lists How I work, at ?section=how', settings.includes("{ key: 'how', label: 'How I work' }") && settings.includes("section === 'how' && <HowIWork />") && how.includes("HOW_I_WORK_PATH = '/app/settings?section=how'"))
+  check('…only where a profile can be kept, so it never looks saved when nothing was', /s\.key === 'how' \? profileKept === true/.test(settings) && read('services/profile.ts').includes('export const useProfileKept') && read('services/profileBackend.ts').includes("e.code === 'PGRST205'"))
+  check('it says it is private, in these words', how.includes("HOW_I_WORK_PRIVATE = 'Only you see this.'") && /title="How I work" sub=\{HOW_I_WORK_PRIVATE\}/.test(how))
+  check('one box with the label the brief gives, and its limit', how.includes('label="Anything the assistant should know about how you work"') && how.includes('maxLength={STATED_WORDS_MAX}'))
+  check('up to three pasted messages, each tagged with who it was to and its language', how.includes('samples.length < SAMPLES_MAX') && how.includes('maxLength={SAMPLE_TEXT_MAX}') && how.includes('To a parent') && how.includes('To a student') && how.includes('LANGUAGE_LABEL[language]'))
+  check('a save that did not land says so and keeps what was typed', /if \(!ok\) return setProblem\(NOT_SAVED\)/.test(how) && how.includes('This was not saved.'))
+  check('every learned sentence has Forget this, and Forget everything asks first', how.includes('learnedSentences(learned, students)') && how.includes('Forget this') && /confirm\(\{ title: 'Forget everything\?'/.test(how) && how.includes('What you typed above stays.'))
+  check('a forgotten value is said to stay forgotten for 30 days', how.includes('is not counted again for {FORGET_DAYS} days'))
+  check('what was stopped can be turned back on', how.includes('Stopped: ${OBSERVATION_LABEL[item.kind]}') && how.includes('Turn back on'))
+  check('the section talks to nothing but the counselor’s own profile', !/supabase|fetch\(|agentClient|services\/ai/.test(how))
+  check('the assistant’s empty thread offers it once, as a link and not a request', panel.includes('{howOffer && <HowIWorkOffer') && how.includes('Tell me how you work') && how.includes('to={HOW_I_WORK_PATH}') && /saveStated\(\{ offered: true \}\)/.test(how) && /kept === true && \(!offered \|\| offeredHere\)/.test(how))
+  check('…and not on a firm with no students', panel.indexOf('{howOffer && <HowIWorkOffer') > panel.indexOf('showSuggestions && !noStudents'))
+  check('the Settings help names it and is still three lines', pageHelp('settings').length === 3 && pageHelp('settings')[0].includes('how you work'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)
