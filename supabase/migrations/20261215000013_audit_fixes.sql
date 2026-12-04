@@ -91,3 +91,50 @@ drop trigger if exists firm_members_left_close_access on public.firm_members;
 create trigger firm_members_left_close_access
   after delete on public.firm_members
   for each row execute function public.member_left_close_access_();
+
+-- ---------------------------------------------------------------------------
+-- 3. A new file record cannot take over a stored file left from a deleted one.
+--
+-- A stored file is readable by whoever may read the document whose id is the
+-- third part of its path. When a document's row is deleted, its file is
+-- removed a little later (stored_files_to_remove). Until then, a member could
+-- write a new row with the old id, under any file name, and so reach the old
+-- file, owner-only or not. A member's new documents row is refused while any
+-- stored file still sits under its id, unless that row already exists (saving
+-- it again). A row's id cannot be changed by a member either. The server's own
+-- writes (it stores a Drive file before writing its row) are not affected.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.documents_no_orphan_takeover_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.id is distinct from old.id then
+      raise exception 'A file keeps its id.' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  -- Saving a row that is already there (an upsert of an existing document).
+  if exists (select 1 from public.documents d where d.id = new.id) then
+    return new;
+  end if;
+  if exists (select 1 from storage.objects o where o.bucket_id = 'documents' and split_part(o.name, '/', 3) = new.id::text) then
+    raise exception 'That file is not available.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.documents_no_orphan_takeover_() from public, anon, authenticated;
+
+drop trigger if exists documents_no_orphan_takeover on public.documents;
+create trigger documents_no_orphan_takeover
+  before insert or update on public.documents
+  for each row execute function public.documents_no_orphan_takeover_();

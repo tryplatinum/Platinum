@@ -69,5 +69,31 @@ await svc(`insert into public.students (id, firm_id, first_name, last_name, grad
   check('…and when they leave the firm it is withdrawn', (await first<{ revoked_at: string | null }>(svc(`select revoked_at from public.invitations where token_hash = $1`, [invite]))).revoked_at !== null)
 }
 
+// ── A new file record cannot take over a deleted one's stored file ──────────
+{
+  const closed = (await first<{ id: string }>(as(owner, `insert into public.document_types (firm_id, name, sensitivity) values ($1, 'Owner eyes only', 'firm_only') returning id`, [firm]))).id
+  const doc = randomUUID()
+  const path = `${firm}/${student}/${doc}/medical.pdf`
+  await svc(`insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, storage_path, file_status, type_id, mime_type, title) values ('counselor', $1, $2, $3, 'medical.pdf', 'other', 'other', $4, 'filed', $5, 'application/pdf', 'Medical')`, [doc, firm, student, path, closed])
+  await svc(`insert into storage.objects (bucket_id, name) values ('documents', $1)`, [path])
+  const colleague = await person('colleague@northgate.example')
+  await svc(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Sam Okafor')`, [firm, colleague])
+  check('a counselor cannot read the owner-only stored file', (await as(colleague, `select name from storage.objects where name = $1`, [path])).rows.length === 0)
+  await as(owner, `delete from public.documents where id = $1`, [doc])
+  const taken = await refusal(() => as(colleague, `insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, storage_path, file_status, mime_type, uploaded_by_kind) values ('counselor', $1, $2, $3, 'x.pdf', 'other', 'other', $4, 'uploading', 'application/pdf', 'counselor')`, [doc, firm, student, `${firm}/${student}/${doc}/x.pdf`]))
+  check('a member cannot write a new row with a deleted file’s id while its file is still stored', taken?.code === '42501', taken?.message ?? 'accepted')
+  check('…so the stored owner-only file stays out of reach', (await as(colleague, `select name from storage.objects where name = $1`, [path])).rows.length === 0)
+  const other = randomUUID()
+  await as(colleague, `insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, storage_path, file_status, mime_type, uploaded_by_kind) values ('counselor', $1, $2, $3, 'y.pdf', 'other', 'other', $4, 'uploading', 'application/pdf', 'counselor')`, [other, firm, student, `${firm}/${student}/${other}/y.pdf`])
+  const moved = await refusal(() => as(colleague, `update public.documents set id = $1, storage_path = $2 where id = $3`, [doc, `${firm}/${student}/${doc}/y.pdf`, other]))
+  check('…nor take that id by changing another row’s', moved?.code === '42501', moved?.message ?? 'accepted')
+  const server = await refusal(() => svc(`insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, storage_path, file_status, type_id, mime_type, title) values ('counselor', $1, $2, $3, 'medical.pdf', 'other', 'other', $4, 'filed', $5, 'application/pdf', 'Re-imported') returning id`, [doc, firm, student, path, closed]))
+  check('the server’s own write (a Drive file stored before its row) still goes through', server === undefined, server?.message)
+  const saved = await refusal(() => as(owner, `update public.documents set title = 'Medical form, 2026' where id = $1`, [doc]))
+  check('…saving an existing row is not affected', saved === undefined, saved?.message)
+  const upsert = await refusal(() => as(owner, `insert into public.documents (added_by, id, firm_id, student_id, name, kind, category, storage_path, file_status, type_id, mime_type, title) values ('counselor', $1, $2, $3, 'medical.pdf', 'other', 'other', $4, 'filed', $5, 'application/pdf', 'Medical, again') on conflict (id) do update set title = excluded.title`, [doc, firm, student, path, closed]))
+  check('…nor an upsert of that row, as the app saves edits', upsert === undefined, upsert?.message)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

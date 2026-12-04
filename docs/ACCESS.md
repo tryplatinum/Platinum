@@ -187,6 +187,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `stop_added_` | database | database | database | database | — | Sets who added an entry to the stop list from who is signed in (a trigger). |
 | `pin_outbox_address_` | database | database | database | database | — | Fingerprints the address a queued message was approved for, so the dispatcher can refuse a send whose address changed since (a trigger). |
 | `member_left_close_access_` | database | database | database | database | — | When a member leaves or is removed, turns off the student links they made and withdraws their unaccepted invitations (a trigger). |
+| `documents_no_orphan_takeover_` | database | database | database | database | — | Refuses a member’s new file record while a stored file from a deleted one still sits under its id, and a change of a file’s id (a trigger). |
 
 ## Tables
 
