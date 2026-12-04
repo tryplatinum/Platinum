@@ -9,6 +9,7 @@
 // the calendar's Retry in scripts/test-calendar.ts.
 
 import { readFileSync } from 'node:fs'
+import { activityLine, kindPhrase } from '../src/lib/activityLine.js'
 import { KIND_LABEL, TYPED_NOTE, kindLabelOf } from '../src/lib/conversations.js'
 import { DRAFT_TIME_LIMIT_MS, draftingState, parseAttempt, type DraftAttempt } from '../src/lib/drafting.js'
 import { staleSide } from '../src/lib/language.js'
@@ -208,6 +209,33 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('turning it on asks once, in these words', settings.includes('Reminders will be sent without your approval. You can undo each one for 10 seconds, and turn this off at any time.') && settings.includes("action: 'Turn on'"))
   check('only the owner flips it, and a counselor is told so', settings.includes('Only the firm’s owner can change this.') && /disabled=\{!owner/.test(settings))
   check('flipping is one save, and a failed save says so', /attempt\(\(\) => setRuleModes\(state\.flipped\(to\)\)\)/.test(settings) && settings.includes('The switch was not changed.'))
+}
+
+// ── An Activity line is one sentence that names the person once ────────────
+{
+  const ctx = { counselorName: 'Sarah Lindqvist', counselorFirstName: 'Sarah', outbox: [] as never[] }
+  const line = (text: string, actor: 'counselor' | 'system' | 'ai' | 'student' | 'parent' = 'counselor', extra: Partial<typeof ctx> = {}) => activityLine({ actor, text, studentId: 's1', at: '2026-12-03T10:00:00Z' }, { ...ctx, ...extra })
+  check('a kind is called what the screens call it, in lower case with its article', kindPhrase({ kind: 'reminder_upcoming', taskId: 't' }) === 'a reminder' && kindPhrase({ kind: 'reminder_late' }) === 'a reminder' && kindPhrase({ kind: 'parent_report' }) === 'a parent update' && kindPhrase({ kind: 'meeting_recap' }) === 'a meeting recap' && kindPhrase({ kind: 'reminder_upcoming' }) === 'a message' && kindPhrase({ kind: 'weekly_text' }) === 'a weekly text' && kindPhrase({ kind: 'essay_feedback' }) === 'essay feedback')
+  check('the live site’s line: "confirmed your phone sent a reminder upcoming to Aaron Lin"', line('You confirmed your phone sent a reminder upcoming to Aaron Lin.') === 'Sarah confirmed the phone sent a reminder to Aaron Lin.', line('You confirmed your phone sent a reminder upcoming to Aaron Lin.'))
+  check('…and without its first word or its full stop', line('confirmed your phone sent a reminder upcoming to Aaron Lin').includes('a reminder to Aaron Lin') && !line('confirmed your phone sent a reminder upcoming to Aaron Lin').includes('upcoming'))
+  check('a name written twice is written once', line('Sarah Lindqvist Sarah approved a new task: Draft the essay') === 'Sarah approved a new task: Draft the essay.' && line('Sarah Sarah logged the meeting “Check-in”') === 'Sarah logged the meeting “Check-in”.')
+  check('a line the browser wrote with the name in it is left as it is, with a full stop', line('Sarah approved a new task: Draft the essay') === 'Sarah approved a new task: Draft the essay.' && line('Sarah imported 12 students from a spreadsheet') === 'Sarah imported 12 students from a spreadsheet.')
+  check('the database’s lines get their subject and the screen’s name for the kind', line('Approved a parent report to Helen Vale.') === 'Sarah approved a parent update to Helen Vale.' && line('Cancelled a meeting recap to Nora.') === 'Sarah cancelled a meeting recap to Nora.' && line('Approved a reminder late to Zhang Wei.') === 'Sarah approved a reminder to Zhang Wei.')
+  check('the sender’s lines say Platinum sent it, or that it was not sent and why', line('Sent a parent report to Helen Vale.', 'system') === 'Platinum sent a parent update to Helen Vale.' && line('Failed to send a weekly text to Nora: The address is not on the allowlist.', 'system') === 'A weekly text to Nora was not sent: The address is not on the allowlist.', line('Failed to send a weekly text to Nora: The address is not on the allowlist.', 'system'))
+  check('the preview’s note after a send is kept', line('Sent a meeting recap to Nora. (Preview: nothing left this page.)', 'system') === 'Platinum sent a meeting recap to Nora. (Preview: nothing left this page.)', line('Sent a meeting recap to Nora. (Preview: nothing left this page.)', 'system'))
+  check('the phone’s lines never say "you" or "your"', ['Your phone took a weekly text to Nora.', 'Your phone confirmed, late, that it sent a weekly text to Nora.', 'Sent a weekly text to Nora from your phone.', 'Failed to send a weekly text to Nora: your phone could not send it.', 'Your phone took a weekly text to Nora but did not confirm it.', 'Your phone did not answer for a weekly text to Nora.', 'Cancelled a weekly text to Nora before your phone took it.'].every((text) => !/\byou(r)?\b/i.test(line(text, 'system')) && line(text, 'system').toLowerCase().includes('a weekly text to nora')))
+  check('…for example', line('Sent a weekly text to Nora from your phone.', 'system') === 'A weekly text to Nora was sent from Sarah’s phone.' && line('Cancelled a weekly text to Nora before your phone took it.') === 'Sarah cancelled a weekly text to Nora before the phone took it.')
+  const typed = { id: 'o1', studentId: 's1', toKind: 'parent', toName: 'Helen Vale', kind: 'reminder_upcoming', sentAt: '2026-12-03T10:00:01Z', approval: { by: 'Marcus Oyelaran', at: '2026-12-03T10:00:00Z' } }
+  check('a message the assistant drafted or a counselor typed is "a message", and the approver is who the line names', line('Approved a reminder upcoming to Helen Vale.', 'counselor', { outbox: [typed] as never[] }) === 'Marcus approved a message to Helen Vale.', line('Approved a reminder upcoming to Helen Vale.', 'counselor', { outbox: [typed] as never[] }))
+  check('…a message to someone else, or another student’s, is not taken for it', line('Approved a reminder upcoming to Zhang Wei.', 'counselor', { outbox: [typed] as never[] }) === 'Sarah approved a reminder to Zhang Wei.')
+  check('the browser’s lines that start with what was done get who did it', line('Approved assistant draft (parent_update)') === 'Sarah approved a parent update the assistant drafted.' && line('Discarded assistant draft (message)') === 'Sarah discarded a message the assistant drafted.' && line('Skipped reminder about “FAFSA” until turned back on.') === 'Sarah skipped a reminder about “FAFSA” until turned back on.' && line('Added 2 tasks from the “Onboarding” template.') === 'Sarah added 2 tasks from the “Onboarding” template.' && line('Profile updated: GPA → 3.9') === 'Sarah updated the profile: GPA → 3.9.' && line('Approved profile change from the assistant: GPA') === 'Sarah approved a profile change from the assistant: GPA.')
+  check('a line from the AI, a student or a parent is not given the counselor’s name', line('Drafts from “Check-in” are ready for review', 'ai') === 'Drafts from “Check-in” are ready for review.' && line('Kevin marked “Send transcript” done', 'student') === 'Kevin marked “Send transcript” done.')
+  const seed = buildSeed()
+  const written = seed.activity.map((e) => activityLine(e, { counselorName: seed.firm.counselorName, counselorFirstName: seed.firm.counselorFirstName, outbox: seed.outbox }))
+  const odd = written.filter((text) => /reminder (upcoming|late)|parent report|\byou(r)?\b|_/.test(text) || !/[.!?](\s*\(.*\))?$/.test(text) || new RegExp(`${seed.firm.counselorFirstName} ${seed.firm.counselorFirstName}\\b`).test(text))
+  check('every line of the sample firm reads as a sentence, with no stored kind in it', written.length > 0 && odd.length === 0, odd.slice(0, 3).join(' | '))
+  const page = readFileSync(new URL('../src/screens/counselor/Activity.tsx', import.meta.url), 'utf8')
+  check('the Activity page writes each row through that one function, and has no separate name beside it', page.includes('activityLine(event') && !page.includes('whoDidIt'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)
