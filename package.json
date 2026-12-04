@@ -26,6 +26,7 @@
     "test:phone": "node --import tsx scripts/test-phone.ts",
     "test:phone:db": "node --env-file-if-exists=.env.local --import tsx scripts/test-phone-claim.ts",
     "test:isolation": "node --import tsx scripts/test-isolation.ts",
+    "check:bundle": "node --import tsx scripts/check-bundle.ts --self-test && node --import tsx scripts/check-bundle.ts",
     "db:push": "supabase db push --remote",
     "db:types": "supabase gen types typescript --linked > src/lib/database.types.ts",
     "import:colleges": "node --env-file-if-exists=.env.local --import tsx scripts/import-colleges.ts",
