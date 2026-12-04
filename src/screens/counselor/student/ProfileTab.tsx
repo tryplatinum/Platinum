@@ -22,6 +22,8 @@ import { CHANNEL_LABEL } from "../../../lib/language";
 import { useData, useStore } from "../../../store/store";
 import type { Channel, Student } from "../../../types";
 import { ContactConsent } from '../../../components/ContactConsent';
+import { downloadExport, sizeWords, storedBytes } from "../../../services/exportDownload";
+import { forStudent } from "../../../lib/exportData";
 
 const toList = (s: string) =>
   s
@@ -37,6 +39,7 @@ export default function ProfileTab({ student }: { student: Student }) {
   const data = useData();
   const owner = useStore((s) => s.account.status === "ready" && s.account.role === "owner");
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   // A message still inside its undo window is let go or undone first, so deleting never decides a send.
   const queued = heldReason(data, { student: student.id }, student.firstName);
   const count = (n: number, one: string, many = `${one}s`) => (n ? `${n} ${n === 1 ? one : many}` : "");
@@ -298,6 +301,28 @@ export default function ProfileTab({ student }: { student: Student }) {
       </Section>
 
       <ContactConsent title="Texts and stop list" contact={{ kind: "student", studentId: student.id, firstName: student.firstName, gradYear: student.gradYear, phone: student.phone, email: student.email }} />
+
+      <Section title="Download">
+        <div className="-mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2">
+          <p className="text-caption min-w-0 text-muted">One zip of everything kept about {student.firstName}, with their files ({sizeWords(storedBytes(forStudent(data, student.id)))}).</p>
+          <Button
+            busy={exporting}
+            onClick={async () => {
+              setExporting(true);
+              try {
+                const { missing } = await downloadExport({ studentId: student.id });
+                toast(missing ? `Downloaded. ${missing === 1 ? "1 file" : `${missing} files`} could not be added; read-me.txt names them.` : "Downloaded.");
+              } catch {
+                toast("The download could not be made.");
+              } finally {
+                setExporting(false);
+              }
+            }}
+          >
+            Download this student’s data
+          </Button>
+        </div>
+      </Section>
 
       <Section title={student.archived ? "Archived" : "Archive or delete"}>
         <div className="-mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line py-2">

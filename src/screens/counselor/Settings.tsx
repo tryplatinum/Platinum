@@ -19,15 +19,13 @@ import { useProfileKept } from '../../services/profile'
 import { SettingRow } from '../../components/settings'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
-import { todayISO } from '../../lib/dates'
-import { exportFileName, exportFiles } from '../../lib/exportData'
 import { allSampleStudents } from '../../lib/sample'
-import { zipFiles } from '../../lib/zip'
 import { recordExport } from '../../data/repo'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
 import { FIRM_TIME_ZONES } from '../../../shared/consent'
 import { useFirmTimeZone } from '../../services/firmTimeZone'
+import { downloadExport, sizeWords, storedBytes } from '../../services/exportDownload'
 
 const SECTIONS = [
   { key: 'you', label: 'You' },
@@ -242,36 +240,30 @@ function DemoData() {
   const demo = allSampleStudents(useData().students)
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   // Anyone in the firm may take a copy of what the app already shows them. It is made here, in the page: no request is sent.
+  const [making, setMaking] = useState(false)
   const download = {
     label: 'Download',
     value: (
       <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-        <span className="text-body min-w-0 flex-1">One zip of spreadsheet files: students, parents, tasks, meetings, colleges and sent messages.</span>
+        <span className="text-body min-w-0 flex-1">One zip of everything the firm keeps: spreadsheets of every record, the uploaded files ({sizeWords(storedBytes(useData()))}), and your own profile.</span>
         <Button
           variant="secondary"
-          disabled={Boolean(busy)}
-          onClick={() => {
-            const data = useStore.getState().data
-            const today = todayISO()
+          disabled={Boolean(busy) || making}
+          onClick={async () => {
+            setMaking(true)
             try {
-              const bytes = zipFiles(exportFiles(data))
-              const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }))
-              const link = document.createElement('a')
-              link.href = url
-              link.download = exportFileName(data.firm.name, today)
-              document.body.append(link)
-              link.click()
-              link.remove()
-              window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-              toast('Your data was downloaded.')
+              const { missing } = await downloadExport()
+              toast(missing ? `Your data was downloaded. ${missing === 1 ? '1 file' : `${missing} files`} could not be added; read-me.txt names them.` : 'Your data was downloaded.')
               // The firm's Activity log says who downloaded it. Not waited for, and never in the way.
               void recordExport()
             } catch {
               toast('The download could not be made.')
+            } finally {
+              setMaking(false)
             }
           }}
         >
-          Download my data
+          {making ? 'Making the zip…' : 'Download my data'}
         </Button>
       </span>
     ),

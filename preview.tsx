@@ -296,7 +296,7 @@ if (profileMode !== 'off') {
   if (params.get('consent') !== 'off') {
     const kept: ConsentState = { consents: [], stops: [] }
     setConsentBackend({
-      load: async (_firm, studentId) => ({ consents: kept.consents.filter((c) => c.student_id === studentId), stops: kept.stops }),
+      load: async (_firm, studentId) => ({ consents: kept.consents.filter((c) => !studentId || c.student_id === studentId), stops: kept.stops }),
       record: async (_firm, c) => {
         kept.consents.unshift({ id: crypto.randomUUID(), student_id: c.studentId, contact_kind: c.contactKind, parent_id: c.contactKind === 'parent' ? (c.parentId ?? null) : null, agreed_by: c.agreedBy, agreed_on: c.agreedOn, wording_version: c.wordingVersion, recorded_at: new Date().toISOString(), withdrawn_at: null, note: null })
         return true

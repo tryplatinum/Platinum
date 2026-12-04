@@ -51,7 +51,7 @@ const BODIES = {
   file: z.object({ action: z.literal('file'), documentId: id, typeId: id.nullish(), title, studentId: id.nullish(), schoolYear: z.string().max(40).nullish() }),
   rename: z.object({ action: z.literal('rename'), documentId: id, title }),
   /** A signed URL to view or download, valid for 60 seconds. */
-  open: z.object({ action: z.literal('open'), documentId: id, mode: z.enum(['view', 'download']).optional() }),
+  open: z.object({ action: z.literal('open'), documentId: id, mode: z.enum(['view', 'download', 'export']).optional() }),
   /** Removes stored files, objects first: one document, one student's, or the whole firm's. */
   delete: z.object({ action: z.literal('delete'), documentId: id.optional(), studentId: id.optional(), firm: z.literal(true).optional() }),
   /** Finishes files whose background sorting was cut off, and returns the rows asked about. */

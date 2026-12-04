@@ -7,7 +7,7 @@
 // with up to two parents on the student's row, so the file can be imported
 // into another firm (or this one, where every row reads "Already here").
 
-import type { AppData, Channel, Meeting, OwnerType, Parent, Student, Task } from '../types'
+import type { AppData, Channel, Meeting, OwnerType, Parent, Student, StudentDocument, Task } from '../types'
 import { kindLabelOf } from './conversations.js'
 import { csvCell } from './csv.js'
 import { fullName } from './derive.js'
@@ -151,4 +151,112 @@ export function exportFileName(firmName: string, today: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '')
   return `platinum-${slug || 'firm'}-${today}.zip`
+}
+
+// ── Everything else the firm has stored ─────────────────────────────────────
+//
+// The six files above are the ones Import students reads back. These are the
+// rest of what the firm keeps, so "Download my data" holds all of it: every
+// message in whatever state, replies, Activity, parent reports, the list of
+// files, things to remember, consents and the stop list, and the signed-in
+// member's own profile (never another member's). Stored files themselves are
+// fetched by the page and added under files/ (see storedFilesForExport).
+
+export interface ExportExtras {
+  /** Consent to texts, as the server stores it. Absent when the tables are not there yet. */
+  consents?: readonly { student_id: string; contact_kind: string; parent_id: string | null; agreed_by: string; agreed_on: string; wording_version: string; recorded_at: string; withdrawn_at: string | null }[]
+  stops?: readonly { channel: string; value: string; added_at: string }[]
+  /** The signed-in member's own profile: what they typed and what was counted. */
+  profile?: { stated: unknown; learned: unknown }
+}
+
+const STATUS_WORD: Record<string, string> = { queued: 'Waiting to go', cancelled: 'Cancelled', sending: 'Sending', sent: 'Sent', failed: 'Not sent' }
+
+/** The rest of the firm's records. An empty firm gives each file with its header row only. */
+export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): ExportFile[] {
+  const byId = new Map(data.students.map((s) => [s.id, s]))
+  const nameOf = (studentId: string | undefined) => {
+    const student = studentId ? byId.get(studentId) : undefined
+    return student ? fullName(student) : ''
+  }
+  const parentName = (studentId: string, parentId: string | null | undefined) => (parentId ? (byId.get(studentId)?.parents.find((p) => p.id === parentId)?.name ?? '') : '')
+
+  const messages = [...data.outbox]
+    .sort((a, b) => (a.sendAfter ?? '').localeCompare(b.sendAfter ?? ''))
+    .map((m) => [m.sendAfter, m.status === 'sent' ? m.sentAt : '', STATUS_WORD[m.status] ?? m.status, nameOf(m.studentId), m.toName, m.toKind === 'parent' ? 'Parent' : 'Student', channel(m.channel), LANGUAGE_LABEL[m.language], kindLabelOf(m), m.trigger === 'automatic' ? 'Automatic' : 'Approved', m.body, m.bodyEn, m.error])
+
+  const replies = [...data.replies].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)).map((r) => [r.receivedAt, nameOf(r.studentId), r.fromName, r.fromAddress, r.body, r.attachments])
+
+  const activity = [...data.activity].sort((a, b) => a.at.localeCompare(b.at)).map((a) => [a.at, nameOf(a.studentId), words(String(a.actor)), a.text])
+
+  const reports = [...data.reports]
+    .sort((a, b) => a.createdOn.localeCompare(b.createdOn))
+    .map((r) => [r.createdOn, nameOf(r.studentId), parentName(r.studentId, r.parentId), r.status === 'sent' ? 'Sent' : 'Draft', r.sentOn, channel(r.channel), LANGUAGE_LABEL[r.language], r.subject, r.bodyEn, r.bodyLocal])
+
+  const documents = [...data.documents]
+    .sort((a, b) => a.addedOn.localeCompare(b.addedOn))
+    .map((d) => [nameOf(d.studentId), d.title ?? d.name, words(String(d.kind)), d.addedOn, d.originalFilename, d.mimeType, d.sizeBytes, d.url ?? d.driveUrl, d.storagePath ? `files/${exportedFileName(d)}` : '', d.status ? words(d.status) : '', d.note])
+
+  const notes = [...data.personalNotes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((n) => [n.createdAt, nameOf(n.studentId), n.text, n.eventDate, n.source === 'meeting' ? 'From a meeting' : 'Added by a counselor'])
+
+  const consents = [...(extras.consents ?? [])]
+    .filter((c) => byId.has(c.student_id))
+    .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))
+    .map((c) => [nameOf(c.student_id), c.contact_kind === 'parent' ? parentName(c.student_id, c.parent_id) : nameOf(c.student_id), c.contact_kind === 'parent' ? 'Parent' : 'Student', c.agreed_by === 'guardian' ? 'A parent or guardian, for the student' : 'Themselves', c.agreed_on, c.wording_version, c.recorded_at, c.withdrawn_at ?? ''])
+  const stops = [...(extras.stops ?? [])].sort((a, b) => a.added_at.localeCompare(b.added_at)).map((s) => [s.channel === 'text' ? 'Text' : 'Email', s.value, s.added_at])
+
+  const files: ExportFile[] = [
+    { name: 'messages.csv', text: exportCsv(['Send after', 'Sent', 'State', 'Student', 'To', 'Recipient', 'Channel', 'Language', 'Kind', 'How', 'Message', 'English version', 'Why it was not sent'], messages) },
+    { name: 'replies.csv', text: exportCsv(['Received', 'Student', 'From', 'Address', 'Reply', 'Attachments'], replies) },
+    { name: 'activity.csv', text: exportCsv(['When', 'Student', 'By', 'What happened'], activity) },
+    { name: 'parent-updates.csv', text: exportCsv(['Created', 'Student', 'Parent', 'State', 'Sent on', 'Channel', 'Language', 'Subject', 'English', 'In their language'], reports) },
+    { name: 'files.csv', text: exportCsv(['Student', 'Title', 'Kind', 'Added', 'Original name', 'Type', 'Bytes', 'Link', 'In this zip', 'Essay status', 'Note'], documents) },
+    { name: 'things-to-remember.csv', text: exportCsv(['Added', 'Student', 'Note', 'Date', 'Where it came from'], notes) },
+    { name: 'text-consents.csv', text: exportCsv(['Student', 'Contact', 'Contact is', 'Agreed', 'On', 'Wording', 'Recorded', 'Withdrawn'], consents) },
+    { name: 'stop-list.csv', text: exportCsv(['Channel', 'Number or address', 'Added'], stops) },
+  ]
+  if (extras.profile) files.push({ name: 'my-profile.json', text: JSON.stringify(extras.profile, null, 2) + '\n' })
+  return files
+}
+
+/** The name a stored file has under files/ in the zip: unique by its id, readable by its own name. */
+export function exportedFileName(d: Pick<StudentDocument, 'id' | 'originalFilename' | 'name' | 'title'>): string {
+  // eslint-disable-next-line no-control-regex
+  const base = (d.originalFilename || d.title || d.name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').slice(0, 120)
+  return `${d.id.slice(0, 8)}-${base}`
+}
+
+/** One student's share of the firm's records: their row, parents, tasks, meetings, colleges, files, messages and the rest. */
+export function forStudent(data: AppData, studentId: string): AppData {
+  const mine = <T extends { studentId?: string }>(rows: readonly T[]) => rows.filter((r) => r.studentId === studentId)
+  return {
+    ...data,
+    students: data.students.filter((s) => s.id === studentId),
+    tasks: mine(data.tasks),
+    meetings: mine(data.meetings),
+    colleges: mine(data.colleges),
+    documents: mine(data.documents),
+    reports: mine(data.reports),
+    outbox: mine(data.outbox),
+    replies: mine(data.replies),
+    activity: mine(data.activity),
+    weeklyTexts: mine(data.weeklyTexts),
+    personalNotes: mine(data.personalNotes),
+    agentProposals: mine(data.agentProposals),
+    messageDrafts: mine(data.messageDrafts),
+    collegeListDrafts: mine(data.collegeListDrafts),
+    collegeListDraftItems: [],
+    templates: [],
+    reminderSkips: [],
+  }
+}
+
+/** The stored files of these records the page fetches for the zip: uploaded files only, not essays or links. */
+export function storedFilesForExport(data: Pick<AppData, 'documents'>): StudentDocument[] {
+  return data.documents.filter((d) => Boolean(d.storagePath) && d.fileStatus !== 'uploading')
+}
+
+/** "platinum-emily-chen-2026-12-04.zip". */
+export function studentExportFileName(student: Student, today: string): string {
+  return exportFileName(fullName(student), today)
 }

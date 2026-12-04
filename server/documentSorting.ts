@@ -634,12 +634,14 @@ export async function openDocument(caller: SignedIn, input: { documentId?: unkno
   if (row.file_status === 'uploading') throw new FileError('That file is still uploading.', 409)
   if (!isOwnStoragePath(row)) throw new FileError('That file could not be opened.', 404)
   // Only a PDF or a picture is ever served to be shown in the page; anything else is a download.
-  const download = input.mode === 'download' || !opensInPage(row.mime_type)
+  // 'export' is a download for "Download my data": it does not count as opening the file.
+  const exporting = input.mode === 'export'
+  const download = exporting || input.mode === 'download' || !opensInPage(row.mime_type)
   const signed = await bucket(caller.client).createSignedUrl(row.storage_path!, SIGNED_URL_SECONDS, download ? { download: row.original_filename ?? true } : undefined)
   if (signed.error || !signed.data?.signedUrl) throw new FileError('That file could not be opened.', 404)
   await logEvent(caller.client, row, { kind: 'counselor', user: caller.userId }, download ? 'downloaded' : 'viewed')
   let document = row
-  if (!row.opened_at) {
+  if (!row.opened_at && !exporting) {
     const opened = await caller.client.from('documents').update({ opened_at: new Date().toISOString() }).eq('id', row.id).is('opened_at', null).select('*').maybeSingle()
     if (opened.data) document = opened.data
   }

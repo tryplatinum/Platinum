@@ -13,7 +13,8 @@ export type ConsentState = { consents: Consent[]; stops: Stop[] }
 export type NewConsent = { studentId: string; contactKind: 'student' | 'parent'; parentId?: string; agreedBy: 'self' | 'guardian'; agreedOn: string; wordingVersion: string; note?: string }
 
 export interface ConsentBackend {
-  load(firmId: string, studentId: string): Promise<ConsentState | 'missing' | 'failed'>
+  /** One student's consents (every student's when `studentId` is undefined) and the firm's stop list. */
+  load(firmId: string, studentId?: string): Promise<ConsentState | 'missing' | 'failed'>
   record(firmId: string, c: NewConsent): Promise<boolean>
   withdraw(firmId: string, id: string): Promise<boolean>
   addStop(firmId: string, channel: 'text' | 'email', value: string): Promise<boolean>
@@ -28,8 +29,9 @@ const tableMissing = (error: unknown, status?: number): boolean => {
 export const databaseConsent: ConsentBackend = {
   async load(firmId, studentId) {
     try {
+      const consents = supabase.from('contact_consents').select('id, student_id, contact_kind, parent_id, agreed_by, agreed_on, wording_version, recorded_at, withdrawn_at, note').eq('firm_id', firmId)
       const [c, s] = await Promise.all([
-        supabase.from('contact_consents').select('id, student_id, contact_kind, parent_id, agreed_by, agreed_on, wording_version, recorded_at, withdrawn_at, note').eq('firm_id', firmId).eq('student_id', studentId).order('recorded_at', { ascending: false }),
+        (studentId ? consents.eq('student_id', studentId) : consents).order('recorded_at', { ascending: false }).limit(5000),
         supabase.from('contact_stops').select('id, channel, value, added_at').eq('firm_id', firmId).limit(2000),
       ])
       if (c.error || s.error) return tableMissing(c.error ?? s.error, c.error ? c.status : s.status) ? 'missing' : 'failed'
@@ -82,6 +84,11 @@ export const databaseConsent: ConsentBackend = {
 }
 
 let backend: ConsentBackend = databaseConsent
+/** For "Download my data": every consent of the firm, or one student's, and the stop list. Undefined when they cannot be read. */
+export async function consentsForExport(firmId: string, studentId?: string): Promise<ConsentState | undefined> {
+  const state = await backend.load(firmId, studentId)
+  return typeof state === 'object' ? state : undefined
+}
 /** The preview has no database: it puts an in-memory one here. */
 export function setConsentBackend(next: ConsentBackend): void {
   backend = next
