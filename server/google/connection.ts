@@ -14,6 +14,7 @@ import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
 import { AUTH_URL, DRIVE_API, REVOKE_URL, TOKEN_URL, clientId, clientSecret, fakeMode, google, googleConfigured, redirectUri, repliesEnabled, tokenKey } from './config.js'
 import { FAKE_ADDRESS } from './fakeDrive.js'
 import { STATE_SECONDS, decryptToken, encryptToken, newNonce, signState, verifyState } from './secrets.js'
+import { platform } from '../env.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
 
@@ -89,7 +90,7 @@ export async function connectionStatus(caller: SignedIn): Promise<GoogleStatus> 
 export const STATE_COOKIE = 'google_state'
 
 const cookie = (request: Request, value: string, maxAge: number) =>
-  `${STATE_COOKIE}=${value}; Path=/api/google; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' || process.env.VERCEL ? '; Secure' : ''}`
+  `${STATE_COOKIE}=${value}; Path=/api/google; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' || platform.onVercel() ? '; Secure' : ''}`
 
 export function readCookie(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {

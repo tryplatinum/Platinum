@@ -4,11 +4,12 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { modelName } from '../claude.js'
 import { joinAssistantText } from './text.js'
+import { env } from '../env.js'
 
 let client: Anthropic | undefined
 
 export async function translateForCounselor(body: string, language: string): Promise<string> {
-  client ??= new Anthropic()
+  client ??= new Anthropic({ apiKey: env.anthropicKey() || undefined })
   const response = await client.messages.create({
     model: modelName(),
     max_tokens: 800,

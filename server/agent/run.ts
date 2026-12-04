@@ -18,6 +18,7 @@ import { formatAnswer } from './format.js'
 import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
 import type { AgentContext, CreatedProposal, Db } from './types.js'
+import { env } from '../env.js'
 
 export class AgentHttpError extends Error {
   status: number
@@ -46,16 +47,10 @@ export function cutOffInToolCall(response: Pick<Anthropic.Message, 'stop_reason'
   return response.stop_reason === 'max_tokens' && response.content.some((block) => block.type === 'tool_use')
 }
 
-const maxRounds = () => {
-  const n = Number(process.env.AGENT_MAX_ROUNDS)
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 8
-}
+const maxRounds = () => env.agentMaxRounds()
 
 /** Model calls per firm per UTC day. */
-const dailyLimit = () => {
-  const n = Number(process.env.AGENT_DAILY_LIMIT)
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 200
-}
+const dailyLimit = () => env.agentDailyLimit()
 
 /** Takes one model call from the firm's daily budget. False when the budget is spent. */
 async function reserveCall(service: Db, firmId: string): Promise<boolean> {
@@ -230,7 +225,7 @@ export async function runAgent(args: {
   /** Ids of the caller's own observations the assistant may know of. Read here as the caller; never text from the browser. */
   noticed?: string[]
 }): Promise<AgentRunResult> {
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) {
+  if (!env.anthropicKey()) {
     throw new AgentHttpError('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
   }
 
@@ -300,7 +295,7 @@ export async function runAgent(args: {
     observations: await observationsFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }, args.noticed, ctx.profile),
   })
 
-  const client = new Anthropic()
+  const client = new Anthropic({ apiKey: env.anthropicKey() || undefined })
   const model = modelName()
   const rounds = maxRounds()
   let reply = ''

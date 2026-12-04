@@ -20,6 +20,7 @@ import { sweepJobs } from './phoneGateway/jobs.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
+import { env } from './env.js'
 
 type OutboxRow = {
   id: string
@@ -154,7 +155,7 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
   if (row.to_kind !== 'student' || !body.includes(STUDENT_LINK_PLACEHOLDER)) {
     return { body, bodyEn }
   }
-  const base = (process.env.PUBLIC_APP_URL || '').replace(/\/$/, '')
+  const base = env.publicAppUrl()
   if (!base) throw new Error('PUBLIC_APP_URL is not set on the server')
 
   const token = newToken()
@@ -244,7 +245,7 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   } catch (error) {
     console.error('[dispatch] phone sweep:', error instanceof Error ? error.message : 'unknown')
   }
-  const allowlist = parseAllowlist(process.env.SEND_ALLOWLIST)
+  const allowlist = parseAllowlist(env.sendAllowlist())
   const now = new Date().toISOString()
   const { data: due, error } = await serviceClient()
     .from('outbox')

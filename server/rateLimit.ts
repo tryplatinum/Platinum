@@ -4,6 +4,7 @@
 // or Redis) before relying on it.
 
 import { ipAddress } from '@vercel/functions'
+import { platform } from './env.js'
 
 const WINDOW_MS = 5 * 60_000
 const hits = new Map<string, number[]>()
@@ -22,7 +23,7 @@ export function rateLimited(key: string, max: number): boolean {
   return false
 }
 
-const deployed = () => Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production'
+const deployed = () => platform.deployed()
 
 /**
  * The caller's address for the per-address limit. When deployed, this is the

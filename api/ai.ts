@@ -11,7 +11,7 @@
 // the draft, and neither is logged. This function never writes to the database.
 
 import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiErrorCode, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
-import { AiError, modelName, runFeature } from '../server/claude.js'
+import { AiError, hasAnthropicKey, modelName, runFeature } from '../server/claude.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf, profileFor } from '../server/profilePrompt.js'
 import { keepQuotes } from '../server/promisePrompt.js'
 import { addressOf, rateLimited } from '../server/rateLimit.js'
@@ -34,7 +34,7 @@ const fail = (code: AiErrorCode, message: string, status: number) => json({ ok: 
 export function GET(): Response {
   const status: AiStatus = {
     ok: true,
-    hasKey: Boolean(process.env.ANTHROPIC_API_KEY),
+    hasKey: hasAnthropicKey(),
     hasAuth: authConfigured(),
     model: modelName(),
   }
@@ -54,7 +54,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (rateLimited(`user:${caller.userId}`, MAX_PER_USER)) return fail('rate_limited', 'Too many AI requests. Wait a few minutes and try again.', 429)
 
-  if (!process.env.ANTHROPIC_API_KEY) return fail('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
+  if (!hasAnthropicKey()) return fail('no_key', 'ANTHROPIC_API_KEY is not set on the server.', 503)
 
   const raw = await request.text()
   if (Buffer.byteLength(raw) > MAX_REQUEST_BYTES) return fail('too_large', 'That is too much text for one request. Shorten the notes and try again.', 413)

@@ -20,6 +20,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { tinyPdf } from '../../shared/files.js'
+import { env } from '../env.js'
 
 const FOLDER = 'application/vnd.google-apps.folder'
 const DOC = 'application/vnd.google-apps.document'
@@ -118,7 +119,7 @@ interface FakeState {
 }
 
 function state(): FakeState {
-  const path = process.env.GOOGLE_FAKE_STATE
+  const path = env.googleFakeState()
   if (!path) return {}
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as FakeState

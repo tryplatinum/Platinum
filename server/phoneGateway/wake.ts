@@ -23,14 +23,15 @@ import { WAKE_BODY, WAKE_GAP_MS, WAKE_SUBJECT_PREFIX } from '../../shared/phoneG
 import { serviceClient } from '../supabase.js'
 import { GmailTransport } from '../transport/gmail.js'
 import { onAllowlist, type Device } from './config.js'
+import { env, platform } from '../env.js'
 
 export type WakeEmail = { to: string; subject: string; body: string; senderUserId: string }
 export type WakeOutcome = 'sent' | 'recent' | 'not_allowed' | 'failed'
 
 /** True when wakes are recorded instead of sent. Throws anywhere but `npm run dev`. */
 export function wakeFake(): boolean {
-  if ((process.env.PHONE_WAKE_FAKE ?? '').trim() !== '1') return false
-  if (process.env.VERCEL || process.env.NODE_ENV === 'production' || process.env.PLATINUM_DEV_SERVER !== '1') {
+  if (!env.phoneWakeFake()) return false
+  if (platform.deployed() || !platform.devServer()) {
     throw new Error('PHONE_WAKE_FAKE=1 is only for `npm run dev`. Remove it from this environment.')
   }
   return true
