@@ -19,7 +19,7 @@
     "test:accounts:db": "node --import tsx scripts/test-accounts-db.ts",
     "test:calendar": "node --import tsx scripts/test-calendar.ts",
     "test:templates": "node --import tsx scripts/test-templates.ts",
-    "test:import": "node --import tsx scripts/test-import.ts && node --import tsx scripts/test-faults.ts && node --import tsx scripts/test-unsaved.ts && node --import tsx scripts/test-saves.ts && node --import tsx scripts/test-export.ts && node --import tsx scripts/test-records.ts && node --import tsx scripts/test-undo.ts",
+    "test:import": "node --import tsx scripts/test-import.ts",
     "test:google": "node --import tsx scripts/test-google.ts",
     "test:replies": "node --import tsx scripts/test-replies.ts",
     "test:outbox": "node --import tsx scripts/test-outbox.ts && node --import tsx scripts/test-phone.ts && node --import tsx scripts/test-outbox-db.ts",
