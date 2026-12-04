@@ -9,8 +9,11 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { COLLEGES_ENDPOINT, type CollegeSearchFilters, type CollegeSearchResult, type CollegeSummary } from '../../shared/colleges'
+import { onDeviceCleared, scopedKey } from '../lib/deviceData'
 import { accessToken } from '../store/session'
 import type { CollegeFit, CollegeListPreferences, FitBasis, ID } from '../types'
+import { withRef } from '../lib/requestRef'
+import { readReply } from '../lib/reply'
 
 const TIMEOUT_MS = 20_000
 
@@ -42,8 +45,8 @@ async function call<T>(body: Record<string, unknown>, timeoutMs = TIMEOUT_MS): P
   }
   // A static host answers with the app's HTML (or a 404): there is no endpoint.
   if (!res.headers.get('content-type')?.includes('application/json')) throw new DirectoryFailure(NO_ENDPOINT)
-  const answer = (await res.json()) as { ok: true; data: T } | { ok: false; message: string }
-  if (!answer.ok) throw new DirectoryFailure(answer.message)
+  const answer = await readReply<T>(res)
+  if (!answer.ok) throw new DirectoryFailure(withRef(answer.message, res))
   return answer.data
 }
 
@@ -165,25 +168,40 @@ export function useSuggestedMatches(names: string[]): (name: string) => CollegeS
 // Kept in this browser only, as "list row : UNITID", so the same suggestion is
 // not offered again on every visit. It is a convenience, not data.
 
-const DISMISSED_KEY = 'platinum.collegeMatchesDismissed'
+// Under the firm and the person (lib/deviceData.ts), and read again when either changes.
+const DISMISSED_PREFIX = 'platinum.collegeMatchesDismissed.'
 const MAX_DISMISSED = 500
 
-function readDismissed(): string[] {
+function readDismissed(key: string | undefined): string[] {
+  if (!key) return []
   try {
-    const stored = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]') as unknown
+    const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
     return Array.isArray(stored) ? stored.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
   }
 }
-let dismissed = new Set(readDismissed())
+let dismissedFor: string | undefined
+let dismissed = new Set<string>()
+function dismissedNow(): Set<string> {
+  const key = scopedKey(DISMISSED_PREFIX)
+  if (key !== dismissedFor) {
+    dismissedFor = key
+    dismissed = new Set(readDismissed(key))
+  }
+  return dismissed
+}
+onDeviceCleared(() => {
+  dismissedFor = undefined
+  dismissed = new Set()
+})
 
-export const matchDismissed = (collegeId: ID, unitid: number) => dismissed.has(`${collegeId}:${unitid}`)
+export const matchDismissed = (collegeId: ID, unitid: number) => dismissedNow().has(`${collegeId}:${unitid}`)
 
 export function dismissMatch(collegeId: ID, unitid: number): void {
-  dismissed = new Set([...dismissed, `${collegeId}:${unitid}`].slice(-MAX_DISMISSED))
+  dismissed = new Set([...dismissedNow(), `${collegeId}:${unitid}`].slice(-MAX_DISMISSED))
   try {
-    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissed]))
+    if (dismissedFor) localStorage.setItem(dismissedFor, JSON.stringify([...dismissed]))
   } catch {
     // Private browsing or a full disk: it is remembered until the page closes.
   }

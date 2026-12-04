@@ -2,35 +2,32 @@
 //
 // Who may call it: a signed-in firm member (identify()). The service role does
 // the status updates. Nothing outside this path calls a transport.
+//
+// The request has no body. The front door (server/http.ts) refuses one over a
+// kilobyte, limits by address and by person, and shapes every refusal.
 
 import { dispatchFirm } from '../server/dispatch.js'
-import { authConfigured, identify, serviceConfigured } from '../server/supabase.js'
+import { member, ok, route } from '../server/http.js'
 
 export const config = { maxDuration: 60 }
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+/** The browser calls this after each approval and on a timer: a few a minute. */
+const MAX_PER_ADDRESS = 240
+const MAX_PER_USER = 120
 
-export async function POST(request: Request): Promise<Response> {
-  if (!authConfigured()) {
-    return json({ ok: false, message: 'The server has no Supabase settings, so it cannot check who is asking.' }, 503)
-  }
-  if (!serviceConfigured()) {
-    return json({ ok: false, message: 'The server cannot send messages yet.' }, 503)
-  }
-
-  const caller = await identify(request)
-  if (!caller.ok) {
-    return caller.reason === 'no_firm'
-      ? json({ ok: false, message: 'Your account does not belong to a firm yet.' }, 403)
-      : json({ ok: false, message: 'Sign in again to send messages.' }, 401)
-  }
-
-  try {
+export const POST = route(
+  {
+    name: 'dispatch',
+    method: 'POST',
+    body: 'ignore',
+    maxBytes: 1_024,
+    limit: { address: MAX_PER_ADDRESS },
+    needs: ['auth', 'service'],
+    messages: { server: ['server', 'Something went wrong. Try again.'], notConfigured: ['not_configured', 'The server cannot send messages yet.'] },
+  },
+  async (ctx) => {
+    const caller = await member(ctx, { perUser: MAX_PER_USER, unauthorized: 'Sign in again to send messages.' })
     const summary = await dispatchFirm(caller.firmId)
-    return json({ ok: true, ...summary })
-  } catch (error) {
-    console.error('[dispatch]', error instanceof Error ? error.message : 'unknown')
-    return json({ ok: false, code: 'server', message: 'Something went wrong. Try again.' }, 500)
-  }
-}
+    return ok({ ok: true, ...summary })
+  },
+)

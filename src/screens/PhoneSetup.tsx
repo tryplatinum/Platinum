@@ -47,7 +47,7 @@ export default function PhoneSetup() {
     try {
       const res = await fetch(PHONE_ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pair', code: code.trim() }) })
       const reply = (await res.json().catch(() => undefined)) as { ok?: boolean; data?: { key: string }; message?: string } | undefined
-      if (!res.ok || !reply?.ok || !reply.data?.key) throw new Error(reply?.message ?? 'That code did not work. Pair your phone again.')
+      if (!res.ok || !reply?.ok || typeof reply.data?.key !== 'string' || !reply.data.key) throw new Error(typeof reply?.message === 'string' ? reply.message : 'That code did not work. Pair your phone again.')
       setKey(reply.data.key)
       setCode('')
     } catch (e) {

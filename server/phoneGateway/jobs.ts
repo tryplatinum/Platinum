@@ -8,6 +8,7 @@
 import { PHONE_REASON, STOP_AFTER, jobCanMove, jobIsFinal, phoneHasStopped, type JobStatus } from '../../shared/phoneGateway.js'
 import { serviceClient } from '../supabase.js'
 import type { Job } from './config.js'
+import { log } from '../log.js'
 
 type Actor = 'dispatcher' | 'device' | 'counselor' | 'sweep'
 export type By = { actor: Actor; actorId?: string; late?: boolean }
@@ -17,7 +18,7 @@ const kindLabel = (kind: string) => kind.replace(/_/g, ' ')
 
 export async function recordEvent(jobId: string, from: string | null, to: string, by: By): Promise<void> {
   const { error } = await db().from('phone_job_events').insert({ job_id: jobId, from_status: from, to_status: to, actor: by.actor, actor_id: by.actorId ?? null, late: by.late ?? false })
-  if (error) console.error('[phone] event not written:', error.message)
+  if (error) log.error('[phone] event not written', {}, error)
 }
 
 /** What a job's new status means for the message it came from: the outbox row and one activity line. */
@@ -60,10 +61,10 @@ async function tellOutbox(job: Job, to: JobStatus, by: By): Promise<void> {
   if (patch) {
     // Only while the row is still held for the phone: a row cancelled or settled another way is left alone.
     const { error } = await db().from('outbox').update(patch).eq('id', row.id).eq('status', 'sending')
-    if (error) console.error('[phone] outbox not updated:', error.message)
+    if (error) log.error('[phone] outbox not updated', {}, error)
   }
   const { error } = await db().from('activity').insert({ firm_id: row.firm_id, student_id: row.student_id, actor: by.actor === 'counselor' ? 'counselor' : 'system', text: line })
-  if (error) console.error('[phone] activity not written:', error.message)
+  if (error) log.error('[phone] activity not written', {}, error)
 }
 
 /**

@@ -2,7 +2,7 @@
 // Uses the service-role client for status updates. The only caller of a
 // transport. The allowlist is checked before every send.
 
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   STUDENT_LINK_PLACEHOLDER,
   allowlistAllows,
@@ -20,6 +20,9 @@ import { sweepJobs } from './phoneGateway/jobs.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
+import { env } from './env.js'
+import { log } from './log.js'
+import { consentRefusal, firmRules, heldForQuietHours, type FirmRules } from './consentRules.js'
 
 type OutboxRow = {
   id: string
@@ -51,6 +54,8 @@ export type DispatchSummary = {
   waiting: number
   /** Texts given up on in this run because a phone never answered. Their rows changed, so the browser reloads. */
   swept: number
+  /** Only with TEXT_CONSENT=required: texts left queued because it is quiet hours where the firm is. */
+  held?: number
 }
 
 const kindLabel = (kind: string) => kind.replace(/_/g, ' ')
@@ -62,7 +67,7 @@ async function activity(firmId: string, studentId: string, text: string): Promis
     actor: 'system',
     text,
   })
-  if (error) console.error('[dispatch] activity not written:', error.message)
+  if (error) log.error('[dispatch] activity not written', {}, error)
 }
 
 async function markFailed(row: OutboxRow, error: string, detail?: string): Promise<void> {
@@ -71,7 +76,7 @@ async function markFailed(row: OutboxRow, error: string, detail?: string): Promi
     .update({ status: 'failed', error, ...(detail ? { delivery_detail: detail } : {}) })
     .eq('id', row.id)
     .eq('status', 'sending')
-  if (updateError) console.error('[dispatch] fail update:', updateError.message)
+  if (updateError) log.error('[dispatch] fail update', {}, updateError)
   await activity(row.firm_id, row.student_id, `Failed to send a ${kindLabel(row.kind)} to ${row.to_name}: ${error}`)
 }
 
@@ -81,7 +86,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
     .update({ status: 'sent', provider_message_id: providerMessageId, error: null, sent_at: new Date().toISOString() })
     .eq('id', row.id)
     .eq('status', 'sending')
-  if (error) console.error('[dispatch] sent update:', error.message)
+  if (error) log.error('[dispatch] sent update', {}, error)
   await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
@@ -92,7 +97,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
  */
 async function markWaiting(row: OutboxRow): Promise<void> {
   const { error } = await serviceClient().from('outbox').update({ delivery_detail: 'phone_waiting', error: null }).eq('id', row.id).eq('status', 'sending')
-  if (error) console.error('[dispatch] waiting update:', error.message)
+  if (error) log.error('[dispatch] waiting update', {}, error)
   await activity(row.firm_id, row.student_id, `Waiting for your phone to send a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
@@ -106,6 +111,25 @@ async function loadRecipient(row: OutboxRow): Promise<RecipientContact> {
   const { data, error } = await db.from('students').select('phone, email').eq('id', row.student_id).eq('firm_id', row.firm_id).maybeSingle()
   if (error) throw new Error(`recipient lookup failed: ${error.message}`)
   return { phone: data?.phone, email: data?.email }
+}
+
+/** What a counselor sees when the address changed after approval. */
+export const ADDRESS_CHANGED = 'The address changed after this was approved. Approve it again to send it to the new address.'
+
+/** The fingerprint queued with a message (migration 20261215000013): sha256 of the trimmed, lower-case address. */
+export const addressFingerprint = (address: string) => createHash('sha256').update(address.trim().toLowerCase(), 'utf8').digest('hex')
+
+/**
+ * The fingerprint of the address this message was approved for, or undefined when
+ * there is none to compare: a row queued before the fingerprint existed, or a
+ * database without the column (that migration not pushed). Then the message is
+ * sent as before.
+ */
+async function pinnedAddressOf(row: OutboxRow): Promise<string | undefined> {
+  const { data, error } = await serviceClient().from('outbox').select('to_address_hash').eq('id', row.id).eq('firm_id', row.firm_id).maybeSingle()
+  if (error) return undefined
+  const pinned = (data as { to_address_hash?: string | null } | null)?.to_address_hash
+  return typeof pinned === 'string' && pinned ? pinned : undefined
 }
 
 /** Someone with every kind of address, so only the channel decides. */
@@ -137,7 +161,7 @@ async function markSentByHand(row: OutboxRow): Promise<void> {
     .update({ status: 'sent', provider_message_id: `hand_${randomUUID()}`, error: null, sent_at: new Date().toISOString(), note: row.note?.trim() ? row.note : HAND_SENT_NOTE })
     .eq('id', row.id)
     .eq('status', 'sending')
-  if (error) console.error('[dispatch] sent-by-hand update:', error.message)
+  if (error) log.error('[dispatch] sent-by-hand update', {}, error)
   await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
@@ -154,7 +178,7 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
   if (row.to_kind !== 'student' || !body.includes(STUDENT_LINK_PLACEHOLDER)) {
     return { body, bodyEn }
   }
-  const base = (process.env.PUBLIC_APP_URL || '').replace(/\/$/, '')
+  const base = env.publicAppUrl()
   if (!base) throw new Error('PUBLIC_APP_URL is not set on the server')
 
   const token = newToken()
@@ -176,7 +200,7 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
   }
 }
 
-async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllowlist>): Promise<'sent' | 'failed' | 'waiting'> {
+async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllowlist>, rules?: FirmRules): Promise<'sent' | 'failed' | 'waiting'> {
   try {
     // Approved on a channel with no transport: the counselor copied it and sends it themselves.
     if (approvedToSendByHand(row)) {
@@ -192,6 +216,21 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     if (!allowlistAllows(allowlist, address.channel, address.to)) {
       await markFailed(row, 'recipient not on allowlist')
       return 'failed'
+    }
+    // The address must be the one the message was approved for: a change inside the ten seconds
+    // cannot redirect it. This only refuses; a row with no fingerprint is sent as before.
+    const pinned = await pinnedAddressOf(row)
+    if (pinned && pinned !== addressFingerprint(address.to)) {
+      await markFailed(row, ADDRESS_CHANGED)
+      return 'failed'
+    }
+    // Only with TEXT_CONSENT=required: consent and the stop list. This can only refuse.
+    if (rules) {
+      const refused = await consentRefusal(row, address)
+      if (refused) {
+        await markFailed(row, refused)
+        return 'failed'
+      }
     }
 
     const filled = await withStudentLink(row, row.body, row.body_en)
@@ -224,17 +263,63 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     // LogTransport and allowlist refusal never throw into here for the allowlist
     // case; a thrown error means the transport or link step failed. Do not log
     // the body (it may contain a raw student-link token).
-    console.error('[dispatch] send error:', message)
+    log.error('[dispatch] send error', {}, message)
     await markFailed(row, message, detail)
     return 'failed'
   }
+}
+
+/** How long a claimed message may sit on 'sending' before it is taken as cut off. A send takes seconds. */
+export const STALE_SENDING_MS = 15 * 60_000
+
+/** What the counselor reads on a message whose send was cut off part-way. */
+export const STALE_SENDING_REASON = 'It is not known whether this went out: the send was cut off before it finished. Check with the recipient before sending it again.'
+
+/**
+ * A row claimed ('sending') more than STALE_SENDING_MS ago, that is not waiting
+ * on the counselor's phone, was cut off part-way: the function stopped between
+ * handing it to the transport and recording what happened. It may or may not
+ * have gone, so it is never sent again here: it is marked failed with
+ * STALE_SENDING_REASON, and the counselor decides. A row with a phone job is
+ * left to the phone's own sweep. Every update re-checks the row is still
+ * 'sending' and still old, so a send under way is never touched.
+ */
+export async function settleStaleSends(firmId: string): Promise<number> {
+  const before = new Date(Date.now() - STALE_SENDING_MS).toISOString()
+  const { data, error } = await serviceClient()
+    .from('outbox')
+    .select('id, firm_id, student_id, to_name, kind, delivery_detail')
+    .eq('firm_id', firmId)
+    .eq('status', 'sending')
+    .lt('updated_at', before)
+    .limit(50)
+  if (error || !data?.length) return 0
+  let settled = 0
+  for (const row of data) {
+    if (row.delivery_detail === 'phone_waiting') continue
+    // A row the phone has a job for is the phone sweep's; an unreadable job table leaves it alone.
+    const job = await serviceClient().from('phone_send_jobs').select('id').eq('outbox_id', row.id).maybeSingle()
+    if (job.error || job.data) continue
+    const moved = await serviceClient()
+      .from('outbox')
+      .update({ status: 'failed', error: STALE_SENDING_REASON })
+      .eq('id', row.id)
+      .eq('firm_id', firmId)
+      .eq('status', 'sending')
+      .lt('updated_at', before)
+      .select('id')
+    if (moved.error || !moved.data?.length) continue
+    settled++
+    await activity(row.firm_id, row.student_id, `Not known whether a ${kindLabel(row.kind)} to ${row.to_name} was sent: the send was cut off.`)
+  }
+  return settled
 }
 
 /**
  * Claims and sends every due queued message for one firm. Atomic claim:
  * status queued → sending, skip when another caller already took the row.
  */
-export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
+export async function dispatchFirm(firmId: string, options: { now?: Date } = {}): Promise<DispatchSummary> {
   // Texts a phone never answered for are given up on here too, so a row does not sit on
   // "Waiting for your phone" until someone opens a page. It sends nothing, and a failure
   // (the phone tables not being there, say) never stops the messages below from going out.
@@ -242,9 +327,17 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   try {
     swept = await sweepJobs()
   } catch (error) {
-    console.error('[dispatch] phone sweep:', error instanceof Error ? error.message : 'unknown')
+    log.error('[dispatch] phone sweep', {}, error)
   }
-  const allowlist = parseAllowlist(process.env.SEND_ALLOWLIST)
+  // A send cut off part-way is settled as not known, so it never sits on "Sending" for good. It sends nothing.
+  try {
+    swept += await settleStaleSends(firmId)
+  } catch (error) {
+    log.error('[dispatch] stale sends', {}, error)
+  }
+  const allowlist = parseAllowlist(env.sendAllowlist())
+  // Read only when the server requires consent. Otherwise every send below is exactly as before.
+  const rules = env.textConsentRequired() ? await firmRules(firmId) : undefined
   const now = new Date().toISOString()
   const { data: due, error } = await serviceClient()
     .from('outbox')
@@ -257,10 +350,17 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   if (error) throw new Error(`outbox read failed: ${error.message}`)
 
   const summary: DispatchSummary = { processed: 0, sent: 0, failed: 0, skipped: 0, waiting: 0, swept }
+  if (rules) summary.held = 0
   for (const candidate of due ?? []) {
+    // Quiet hours: a text is not claimed, so it stays queued and the first run after 9 AM takes it.
+    if (rules && heldForQuietHours(candidate, rules, options.now)) {
+      summary.held!++
+      continue
+    }
     const claimed = await serviceClient()
       .from('outbox')
-      .update({ status: 'sending' })
+      // The claim's time, so a send cut off part-way can be told from one under way (settleStaleSends).
+      .update({ status: 'sending', updated_at: new Date().toISOString() })
       .eq('id', candidate.id)
       .eq('status', 'queued')
       .select('id, firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, body_en, status, approved_by, note, trigger')
@@ -273,7 +373,7 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
     }
 
     summary.processed++
-    const outcome = await processOne(claimed.data as OutboxRow, allowlist)
+    const outcome = await processOne(claimed.data as OutboxRow, allowlist, rules)
     if (outcome === 'sent') summary.sent++
     else if (outcome === 'waiting') summary.waiting++
     else summary.failed++

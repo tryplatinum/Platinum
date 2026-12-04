@@ -14,6 +14,7 @@
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
 import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
+import { byId } from './byStudent.js'
 import { canDeliver, canDeliverTo } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
 import { zhGiven, zhGreeting } from './language.js'
@@ -33,7 +34,10 @@ export function activeSkipKeys(skips: ReminderSkip[], today: ISODate = todayISO(
 export interface ReminderDraft {
   /** Identifies this reminder (rule + task + recipient) so it is not sent twice. */
   key: string
-  ruleId: ReminderRule['id']
+  /** The rule that drafted it. `typed` for a reminder written from "Remind" on a task and given back by Undo. */
+  ruleId: ReminderRule['id'] | 'typed'
+  /** Written by the counselor from "Remind" on a task, not by a rule. Never sent by the switch. */
+  typed?: true
   mode: ReminderMode
   studentId: ID
   taskId: ID
@@ -169,6 +173,7 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
   const queue: ReminderDraft[] = []
   const escalated = new Set<ID>()
   const students = activeStudents(data)
+  const studentOf = new Map(students.map((x) => [x.id, x]))
 
   const add = (r: ReminderRule, s: Student, t: Task, message: ReminderDraft['message']) => {
     const key = `${r.id}:${t.id}:${message.parentId ?? 'student'}`
@@ -198,7 +203,7 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
 
   const open = data.tasks.filter(isOpen).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
   for (const t of open) {
-    const s = students.find((x) => x.id === t.studentId)
+    const s = studentOf.get(t.studentId)
     if (!s) continue
     const late = daysLate(t, today)
     const until = daysBetween(today, t.dueDate)
@@ -233,8 +238,55 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
       else if (until <= rule('parent_upcoming').days) add(rule('parent_upcoming'), s, t, toParent('upcoming', p, s, t, late))
     }
   }
+  queue.push(...typedReminders(data, today, students, edits))
   return queue
 }
+
+/** How long a reminder written from "Remind" and undone waits in the Inbox to be approved again or skipped. */
+export const TYPED_REMINDER_DAYS = 14
+
+/**
+ * A reminder written from "Remind" on a task and undone in its 10 seconds. It
+ * has no draft stored anywhere: the cancelled message is the record of its
+ * words, so it comes back from there, as a draft to approve again or skip.
+ * Only the newest such message for a task and a recipient, while the task is
+ * open, nothing newer went to them about it, and it was not skipped.
+ */
+function typedReminders(data: AppData, today: ISODate, students: readonly Student[], edits: ReminderEdits): ReminderDraft[] {
+  const out: ReminderDraft[] = []
+  const skipped = new Set((data.reminderSkips ?? []).map((k) => k.dedupeKey))
+  const sameAbout = (a: OutboxMessage, b: OutboxMessage) => a.taskId === b.taskId && a.toKind === b.toKind && (a.parentId ?? undefined) === (b.parentId ?? undefined)
+  for (const o of data.outbox) {
+    if (o.status !== 'cancelled' || o.trigger !== 'approved' || !o.taskId || (o.kind !== 'reminder_upcoming' && o.kind !== 'reminder_late')) continue
+    // A rule's reminder comes back by itself, from its task. Only one written by hand, or given back before, is kept here.
+    if (o.dedupeKey && !o.dedupeKey.startsWith(TYPED_KEY)) continue
+    if (daysBetween(o.sentAt.slice(0, 10), today) > TYPED_REMINDER_DAYS) continue
+    const key = `${TYPED_KEY}${o.id}`
+    if (skipped.has(key)) continue
+    const task = byId(data.tasks).get(o.taskId)
+    const s = students.find((x) => x.id === o.studentId)
+    if (!task || !isOpen(task) || !s) continue
+    // Approved again, or undone again since: the newer one is what counts.
+    if (data.outbox.some((x) => x.id !== o.id && sameAbout(x, o) && x.sentAt > o.sentAt)) continue
+    // Reworded in the Inbox before it is approved again: the counselor's words, as for a rule's reminder.
+    const edit = editFor(edits, key, o.body)
+    out.push({
+      key,
+      ruleId: 'typed',
+      typed: true,
+      mode: 'needs_approval',
+      studentId: s.id,
+      taskId: task.id,
+      taskTitle: task.title,
+      ...(edit ? { ruleBody: o.body, ruleBodyEn: o.bodyEn } : {}),
+      message: { studentId: o.studentId, toKind: o.toKind, toName: o.toName, parentId: o.parentId, taskId: o.taskId, channel: o.channel, language: o.language, kind: o.kind, body: edit ? edit.body : o.body, bodyEn: o.bodyEn === undefined ? undefined : (edit?.bodyEn ?? o.bodyEn), note: o.note, dedupeKey: key },
+    })
+  }
+  return out
+}
+
+/** The key a typed reminder given back by Undo is approved again under, so the next Undo finds it. */
+export const TYPED_KEY = 'typed:'
 
 /**
  * The due reminders the switch covers: rule reminders (each carries its rule's
@@ -411,8 +463,8 @@ export function skippedReminders(data: AppData, today: ISODate = todayISO()): Sk
     .filter((skip) => skipIsActive(skip, today))
     .map((skip) => {
       const [ruleId, taskId, who] = skip.dedupeKey.split(':')
-      const task = data.tasks.find((t) => t.id === taskId)
-      const student = task && data.students.find((s) => s.id === task.studentId)
+      const task = taskId === undefined ? undefined : byId(data.tasks).get(taskId)
+      const student = task && byId(data.students).get(task.studentId)
       const parent = student?.parents.find((p) => p.id === who)
       return {
         skip,

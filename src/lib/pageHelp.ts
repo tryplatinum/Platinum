@@ -12,8 +12,8 @@ export function pageHelp(page: HelpPage, { name = 'the student', mod = 'Ctrl ' }
   switch (page) {
     case 'today':
       return [
-        'This page is what needs you today: students waiting on someone, today’s meetings, and drafts to review.',
-        'Press Review on a draft to read it in full. Nothing is sent until you approve it.',
+        'This page is what needs you today: students waiting on someone, today’s meetings, and drafts to review. Press Review to read a draft in full; nothing is sent until you approve it.',
+        'Now and then one line under the greeting points out something counted from your records, with the next step ready. Later puts it off a week; “…” stops that kind.',
         `To find a student or start something new, press / or ${mod}K, or the search at the top.`,
       ]
     case 'inbox':

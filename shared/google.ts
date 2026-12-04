@@ -31,8 +31,6 @@ export const REPLIES_EVERY_MS = 60_000
 /** A linked folder is read at most this many files and this many levels deep. */
 export const MAX_FOLDER_FILES = 500
 export const MAX_FOLDER_DEPTH = 5
-/** Google refuses to export a Doc, Sheet or Slides file larger than this. */
-export const MAX_EXPORT_BYTES = 10 * 1024 * 1024
 /** A sync call stops taking new files after this long, so it fits a 60-second function. */
 export const SYNC_BUDGET_MS = 40_000
 /** A student's Documents tab syncs a linked folder again when the last sync is older than this. */
@@ -96,7 +94,6 @@ export const driveFile = z.object({
 export type DriveFile = z.infer<typeof driveFile>
 
 export const driveList = z.object({ files: z.array(driveFile).default([]), nextPageToken: z.string().optional() })
-export const sharedDriveList = z.object({ drives: z.array(z.object({ id: driveId, name: z.string().max(2000) })).default([]), nextPageToken: z.string().optional() })
 /** What Gmail answers to a send. The conversation's id is beside the message's; a send is never refused for want of it. */
 export const gmailSent = z.object({ id: z.string().min(1), threadId: z.string().optional().catch(undefined) })
 

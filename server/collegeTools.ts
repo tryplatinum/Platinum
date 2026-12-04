@@ -441,24 +441,3 @@ export const collegeToolDefinitions: CollegeToolDefinition[] = [
   },
 ]
 
-/** Runs a tool by its name in collegeToolDefinitions, with unchecked input. Throws CollegeToolError. */
-export async function runCollegeTool(client: Client, name: string, input: unknown): Promise<unknown> {
-  switch (name) {
-    case 'searchColleges':
-      return searchColleges(client, parse(searchCollegesInput, input))
-    case 'getCollege':
-      return getCollege(client, parse(getCollegeInput, input).unitidOrName)
-    case 'bandCollegesForStudent': {
-      const { studentId, unitids } = parse(bandCollegesForStudentInput, input)
-      return bandCollegesForStudent(client, studentId, unitids)
-    }
-    case 'getStudentCollegeList':
-      return getStudentCollegeList(client, parse(getStudentCollegeListInput, input).studentId)
-    case 'draftCollegeList': {
-      const { studentId, preferences } = parse(draftCollegeListInput, input)
-      return draftCollegeList(client, studentId, preferences)
-    }
-    default:
-      throw new CollegeToolError('bad_input', 'There is no such college tool.')
-  }
-}

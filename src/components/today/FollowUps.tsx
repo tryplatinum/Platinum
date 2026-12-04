@@ -47,7 +47,7 @@ export function FollowUpRow({ row, open, onToggle }: { row: FollowUp; open: bool
   return (
     <li className="border-b border-line" title={`${task.title} · waiting on ${row.label}`}>
       <div className="row flex min-h-14 items-center gap-3">
-        <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${task.title}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
+        <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${task.title}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           <Portrait name={name} id={student.id} size={28} />
           <span data-student-name className="text-row min-w-0 truncate">
             {name}

@@ -2,6 +2,7 @@
 // its own firm, made with the service role key and deleted again afterwards.
 // Emails are random addresses at example.com; nothing is sent to them.
 
+import './linkedGuard.js'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Database } from '../src/lib/database.types.js'

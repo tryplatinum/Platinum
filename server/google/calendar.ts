@@ -19,6 +19,7 @@ import { CALENDAR_ID, CALENDAR_SCOPE, MADE_BY_KEY, SEND_UPDATES, assertQuiet, ev
 import type { Caller } from '../supabase.js'
 import { google } from './config.js'
 import { GoogleError, accessTokenFor, dropAccessToken } from './connection.js'
+import { env } from '../env.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
 
@@ -132,7 +133,7 @@ async function eventMadeFor(caller: SignedIn, meetingId: string): Promise<Google
 
 /** Where "back to the meeting in Platinum" points. No student name, no notes: an id in an address that needs a sign-in. */
 function meetingLink(request: Request, studentId: string): string {
-  const base = (process.env.PUBLIC_APP_URL || new URL(request.url).origin).replace(/\/$/, '')
+  const base = env.publicAppUrl() || new URL(request.url).origin.replace(/\/$/, '')
   return `${base}/app/meetings?student=${studentId}`
 }
 

@@ -205,11 +205,13 @@ export async function disconnectPhone(who: Counselor): Promise<void> {
 
 /** A job of one of this counselor's own phones, by its id or by the outbox row it came from. */
 async function ownJob(who: Counselor, by: { jobId?: string; outboxId?: string }): Promise<Job> {
-  const query = db().from('phone_send_jobs').select('*')
+  // Only this counselor's own phones are asked about: another counselor's job, in this firm or another, is never read.
+  const devices = (await devicesOf(who)).map((d) => d.id)
+  if (devices.length === 0) throw new PhoneError('That text was not found.', 404)
+  const query = db().from('phone_send_jobs').select('*').in('device_id', devices)
   const { data, error } = await (by.jobId ? query.eq('id', by.jobId) : query.eq('outbox_id', by.outboxId ?? '')).maybeSingle()
   if (error) throw new Error('could not read the job')
-  const mine = data ? (await devicesOf(who)).some((d) => d.id === data.device_id) : false
-  if (!data || !mine) throw new PhoneError('That text was not found.', 404)
+  if (!data) throw new PhoneError('That text was not found.', 404)
   return data
 }
 

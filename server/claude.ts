@@ -5,17 +5,20 @@ import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { OUTPUTS, type AiErrorCode, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
 import { PROMPTS, withProfile } from './prompts.js'
+import { env } from './env.js'
+import { log } from './log.js'
+import { anthropicClient } from './anthropicClient.js'
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5'
 
 /** Set ANTHROPIC_MODEL to change the model for a deployment without a code change. */
-export const modelName = () => process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL
+export const modelName = () => env.anthropicModel() || DEFAULT_MODEL
 
 /**
  * Optional faster model for the brief and the brainstorm only. Empty means those
  * calls stay on the main model. Parent-facing messages never use this.
  */
-export const fastModelName = () => process.env.AGENT_FAST_MODEL?.trim() || ''
+export const fastModelName = () => env.fastModel()
 
 /** Room for the longest draft (a meeting with two bilingual parent updates) plus the model's thinking. */
 const MAX_TOKENS = 16_000
@@ -37,16 +40,15 @@ export class AiError extends Error {
 // declines, we still surface a refusal error below.
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 const FALLBACK_MODELS = /^claude-(sonnet-5-5|opus-5-5|opus-5|fable-5)/
-const fallbackOn = (model: string) => process.env.AI_REFUSAL_FALLBACK !== 'off' && FALLBACK_MODELS.test(model)
+const fallbackOn = (model: string) => env.refusalFallback() && FALLBACK_MODELS.test(model)
 
-let client: Anthropic | undefined
 
 export async function runFeature<F extends Feature>(
   feature: F,
   input: FeatureInput<F>,
   limits?: { maxTokens?: number; model?: string; /** How this counselor works (server/profilePrompt.ts). Added after the request; empty adds nothing. */ profile?: string },
 ): Promise<{ draft: FeatureOutput<F>; model: string }> {
-  client ??= new Anthropic()
+  const client = anthropicClient()
   const prompt = PROMPTS[feature]
   const model = limits?.model?.trim() || modelName()
 
@@ -85,19 +87,25 @@ export async function runFeature<F extends Feature>(
     }
     return { draft: response.parsed_output as FeatureOutput<F>, model: response.model }
   } catch (error) {
-    throw toAiError(error, model, 'ANTHROPIC_MODEL')
+    throw toAiError(error, 'ANTHROPIC_MODEL')
   }
 }
 
+/** What a counselor reads when the server's own AI settings are wrong. */
+const NOT_WORKING = 'Drafting with AI is not working on this server right now. Please try again later.'
+
 /** Turns anything a Claude call threw into an AiError the caller can show. Shared by every call in this file. */
-function toAiError(error: unknown, model: string, setting: string): AiError {
+function toAiError(error: unknown, setting: string): AiError {
   if (error instanceof AiError) return error
   // Most specific first. Never pass the upstream message through: it can contain request details.
+  // A setting is wrong on the server. Whoever runs it reads which one in the log; a counselor reads only that drafting is not working.
   if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-    return new AiError('no_key', 'The server’s Anthropic API key was rejected. Check ANTHROPIC_API_KEY.', 503)
+    log.error('claude key refused', { setting: 'ANTHROPIC_API_KEY' }, error)
+    return new AiError('no_key', NOT_WORKING, 503)
   }
   if (error instanceof Anthropic.NotFoundError) {
-    return new AiError('upstream', `The model “${model}” was not found. Check ${setting}.`)
+    log.error('claude model not found', { setting }, error)
+    return new AiError('upstream', NOT_WORKING)
   }
   if (error instanceof Anthropic.RateLimitError) {
     return new AiError('rate_limited', 'Claude is rate-limiting this account. Wait a moment and try again.', 429)
@@ -106,10 +114,10 @@ function toAiError(error: unknown, model: string, setting: string): AiError {
     return new AiError('upstream', 'The server could not reach Claude. Please try again.')
   }
   if (error instanceof Anthropic.APIError) {
-    console.error('[ai] Claude API error', error.status, error.message)
+    log.error('claude api error', {}, error)
     return new AiError('upstream', `Claude returned an error (${error.status ?? 'unknown'}). Please try again.`)
   }
-  console.error('[ai] unexpected error', error instanceof Error ? error.message : 'unknown')
+  log.error('ai unexpected error', {}, error)
   return new AiError('server', 'Something went wrong while drafting. Please try again.', 500)
 }
 
@@ -122,9 +130,9 @@ function toAiError(error: unknown, model: string, setting: string): AiError {
 export const DEFAULT_SORT_MODEL = 'claude-haiku-5-5'
 
 /** Set ANTHROPIC_SORT_MODEL to sort files with another model. */
-export const sortModelName = () => process.env.ANTHROPIC_SORT_MODEL?.trim() || DEFAULT_SORT_MODEL
+export const sortModelName = () => env.sortModel() || DEFAULT_SORT_MODEL
 
-export const hasAnthropicKey = () => Boolean(process.env.ANTHROPIC_API_KEY?.trim())
+export const hasAnthropicKey = () => Boolean(env.anthropicKey())
 
 /** A file as the model takes it: base64, with no line breaks. */
 export type FileContent = { kind: 'pdf'; base64: string } | { kind: 'image'; mediaType: 'image/jpeg' | 'image/png'; base64: string }
@@ -141,7 +149,7 @@ export async function runWithFile<Schema extends import('zod').ZodType>(request:
   schema: Schema
   effort: 'low' | 'medium' | 'high'
 }): Promise<{ output: import('zod').infer<Schema>; model: string }> {
-  client ??= new Anthropic()
+  const client = anthropicClient()
   const model = sortModelName()
   const file: Anthropic.ContentBlockParam[] = !request.file
     ? []
@@ -165,6 +173,6 @@ export async function runWithFile<Schema extends import('zod').ZodType>(request:
     if (!response.parsed_output) throw new AiError('upstream', 'Claude returned an answer that did not match the expected shape.')
     return { output: response.parsed_output, model: response.model }
   } catch (error) {
-    throw toAiError(error, model, 'ANTHROPIC_SORT_MODEL')
+    throw toAiError(error, 'ANTHROPIC_SORT_MODEL')
   }
 }

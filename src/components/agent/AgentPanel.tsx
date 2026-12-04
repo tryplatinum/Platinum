@@ -17,12 +17,14 @@ import { useApprovalSends } from '../../lib/approvalSends'
 import { findStudent, fullName, proposalApproval } from '../../lib/derive'
 import { assistantDraftLine } from '../../lib/notices'
 import { notify } from '../../lib/notify'
+import { proposalSendState } from '../../lib/undoSend'
 import agentClient, { AgentNetworkError, AgentRequestError } from '../../services/agentClient'
 import { useData, useStore } from '../../store/store'
 import { runNew } from '../actions'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
 import { HowIWorkOffer, useHowIWorkOffer } from '../HowIWork'
 import { noticedForAssistant } from '../../services/noticing'
+import { reloadObservations } from '../../services/profile'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
 import { Button, Skeleton, Thinking, cx } from '../ui'
@@ -450,9 +452,12 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       draft: retry ? current.draft : '',
       messages: retry ? withoutRetry(current.messages, body) : [...current.messages, { id: nextId(), role: 'user', text: body }],
     }))
+    const noticed = noticedForAssistant()
     void agentClient
-      .send(scope, body, requestId, pageNow(), noticedForAssistant())
+      .send(scope, body, requestId, pageNow(), noticed)
       .then((response) => {
+        // The assistant may have brought one of these up; the server marked it. Read them again so Today does not repeat it.
+        if (noticed.length) void reloadObservations()
         const seconds = (Date.now() - startedAt.current) / 1000
         console.debug(`[agent] reply in ${seconds.toFixed(1)}s`)
         if (response.proposals.length > 0) void useStore.getState().reload(true)
@@ -529,7 +534,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
               {title}
             </h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close assistant" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:h-11 pointer-coarse:w-11">
+          <button type="button" onClick={onClose} aria-label="Close assistant" className="-mr-2 flex h-10 w-10 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:h-11 pointer-coarse:w-11">
             <X size={16} strokeWidth={1.75} aria-hidden />
           </button>
         </header>
@@ -669,28 +674,32 @@ function Notice({ message, pending, onRetry }: { message: NoticeBubble; pending:
 
 /** "Approve all" under a reply that still holds two or more pending proposals. */
 function ApproveAllInReply({ proposals }: { proposals: CardProposal[] }) {
-  const rows = useData().agentProposals
+  const { agentProposals: rows, students } = useData()
   const messageOf = useApprovalSends((s) => s.messageOf)
   // One already queued is on its way, even if its row has not caught up.
   const pending = rows.filter((row) => row.status === 'pending' && !messageOf[row.id] && proposals.some((p) => p.id === row.id))
   if (pending.length < 2) return null
   return (
     <div>
-      <ApproveAll items={pending.map(proposalApproval)} title="Approve all in this reply?" />
+      <ApproveAll items={pending.map((row) => proposalApproval(row, students.find((s) => s.id === row.studentId)))} title="Approve all in this reply?" />
     </div>
   )
 }
 
 function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showStudent: boolean }) {
-  const row = useData().agentProposals.find((p) => p.id === proposal.id)
+  const { agentProposals, outbox, students } = useData()
+  const row = agentProposals.find((p) => p.id === proposal.id)
   const messageId = useApprovalSends((s) => s.messageOf[proposal.id])
   const status = row?.status ?? proposal.status
+  // While its message is in its 10 seconds the card says so; one whose every message was undone never reads "Approved".
+  const sendState = row ? proposalSendState({ outbox }, row) : 'approved'
+  const label = status === 'approved' && sendState === 'sending' ? 'Sending…' : status === 'approved' && sendState === 'undone' ? 'Undone' : STATUS_LABEL[status]
 
   // A proposal is words waiting to be approved: it sits on Paper.
   if (row && status === 'pending') {
     return (
       <div data-paper className="paper w-full p-4!">
-        <ApprovalCard item={proposalApproval(row)} compact showStudent={showStudent} />
+        <ApprovalCard item={proposalApproval(row, students.find((s) => s.id === row.studentId))} compact showStudent={showStudent} />
       </div>
     )
   }
@@ -698,11 +707,11 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
     <div data-paper className="paper motion-fade w-full p-4!">
       <div className="flex items-center justify-between gap-2">
         <p className="text-caption text-muted">{KIND_LABEL[proposal.kind]}</p>
-        <span className={cx('text-caption', STATUS_LOOK[status])}>{STATUS_LABEL[status]}</span>
+        <span className={cx('text-caption', label === 'Approved' ? STATUS_LOOK[status] : 'text-muted')}>{label}</span>
       </div>
       <p className="text-body mt-1 break-words">{proposal.summary}</p>
       {status === 'pending' && (
-        <Link to={inboxHref(proposal.studentId)} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
+        <Link to={inboxHref(proposal.studentId)} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           Review in the Inbox
         </Link>
       )}

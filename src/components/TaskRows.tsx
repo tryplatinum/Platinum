@@ -13,6 +13,7 @@ import { notifyUndo } from '../lib/notify'
 import type { Actor, DocCategory, Student, Task } from '../types'
 import { ReminderComposer, reminderRecipient } from './ReminderComposer'
 import { Button, CheckCircle, Late, SectionLabel, cx, inputBase, inputClass, useConfirm } from './ui'
+import { ExternalLink } from './ExternalLink'
 
 type Viewer = Extract<Actor, 'student' | 'counselor'>
 
@@ -151,9 +152,9 @@ function TaskDetails({ task, student, viewer, onDeleted }: { task: Task; student
           {task.attachments.map((a) => (
             <li key={a.id} className="text-body">
               {a.url ? (
-                <a href={a.url} target="_blank" rel="noreferrer" className="tap-link text-accent underline">
+                <ExternalLink href={a.url} className="tap-link text-accent underline">
                   {a.name}
-                </a>
+                </ExternalLink>
               ) : (
                 <span>{a.name}</span>
               )}

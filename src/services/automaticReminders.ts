@@ -1,4 +1,4 @@
-// "Send reminders automatically" (Settings, Reminders). With the switch on, the
+// "Send reminders automatically" (Settings, Reminders). With the switch on, an owner's
 // browser queues each due rule reminder when the app loads and once an hour
 // while it stays open, exactly as a press on "Approve and send" would: through
 // the store's sendMessage, so each gets its 10 seconds and Undo, and the
@@ -19,10 +19,14 @@ import { reminderKeysTaken } from '../data/repo'
 import { addDays, todayISO } from '../lib/dates'
 import { automaticReminders, REPEAT_AFTER_DAYS } from '../lib/reminders'
 import { asOneNotice } from '../lib/notify'
-import { onReminderEdits, openReminderEdits, pruneReminderEdits } from '../lib/reminderEdits'
+import { onReminderEdits, openReminderEdits, pruneReminderEdits, setReminderEditsBackend } from '../lib/reminderEdits'
+import { databaseReminderEdits } from './reminderEditsBackend'
 import { useStore } from '../store/store'
 
 const EVERY_MS = 60 * 60_000
+
+/** Whose open Platinum queues reminders by itself: an owner of the firm, and nobody else. */
+export const queuesAutomatically = (account: { status: string; role?: string }): boolean => account.status === 'ready' && account.role === 'owner'
 
 /** Keys this tab has queued since it opened. */
 const queuedHere = new Set<string>()
@@ -40,6 +44,8 @@ export async function runAutomaticReminders(): Promise<number> {
   if (running) return 0
   const { account, load, mode, data } = useStore.getState()
   if (account.status !== 'ready' || load !== 'ready' || mode !== 'firm') return 0
+  // Only an owner's browser sends by itself: the reminders go from the owner's account, as the switch says.
+  if (!queuesAutomatically(account)) return 0
   if (automaticReminders(data, queuedHere).length === 0) return 0
   const firmId = account.firmId
   running = true
@@ -74,20 +80,33 @@ export async function runAutomaticReminders(): Promise<number> {
 
 /** Runs once when the firm's data has loaded, then once an hour while the app is open. Returns how to stop. */
 export function watchAutomaticReminders(): () => void {
+  // The firm's reworded reminders are kept in its table, so every device reads the same words.
+  setReminderEditsBackend(databaseReminderEdits)
   let ranAtLoad = false
   // A reworded reminder is not in the firm's data, so the screens are told to read the queue again when one changes.
   const stopEdits = onReminderEdits(() => useStore.setState((s) => ({ data: { ...s.data } })))
   const atLoad = () => {
-    const { account, load, data } = useStore.getState()
+    const { account, load } = useStore.getState()
     if (ranAtLoad || account.status !== 'ready' || load !== 'ready') return
     ranAtLoad = true
-    // The reworded reminders kept on this device come back before anything is queued: one being reworded is never sent by the switch.
-    openReminderEdits(account.firmId)
-    pruneReminderEdits(reminderHasGone(data.outbox))
-    void runAutomaticReminders()
+    // The reworded reminders come back before anything is queued: one being reworded is never sent by the switch.
+    void openReminderEdits(account.firmId, undefined, undefined, account.userId).then(() => {
+      pruneReminderEdits(reminderHasGone(useStore.getState().data.outbox))
+      void runAutomaticReminders()
+    })
   }
   const stop = useStore.subscribe(atLoad)
   atLoad()
+  // Another device may have reworded one since: read them again when the window comes back, as the firm's data is.
+  let last = 0
+  const again = () => {
+    const { account, load } = useStore.getState()
+    if (!ranAtLoad || document.visibilityState !== 'visible' || Date.now() - last < 5_000 || account.status !== 'ready' || load !== 'ready') return
+    last = Date.now()
+    void openReminderEdits(account.firmId, undefined, undefined, account.userId)
+  }
+  window.addEventListener('focus', again)
+  document.addEventListener('visibilitychange', again)
   const timer = setInterval(() => {
     pruneReminderEdits(reminderHasGone(useStore.getState().data.outbox))
     void runAutomaticReminders()
@@ -96,6 +115,8 @@ export function watchAutomaticReminders(): () => void {
     stop()
     stopEdits()
     clearInterval(timer)
+    window.removeEventListener('focus', again)
+    document.removeEventListener('visibilitychange', again)
   }
 }
 

@@ -43,7 +43,7 @@ Kevin's UC PIQ 3 and 4 first drafts are the item that needs attention: they were
 ### Main model
 
 **Questions to ask**
-- Kevin, what moment on FRC Robotics Team 8841 made you realize you cared about software, not just robots?
+- Kevin, what moment on Varsity robotics team made you realize you cared about software, not just robots?
 - Describe a bug or failure you owned as Software lead. What did you do next?
 - How do you lead teammates who know less code, or more, than you?
 - What do you do when you're not robotics-related, and does any of it connect?
@@ -57,14 +57,14 @@ Kevin's UC PIQ 3 and 4 first drafts are the item that needs attention: they were
 - A small, ordinary team ritual that reveals character more than trophies
 
 **Gaps in the story**
-- No clear sense yet of who Kevin is outside Team 8841 and robotics
+- No clear sense yet of who Kevin is outside the robotics team and robotics
 - Unknown why Computer Science appeals beyond robotics
 - No specific moment, scene, or person has been identified yet
 - Unclear what Kevin has learned about himself versus about technical skills
 
 **Materials to gather**
 - Kevin's notes or journal entries from build season and competitions
-- Team 8841 code repository history or commit messages showing key decisions
+- the robotics team code repository history or commit messages showing key decisions
 - Competition results, match feedback, or scouting notes tied to software issues
 - Messages or comments from teammates or mentors about Kevin's leadership
 - Kevin's brain-dump list of 10 small memories from the robotics team
@@ -72,14 +72,14 @@ Kevin's UC PIQ 3 and 4 first drafts are the item that needs attention: they were
 ### claude-haiku-5-5
 
 **Questions to ask**
-- What did you do as Software lead for FRC Robotics Team 8841 that you'd want an admissions reader to understand?
-- Describe a specific moment on Team 8841 when your code or plan failed. What did you do next?
+- What did you do as Software lead for Varsity robotics team that you'd want an admissions reader to understand?
+- Describe a specific moment on the robotics team when your code or plan failed. What did you do next?
 - How did you decide to pursue Computer Science, and when did robotics start pulling you toward it?
 - What did you learn from working with teammates who had different skills than yours?
 - What is something about robotics that most people outside the team would never guess?
 
 **Angles to explore**
-- Leading the software side of FRC Robotics Team 8841 and how you made decisions under competition deadlines
+- Leading the software side of Varsity robotics team and how you made decisions under competition deadlines
 - Turning a robot bug or failed match into a lesson about how you think and debug
 - Bridging robotics and Computer Science: how hands-on building shaped your curiosity about software
 - Leadership as a software lead: how you handled disagreements or delegated work
@@ -93,7 +93,7 @@ Kevin's UC PIQ 3 and 4 first drafts are the item that needs attention: they were
 - Missing reflection on how your Computer Science interest connects to your robotics experience
 
 **Materials to gather**
-- Team 8841 competition results, awards, or season summaries
+- the robotics team competition results, awards, or season summaries
 - Code repositories, commit history, or documentation you contributed to
 - Notes, design logs, or engineering notebook entries from the season
 - Any feedback from team mentors or coaches about your leadership

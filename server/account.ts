@@ -17,7 +17,15 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { GUARDIAN_CONSENT, STUDENT_AGE, maskEmail, maySignIn, type AccountErrorCode, type FirmMember, type FirmOverview, type InvitationKind, type InvitationPreview, type NewInvitation, type PendingInvitation, type RemovalSummary, type StudentSignIn } from '../shared/account.js'
 import { disconnectMember } from './google/connection.js'
-import { serviceClient, type Caller, type Person } from './supabase.js'
+import { serviceClient, serviceConfigured, type Caller, type Person } from './supabase.js'
+import { deleteStoredFiles, removeLeftBehind } from './documentSorting.js'
+import { personMessage } from './http.js'
+import { log } from './log.js'
+
+/** The most invitations or members one answer carries. */
+const LIST_MAX = 500
+/** The most students (and student sign-ins) one answer carries. */
+const ROSTER_MAX = 3000
 
 type Member = Extract<Caller, { ok: true }>
 type Known = Extract<Person, { ok: true }>
@@ -56,6 +64,7 @@ const REFUSALS: Record<string, { code: AccountErrorCode; status: number; message
   PI008: { code: 'consent_missing', status: 400 },
   PI009: { code: 'dead_invitation', status: 404 },
   PI010: { code: 'last_owner', status: 409 },
+  PI011: { code: 'members_remain', status: 409 },
   '23514': { code: 'invalid', status: 400, message: 'That was not valid. Check it and try again.' },
   '23505': { code: 'pending_exists', status: 409, message: 'That address already has an invitation waiting. Make a new link for it instead.' },
   '42501': { code: 'forbidden', status: 403 },
@@ -67,7 +76,8 @@ const REFUSALS: Record<string, { code: AccountErrorCode; status: number; message
 export function refuse(error: { code?: string; message: string } | null, doing: string): void {
   if (!error) return
   const known = error.code ? REFUSALS[error.code] : undefined
-  if (known) throw new AccountError(known.code, known.message ?? error.message, known.status)
+  // A sentence the database wrote for a person is passed on; Postgres's own words never are.
+  if (known) throw new AccountError(known.code, known.message ?? personMessage(error.message, known.code === 'forbidden' ? 'You do not have permission to do that.' : 'That did not work. Check it and try again.'), known.status)
   throw new Error(`${doing} failed: ${error.message}`)
 }
 
@@ -152,6 +162,7 @@ export async function pendingInvitations(caller: Member, now = Date.now()): Prom
     .eq('firm_id', caller.firmId)
     .is('accepted_at', null)
     .is('revoked_at', null)
+    .limit(LIST_MAX)
     .order('created_at', { ascending: false })
   if (error) throw new Error(`reading invitations failed: ${error.message}`)
   return data.map((i) => ({
@@ -168,7 +179,7 @@ export async function pendingInvitations(caller: Member, now = Date.now()): Prom
 /** The members with their sign-in addresses, and the invitations. Owners only: a counselor is not shown addresses. */
 export async function firmOverview(caller: Member): Promise<FirmOverview> {
   ownersOnly(caller, 'open the firm page')
-  const rows = await caller.client.from('firm_members').select('user_id, role, display_name, created_at').eq('firm_id', caller.firmId).order('created_at')
+  const rows = await caller.client.from('firm_members').select('user_id, role, display_name, created_at').eq('firm_id', caller.firmId).order('created_at').limit(LIST_MAX)
   if (rows.error) throw new Error(`reading members failed: ${rows.error.message}`)
   const admin = serviceClient().auth.admin
   const members: FirmMember[] = await Promise.all(
@@ -291,8 +302,8 @@ export async function inviteStudent(caller: Member, input: { studentId: string; 
  * Everything is read as the caller, so it is their own firm's and nothing else.
  */
 export async function studentSignIns(caller: Member, studentId?: string, waiting?: PendingInvitation[]): Promise<StudentSignIn[]> {
-  const students = caller.client.from('students').select('id, first_name, last_name, grad_year').eq('firm_id', caller.firmId).order('seq')
-  const accounts = caller.client.from('student_accounts').select('user_id, student_id, invitation_id, disabled_at').eq('firm_id', caller.firmId)
+  const students = caller.client.from('students').select('id, first_name, last_name, grad_year').eq('firm_id', caller.firmId).order('seq').limit(ROSTER_MAX)
+  const accounts = caller.client.from('student_accounts').select('user_id, student_id, invitation_id, disabled_at').eq('firm_id', caller.firmId).limit(ROSTER_MAX)
   // The list is of active students. One student asked for by id is answered archived or not, so a sign-in can still be turned off.
   const [studentRows, accountRows, invitations] = await Promise.all([studentId ? students.eq('id', studentId) : students.eq('archived', false), studentId ? accounts.eq('student_id', studentId) : accounts, waiting ?? pendingInvitations(caller)])
   if (studentRows.error || accountRows.error) throw new Error(`reading sign-ins failed: ${(studentRows.error ?? accountRows.error)!.message}`)
@@ -355,7 +366,66 @@ export async function deleteMySignIn(person: Known): Promise<void> {
   const gone = await db.auth.admin.deleteUser(person.userId)
   if (gone.error) throw new Error(`deleting the sign-in failed: ${gone.error.message}`)
   const row = await db.from('student_accounts').delete().eq('user_id', person.userId)
-  if (row.error) console.error('[account] sign-in row not removed:', row.error.message)
+  if (row.error) log.error('account sign-in row not removed', {}, row.error)
   const line = await db.from('activity').insert({ firm_id: account.data.firm_id, student_id: account.data.student_id, actor: 'student', actor_user: null, text: `${student.data?.first_name ?? 'The student'} deleted their sign-in.` })
-  if (line.error) console.error('[account] activity not written:', line.error.message)
+  if (line.error) log.error('account activity not written', {}, line.error)
+}
+
+// ── Deleting an account, and a firm ─────────────────────────────────────────
+
+/** True when what was typed is the name asked for: case and outer spaces aside. */
+export const typedName = (typed: string, name: string) => typed.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase() && name.trim() !== ''
+
+/**
+ * The firm and everything it holds. Only an owner who is the firm's last
+ * member, after typing the firm's name. In this order, so nothing is left that
+ * only this server could have reached: the owner's Google grant is revoked,
+ * every stored file is removed (objects, then their rows), any object noted as
+ * left behind goes too, and then the database deletes the firm in one
+ * statement: every table refers to it with on delete cascade (consents, phone
+ * devices, assistant conversations, profiles and the rest). The sign-in is
+ * kept: deleting the account is its own step.
+ */
+export async function deleteFirm(caller: Member, confirm: string): Promise<void> {
+  ownersOnly(caller, 'delete the firm')
+  const firm = await caller.client.from('firms').select('name').eq('id', caller.firmId).maybeSingle()
+  if (firm.error) throw new Error(`reading the firm failed: ${firm.error.message}`)
+  if (!firm.data) throw new AccountError('forbidden', 'That firm was not found.', 403)
+  if (!typedName(confirm, firm.data.name)) throw new AccountError('invalid', 'Type the firm’s name exactly to delete it.', 400)
+  const members = await caller.client.from('firm_members').select('user_id').eq('firm_id', caller.firmId)
+  if (members.error) throw new Error(`reading the members failed: ${members.error.message}`)
+  if (members.data.length > 1) throw new AccountError('members_remain', 'Remove the other members first. Then the firm can be deleted.', 409)
+
+  await disconnectMember({ userId: caller.userId, firmId: caller.firmId })
+  await deleteStoredFiles(caller, { firm: true })
+  if (serviceConfigured()) await removeLeftBehind(serviceClient(), caller.firmId).catch(() => [])
+  const { error } = await caller.client.rpc('delete_firm', { confirm_name: firm.data.name })
+  refuse(error, 'deleting the firm')
+}
+
+/**
+ * The signed-in person's own account, after typing their name (or, for a
+ * student or someone in no firm, their email address). A member leaves their
+ * firm first, under the same rules as Leave: the only owner of a firm with
+ * other members makes someone else an owner first, and the firm's last member
+ * deletes the firm first. Leaving revokes their Google grant and their phone,
+ * cancels what they queued and empties their assistant conversations; the
+ * sign-in itself is then deleted, which takes what is left that is theirs
+ * alone (their profile, their conversations).
+ */
+export async function deleteAccount(who: Known, asMember: Member | undefined, confirm: string): Promise<void> {
+  if (asMember) {
+    const me = await asMember.client.from('firm_members').select('display_name').eq('firm_id', asMember.firmId).eq('user_id', asMember.userId).maybeSingle()
+    if (me.error) throw new Error(`reading the membership failed: ${me.error.message}`)
+    const name = me.data?.display_name ?? ''
+    if (!typedName(confirm, name)) throw new AccountError('invalid', 'Type your name exactly as the firm shows it to delete your account.', 400)
+    const members = await asMember.client.from('firm_members').select('user_id, role').eq('firm_id', asMember.firmId)
+    if (members.error) throw new Error(`reading the members failed: ${members.error.message}`)
+    if (members.data.length === 1) throw new AccountError('members_remain', 'You are the firm’s last member. Delete the firm first, in Settings, Data. Then delete your account.', 409)
+    await leaveFirm(asMember)
+  } else if (!typedName(confirm, who.email)) {
+    throw new AccountError('invalid', 'Type your email address exactly to delete your account.', 400)
+  }
+  // A student's sign-in, or what is left once out of the firm.
+  await deleteMySignIn(who)
 }

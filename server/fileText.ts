@@ -34,6 +34,30 @@ export const REDUCED_LONG_EDGE = 1568
 /** Refuse to decode anything larger than this many pixels (a 100-megapixel image). */
 const MAX_PIXELS = 100_000_000
 
+/** A HEIC photo is decoded whole before anything can check it: at most this many pixels (an iPhone's 48-megapixel photo fits). */
+export const HEIC_MAX_PIXELS = 50_000_000
+/** And at most this many bytes, before decoding. */
+export const HEIC_MAX_BYTES = 30_000_000
+
+/**
+ * The largest image a HEIC file says it holds, read from its `ispe` boxes (the
+ * size each image declares), without decoding anything. Undefined when the
+ * file declares no size, so it is not decoded.
+ */
+export function heicDeclaredPixels(bytes: Uint8Array): number | undefined {
+  let largest: number | undefined
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  // 'ispe' then 4 bytes of version and flags, then width and height, each 4 bytes.
+  for (let at = 4; at + 16 <= bytes.length; at++) {
+    if (bytes[at] !== 0x69 || bytes[at + 1] !== 0x73 || bytes[at + 2] !== 0x70 || bytes[at + 3] !== 0x65) continue
+    const width = view.getUint32(at + 8)
+    const height = view.getUint32(at + 12)
+    const pixels = width * height
+    if (largest === undefined || pixels > largest) largest = pixels
+  }
+  return largest
+}
+
 /**
  * A smaller JPEG copy of a photo, for the model only: turned the right way up,
  * at most 1568 pixels on its longest edge. HEIC (an iPhone's own format) is
@@ -44,6 +68,10 @@ export async function reducedPhoto(bytes: Uint8Array, mime: string): Promise<Uin
   try {
     let source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     if (mime === MIME.heic) {
+      // The decoder holds the whole image in memory, so a file that is too big, or says it is, or
+      // says nothing about its size, is not decoded: the caller falls back to the file name.
+      const declared = heicDeclaredPixels(bytes)
+      if (bytes.byteLength > HEIC_MAX_BYTES || declared === undefined || declared === 0 || declared > HEIC_MAX_PIXELS) return undefined
       // Loaded only when a HEIC file arrives: it carries its own decoder.
       const { default: convert } = await import('heic-convert')
       source = Buffer.from(await convert({ buffer: source, format: 'JPEG', quality: 0.9 }))

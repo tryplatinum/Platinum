@@ -28,6 +28,7 @@ import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
 import { usePeek } from '../../components/Peek'
+import { useGrowing } from '../../components/useGrowing'
 import { Portrait } from '../../components/Portrait'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, DecisionBar, IconButton, LinkButton, PageHeader, Paper, SectionLink, Tabs, cx, searchClass, usePageTitle, useTab } from '../../components/ui'
@@ -413,15 +414,18 @@ export default function Inbox() {
     )
 
   const select: Ticks = { ids: ticks, toggle: tick, all: tickAll, show: boxes }
+  // A large firm's Inbox is drawn in steps (useGrowing): the open row's group, or row, is always drawn.
+  const openAt = selected ? (flat ? rows.indexOf(selected) : groups.findIndex((g) => g.rows.includes(selected))) : -1
+  const drawn = useGrowing(flat ? rows.length : groups.length, openAt)
   const list = flat ? (
     <MotionList as="div" stagger label="To review" itemClassName="border-b border-line">
-      {rows.map((row) => (
+      {rows.slice(0, drawn).map((row) => (
         <RowButton key={row.key} row={row} selected={row.key === selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
   ) : (
     <MotionList as="div" stagger label="To review">
-      {groups.map((g) => (
+      {groups.slice(0, drawn).map((g) => (
         <Group key={g.id} group={g} open={!closed.has(g.id)} onToggle={() => toggle(g.id)} selected={selected?.key} onOpen={open} select={select} />
       ))}
     </MotionList>
@@ -606,7 +610,7 @@ function OpenRow({ children, returned, delay }: { children: ReactNode; returned:
 }
 
 /** A small text button: the menus, "Clear", "Select". */
-const QUIET = 'text-label inline-flex min-h-8 max-w-full items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11'
+const QUIET = 'text-label inline-flex min-h-8 max-w-full items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 /** A choice of one, as text that says the choice and opens a menu of the others. */
 function MenuButton({ label, text, items, set }: { label: string; text: string; items: MenuItem[]; /** Something other than the usual is chosen. */ set: boolean }) {
@@ -664,7 +668,7 @@ function Group({ group, open, onToggle, selected, onOpen, select }: { group: Inb
             <span className="w-7 shrink-0" />
           ))}
         <h2 className="min-w-0 flex-1 font-sans">
-          <button type="button" aria-expanded={open} aria-controls={bodyId} aria-label={`${group.name}, ${group.rows.length}`} onClick={onToggle} className="flex min-h-10 w-full min-w-0 items-center gap-2 text-left">
+          <button type="button" aria-expanded={open} aria-controls={bodyId} aria-label={`${group.name}, ${group.rows.length}`} onClick={onToggle} className="flex min-h-10 w-full min-w-0 items-center gap-2 text-left pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             {group.studentId && <Portrait name={group.name} id={group.studentId} size={24} />}
             {/* One line: the name gives way, the count never does. */}
             <span className="text-label min-w-0 truncate text-heading" title={group.name}>

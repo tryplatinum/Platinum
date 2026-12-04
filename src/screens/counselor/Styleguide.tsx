@@ -218,7 +218,7 @@ export default function Styleguide() {
   const [menu, setMenu] = useState<ReturnType<typeof under>>()
   const [modal, setModal] = useState<'plain' | 'wide'>()
   const [busy, setBusy] = useState(false)
-  const [filter, setFilter] = useState<'all' | 'drafts' | 'scheduled'>('all')
+  const [filter, setFilter] = useState<'all' | 'drafts' | 'weekly'>('all')
   const [scope, setScope] = useState<'all' | 'tasks'>('all')
   const [checked, setChecked] = useState(true)
   const [done, setDone] = useState(false)
@@ -631,7 +631,7 @@ export default function Styleguide() {
               options={[
                 { value: 'all', label: 'All', count: 24 },
                 { value: 'drafts', label: 'Drafts', count: 6 },
-                { value: 'scheduled', label: 'Scheduled', count: 10 },
+                { value: 'weekly', label: 'Weekly', count: 10 },
               ]}
             />
             <Group>

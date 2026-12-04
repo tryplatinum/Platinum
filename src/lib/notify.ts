@@ -1,3 +1,4 @@
+import { onDeviceCleared } from './deviceData'
 import { countdowns, type Queued } from './notices'
 
 // Lets code outside React (the store, the session) show a toast. ToastProvider
@@ -20,7 +21,7 @@ export interface NoticeOptions {
 
 export type Notice =
   | ({ kind: 'text'; message: string } & NoticeOptions)
-  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[] }
+  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[]; /** The press also approved things that send nothing; they stay approved after Undo, and the Undo says so. */ kept?: true }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
   | { kind: 'undo'; message: string; undo: () => void }
@@ -50,6 +51,18 @@ export function settleQueued(ids: readonly string[]): void {
   for (const id of ids) queuedHere.delete(id)
 }
 
+/** Set by a press that approves messages together with things that send nothing (a meeting's one Approve). */
+let keptByNextPress = false
+
+/**
+ * The next countdown is for a press that also approved notes, tasks or profile
+ * changes. Undo gives back only the messages, so its countdown says the rest
+ * stays approved. Called just before the press, only when it queues a message.
+ */
+export function nextPressKeepsTheRest(): void {
+  keptByNextPress = true
+}
+
 /** Messages queued while `asOneNotice` is running, kept back to be told as one. */
 let collecting: Queued[] | undefined
 
@@ -60,7 +73,10 @@ export function notifyQueued(queued: readonly Queued[]): void {
     collecting.push(...queued)
     return
   }
-  for (const c of countdowns(queued)) emit({ kind: 'queue', ...c })
+  const kept = keptByNextPress
+  keptByNextPress = false
+  // Only the countdown of the messages Platinum sends: one copied by hand has no Undo of the press.
+  countdowns(queued).forEach((c, i) => emit({ kind: 'queue', ...c, ...(kept && i === 0 && !queued.find((q) => q.id === c.messageId)?.byHand ? { kept: true as const } : {}) }))
 }
 
 /**
@@ -95,6 +111,23 @@ export function notifyRetry(message: string, retry: () => void): void {
 export function notifyUndo(message: string, undo: () => void): void {
   emit({ kind: 'undo', message, undo })
 }
+
+/** Asked to take down what is showing (someone signed out). A countdown stays: it ends by itself. */
+const clearers = new Set<() => void>()
+export function onClearNotices(clear: () => void): () => void {
+  clearers.add(clear)
+  return () => clearers.delete(clear)
+}
+
+/** Every notification about the person who was signed in goes: those waiting to be shown, those showing, and what this tab queued. */
+export function clearNotices(): void {
+  early = []
+  queuedHere.clear()
+  clearers.forEach((clear) => clear())
+}
+
+// Signing out, or someone else signing in (lib/deviceData.ts).
+onDeviceCleared(clearNotices)
 
 export function onNotify(listener: Listener, /** This listener draws them on the page (ToastProvider). */ page = false): () => void {
   listeners.add(listener)

@@ -393,6 +393,9 @@ export type FeatureOutput<F extends Feature> = z.infer<(typeof OUTPUTS)[F]>
 
 // ── Response envelope ───────────────────────────────────────────────────────
 
+/** Said on every screen that calls AI when the firm's daily allowance is used up (server/aiBudget.ts). */
+export const AI_BUDGET_MESSAGE = 'The firm has used today’s AI allowance. Drafts and suggestions start again tomorrow; everything else works as usual.'
+
 export type AiErrorCode =
   | 'no_key' // ANTHROPIC_API_KEY is not set on the server
   | 'not_configured' // the server has no Supabase settings, so it cannot check who is asking

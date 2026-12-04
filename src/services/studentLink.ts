@@ -10,10 +10,21 @@ import { STUDENT_ENDPOINT, STUDENT_TOKEN_HEADER } from '../../shared/constants'
 import type { StudentErrorCode, StudentWrite } from '../../shared/student'
 import { supabase } from '../lib/supabase'
 import type { AppData } from '../types'
+import { withRef } from '../lib/requestRef'
+import { readReply } from '../lib/reply'
+import { z } from 'zod'
 
 export type { StudentWrite }
 
-type Reply = { ok: true; data: AppData } | { ok: false; message: string; code?: StudentErrorCode }
+// The page's data, checked for its outer shape before the page draws it: the firm, and a list
+// for every kind of record. What is inside each list is written by the server from rows it has
+// already checked (shared/rowContracts.ts), so a list that is missing or is not a list is the
+// failure that would take the page down here.
+const LISTS = ['students', 'tasks', 'meetings', 'colleges', 'documents', 'reports', 'outbox', 'replies', 'reminderRules', 'activity', 'weeklyTexts', 'personalNotes', 'documentTypes', 'collegeListDrafts', 'collegeListDraftItems', 'reminderSkips', 'agentProposals', 'templates', 'messageDrafts'] as const satisfies readonly (keyof AppData)[]
+const pageData = z.looseObject({
+  firm: z.looseObject({ name: z.string() }),
+  ...Object.fromEntries(LISTS.map((key) => [key, z.array(z.unknown())])),
+}) as unknown as z.ZodType<AppData>
 
 /** A refusal from /api/student. `code` is set only for a student sign-in, and says which screen to show. */
 export class StudentPageError extends Error {
@@ -52,8 +63,8 @@ async function call(linkToken: string | undefined, write?: StudentWrite): Promis
     throw new StudentPageError('There is no connection right now. Try again in a moment.')
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new StudentPageError('This page is not available right now.')
-  const body = (await res.json()) as Reply
-  if (!body.ok) throw new StudentPageError(body.message, body.code, res.status)
+  const body = await readReply(res, pageData)
+  if (!body.ok) throw new StudentPageError(withRef(body.message, res), body.code as StudentErrorCode, res.status)
   return body.data
 }
 

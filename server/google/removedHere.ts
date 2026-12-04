@@ -7,6 +7,7 @@
 import type { SyncState } from '../../shared/google.js'
 import type { Json } from '../../src/lib/database.types.js'
 import { serviceClient, serviceConfigured } from '../supabase.js'
+import { log } from '../log.js'
 
 export async function rememberRemovedHere(firmId: string, removed: { student_id: string | null; drive_file_id: string | null }[]): Promise<void> {
   const fromDrive = removed.filter((r): r is { student_id: string; drive_file_id: string } => Boolean(r.student_id && r.drive_file_id))
@@ -16,7 +17,7 @@ export async function rememberRemovedHere(firmId: string, removed: { student_id:
     const ids = fromDrive.filter((r) => r.student_id === studentId).map((r) => r.drive_file_id)
     const { data, error } = await db.from('student_drive_folders').select('id, sync_state, missing_file_ids').eq('firm_id', firmId).eq('student_id', studentId)
     // A failure here costs at most a file coming back on the next sync; the delete itself has already happened.
-    if (error) return console.error('[google] could not record a deleted Drive file:', error.message)
+    if (error) return log.error('google deleted drive file not recorded', {}, error)
     for (const folder of data) {
       const state = (folder.sync_state ?? {}) as SyncState
       // Only a folder that brought the file in remembers it.

@@ -10,7 +10,7 @@
 // the bottom of the pane, with their keys printed on them.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskChangePayload, slotWords } from '../../shared/agent'
+import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskChangePayload, englishIsCurrent, slotWords } from '../../shared/agent'
 import { Link } from 'react-router-dom'
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW, previewStudentLink } from '../../shared/dispatch'
 import { UNDO_SECONDS } from '../../shared/outbox'
@@ -447,8 +447,9 @@ function englishOf(data: ReturnType<typeof useData>, item: ApprovalItem): string
   if (item.kind === 'weekly_parent') return data.weeklyTexts.find((w) => w.id === item.weeklyTextId)?.parentCopy?.bodyEn
   if (item.kind === 'reminder') return reminderQueue(data).find((r) => r.key === item.reminderKey)?.message.bodyEn
   if (item.kind === 'agent_message' || item.kind === 'agent_parent_update') {
-    const stored = data.agentProposals.find((p) => p.id === item.proposalId)?.payload.bodyEn
-    return typeof stored === 'string' && stored.trim() ? stored : undefined
+    // English written for an earlier wording is not shown as if it were this message's.
+    const payload = data.agentProposals.find((p) => p.id === item.proposalId)?.payload
+    return payload && englishIsCurrent(payload) ? String(payload.bodyEn) : undefined
   }
   return undefined
 }
@@ -558,6 +559,25 @@ export function ApproveAll({ items, title = 'Approve all in this group?', ticked
             {sends > 0 ? `, including ${sends} ${sends === 1 ? 'message' : 'messages'} that will be queued to send. One Undo covers them for ${UNDO_SECONDS} seconds.` : '. No messages will be queued.'}
             {left > 0 && ` ${leftLine}`}
           </p>
+          {sends > 0 && (
+            // Every message this press sends, whole, with who it goes to: a message's full text is read before it is approved.
+            <ol aria-label="What will be sent" data-approve-all-messages className="mt-3 flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
+              {approvable
+                .filter((i) => i.isSend)
+                .map((i) => (
+                  <li key={i.key} className="border-t border-line pt-3">
+                    <span className="text-caption block text-muted">
+                      {i.toName ? `To ${i.toName}` : 'To the student'}
+                      {i.channel ? ` · ${CHANNEL_LABEL[i.channel]}` : ''}
+                      {i.language && i.language !== 'en' ? ` · ${LANGUAGE_LABEL[i.language]}` : ''}
+                    </span>
+                    <span className="text-body block whitespace-pre-wrap" lang={i.language}>
+                      {previewStudentLink(i.preview)}
+                    </span>
+                  </li>
+                ))}
+            </ol>
+          )}
           <ModalFooter>
             <Button data-autofocus onClick={() => setConfirming(false)}>
               Cancel
@@ -680,8 +700,10 @@ function ProposedChange({ proposal, disabled }: { proposal: AgentProposal; disab
 function ShowInEnglish({ proposalId }: { proposalId: string }) {
   const data = useData()
   const proposal = data.agentProposals.find((row) => row.id === proposalId)
-  const stored = typeof proposal?.payload.bodyEn === 'string' ? proposal.payload.bodyEn.trim() : ''
-  const [english, setEnglish] = useState(stored)
+  const stored = proposal && englishIsCurrent(proposal.payload) ? String(proposal.payload.bodyEn).trim() : ''
+  const [written, setWritten] = useState<{ for: string; english: string }>()
+  // English written in this card counts only while the message reads as it did when it was written.
+  const english = stored || (written && written.for === String(proposal?.payload.body ?? '') ? written.english : '')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string>()
   if (english) return <p className="motion-fade text-letter max-w-prose whitespace-pre-wrap text-muted">{english}</p>
@@ -695,8 +717,9 @@ function ShowInEnglish({ proposalId }: { proposalId: string }) {
           setFailed(undefined)
           void translateProposal(proposalId)
             .then((bodyEn) => {
-              setEnglish(bodyEn)
-              if (proposal) useStore.getState().updateAgentProposal(proposal.id, { ...proposal.payload, bodyEn })
+              const body = String(proposal?.payload.body ?? '')
+              setWritten({ for: body, english: bodyEn })
+              if (proposal) useStore.getState().updateAgentProposal(proposal.id, { ...proposal.payload, bodyEn, bodyEnOf: body })
             })
             .catch((error: unknown) => setFailed(reasonOf(error, 'Could not show the English.')))
             .finally(() => setBusy(false))
@@ -1020,7 +1043,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
           </Field>
           {typeof payload.bodyEn === 'string' && (
             <Field label="English, for your records">
-              <TypedTextarea className={paperEditClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value })} />
+              <TypedTextarea className={paperEditClass} rows={rowsFor(payload.bodyEn)} value={payload.bodyEn} onChange={(e) => save({ ...payload, bodyEn: e.target.value, bodyEnOf: String(payload.body ?? '') })} />
             </Field>
           )}
           {typeof payload.bodyEn === 'string' && <SidesNote language={item.language ?? 'en'} local={String(payload.body ?? '')} en={payload.bodyEn} recipient={item.toName} />}

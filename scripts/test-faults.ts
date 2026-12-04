@@ -19,6 +19,8 @@ import { automaticReminders, parentHello, parentText, reminderQueue, reminderSwi
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
 import { AppUpdated, UPDATED_MESSAGE, isStaleChunk, loadPart } from '../src/lib/updated.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
+import { dayIn } from '../shared/consent.js'
+import { untilNextDay } from '../src/lib/dates.js'
 
 let failed = 0
 let count = 0
@@ -241,7 +243,7 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('no screen queues anything as automatic', screens.every((f) => !/trigger: 'automatic'/.test(src(f))))
   check('"Send now" and the scheduled strip are gone from the Queue', !/Send now|scheduled<|runDailySend/.test(src('components/messages/Queue.tsx')))
   const settings = src('components/ReminderSettings.tsx')
-  check('the switch says what it does, off and on', settings.includes('Reminders are drafted for you. Nothing is sent until you approve it.') && settings.includes('Reminders from the rules below are sent without asking, while you or a teammate has Platinum open. Messages written after a meeting always wait for you.'))
+  check('the switch says what it does, off and on', settings.includes('Reminders are drafted for you. Nothing is sent until you approve it.') && settings.includes('Reminders from the rules below are sent without asking. They go from your account, while you have Platinum open. Messages written after a meeting always wait for you.'))
   check('turning it on asks once, in these words', settings.includes('Reminders will be sent without your approval. You can undo each one for 10 seconds, and turn this off at any time.') && settings.includes("action: 'Turn on'"))
   check('only the owner flips it, and a counselor is told so', settings.includes('Only the firm’s owner can change this.') && /disabled=\{!owner/.test(settings))
   check('flipping is one save, and a failed save says so', /attempt\(\(\) => setRuleModes\(state\.flipped\(to\)\)\)/.test(settings) && settings.includes('The switch was not changed.'))
@@ -266,12 +268,47 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('…a message to someone else, or another student’s, is not taken for it', line('Approved a reminder upcoming to Zhang Wei.', 'counselor', { outbox: [typed] as never[] }) === 'Sarah approved a reminder to Zhang Wei.')
   check('the browser’s lines that start with what was done get who did it', line('Approved assistant draft (parent_update)') === 'Sarah approved a parent update the assistant drafted.' && line('Discarded assistant draft (message)') === 'Sarah discarded a message the assistant drafted.' && line('Skipped reminder about “FAFSA” until turned back on.') === 'Sarah skipped a reminder about “FAFSA” until turned back on.' && line('Added 2 tasks from the “Onboarding” template.') === 'Sarah added 2 tasks from the “Onboarding” template.' && line('Profile updated: GPA → 3.9') === 'Sarah updated the profile: GPA → 3.9.' && line('Approved profile change from the assistant: GPA') === 'Sarah approved a profile change from the assistant: GPA.')
   check('a line from the AI, a student or a parent is not given the counselor’s name', line('Drafts from “Check-in” are ready for review', 'ai') === 'Drafts from “Check-in” are ready for review.' && line('Kevin marked “Send transcript” done', 'student') === 'Kevin marked “Send transcript” done.')
+  // Two members: Sarah reads the log, Dana wrote some of it. A line is shown under its writer's name.
+  const members = { 'u-sarah': 'Sarah Lindqvist', 'u-dana': 'Dana Whitlock' }
+  const by = (text: string, actorUser?: string) => activityLine({ actor: 'counselor', text, studentId: 's1', at: '2026-12-03T10:00:00Z', actorUser }, { ...ctx, members })
+  check('a line another member wrote is shown under their name, not the reader’s', by('Added 2 tasks from the “Onboarding” template.', 'u-dana') === 'Dana added 2 tasks from the “Onboarding” template.' && by('Skipped reminder about “FAFSA”.', 'u-dana') === 'Dana skipped a reminder about “FAFSA”.' && by('Approved assistant draft (message)', 'u-dana') === 'Dana approved a message the assistant drafted.' && by('Profile updated: GPA → 3.9', 'u-dana') === 'Dana updated the profile: GPA → 3.9.', by('Added 2 tasks from the “Onboarding” template.', 'u-dana'))
+  check('…the reader’s own line keeps their name', by('Added 2 tasks from the “Onboarding” template.', 'u-sarah') === 'Sarah added 2 tasks from the “Onboarding” template.')
+  check('…a line by someone no longer in the firm says "A former member"', by('Added a task: Draft the essay', 'u-gone') === 'A former member added a task: Draft the essay.', by('Added a task: Draft the essay', 'u-gone'))
+  check('…a doubled name is taken off by the writer’s full name', by('Dana Whitlock Dana approved a new task: Draft the essay', 'u-dana') === 'Dana approved a new task: Draft the essay.', by('Dana Whitlock Dana approved a new task: Draft the essay', 'u-dana'))
+  check('…a stored message line that names the writer is left as it is', by('Dana approved a new task: Draft the essay', 'u-dana') === 'Dana approved a new task: Draft the essay.')
+  const caseloadSource = readFileSync(new URL('../shared/caseload.ts', import.meta.url), 'utf8')
+  check('the firm loads every member’s name, for the log', /from\('firm_members'\)\.select\('user_id, display_name'\)/.test(caseloadSource) && /members: colleagues\.error \? undefined/.test(caseloadSource))
   const seed = buildSeed()
   const written = seed.activity.map((e) => activityLine(e, { counselorName: seed.firm.counselorName, counselorFirstName: seed.firm.counselorFirstName, outbox: seed.outbox }))
   const odd = written.filter((text) => /reminder (upcoming|late)|parent report|\byou(r)?\b|_/.test(text) || !/[.!?](\s*\(.*\))?$/.test(text) || new RegExp(`${seed.firm.counselorFirstName} ${seed.firm.counselorFirstName}\\b`).test(text))
   check('every line of the sample firm reads as a sentence, with no stored kind in it', written.length > 0 && odd.length === 0, odd.slice(0, 3).join(' | '))
   const page = readFileSync(new URL('../src/screens/counselor/Activity.tsx', import.meta.url), 'utf8')
   check('the Activity page writes each row through that one function, and has no separate name beside it', page.includes('activityLine(event') && !page.includes('whoDidIt'))
+}
+
+// ── The assistant's "today" is the firm's date, not the server's UTC one ─────
+{
+  // 7 PM in Los Angeles on Dec 3 is 3 AM on Dec 4 in UTC, where the server runs.
+  const evening = new Date('2026-12-04T03:00:00Z')
+  check('a firm’s today is its own date: Dec 3 in the Pacific evening, though UTC is already Dec 4', dayIn('America/Los_Angeles', evening) === '2026-12-03' && dayIn('America/New_York', evening) === '2026-12-03' && dayIn('Pacific/Honolulu', evening) === '2026-12-03', dayIn('America/Los_Angeles', evening))
+  check('…an unknown zone counts as the default one, never as UTC', dayIn('Mars/Base', evening) === '2026-12-03')
+  const agentFiles = ['server/agent/run.ts', 'server/agent/tools.ts', 'server/agent/brief.ts', 'server/agent/summary.ts']
+  const utcToday = agentFiles.filter((f) => /new Date\(\)\.toISOString\(\)\.slice\(0, 10\)/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')))
+  check('the assistant never takes today from the server’s clock in UTC', utcToday.length === 0, utcToday.join(", "))
+  const run = readFileSync(new URL('../server/agent/run.ts', import.meta.url), 'utf8')
+  check('…it reads the firm’s date once a turn and hands it to the prompt, the tools and the student’s header', /const today = await firmToday\(args\.firmId\)/.test(run) && /\n {4}today,\n/.test(run) && /buildStudentHeader\([^)]*, today\)/.test(run))
+}
+
+// ── A workspace left open past midnight moves to the new day ────────────────
+{
+  const late = new Date(2026, 11, 4, 23, 59, 50)
+  const wait = untilNextDay(late)
+  check('the next redraw is just after local midnight', wait >= 10_000 && wait <= 12_000, String(wait))
+  check('…and a whole day ahead at one second past midnight', untilNextDay(new Date(2026, 11, 5, 0, 0, 1)) === 86_400_000, String(untilNextDay(new Date(2026, 11, 5, 0, 0, 1))))
+  const watcher = readFileSync(new URL('../src/services/dayChange.ts', import.meta.url), 'utf8')
+  const layout = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8')
+  check('the signed-in layout redraws every page when the date changes, and when the tab comes back on a new day', /useEffect\(\(\) => watchDayChange\(\), \[\]\)/.test(layout) && /setState\(\(s\) => \(\{ data: \{ \.\.\.s\.data \} \}\)\)/.test(watcher) && /visibilitychange/.test(watcher))
+  check('…and saves nothing doing it', !/save|queue|apply|attempt\(/.test(watcher.replace(/\/\/.*$/gm, '')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)

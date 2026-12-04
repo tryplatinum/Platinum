@@ -5,6 +5,7 @@
 // Each setting is a row: its name, at most one caption line, its control at
 // the right. What explains how the product works is behind the page's "?".
 
+import { SignInSecurity } from '../../components/account/SignInSecurity'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderSettings } from '../../components/files/FolderSettings'
@@ -18,12 +19,15 @@ import { useProfileKept } from '../../services/profile'
 import { SettingRow } from '../../components/settings'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
-import { todayISO } from '../../lib/dates'
-import { exportFileName, exportFiles } from '../../lib/exportData'
 import { allSampleStudents } from '../../lib/sample'
-import { zipFiles } from '../../lib/zip'
+import { recordExport } from '../../data/repo'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
+import { FIRM_TIME_ZONES } from '../../../shared/consent'
+import { useFirmTimeZone } from '../../services/firmTimeZone'
+import { downloadExport, sizeWords, storedBytes } from '../../services/exportDownload'
+import { deleteAccount, deleteFirm } from '../../services/account'
+import { reenter, signOut } from '../../store/session'
 
 const SECTIONS = [
   { key: 'you', label: 'You' },
@@ -76,14 +80,19 @@ export default function Settings() {
               replace
               aria-current={section === s.key ? 'page' : undefined}
               data-selected={section === s.key}
-              className={cx('row text-label flex h-10 shrink-0 items-center whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', section === s.key ? 'text-heading' : 'text-muted hover:text-heading')}
+              className={cx('row text-label flex h-10 shrink-0 items-center whitespace-nowrap pointer-coarse:h-11 max-lg:px-3 max-lg:before:inset-0', section === s.key ? 'text-heading' : 'text-muted hover:text-heading')}
             >
               {s.label}
             </Link>
           ))}
         </ScrollRow>
         <div key={section} className="motion-page min-w-0 max-w-[600px] flex-1">
-          {section === 'you' && <FirmForm />}
+          {section === 'you' && (
+            <>
+              <FirmForm />
+              <SignInSecurity />
+            </>
+          )}
           {section === 'folders' && <FolderSettings />}
           {section === 'google' && <GoogleAccount />}
           {section === 'phone' && <YourPhone />}
@@ -101,6 +110,8 @@ export default function Settings() {
 
 function FirmForm() {
   const firm = useData().firm
+  // Renaming the firm is the owner's; the database refuses anyone else, so a counselor sees the name, not a field.
+  const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   const updateFirm = useStore((s) => s.updateFirm)
   const toast = useToast()
   const [name, setName] = useState(firm.name)
@@ -143,11 +154,54 @@ function FirmForm() {
         <SettingRow label={<label htmlFor="settings-your-name">Your name</label>} caption="Signs your messages.">
           <input id="settings-your-name" className={cx(inputBase, 'w-64 max-w-full')} value={counselor} onChange={(e) => setCounselor(e.target.value)} />
         </SettingRow>
-        <SettingRow label={<label htmlFor="settings-firm-name">Firm name</label>}>
-          <input id="settings-firm-name" className={cx(inputBase, 'w-64 max-w-full')} value={name} onChange={(e) => setName(e.target.value)} />
-        </SettingRow>
+        {owner ? (
+          <SettingRow label={<label htmlFor="settings-firm-name">Firm name</label>}>
+            <input id="settings-firm-name" className={cx(inputBase, 'w-64 max-w-full')} value={name} onChange={(e) => setName(e.target.value)} />
+          </SettingRow>
+        ) : (
+          <SettingRow label="Firm name" caption="Only the firm’s owner can rename it.">
+            <span className="text-body">{firm.name}</span>
+          </SettingRow>
+        )}
       </form>
+      <FirmTimeZone />
     </Section>
+  )
+}
+
+/** The firm's time zone. Texts wait until 9 AM there when the server holds them in quiet hours. Only an owner changes it. */
+function FirmTimeZone() {
+  const account = useStore((s) => s.account)
+  const firmId = account.status === 'ready' ? account.firmId : undefined
+  const owner = account.status === 'ready' && account.role === 'owner'
+  const { zone, save } = useFirmTimeZone(firmId)
+  const toast = useToast()
+  if (zone === undefined || zone === 'missing') return null
+  const label = FIRM_TIME_ZONES.find((z) => z.zone === zone)?.label ?? zone
+  return (
+    <SettingRow label={<label htmlFor="settings-time-zone">Firm’s time zone</label>} caption={owner ? 'Texts are never handed over between 9 PM and 9 AM here.' : 'Only the firm’s owner can change this.'}>
+      {owner ? (
+        <select
+          id="settings-time-zone"
+          className={cx(inputBase, 'w-64 max-w-full')}
+          value={zone}
+          onChange={async (e) => {
+            const ok = await save(e.target.value)
+            toast(ok ? 'Saved.' : 'The time zone was not saved. Try again.')
+          }}
+        >
+          {FIRM_TIME_ZONES.map((z) => (
+            <option key={z.zone} value={z.zone}>
+              {z.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span id="settings-time-zone" className="text-body">
+          {label}
+        </span>
+      )}
+    </SettingRow>
   )
 }
 
@@ -188,34 +242,101 @@ function DemoData() {
   const demo = allSampleStudents(useData().students)
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   // Anyone in the firm may take a copy of what the app already shows them. It is made here, in the page: no request is sent.
+  const [making, setMaking] = useState(false)
   const download = {
     label: 'Download',
     value: (
       <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
-        <span className="text-body min-w-0 flex-1">One zip of spreadsheet files: students, parents, tasks, meetings, colleges and sent messages.</span>
+        <span className="text-body min-w-0 flex-1">One zip of everything the firm keeps: spreadsheets of every record, the uploaded files ({sizeWords(storedBytes(useData()))}), and your own profile.</span>
         <Button
           variant="secondary"
-          disabled={Boolean(busy)}
-          onClick={() => {
-            const data = useStore.getState().data
-            const today = todayISO()
+          disabled={Boolean(busy) || making}
+          onClick={async () => {
+            setMaking(true)
             try {
-              const bytes = zipFiles(exportFiles(data))
-              const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }))
-              const link = document.createElement('a')
-              link.href = url
-              link.download = exportFileName(data.firm.name, today)
-              document.body.append(link)
-              link.click()
-              link.remove()
-              window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-              toast('Your data was downloaded.')
+              const { missing } = await downloadExport()
+              toast(missing ? `Your data was downloaded. ${missing === 1 ? '1 file' : `${missing} files`} could not be added; read-me.txt names them.` : 'Your data was downloaded.')
+              // The firm's Activity log says who downloaded it. Not waited for, and never in the way.
+              void recordExport()
             } catch {
               toast('The download could not be made.')
+            } finally {
+              setMaking(false)
             }
           }}
         >
-          Download my data
+          {making ? 'Making the zip…' : 'Download my data'}
+        </Button>
+      </span>
+    ),
+  }
+  const firmName = useData().firm.name
+  const myName = useData().firm.counselorName
+  const [gone, setGone] = useState<'firm' | 'account'>()
+  const accountRow = {
+    label: 'Your account',
+    value: (
+      <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <span className="text-body min-w-0 flex-1">Leaves the firm and deletes your sign-in. The firm’s records stay with the firm.</span>
+        <Button
+          variant="danger"
+          busy={gone === 'account'}
+          disabled={Boolean(busy) || Boolean(gone)}
+          onClick={async () => {
+            const yes = await confirm({
+              title: 'Delete my account',
+              body: `This leaves ${firmName} and deletes your sign-in for good. Your Google connection and phone are disconnected, messages of yours still queued are cancelled, and your assistant conversations and profile are deleted. What you approved keeps your name. It cannot be undone.`,
+              action: 'Delete my account',
+              word: myName,
+              wrongWord: `Nothing was changed. Type your name, ${myName}, exactly to confirm.`,
+            })
+            if (!yes) return
+            setGone('account')
+            try {
+              await deleteAccount(myName)
+              await signOut()
+              navigate('/')
+            } catch (error) {
+              setGone(undefined)
+              toast(error instanceof Error ? error.message : 'Your account was not deleted. Try again.')
+            }
+          }}
+        >
+          Delete my account
+        </Button>
+      </span>
+    ),
+  }
+  const firmRow = {
+    label: 'The firm',
+    value: (
+      <span className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4">
+        <span className="text-body min-w-0 flex-1">Deletes the firm and everything in it, files included. Remove the other members first.</span>
+        <Button
+          variant="danger"
+          busy={gone === 'firm'}
+          disabled={Boolean(busy) || Boolean(gone)}
+          onClick={async () => {
+            const yes = await confirm({
+              title: `Delete ${firmName}`,
+              body: `This permanently deletes ${firmName}: every student, parent, task, meeting, file, message, consent and Activity line, and your Google connection. Your sign-in stays, so you can make a new firm or delete your account. Download your data first if you want a copy. It cannot be undone.`,
+              action: 'Delete the firm',
+              word: firmName,
+              wrongWord: `Nothing was changed. Type the firm’s name, ${firmName}, exactly to confirm.`,
+            })
+            if (!yes) return
+            setGone('firm')
+            try {
+              await deleteFirm(firmName)
+              await reenter()
+              navigate('/')
+            } catch (error) {
+              setGone(undefined)
+              toast(error instanceof Error ? error.message : 'The firm was not deleted. Try again.')
+            }
+          }}
+        >
+          Delete the firm
         </Button>
       </span>
     ),
@@ -224,7 +345,7 @@ function DemoData() {
   if (!owner) {
     return (
       <Section title="Data">
-        <Facts labelWidth="w-28 self-center" facts={[download, { label: 'Delete all data', value: 'Only an owner can delete the firm’s data.' }]} />
+        <Facts labelWidth="w-28 self-center" facts={[download, { label: 'Delete all data', value: 'Only an owner can delete the firm’s data.' }, accountRow]} />
       </Section>
     )
   }
@@ -298,6 +419,8 @@ function DemoData() {
               </span>
             ),
           },
+          firmRow,
+          accountRow,
         ].filter((fact) => fact !== false)}
       />
     </Section>

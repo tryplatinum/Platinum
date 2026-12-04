@@ -22,36 +22,46 @@ npm run dev                    # http://localhost:5173
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Dev server, including the two server functions at `/api/ai` and `/api/student` |
+| `npm run dev` | Dev server, including every server function under `api/` |
 | `npm run build` | Typecheck, then build the static site to `dist/` |
 | `npm run preview` | Serve `dist/` locally (static only: no AI drafts, no student links) |
+| `npm run serve:dist` | Serve `dist/` locally with the security headers from `vercel.json` |
 | `npm run typecheck` | TypeScript only |
+| `npm run lint` | ESLint |
+| `npm run test:notes` | Every offline check: no keys and no network. It includes the cross-firm isolation sweep and the access table (both on an in-memory Postgres), the route checks, the security headers and the colour contrast |
+| `npm run test:outbox` | Offline checks of sending: the dispatcher, the transports, the phone gateway and the outbox rules |
+| `npm run check:bundle` | After a build: fails if a server setting, a key or the preview reached the browser files |
+| `npm run docs:access` | Writes `docs/ACCESS.md` from `docs/access.json` |
+| `npm run test:import` | The spreadsheet import checks only |
+| `npm run test:files` | Check, with no keys or network, what of a photo the sorting model is shown: a reduced copy of a large one, the file name when no copy can be made. `-- path/to/photo.heic` also checks a HEIC file |
+| `npm run test:bands` | Check, with no keys or network, the band rules (missing data and the under-20% rule included), the candidate cap, the majors match, the check on AI-written reasons, and that the student link and parent reports read no drafts |
+| `npm run eval:profile` | Calls the model with invented data to compare drafts with and without a counselor's profile. Reads only `ANTHROPIC_API_KEY`; never touches a database |
+| `npm run retention:report -- --linked` | Counts, read only, what is older than a stated age in the linked project |
 | `npm run db:push` | Apply the SQL in `supabase/migrations/` to the linked Supabase project |
 | `npm run db:types` | Regenerate `src/lib/database.types.ts` from the linked project |
 | `npm run test:isolation` | Check on the real project that firms cannot reach each other and the anon key reaches nothing |
-| `npm run test:notes` | Check, with no keys or network, that a student's "things to remember" cannot reach a parent report, a parent reminder or the student link's code |
-| `npm run test:files` | Check, with no keys or network, what of a photo the sorting model is shown: a reduced copy of a large one, the file name when no copy can be made. `-- path/to/photo.heic` also checks a HEIC file |
-| `npm run test:ai` | Call all seven AI features for real and print the drafts (nine calls), then sort three invented files, one of them a phone-sized photo (three more). `npm run test:ai -- sortFile` runs only those. Then one real college list draft for the sample student Kevin against the real directory (one call, or two if a reason is thrown away); `npm run test:ai -- collegeList` runs only that |
+| `npm run test:ai` | Call every AI feature for real and print the drafts. `npm run test:ai -- sortFile` runs only the file sorting; `npm run test:ai -- collegeList` only one real college list draft |
 | `npm run import:colleges` | Fill the college directory from the College Scorecard, by hand (`-- --dry-run` reports without writing). See "The college directory" |
-| `npm run test:bands` | Check, with no keys or network, the band rules (missing data and the under-20% rule included), the candidate cap, the majors match, the check on AI-written reasons, and that the student link and parent reports read no drafts |
 | `npm run build:programs` | Rewrite `shared/cipPrograms.ts`, the list of program titles in the directory, by hand after an import. See "Drafting a college list" |
+
+`test:isolation`, `test:ai`, `test:agent`, `test:phone:db`, `import:colleges` and `build:programs` use the linked project, which is the live one. Each stops unless `ALLOW_LINKED_WRITES=1` is set for that run, and says which project it would touch.
 
 ### Environment variables
 
-In `.env.local` (git-ignored) for local work, and in the host's settings for a deployment:
+In `.env.local` (git-ignored) for local work, and in the host's settings for a deployment. `.env.example` lists every setting with what it does and its default; `server/env.ts` is the only place the server reads them. The main ones:
 
 | Variable | Where it is used | Meaning |
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | browser and server | The project URL, `https://<ref>.supabase.co`. Public. |
 | `VITE_SUPABASE_ANON_KEY` | browser and server | The **anon / publishable** key (`sb_publishable_…` or a JWT with role `anon`). Public by design: row level security decides what it can reach. |
-| `SUPABASE_SERVICE_ROLE_KEY` | server only | The **service role / secret** key (`sb_secret_…`). Bypasses row level security. Used by the student link function, and by the files function only for work no signed-in person does (see "Stored files"). Never give it a `VITE_` name: anything with that prefix is shipped to the browser. |
-| `ANTHROPIC_API_KEY` | server only | Your Anthropic key. Without it the app still runs and AI drafts are labelled placeholders. |
-| `ANTHROPIC_MODEL` | server only, optional | Model for every AI feature. Default `claude-sonnet-5-5`. |
-| `AI_REFUSAL_FALLBACK` | server only, optional | `off` stops the API re-running a declined request on a fallback model. |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | The **service role / secret** key (`sb_secret_…`). Bypasses row level security. Used by the student link function, by the dispatcher, and by the files function only for work no signed-in person does (see "Stored files"). Never give it a `VITE_` name: anything with that prefix is shipped to the browser. |
+| `ANTHROPIC_API_KEY` | server only | Your Anthropic key. Without it a real student's meeting says the drafts could not be written; only the invented sample students get their prepared drafts. |
+| `SEND_ALLOWLIST` | server only | The phones and email addresses that may receive a send. Empty means nothing sends. |
+| `TRANSPORT_EMAIL`, `TRANSPORT_TEXT` | server only | `gmail` and `phone` send through the approving counselor's Gmail and iPhone. Unset, the log transport marks a message sent and nothing leaves: production must set both. |
+| `TEXT_CONSENT` | server only | `required` makes the dispatcher refuse texts without recorded consent and to stopped numbers, and hold texts at night. Off by default. |
 | `SCORECARD_API_KEY` | `npm run import:colleges` only | A free api.data.gov key for the College Scorecard. Never used by the browser or a server function. |
-| `ANTHROPIC_SORT_MODEL` | server only, optional | Model used only to sort uploaded files into folders. Default `claude-haiku-5-5`, the cheapest current model that reads PDFs and images. |
 
-Only the two `VITE_` values reach the browser. The other keys are read from the environment by the server functions and are never logged.
+Only `VITE_` values reach the browser; `npm run check:bundle` fails if anything else does. The other keys are read by the server functions and are never logged. `docs/DEPLOY.md` says what production needs.
 
 ### Set up Supabase
 
@@ -65,13 +75,13 @@ To change the database, add a new file under `supabase/migrations/`, run `npm ru
 
 ### Accounts and firms
 
-Sign up with an email and password. The first sign-in asks for a firm name and your name and creates the firm with you as its owner. One account belongs to one firm; inviting a second counselor is not built yet.
+Sign up with an email and password. The first sign-in asks for a firm name and your name and creates the firm with you as its owner. One account belongs to one firm. An owner invites counselors from **Firm** with a link that works once, for the invited address, for 7 days; `docs/ACCESS.md` says what an owner and a counselor may each do. **Settings, You** has change password and "Sign out of all devices".
 
-**Settings**, under Demo data, has **Reset demo** (deletes the firm's data and loads the sample caseload) and **Start empty** (deletes it and loads nothing). Both ask you to type a word first, because they cannot be undone. If this browser still holds data from the version before accounts, the app offers once to import it into your firm.
+**Settings, Data** has **Download my data** (a zip of every record and the stored files), **Reset demo** (shown only while every student is an invented sample student) and **Delete all data**. A firm's last member can delete the firm, and anyone can delete their own account; each asks you to type a name first, because it cannot be undone.
 
 ## Deploy
 
-Vercel: it builds the Vite site and deploys `api/ai.ts` and `api/student.ts` as functions. Add the environment variables above to the project (all environments), and add the deployed URL to Supabase's redirect URLs. `vercel.json` sends every non-`/api` path to `index.html` so deep links load on refresh. A static-only host serves the app without AI drafts or student links; `public/_redirects` covers Netlify and Cloudflare Pages.
+Vercel: it builds the Vite site and deploys every file under `api/` as a function. `docs/DEPLOY.md` lists the settings production needs, the order to push migrations in, and what to check after; `docs/RECOVERY.md` covers backups and a leaked key. Add the deployed URL to Supabase's redirect URLs. `vercel.json` sends every non-`/api` path to `index.html` so deep links load on refresh. A static-only host serves the app without AI drafts or student links; `public/_redirects` covers Netlify and Cloudflare Pages.
 
 ## What is real and what is faked
 
@@ -80,21 +90,21 @@ Vercel: it builds the Vite site and deploys `api/ai.ts` and `api/student.ts` as 
 | Students, families, tasks, colleges, meetings, documents, essays | **Real.** Stored in Postgres, scoped to your firm, the same on every device you sign in on |
 | Sample caseload | Invented (`src/data/seed.ts`). Loaded into your firm on request, with dates set relative to that day |
 | "Late", progress, next deadline, "waiting on", status, counts | **Real**, computed in `src/lib/derive.ts`. Never produced by the AI |
-| AI drafts (meeting follow-through, tasks from notes, brief, parent report, essay feedback, reminders) | **Real**, via a server function calling Claude, for signed-in members of a firm. Labelled placeholders when the server has no API key |
+| AI drafts (meeting follow-through, tasks from notes, brief, parent report, essay feedback, reminders) | **Real**, via a server function calling Claude, for signed-in members of a firm, within a daily allowance per firm. Without an API key a real student's drafts are not written; the invented sample students get prepared ones |
 | Approvals | **Real.** Drafts become tasks, profile changes, recaps and reports only on approval, with the approver's name, account id and time |
 | Sending (email, text, WeChat, LINE) | **Real for email and text, to the allowlist only.** An approved message waits 10 seconds, then the dispatcher sends it through a transport (the default only logs). LINE and WeChat never send; copy those and send them by hand |
 | Weekly text to each student | **Real** drafts and a real record of what was sent or skipped each week. **You** send each text from your own phone ("Copy" or "Open in Messages"); Platinum texts nobody |
 | Things to remember about each student | **Real.** Personal details a student mentioned, suggested by the AI from meeting notes or typed in, saved only on approval, and used for one line in a text to the student |
 | "Also tell parent" | **Real** setting per student and a real, separate draft to the main contact. Approved and sent on its own, like any message |
-| Reminder rules and queue | Real rules, real queue, fixed wording. No scheduler: a button stands in for the daily send |
+| Reminder rules | **Real** rules with fixed wording. Off by default: each due reminder is a draft in the Inbox. With the owner's "Send reminders automatically" switch on, the owner's open browser queues rule reminders by itself, each with its 10 seconds and Undo |
 | Report schedule | A recorded intention. Nothing is drafted on a timer |
 | Meeting recording | None. You paste or type notes or a transcript |
 | Files | **Real.** Counselors and students upload PDFs, photos, Word and Excel files to a private storage bucket, sorted into the firm's folders. Opening one goes through a link that lives 60 seconds. Older rows that were a name or a link only stay as they are, labelled "name only, no file stored". See "Stored files" |
 | Sorting files into folders | **Real**, by AI, and it can be wrong. A student's upload is filed with nobody checking first and is marked "Sorted automatically"; when the AI was not sure it is listed under "Check these". A counselor's upload is never filed by the AI: it waits with a suggestion |
-| Calendar | Platinum's own schedule. No invitations, no calendar sync |
-| Sign-in and accounts | **Real.** Supabase Auth with email and password: sign up, sign in, sign out, reset password |
-| The student's own page | **Real.** A secret link per student opens it on their phone with no login. You create and revoke links from the student page |
-| Sharing between counselors, invitations, switching firms | Not built. One account, one firm |
+| Calendar | Platinum's own schedule. With Google connected, a scheduled meeting is also written to the counselor's Google Calendar. Never invites anyone |
+| Sign-in and accounts | **Real.** Supabase Auth with email and password: sign up, sign in, sign out, reset password, change password, sign out of all devices. A session that ends in the middle of an edit asks for the password again and keeps what was typed |
+| The student's own page | **Real.** A secret link per student opens it on their phone with no login, or a student signs in with their own account. You create and revoke links from the student page |
+| Sharing between counselors, invitations | **Real.** An owner invites counselors; the firm's data is shared by its members. Switching firms is not built: one account, one firm |
 | Payments | Not built |
 | College directory | **Real** public figures for about 1,900 U.S. colleges from the U.S. Department of Education College Scorecard, imported by hand and shown with the year each describes. No deadlines, fees, essay prompts or requirements, and no estimate of any student's chance of admission |
 | Draft college lists | **Real.** Candidates and bands (Reach, Target, Likely) come from our code and the directory's figures. The AI chooses among the candidates and writes a short reason for each, and its answer is checked. A band is a starting point from public data, not a prediction. Nothing reaches a student's list until a counselor presses "Add to list" |
@@ -158,9 +168,9 @@ Each student has a setting on the Family card, **Also tell a parent**: always, o
 
 ### Who can call the AI endpoint
 
-`/api/ai` answers only a signed-in member of a firm. The browser sends its Supabase access token as `Authorization: Bearer …`; the function verifies it with Supabase on every request and checks the person belongs to a firm. Requests are capped at 60 KB. The function never writes to the database and never uses the service role key.
+`/api/ai` answers only a signed-in member of a firm. The browser sends its Supabase access token as `Authorization: Bearer …`; the function verifies it with Supabase on every request and checks the person belongs to a firm. Requests are capped at 60 KB. The function writes nothing but the firm's AI usage count.
 
-**The rate limit is still in memory.** It allows 30 AI requests per person per five minutes, counted in one function instance's memory. Instances do not share memory and are recycled, so it slows a runaway loop down and does not cap spending. Set a spend limit on the Anthropic key. A shared counter (a database table or Redis) is the fix.
+**Limits.** 30 AI requests per person per five minutes, counted in the database so every server instance shares the count (in memory until migration `20261215000002_rate_limits` is pushed). Every model call also takes one unit of the firm's daily allowance (`AI_DAILY_LIMIT`, 600 by default), and one person may use at most 60% of it when the firm has more than one member (migration `20261215000012_ai_budget`). A spent allowance gives one calm sentence on every screen. Set a spend limit on the Anthropic key as well.
 
 ## How data is stored
 
@@ -171,22 +181,22 @@ screen ─▶ store action ─▶ memory changes at once ─▶ data/repo.ts ─
 ```
 
 - **The store is the in-memory copy** of the firm's rows. Screens read it with `useData()` exactly as before; `lib/derive.ts` is unchanged.
-- **Every action is one transaction.** The store compares the data before and after an action and sends the difference (rows to insert or update, rows to delete, across any tables) to one database function, `apply_changes`. Approving a meeting's drafts creates tasks, changes the profile, files reports and writes the log in a single call: it all lands or none of it does.
+- **Every action is one transaction.** The store compares the data before and after an action and sends the difference (rows to insert or update, rows to delete, across any tables), and any messages the press queues, to one database function, `save_changes` (`apply_changes` and separate queue calls until migration `20261215000010_integrity` is pushed). Approving a meeting's drafts creates tasks, changes the profile, files reports, queues the messages and writes the log in a single call: it all lands or none of it does.
 - **A failed write is undone.** Memory goes back to what it was, a toast says why, and the data is fetched again.
-- **Two devices** stay in step by refetching when the window regains focus. There is no realtime; if two people edit the same row, the last save wins.
+- **Two devices** stay in step by refetching when the window regains focus. There is no realtime. For a student's profile, a parent, a task, a meeting, a template and an essay, a save made over someone else's newer one is refused and the screen says so, keeping what was typed; for other rows the last save wins.
 - **`src/data/repo.ts` is the only file that talks to Supabase tables.** It maps the camelCase shapes in `src/types.ts` to snake_case rows and back.
 
 ### Who can read what
 
 Row level security is on for every table. Each has the same four policies: the row's `firm_id` must be a firm the signed-in person belongs to. A row that belongs to a student is tied to a student of the same firm by a composite foreign key, so one firm cannot attach anything to another's student. The anon key alone has no privileges on any table or function. Firms are created only through `create_firm`, which makes the caller the owner.
 
-`npm run test:isolation` proves this on the real project with two throwaway accounts, then deletes them.
+`npm run test:notes` proves this offline on an in-memory Postgres for every table, read from the catalog so a new table cannot be missed (`scripts/test-isolation-offline.ts`), and checks `docs/ACCESS.md` cell by cell (`scripts/test-access.ts`). `npm run test:isolation` checks the real project with two throwaway accounts, then deletes them.
 
 ### The student link
 
-A student opens `/s/<token>` on their own phone, with no login. The token is 32 random bytes. The server finds a link by the token's SHA-256 hash. Since the weekly text, the token itself is also kept, readable by the firm's members under the same row level security as the rest of that student's data, so the link can be put in each week's text and copied again. A link made before that has no stored copy: it works, and can be revoked, but cannot be shown again. Tables are **not** opened to anonymous users for this. Instead `api/student.ts` looks the token up with the service role key and returns only what the page needs: first name, upcoming meetings, open and recently finished tasks, application deadlines, the latest approved recap and approved essay feedback. No parent details, no counselor notes, no drafts, no transcripts, no other students.
+A student opens `/s#<token>` on their own phone, with no login. The token is after `#`, so it never reaches a server log; the older `/s/<token>` form opens nothing. The token is 32 random bytes. The server finds a link by the token's SHA-256 hash. Only that hash is stored, so a link cannot be shown again once its window is closed; a message that needs one has a fresh link made when it is sent. Tables are **not** opened to anonymous users for this. Instead `api/student.ts` looks the token up with the service role key and returns only what the page needs: first name, upcoming meetings, open and recently finished tasks, application deadlines, the latest approved recap and approved essay feedback. No parent details, no counselor notes, no drafts, no transcripts, no other students.
 
-It accepts three writes, each checked against the token's student and limited to tasks that student owns: mark a task done or not done, leave a progress note, attach a link. Each is recorded in the activity log as done by the student. Requests are rate limited by token and by address (in memory, like the AI endpoint). An unknown token and a revoked one get the same 404.
+It accepts three writes, each checked against the token's student and limited to tasks that student owns: mark a task done or not done, leave a progress note, attach a link. Each is recorded in the activity log as done by the student. Requests are rate limited by token, by the token's first characters and by address. An unknown, revoked or expired token, and a link to an archived student, all get the same 404. A link lasts 30 days at most and stays revoked once revoked.
 
 `/student/:id` is the counselor's preview of that page and sits behind sign-in.
 
@@ -229,11 +239,11 @@ student:    POST /api/student start_upload  ─▶ token, limits, declared size 
 
 **After the response.** A student never waits for the model: `finish_upload` answers as soon as the file is checked and hands the sorting to `waitUntil` (`@vercel/functions`), which keeps the function alive on Vercel; in `npm run dev` the promise simply runs. If that work is cut off anyway, the row stays `sorting`. The next time a counselor's browser loads documents it calls `settle`, which files any row stuck in `sorting` for over three minutes under Other marked to check (a counselor's own upload waits there instead), and removes uploads abandoned for over an hour.
 
-**Deleting.** `apply_changes` and a cascade from deleting a student remove rows only, which would strand the stored objects. So there is one path, `deleteStoredFiles` (`POST /api/documents` `delete`), which removes objects first and rows second, for one document, one student's files, or the whole firm's. The store's delete, **Reset demo** and **Start empty** go through it. One document is removed as the signed-in person, so an owner-only file is the owner's alone to delete. **Deleting a student, or clearing the caseload, while any owner-only file is in the way is allowed only for the firm's owner.** Anyone else is refused, on the server and again in `apply_changes`, with a message that says how many such files there are, and nothing is changed. Otherwise a student's or firm's files are removed with the service role, filtered by the caller's firm, so that files still uploading or waiting with no student go too.
+**Deleting.** `apply_changes` and a cascade from deleting a student remove rows only. The database notes each deleted file's path, and the next documents load removes those objects. The usual path is still `deleteStoredFiles` (`POST /api/documents` `delete`), which removes objects first and rows second, for one document, one student's files, or the whole firm's. The store's delete, **Reset demo** and **Start empty** go through it. One document is removed as the signed-in person, so an owner-only file is the owner's alone to delete. **Deleting a student, or clearing the caseload, while any owner-only file is in the way is allowed only for the firm's owner.** Anyone else is refused, on the server and again in `apply_changes`, with a message that says how many such files there are, and nothing is changed. Otherwise a student's or firm's files are removed with the service role, filtered by the caller's firm, so that files still uploading or waiting with no student go too.
 
 **The log.** `document_events` records uploaded, auto_sorted, suggested, approved, typed, renamed, viewed, downloaded and deleted, insert only. A "deleted" entry for a file from an owner-only folder carries no title or file name, since the log outlives the file.
 
-**Limits.** 25 MB a file. On a student link: 10 files a day, 200 MB per student in total, and the link's existing rate limits by token and address. The daily count is per student, not per link. Each file dropped through a link records which link it came through (`documents.student_link_id`), and its row reads "Added through the student link" with the date. `/api/documents`: 120 requests per person per five minutes, in memory like the others.
+**Limits.** 25 MB a file. On a student link: 10 files a day, 200 MB per student in total, and the link's existing rate limits by token and address. The daily count is per student, not per link. Each file dropped through a link records which link it came through (`documents.student_link_id`), and its row reads "Added through the student link" with the date. `/api/documents`: 120 requests per person per five minutes. A firm keeps at most 10 GB of files.
 
 **The student link can add files and nothing else.** It gets back a file's name; it can never list, open or download one. `npm run test:isolation` checks that, along with everything above about who reaches what, using a stand-in for the model.
 
@@ -248,11 +258,18 @@ server/claude.ts          The Claude call (SDK, structured output, error mapping
 server/prompts.ts         Instructions for each AI feature (eight)
 server/supabase.ts        Server-side Supabase: verify a session, the service role client
 server/studentLink.ts     What a student link may read and change. The boundary for students
-server/rateLimit.ts       The in-memory rate limit both functions use
+server/http.ts            The front door every route goes through: methods, size caps, schemas, errors, request ids
+server/env.ts             The only reader of server settings
+server/log.ts             The only log writer; never a name, address, token, message or prompt
+server/timeouts.ts        The time limit for every call to the database, Google and the model
+server/rateLimit.ts       Rate limits, counted in the database (in memory until its migration is pushed)
+server/aiBudget.ts        The firm's daily AI allowance
+api/health.ts             GET /api/health: whether the database answers and which parts are set up
 shared/contract.ts        Zod schemas for every AI request and response
 shared/student.ts         Zod schema for the student link's three writes
 supabase/migrations/      The database: tables, policies, functions
 scripts/test-isolation.ts Two firms, anon, the student link and the AI endpoint, on the real project
+scripts/test-isolation-offline.ts  The same and more, for every table, on an in-memory Postgres
 scripts/test-ai.ts        Calls every AI feature for real and prints the drafts
 api/colleges.ts           Server function: search and look up the college directory
 server/collegeTools.ts    The college tools: search, get, a student's list, bands, draft a list (and the central AI's tool definitions)
@@ -279,14 +296,14 @@ src/data/ids.ts           Gives the sample (or imported data) fresh uuid ids
 src/data/fixtures.ts      Placeholder drafts and sample meeting notes
 src/store/store.ts        The one store. Every change to data is an action here
 src/store/session.ts      Sign-in, sign-out, the session, opening a student link
-src/store/migrate.ts      Reads data saved by versions before accounts, for the one-time import
+src/store/migrate.ts      Two small helpers for document categories and parent contacts
 src/lib/derive.ts         Derived facts: late, progress, deadlines, waiting on, status,
                           essay groups, document categories, meeting buckets, approvals,
                           which notes a draft may use, slipping and not responding
 src/lib/facts.ts          Facts sent to the AI and shown beside drafts; the gate that keeps
                           things to remember out of anything a parent reads
 src/lib/reminders.ts      Reminder queue and fixed wording (three languages); weekly text facts and template
-src/services/ai.ts        The AI module. Real endpoint, labelled placeholder fallback
+src/services/ai.ts        The AI module. Real endpoint; prepared drafts for the invented sample only
 src/services/studentLink.ts  The browser side of the student link
 src/services/workflows.ts Draft a meeting / prepare a brief and store the result
 src/services/outbox.ts    Simulated sending
@@ -456,21 +473,20 @@ The review screen groups the draft by band. Each row has the college's name and 
 
 **A screen:** add the file under `src/screens/`, a `<Route>` in `src/App.tsx`, and a nav entry in `Layout.tsx` if it needs one.
 
-**New data:** add the type to `src/types.ts`, a migration under `supabase/migrations/` (with `firm_id`, row level security and the four policies; a new table also goes in `apply_changes`' table lists), the mapping in `src/data/repo.ts`, an action in the store and sample rows in the seed. Then `npm run db:push` and `npm run db:types`. Add the table to `scripts/test-isolation.ts`.
+**New data:** add the type to `src/types.ts`, a migration under `supabase/migrations/` (with `firm_id`, row level security and the four policies; a new table also goes in `apply_changes`' table lists), the mapping in `src/data/repo.ts`, an action in the store and sample rows in the seed. Add it to `docs/access.json` and run `npm run docs:access`; `npm run test:notes` fails until you do. Then `npm run db:push` and `npm run db:types`.
 
 **An AI feature:**
 
 1. Add an input and an output schema to `shared/contract.ts`. Give the output no field for anything our code should compute.
 2. Add a prompt to `server/prompts.ts`.
-3. Add a function to `src/services/ai.ts` that builds the facts, calls `callAi`, and has a labelled placeholder.
+3. Add a function to `src/services/ai.ts` that builds the facts and calls `callAi`. On the server, take a unit of the AI allowance (`server/aiBudget.ts`) before calling the model, and put record text in the prompt through `server/dataText.ts`.
 4. Store the result as a draft with `review: 'pending'`; write an approve action that sets `approval` and only then creates the real record.
 5. Show `<AiTag>`, `<PlaceholderNote>` and `<AiErrorNote>`. Add the feature to `scripts/test-ai.ts`.
 
 ## Known gaps
 
-- **No backups of your own, no export.** The data is in your Supabase project; backups are whatever your Supabase plan provides.
-- **Rate limits are in memory** on both server functions. See above.
-- **Last save wins.** No realtime and no conflict handling between two devices editing the same thing.
+- **Backups are whatever your Supabase plan provides**, and stored files are not in database backups. `docs/RECOVERY.md` says how to copy them. Settings, Data downloads everything a firm keeps.
+- **Last save wins for most rows.** No realtime. A student's profile, a parent, a task, a meeting, a template and an essay refuse a save over someone else's newer one.
 - **A student link opens for 30 days** after it is made or replaced. Revoke it if it leaks before then.
 - **Loading the sample saves only its counselor activity lines.** The sample's student, parent, AI and system lines show until the next reload.
 - **Weekly texts are English only** and one caseload draft is up to one AI request per student: more than 30 students in five minutes will hit the rate limit, and the rows that failed say so and can be drafted again.
@@ -489,13 +505,13 @@ The review screen groups the draft by band. Each row has the college's name and 
 - **Placeholder drafts recognise sample students by name**, since their ids are new each time the sample is loaded.
 - **No privacy setup for real students.** See limit 2.
 - **Chinese needs a native speaker.** The placeholder drafts, seeded reports and fixed reminder wording were written by a non-native speaker, and the model's Chinese has not been reviewed by one.
-- **Editing one side of a bilingual message does not update the other.** The counselor must keep them in step.
+- **Editing one side of a bilingual message does not update the other.** The editor says which side was left behind; the counselor keeps them in step.
 - **Reminder toggles in the meeting review are the firm-wide rules**, not per-meeting settings.
 - **A pre-meeting brief's AI part is prepared on request**, not automatically, so viewing a student does not spend an AI call.
 - **Essay text is pasted in.** The linked Google Doc is not read. Students cannot paste drafts from their view; they attach links.
 - **"Requested and not received"** clears when anything is attached to the task; it does not check what was attached.
 - **The sample caseload's dates are fixed on the day it is loaded.** After a few days it drifts out of date; Reset demo refreshes it. Its texts name an invented counselor, not you.
-- **Few automated tests.** `npm run test:isolation` covers access rules and `npm run test:notes` covers where things to remember may go. The screens were checked with a browser script that is not committed.
+- **The screens are checked by browser scripts that are not committed.** The offline checks (`npm run test:notes`, `npm run test:outbox`) cover the database rules, the routes, sending and the store, and run in CI.
 - Drafts vary between runs. The code drops a proposed task only when its title exactly matches an open one.
 - **A suggested college match is the closest name, not a certainty.** "Michigan" may offer Michigan State. Nothing is linked until you press Link; "Not this one" is remembered in that browser only.
 - **Directory figures are fetched when a list is shown** and kept until the page is reloaded. They are as current as the last import.
@@ -503,7 +519,7 @@ The review screen groups the draft by band. Each row has the college's name and 
 - **A college is on a list once per link, not once per name.** The same college can be added twice as free text.
 - **File storage, not built yet:** document requests ("please upload your transcript" with a slot to fill), parent links, pulling grades or scores out of a document into the profile, search inside or across files, a file's history on screen (the log is recorded but not shown), linking a file to a college, moving a filed file to another student, virus scanning, and versions of a file.
 - **The list of everything waiting on the counselor is computed in the browser.** The Inbox gathers drafts, reminders, files and draft college lists from `src/lib/inbox.ts`. There is no server function behind it.
-- **There is no "delete student" button.** A student can be archived. The server path and the database both handle deleting one (and refuse a counselor who is not the owner while an owner-only file is in the way), for when a screen is built.
+- **Only the firm's owner can delete a student** (Profile, typing the student's name). A counselor can archive.
 - **Nothing here has been run on Vercel.** Sorting a student's file after the response returns, the recovery of a file whose sorting was cut off, and a list draft finishing inside the function time limit were exercised only on the local dev server.
 - **A file the AI sorted can be in the wrong folder**, including an owner-only one, where a counselor who is not the owner will not see it. The owner sees everything; "Check these" lists only the ones the AI doubted.
 - **"10 files a day" on a student link is counted per student**, not per link: a student with two live links shares the allowance. The link each file came through is recorded, so a per-link count could be added without another column.

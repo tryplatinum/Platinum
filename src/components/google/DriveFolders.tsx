@@ -17,6 +17,7 @@ import { DRIVE_FOLDER_LINE } from './DrivePicker'
 import { useStore } from '../../store/store'
 import type { ID, Student } from '../../types'
 import {Button, CardHeader, Pill, ProgressBar, useConfirm, useToast } from '../ui'
+import { ExternalLink } from '../ExternalLink'
 
 interface SyncAnswer {
   folder: LinkedFolder
@@ -183,9 +184,9 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {folder.url && (
-                    <a href={folder.url} target="_blank" rel="noreferrer" className="text-label flex min-h-8 items-center px-1 text-accent hover:underline">
+                    <ExternalLink href={folder.url} http={false} className="text-label flex min-h-8 items-center px-1 text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
                       Open in Drive
-                    </a>
+                    </ExternalLink>
                   )}
                   <Button busy={working} disabled={folder.status === 'reconnect'} onClick={() => void linked.sync(folder.id, true)}>
                     {working ? 'Syncing…' : 'Sync now'}
@@ -214,7 +215,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
               {(folder.skipped.length > 0 || folder.removedHere > 0 || folder.missingFileIds.length > 0) && (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted">
                   {folder.skipped.length > 0 && (
-                    <button type="button" className="min-h-8 text-accent underline pointer-coarse:min-h-11" aria-expanded={open === folder.id} onClick={() => setOpen(open === folder.id ? undefined : folder.id)}>
+                    <button type="button" className="min-h-8 text-accent underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-expanded={open === folder.id} onClick={() => setOpen(open === folder.id ? undefined : folder.id)}>
                       {folder.skippedCount > notes.length ? `${folder.skippedCount - notes.length} ${folder.skippedCount - notes.length === 1 ? 'file was' : 'files were'} not imported` : 'Some of the folder was not read'}
                     </button>
                   )}
@@ -226,7 +227,7 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
                   {folder.removedHere > 0 && (
                     <span className="flex flex-wrap items-center gap-2">
                       {folder.removedHere} deleted here {folder.removedHere === 1 ? 'is' : 'are'} not imported again.
-                      <button type="button" className="min-h-8 text-accent underline pointer-coarse:min-h-11" disabled={working || !ready} onClick={() => void linked.importRemoved(folder.id).catch((e) => toast(reasonOf(e)))}>
+                      <button type="button" className="min-h-8 text-accent underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={working || !ready} onClick={() => void linked.importRemoved(folder.id).catch((e) => toast(reasonOf(e)))}>
                         Import {folder.removedHere === 1 ? 'it' : 'them'} again
                       </button>
                     </span>

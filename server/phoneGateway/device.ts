@@ -10,6 +10,7 @@ import { serviceClient } from '../supabase.js'
 import { onAllowlist, textViaPhone, type Device, type Job } from './config.js'
 import { moveJob, noteClaimed, sweepJobs } from './jobs.js'
 import { hashKey, looksLikeKey, sameHash } from './keys.js'
+import { log } from '../log.js'
 
 const db = () => serviceClient()
 
@@ -92,7 +93,7 @@ export async function report(device: Device, input: { job_id: string; claim_id: 
   const opened = job.claimed_at ? Date.parse(job.claimed_at) : Number.NaN
   const late = job.status === 'unknown' || !Number.isFinite(opened) || Date.now() - opened > JOB_LEASE_MS
   // Not the body, the number, or the key.
-  if (late) console.error('[phone] late report')
+  if (late) log.error('[phone] late report')
   const reason = input.result === 'failed' ? `Your phone could not send it${tidy(input.error) ? `: ${tidy(input.error)}` : '.'}` : null
   const moved = await moveJob(job, input.result, { actor: 'device', actorId: device.id, late }, { reported_at: new Date().toISOString(), error: reason })
   if (moved) return true
