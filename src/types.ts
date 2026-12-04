@@ -7,6 +7,7 @@
 import type { ISODate } from './lib/dates'
 import type { DeliveryDetail } from '../shared/phoneGateway'
 import type { TemplateContent, TemplateKind } from '../shared/templates'
+import type { VideoProvider } from '../shared/meetingLinks'
 
 export type ID = string
 /** A moment, as an ISO string ending in Z. */
@@ -698,6 +699,12 @@ export interface Meeting {
   googleEventId?: string
   /** Where that event stands: see CalendarSync in shared/calendar.ts. */
   googleSync?: string
+  /** The video link, https only (shared/meetingLinks.ts). For the firm's members alone: never on the student page, to the assistant, in a log or on the calendar. */
+  videoLink?: string
+  /** Who made the link: 'manual' is one the counselor pasted. */
+  videoProvider?: VideoProvider
+  /** The provider's own id for the meeting, once Meet or Zoom make links. */
+  videoExternalId?: string
 }
 
 // ── Parent reports, sending, reminders ──────────────────────────────────────

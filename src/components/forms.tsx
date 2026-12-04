@@ -4,6 +4,9 @@
 
 import { refusedWhileHeld } from '../lib/heldGuard'
 import { changeMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
+import { providerFor, videoChoiceFor, type VideoChoice } from '../lib/meetingVideo'
+import { validateVideoLink } from '../../shared/meetingLinks'
+import { useFirmVideo } from '../services/firmVideo'
 import { APPROVE_RULE } from '../lib/approveRule'
 import { onlyOne } from '../lib/oneAtATime'
 import { CHOOSE_STUDENT, startingStudent } from '../lib/logMeeting'
@@ -305,6 +308,17 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
   const { busy, problem, save } = useSave()
+  // The video link starts from the meeting, or for a new one from how the firm meets, until the counselor changes it.
+  const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
+  const firmVideo = useFirmVideo(firmId).value
+  // Offered once the firm's default is known. Without the columns (migration 20261215000014 not pushed) a pasted link
+  // would not be kept, so none is offered; and it is not shown while that is still being read, only to vanish.
+  const videoOn = firmVideo !== undefined && firmVideo !== 'missing'
+  const start = videoChoiceFor(meeting, firmVideo)
+  const [choice, setChoice] = useState<VideoChoice>()
+  const [link, setLink] = useState<string>()
+  const video = { choice: choice ?? start.choice, link: link ?? start.link }
+  const [linkProblem, setLinkProblem] = useState<string>()
 
   return (
     <Modal title={meeting ? 'Reschedule meeting' : 'Schedule a meeting'} onClose={onClose}>
@@ -315,11 +329,22 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault()
+            let videoFields: Partial<Pick<Meeting, 'videoLink' | 'videoProvider' | 'videoExternalId'>> = videoOn ? { videoLink: undefined, videoProvider: undefined, videoExternalId: undefined } : {}
+            if (videoOn && video.choice === 'paste') {
+              const checked = validateVideoLink(video.link)
+              if (!checked.ok) {
+                setLinkProblem(checked.reason)
+                return
+              }
+              const provider = providerFor(checked.link, meeting)
+              videoFields = { videoLink: checked.link, videoProvider: provider, videoExternalId: provider === meeting?.videoProvider ? meeting.videoExternalId : undefined }
+            }
+            setLinkProblem(undefined)
             const fields = { title: f.title.trim() || 'Check-in', date: f.date, time: f.time, durationMin: Number(f.durationMin) || 45, location: f.location.trim() || undefined }
             // The meeting is saved first and never waits for Google: its event follows, or it says "Not on your calendar yet".
             void save(meeting ? 'The new time was not saved.' : 'The meeting was not scheduled.', () => {
-              if (meeting) changeMeeting(meeting.id, fields)
-              else scheduleMeeting({ studentId: f.studentId, ...fields })
+              if (meeting) changeMeeting(meeting.id, { ...fields, ...videoFields })
+              else scheduleMeeting({ studentId: f.studentId, ...fields, videoLink: videoFields.videoLink, videoProvider: videoFields.videoProvider })
             }).then((saved) => saved.ok && onClose())
           }}
         >
@@ -351,6 +376,44 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               <input className={inputClass} value={f.location} onChange={(e) => set({ location: e.target.value })} />
             </Field>
           </div>
+          {videoOn && (
+            <div className="flex flex-col gap-2">
+              <span className="text-label text-heading">Video link</span>
+              <SegmentedControl<VideoChoice>
+                label="Video link"
+                value={video.choice}
+                onChange={(next) => {
+                  setChoice(next)
+                  setLinkProblem(undefined)
+                }}
+                options={[
+                  { value: 'none', label: 'No video link' },
+                  { value: 'paste', label: 'Paste a link' },
+                ]}
+              />
+              {video.choice === 'paste' && (
+                <input
+                  className={inputClass}
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="Video link"
+                  aria-invalid={Boolean(linkProblem)}
+                  placeholder="https://"
+                  value={video.link}
+                  onChange={(e) => {
+                    setLink(e.target.value)
+                    setLinkProblem(undefined)
+                  }}
+                />
+              )}
+              {linkProblem && (
+                <p role="alert" data-not-saved className="text-caption text-bad">
+                  {linkProblem}
+                </p>
+              )}
+            </div>
+          )}
           <NotSaved>{problem}</NotSaved>
           <FormActions
             note="No invitation is sent."

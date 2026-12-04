@@ -10,6 +10,7 @@ import { classifyAttention, needsAttention } from '../../shared/attention.js'
 import { CALENDAR_SCOPE } from '../../shared/calendar.js'
 import { withoutStudentLinks } from '../../shared/dispatch.js'
 import { loadCaseload } from '../../shared/caseload.js'
+import { withoutVideo } from '../../shared/meetingLinks.js'
 import { describePatch, readProfilePatch } from '../../shared/profilePatch.js'
 import { PLACEHOLDERS, parseTemplateContent, planDates, planNeedsDate, type MessageContent, type TaskPlanContent } from '../../shared/templates.js'
 import { inboxContents, inboxGroups } from '../../src/lib/inbox.js'
@@ -610,7 +611,8 @@ const clipLine = (text: string, max = 140) => {
  * src/lib/reminders.ts), not by a second copy here.
  */
 function caseload(ctx: AgentContext): Promise<AppData> {
-  ctx.caseload ??= loadCaseload(ctx.user, ctx.firmId, ctx.counselorId)
+  // A meeting's video link is the firm's alone: the assistant's copy never holds it.
+  ctx.caseload ??= loadCaseload(ctx.user, ctx.firmId, ctx.counselorId).then((data) => ({ ...data, meetings: data.meetings.map(withoutVideo) }))
   return ctx.caseload
 }
 

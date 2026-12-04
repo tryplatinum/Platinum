@@ -12,6 +12,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
 import { keepRows, noteSkipped, type CheckedTable } from './rowContracts.js'
+import { VIDEO_PROVIDERS, type VideoProvider } from './meetingLinks.js'
 import type { Database, Json } from '../src/lib/database.types.js'
 import type {
   ActivityEvent,
@@ -143,6 +144,10 @@ export const meetingFrom = (r: Row<'meetings'>): Meeting => ({
   recap: from<Meeting['recap']>(r.recap),
   googleEventId: u(r.google_event_id),
   googleSync: u(r.google_sync),
+  // Absent until migration 20261215000014 is pushed.
+  videoLink: u(r.video_link ?? null),
+  videoProvider: (VIDEO_PROVIDERS as readonly (string | null | undefined)[]).includes(r.video_provider) ? (r.video_provider as VideoProvider) : undefined,
+  videoExternalId: u(r.video_external_id ?? null),
 })
 
 export const collegeFrom = (r: Row<'colleges'>): CollegeApp => ({

@@ -113,7 +113,7 @@ export type StudentFields = Partial<Omit<Student, 'id' | 'parents' | 'onboardedO
 export type NewTask = Pick<Task, 'studentId' | 'title' | 'owner' | 'dueDate'> &
   Partial<Pick<Task, 'detail' | 'category' | 'ownerParentId' | 'expectsDocument'>>
 
-export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync'>>
+export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync' | 'videoLink' | 'videoProvider'>>
 
 export type NewDocument = Pick<StudentDocument, 'studentId' | 'name' | 'kind' | 'addedBy'> &
   Partial<Omit<StudentDocument, 'id' | 'addedOn' | 'studentId' | 'name' | 'kind' | 'addedBy'>>
@@ -251,7 +251,7 @@ interface Actions {
   // Meetings
   addMeeting: (meeting: NewMeeting) => ID
   /** Reschedule, rename, or edit the agenda. */
-  updateMeeting: (id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda'>>) => void
+  updateMeeting: (id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda' | 'videoLink' | 'videoProvider' | 'videoExternalId'>>) => void
   /** What a meeting remembers about its Google Calendar event. Set after Google has answered; `undefined` clears a field. */
   setMeetingCalendar: (id: ID, patch: Pick<Meeting, 'googleEventId' | 'googleSync'> | Pick<Meeting, 'googleSync'>) => void
   /** Resolves once every change made so far has been written, or has failed and been undone. */

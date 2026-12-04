@@ -15,6 +15,7 @@ import { useData } from '../../store/store'
 import { changeMeeting } from '../../lib/meetings'
 import type { Meeting, Student } from '../../types'
 import { LogMeetingModal, MeetingFormModal } from '../forms'
+import { JoinLink } from './JoinLink'
 import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
 import { AiErrorNote, AiTag, Button, Facts, PlaceholderNote, Section, Thinking, textareaClass, useAi } from '../ui'
 
@@ -97,6 +98,7 @@ export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meet
           },
           { label: 'About', value: meetingName(meeting) },
           { label: 'Length and place', value: `${meeting.durationMin} min${meeting.location ? ` · ${meeting.location}` : ''}` },
+          { label: 'Join link', value: meeting.videoLink ? <JoinLink link={meeting.videoLink} /> : null, hide: !meeting.videoLink },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },
