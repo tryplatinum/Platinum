@@ -95,6 +95,11 @@ export function countdowns(queued: readonly Queued[]): Countdown[] {
   return out
 }
 
+/** What is said once a press's Undo has given its messages back, when the same press also approved things that stay approved. */
+export function undoneLine(kept: boolean): string | undefined {
+  return kept ? 'Back as drafts. The rest stays approved.' : undefined
+}
+
 /**
  * What a countdown says. `left` is how many of its messages have not been undone.
  * `automatic` names who the reminders go to, since no press of the counselor's queued

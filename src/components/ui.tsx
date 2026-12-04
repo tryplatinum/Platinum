@@ -10,7 +10,7 @@
 import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onClearNotices, onNotify, type Notice } from '../lib/notify'
-import { countdownLine, noticePlace, showing } from '../lib/notices'
+import { countdownLine, noticePlace, showing, undoneLine } from '../lib/notices'
 import { goTo } from '../lib/where'
 import { onlyOne } from '../lib/oneAtATime'
 import { canDeliver, messageStatusLabel } from '../lib/delivery'
@@ -1273,7 +1273,7 @@ function HoldRunner({ messageId, sendAfter, also, onDone }: { messageId: string;
  * The countdown of one message, or of every message one press queued (`also`):
  * then it is one notice, "2 messages, sending in 9s", and its Undo cancels them all.
  */
-function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; onClose: () => void; leaving?: boolean }) {
+function QueueToast({ messageId, sendAfter, also, kept, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; kept?: boolean; onClose: () => void; leaving?: boolean }) {
   const [now, setNow] = useState(Date.now())
   const [opened] = useState(() => new Date().toISOString())
   const [busy, setBusy] = useState(false)
@@ -1310,7 +1310,12 @@ function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageI
                 void (async () => {
                   for (const id of left) await useStore.getState().cancelQueued(id)
                 })()
-                  .then(onClose)
+                  .then(() => {
+                    // The press also approved notes or tasks: they stay approved, and that is said, so it does not read as if everything was undone.
+                    const said = undoneLine(kept === true)
+                    if (said) notify(said)
+                    onClose()
+                  })
                   .catch((error: unknown) => {
                     setBusy(false)
                     notify(error instanceof Error ? error.message : 'Could not undo the message.')
@@ -1510,7 +1515,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast key={t.id} leaving={t.leaving} skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
-              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onClose={() => close(t.id)} />
+              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} kept={t.kept} onClose={() => close(t.id)} />
             ),
           )}
       </div>

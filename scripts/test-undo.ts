@@ -339,6 +339,28 @@ store().reviewParentUpdate(meetingId, updateId, 'approved')
 await saved()
 stop()
 
+// ── The one press also approved things that send nothing ────────────────────
+// Undo gives back the messages; notes, tasks and profile changes approved by
+// the same press stay approved, and the Undo says so.
+{
+  const notifyMod = (await vite.ssrLoadModule('/src/lib/notify.ts')) as typeof import('../src/lib/notify')
+  const noticesMod = (await vite.ssrLoadModule('/src/lib/notices.ts')) as typeof import('../src/lib/notices')
+  const heard: Notice[] = []
+  const off = notifyMod.onNotify((n) => heard.push(n))
+  const at = new Date(Date.now() + 10_000).toISOString()
+  notifyMod.nextPressKeepsTheRest()
+  notifyMod.notifyQueued([{ id: 'k1', sendAfter: at, byHand: false }, { id: 'k2', sendAfter: at, byHand: false }])
+  notifyMod.notifyQueued([{ id: 'k3', sendAfter: at, byHand: false }])
+  off()
+  const [press, later] = heard.filter((n) => n.kind === 'queue')
+  check('one press that also approved notes or tasks: its countdown knows the rest stays approved', press?.kind === 'queue' && press.kept === true, press)
+  check('…and only that press: the next countdown does not', later?.kind === 'queue' && later.kept === undefined, later)
+  check('…its Undo says the messages are drafts again and the rest stays approved, in one short line', typeof noticesMod.undoneLine === 'function' && noticesMod.undoneLine(true) === 'Back as drafts. The rest stays approved.' && (noticesMod.undoneLine(true) ?? '').length <= 48 && noticesMod.undoneLine(false) === undefined)
+  const review = (await import('node:fs')).readFileSync(new URL('../src/components/meeting/MeetingReview.tsx', import.meta.url), 'utf8')
+  const ui = (await import('node:fs')).readFileSync(new URL('../src/components/ui.tsx', import.meta.url), 'utf8')
+  check('…the review marks a press that approves messages with other parts, and the countdown says the line after its Undo', /nextPressKeepsTheRest\(\)/.test(review) && /undoneLine\(kept/.test(ui))
+}
+
 // ── An untitled meeting is named by its date ────────────────────────────────
 const year = new Date().getFullYear()
 check('a meeting logged with no title is "Meeting on Dec 3"', meetingName({ title: 'Meeting', date: `${year}-12-03` }) === 'Meeting on Dec 3' && meetingName({ title: '  ', date: `${year}-12-03` }) === 'Meeting on Dec 3')

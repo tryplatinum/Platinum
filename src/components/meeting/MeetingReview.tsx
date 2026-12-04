@@ -22,6 +22,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { formatDate, formatDateLong } from '../../lib/dates'
 import { findParent, meetingApprovals, ownerLabel, pendingInMeeting, reviewSections, type ApprovalItem, type ReviewSection } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_NATIVE } from '../../lib/language'
+import { nextPressKeepsTheRest } from '../../lib/notify'
 import { recapNotice } from '../../lib/undoSend'
 import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
 import { useData, useStore } from '../../store/store'
@@ -175,6 +176,8 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
       return
     }
     setReadFirst(undefined)
+    // Undo gives back only the messages; the notes, tasks and profile changes of this press stay approved, and its Undo says so.
+    if (sends.length > 0 && rest.some((i) => !i.isSend)) nextPressKeepsTheRest()
     useStore.getState().together(() => rest.forEach((i) => void approveItem(i)))
   }
 
