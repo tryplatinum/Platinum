@@ -95,5 +95,19 @@ await svc(`insert into public.students (id, firm_id, first_name, last_name, grad
   check('…nor an upsert of that row, as the app saves edits', upsert === undefined, upsert?.message)
 }
 
+// ── Who approved a draft list, and who skipped a reminder, is whoever did it ──
+{
+  const draft = randomUUID()
+  const writer = await person('writer@northgate.example')
+  await svc(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Priya Raman')`, [firm, writer])
+  await as(writer, `insert into public.college_list_drafts (id, firm_id, student_id, status, approved_by, approved_by_name, approved_at) values ($1, $2, $3, 'approved', $4, 'Avery Stone', now())`, [draft, firm, student, owner])
+  const row = await first<{ approved_by: string; approved_by_name: string }>(svc(`select approved_by, approved_by_name from public.college_list_drafts where id = $1`, [draft]))
+  check('a draft list approved in someone else’s name is recorded as approved by the writer', row.approved_by === writer && row.approved_by_name === 'Priya Raman', JSON.stringify(row))
+  await as(owner, `update public.college_list_drafts set status = status where id = $1`, [draft])
+  check('…and saving it back unchanged keeps who approved it', (await first<{ approved_by: string }>(svc(`select approved_by from public.college_list_drafts where id = $1`, [draft]))).approved_by === writer)
+  await as(writer, `insert into public.reminder_skips (firm_id, dedupe_key, skipped_by) values ($1, 'rule-1:task:student', $2)`, [firm, owner])
+  check('a reminder skipped in someone else’s name is recorded as skipped by the writer', (await first<{ skipped_by: string }>(svc(`select skipped_by from public.reminder_skips where dedupe_key = 'rule-1:task:student' and firm_id = $1`, [firm]))).skipped_by === writer)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

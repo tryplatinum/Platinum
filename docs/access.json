@@ -2043,6 +2043,22 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Refuses a member’s new file record while a stored file from a deleted one still sits under its id, and a change of a file’s id (a trigger)."
+    },
+    "pin_list_draft_approver_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Records who approved a draft list as the person signed in (a trigger)."
+    },
+    "pin_skipper_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Records who skipped a reminder as the person signed in (a trigger)."
     }
   },
   "routes": {

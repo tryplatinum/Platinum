@@ -138,3 +138,65 @@ drop trigger if exists documents_no_orphan_takeover on public.documents;
 create trigger documents_no_orphan_takeover
   before insert or update on public.documents
   for each row execute function public.documents_no_orphan_takeover_();
+
+-- ---------------------------------------------------------------------------
+-- 4. Who approved a draft list, and who skipped a reminder, is whoever did it.
+--
+-- These columns were taken as written. A member's write now records the
+-- person signed in, whatever the row says. A row saved back unchanged keeps
+-- what it had. The server's own writes are not affected.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.pin_list_draft_approver_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller uuid := (select auth.uid());
+begin
+  if caller is null or new.approved_by is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.approved_by is not distinct from old.approved_by and new.approved_by_name is not distinct from old.approved_by_name then
+    return new;
+  end if;
+  new.approved_by := caller;
+  new.approved_by_name := coalesce(
+    (select m.display_name from public.firm_members m where m.firm_id = new.firm_id and m.user_id = caller),
+    new.approved_by_name
+  );
+  return new;
+end;
+$$;
+
+revoke all on function public.pin_list_draft_approver_() from public, anon, authenticated;
+
+drop trigger if exists college_list_drafts_pin_approver on public.college_list_drafts;
+create trigger college_list_drafts_pin_approver
+  before insert or update on public.college_list_drafts
+  for each row execute function public.pin_list_draft_approver_();
+
+create or replace function public.pin_skipper_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller uuid := (select auth.uid());
+begin
+  if caller is not null then
+    new.skipped_by := caller;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.pin_skipper_() from public, anon, authenticated;
+
+drop trigger if exists reminder_skips_pin_skipper on public.reminder_skips;
+create trigger reminder_skips_pin_skipper
+  before insert on public.reminder_skips
+  for each row execute function public.pin_skipper_();
