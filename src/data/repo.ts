@@ -637,6 +637,30 @@ export async function queueMessage(payload: QueuePayload): Promise<Queued> {
   return queuedFrom(data)
 }
 
+/** What one press saved: the messages it queued, and the ids of those the same reminder already on its way stood in for. */
+export interface SavedTogether {
+  queued: Queued[]
+  already: ID[]
+}
+
+/**
+ * Saves a press's edits and queues its messages in one transaction
+ * (save_changes, migration 20261215000010): all of it lands, or none of it.
+ * Undefined when the database does not have the function yet; the caller then
+ * makes the separate calls it always made.
+ */
+export async function saveTogether(firmId: ID, changes: Changes | undefined, messages: QueuePayload[]): Promise<SavedTogether | undefined> {
+  const { data, error, status } = await supabase.rpc('save_changes', { firm: firmId, changes: (changes ?? null) as unknown as Json, messages: messages as unknown as Json })
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883' || status === 404) return undefined
+    fail(error, messages.length > 0 ? 'Could not queue the message' : 'Could not save')
+  }
+  // A database that has the function always answers with both lists; anything else is a stand-in that does not.
+  const body = data as unknown as { queued?: Json[]; already?: unknown[] } | null
+  if (!body || !Array.isArray(body.queued) || !Array.isArray(body.already)) return undefined
+  return { queued: body.queued.map(queuedFrom), already: body.already.map(String) }
+}
+
 /** Undoes a queued message while its send time is still in the future. */
 export async function cancelMessage(id: ID): Promise<Queued> {
   const { data, error } = await supabase.rpc('cancel_message', { id })

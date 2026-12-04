@@ -21,12 +21,12 @@ import { reminderQueue } from '../lib/reminders'
 import { setReminderEdit } from '../lib/reminderEdits'
 import { provideDeviceScope } from '../lib/deviceData'
 import { touch } from '../services/touches'
-import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, outboxStatus, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
+import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, outboxStatus, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, saveTogether, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
 import { heldReason } from '../lib/held'
 import { notify, notifyQueued, notifyRetry, notifySkipUndo } from '../lib/notify'
-import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
+import { UNDO_SECONDS, validateQueuePayload, type QueuePayload } from '../../shared/outbox'
 import { studentLinkWrite, type StudentWrite } from '../services/studentLink'
 import { addDays, nowTimestamp, todayISO, type ISODate } from '../lib/dates'
 import { fullName } from '../lib/derive'
@@ -526,6 +526,8 @@ const NO_FIRM: Firm = { name: '', weeklyTextDay: 0, sortFilesAutomatically: true
 
 let writes: Promise<void> = Promise.resolve()
 let pendingWrites = 0
+/** Whether the database saves a press's edits and messages together (save_changes). Learned on the first save. */
+let atomicSave = true
 /** Goes up when a write fails, so changes queued behind it (and already undone with it) are skipped. */
 let failures = 0
 /** Goes up on every change, so a background refresh that raced with one is thrown away. */
@@ -660,7 +662,10 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
       const queued: Awaited<ReturnType<typeof queueMessage>>[] = []
       // The same reminder already queued or being sent, by another tab or a teammate: theirs is the one that goes.
       const alreadyThere: ID[] = []
+      // Every message this press queues, by its own id: after a failure each one is undone, even one whose answer was lost.
+      const tried: ID[] = []
       try {
+        const payloads: QueuePayload[] = []
         for (const message of fresh) {
           const payload = validateQueuePayload({
             id: message.id,
@@ -680,15 +685,27 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             approvedBy: message.approval?.by ?? counselorName,
           })
           if (!payload.ok) throw new Error(payload.message)
-          try {
-            queued.push(await queueMessage(payload.value))
-          } catch (error) {
-            // Not a failure and not retried: nothing is said, and the reload below shows the one that is going.
-            if (!(error instanceof RepoError && error.alreadyQueued)) throw error
-            alreadyThere.push(message.id)
-          }
+          payloads.push(payload.value)
         }
-        if (changes) await applyChanges(firmId, changes)
+        tried.push(...payloads.map((p) => p.id).filter((id): id is ID => Boolean(id)))
+        // One transaction for the edits and the messages, when the database has it.
+        const together = atomicSave ? await saveTogether(firmId, changes, payloads) : undefined
+        if (together) {
+          queued.push(...together.queued)
+          alreadyThere.push(...together.already)
+        } else {
+          atomicSave = false
+          for (const payload of payloads) {
+            try {
+              queued.push(await queueMessage(payload))
+            } catch (error) {
+              // Not a failure and not retried: nothing is said, and the reload below shows the one that is going.
+              if (!(error instanceof RepoError && error.alreadyQueued)) throw error
+              alreadyThere.push(payload.id as ID)
+            }
+          }
+          if (changes) await applyChanges(firmId, changes)
+        }
         if (alreadyThere.length > 0) {
           const gone = new Set(alreadyThere)
           useStore.setState((s) => ({ data: { ...s.data, outbox: s.data.outbox.filter((m) => !gone.has(m.id)) } }))
@@ -707,11 +724,13 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
           notifyQueued(queued.map((q) => ({ id: q.message.id, sendAfter: q.message.sendAfter, byHand: !canDeliver(q.message.channel) })))
         }
       } catch (error) {
-        for (const q of queued) {
+        // In one transaction nothing was saved, unless the answer was lost after it was: then the messages are
+        // on their way while this page says they are not. Each is undone, as the separate calls always did.
+        for (const id of new Set([...queued.map((q) => q.message.id), ...tried])) {
           try {
-            await cancelMessage(q.message.id)
+            await cancelMessage(id)
           } catch {
-            // The row may already be gone. The reload below is the source of truth.
+            // Never queued, or already gone. The reload below is the source of truth.
           }
         }
         failures++

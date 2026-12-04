@@ -535,6 +535,15 @@ const CALLS: Record<string, Call> = {
     fails('…and a counselor removing the owner', await one(asCounselor(A), `select public.remove_member($1)`, [A.owner])),
   ],
   revoke_invitation: async ({ other }) => [fails('revoke_invitation refuses another firm’s invitation', await one(asOwner(A), `select public.revoke_invitation($1)`, [other.rows.invitations.id]))],
+  save_changes: async ({ me, other }) => {
+    const o = asOwner(A)
+    const base = { toKind: 'student', toName: 'Someone', channel: 'email', language: 'en', kind: 'reminder_upcoming', body: 'Hello.' }
+    return [
+      fails('save_changes refuses another firm', await one(o, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb)`, [other.id])),
+      fails('…and a row for another firm’s student under the caller’s own firm', await one(o, `select public.save_changes($1, $2::jsonb, '[]'::jsonb)`, [me.id, JSON.stringify({ upsert: { tasks: [{ ...copyOf('tasks', me.rows.tasks), student_id: other.rows.students.id }] } })])),
+      fails('…and a message to another firm’s student', await one(o, `select public.save_changes($1, '{}'::jsonb, $2::jsonb)`, [me.id, JSON.stringify([{ ...base, studentId: other.rows.students.id }])])),
+    ]
+  },
   set_member_role: async ({ other }) => [fails('set_member_role refuses another firm’s member', await one(asOwner(A), `select public.set_member_role($1, 'owner')`, [other.counselor]))],
   set_student_account_disabled: async ({ other }) => [fails('set_student_account_disabled refuses another firm’s student', await one(asOwner(A), `select public.set_student_account_disabled($1, true)`, [other.rows.students.id]))],
 }

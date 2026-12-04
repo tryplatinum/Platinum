@@ -2737,6 +2737,10 @@ export type Database = {
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
+      save_changes: {
+        Args: { firm: string; changes: Json; messages?: Json }
+        Returns: Json
+      }
       take_rate_limit: {
         Args: { max_hits: number; rate_key: string; window_seconds: number }
         Returns: boolean

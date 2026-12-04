@@ -169,6 +169,48 @@ async function aStudentWithEverything(first: string): Promise<Record<string, str
   }
 }
 
+// ── One press, one transaction (save_changes) ────────────────────────────────
+
+{
+  const s = await aStudentWithEverything('Iris')
+  const parent = randomUUID()
+  await as(owner, `insert into public.parents (id, firm_id, student_id, name, relationship, language, channel, email) values ($1, $2, $3, 'Ruth Park', 'Mother', 'en', 'email', 'ruth@example.com')`, [parent, firm, s.student])
+  const message = (id: string, extra: Record<string, unknown> = {}) => ({ id, studentId: s.student, toKind: 'parent', toName: 'Ruth Park', parentId: parent, channel: 'email', language: 'en', kind: 'parent_report', body: 'Hello Ruth', ...extra })
+  const approve = (title: string) => ({ upsert: { tasks: [{ id: s.task, student_id: s.student, title, category: 'essay', owner: 'student', due_date: '2026-12-10', status: 'todo', source: 'counselor' }] }, delete: {} })
+  const title = async () => ((await service(`select title from public.tasks where id = $1`, [s.task])).rows[0] as { title: string } | undefined)?.title
+  const inOutbox = async (id: string) => (await service(`select 1 from public.outbox where id = $1`, [id])).rows.length === 1
+
+  const first = randomUUID()
+  const answer = (await asUser(db, owner, (tx) => one<{ r: { queued: unknown[]; already: unknown[] } }>(tx, `select public.save_changes($1, $2::jsonb, $3::jsonb) r`, [firm, JSON.stringify(approve('Draft the essay, approved')), JSON.stringify([message(first)])]))).r
+  check('one call saves the edits and queues the message', (await title()) === 'Draft the essay, approved' && (await inOutbox(first)) && answer.queued.length === 1 && answer.already.length === 0)
+
+  // A message the database refuses (to a parent of another student) takes the press's edits with it.
+  const second = randomUUID()
+  const bad = await refusal(() => asUser(db, owner, (tx) => tx.query(`select public.save_changes($1, $2::jsonb, $3::jsonb)`, [firm, JSON.stringify(approve('Changed by a press that failed')), JSON.stringify([message(randomUUID()), message(second, { parentId: randomUUID() })])])))
+  check('a message refused halfway undoes the whole press: no edit, no message', bad !== undefined && (await title()) === 'Draft the essay, approved' && !(await inOutbox(second)), bad?.message)
+
+  // An edit the database refuses takes the press's messages with it.
+  const third = randomUUID()
+  const badEdit = await refusal(() => asUser(db, owner, (tx) => tx.query(`select public.save_changes($1, $2::jsonb, $3::jsonb)`, [firm, JSON.stringify({ upsert: { tasks: [{ id: s.task, student_id: s.student, title: '   ', category: 'essay', owner: 'student', due_date: '2026-12-10', status: 'todo', source: 'counselor' }] }, delete: {} }), JSON.stringify([message(third)])])))
+  check('an edit refused undoes the whole press: the message is not queued', badEdit !== undefined && !(await inOutbox(third)), badEdit?.message)
+
+  // The same reminder already on its way is not a failure: it is named, and the rest is saved.
+  const key = `rule:${s.task}:student`
+  const live = randomUUID()
+  await asUser(db, owner, (tx) => tx.query(`select public.queue_message($1::jsonb)`, [JSON.stringify({ ...message(live), toKind: 'student', toName: 'Iris', parentId: null, kind: 'reminder_upcoming', dedupeKey: key })]))
+  const again = randomUUID()
+  const other = randomUUID()
+  const both = (await asUser(db, owner, (tx) => one<{ r: { queued: unknown[]; already: string[] } }>(tx, `select public.save_changes($1, $2::jsonb, $3::jsonb) r`, [firm, JSON.stringify(approve('Saved beside a reminder already going')), JSON.stringify([{ ...message(again), toKind: 'student', toName: 'Iris', parentId: null, kind: 'reminder_upcoming', dedupeKey: key }, message(other)])]))).r
+  check('the same reminder already on its way is named, and the rest of the press is saved', both.already.length === 1 && both.already[0] === again && both.queued.length === 1 && (await inOutbox(other)) && (await title()) === 'Saved beside a reminder already going')
+
+  const outsider = await person('owner@elsewhere.example')
+  await asUser(db, outsider, (tx) => tx.query(`select public.create_firm('Elsewhere Counseling', 'Pat Doe')`))
+  const foreign = await refusal(() => asUser(db, outsider, (tx) => tx.query(`select public.save_changes($1, $2::jsonb, '[]'::jsonb)`, [firm, JSON.stringify(approve('From another firm'))])))
+  check('someone from another firm is refused, and nothing changes', foreign?.code === '42501' && (await title()) === 'Saved beside a reminder already going', foreign?.message)
+  const anon = await refusal(() => db.transaction(async (tx) => { await tx.exec('set local role anon'); await tx.query(`select public.save_changes($1, '{}'::jsonb, '[]'::jsonb)`, [firm]) }))
+  check('someone not signed in cannot call it', anon !== undefined)
+}
+
 // ── What goes when a member goes ─────────────────────────────────────────────
 
 {

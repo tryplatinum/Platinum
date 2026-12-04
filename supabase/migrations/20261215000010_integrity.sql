@@ -156,6 +156,60 @@ create trigger firm_members_leave_threads
   after delete on public.firm_members
   for each row execute function public.member_leaves_threads();
 
+-- ── One press, one transaction ─────────────────────────────────────────────
+-- A press that approves something saves its edits (apply_changes) and queues
+-- its messages (queue_message). The browser made those separate calls, so a
+-- failure between them could leave a message on its way with its approval
+-- undone, or the reverse. save_changes makes them one: the edits first, so
+-- every row a message names is there, then each message. Either all of it is
+-- saved or none of it is. Neither function is changed; this only calls them.
+--
+-- A message the dedupe index refuses (the same reminder already on its way,
+-- from another tab or a teammate) is not a failure: it is listed as
+-- `already` and the rest goes on, as the browser did with separate calls.
+
+create or replace function public.save_changes(firm uuid, changes jsonb, messages jsonb default '[]'::jsonb)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  m jsonb;
+  queued jsonb := '[]'::jsonb;
+  already jsonb := '[]'::jsonb;
+  refused text;
+begin
+  if not public.is_firm_member(firm) then
+    raise exception 'You are not a member of this firm.' using errcode = '42501';
+  end if;
+  if messages is not null and jsonb_typeof(messages) <> 'array' then
+    raise exception 'The messages are missing.' using errcode = '22023';
+  end if;
+
+  if changes is not null and jsonb_typeof(changes) = 'object' then
+    perform public.apply_changes(firm, changes);
+  end if;
+
+  for m in select value from jsonb_array_elements(coalesce(messages, '[]'::jsonb)) loop
+    begin
+      queued := queued || jsonb_build_array(public.queue_message(m));
+    exception when unique_violation then
+      get stacked diagnostics refused = constraint_name;
+      if refused is distinct from 'outbox_dedupe_in_flight' then
+        raise;
+      end if;
+      already := already || jsonb_build_array(m ->> 'id');
+    end;
+  end loop;
+
+  return jsonb_build_object('queued', queued, 'already', already);
+end
+$$;
+
+revoke all on function public.save_changes(uuid, jsonb, jsonb) from public, anon;
+grant execute on function public.save_changes(uuid, jsonb, jsonb) to authenticated;
+
 -- ── For an operator, after the pre-check in the release notes finds no row ──
 -- alter table public.students validate constraint students_names_present;
 -- alter table public.students validate constraint students_grad_year_range;
