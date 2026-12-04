@@ -576,7 +576,7 @@ function NotesBody({ meeting }: { meeting: Meeting }) {
     <div {...HOME} className="flex flex-col pt-3 focus:outline-none">
       <SummaryCards ai={ai} />
       {/* The footer of the notes: the two longer readings, as links. */}
-      <div className="flex min-h-8 flex-wrap items-center gap-x-6 pointer-coarse:min-h-11">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11">
         {ai.notes.length > 0 && link('full', 'Full notes')}
         {meeting.transcript && link('source', 'What the AI read')}
         {!item && ai.notesApproval && (

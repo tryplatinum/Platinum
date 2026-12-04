@@ -248,7 +248,7 @@ export function IconButton({ label, children, className, tone, ...rest }: Omit<B
 
 /** The link at the far right of a section heading: "All", "Calendar". */
 export function SectionLink({ className, ...rest }: LinkProps) {
-  return <Link {...rest} className={cx('text-label inline-flex min-h-8 items-center text-accent hover:underline', className)} />
+  return <Link {...rest} className={cx('text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11', className)} />
 }
 
 /**
@@ -562,7 +562,7 @@ type Variant = 'primary' | 'quiet' | 'text' | 'secondary' | 'remind' | 'danger'
 
 const BUTTON_BASE = 'text-label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control transition-[color,background-color,opacity,transform] disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45'
 const SOLID = 'control px-4'
-const TEXT = 'min-h-8 px-1 pointer-coarse:min-h-11'
+const TEXT = 'min-h-8 px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 const QUIET = `${SOLID} bg-surface-2 text-heading hover:bg-line`
 const BUTTON_VARIANT: Record<Variant, string> = {
   primary: `${SOLID} bg-primary font-semibold text-on-primary hover:bg-primary-hover`,
@@ -677,7 +677,7 @@ export function Disclosure({ label, children, start = false, className, count }:
   const reveal = useReveal(start)
   return (
     <div className={className}>
-      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11">
+      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11">
         <ChevronRight size={16} strokeWidth={1.75} className="motion-chevron shrink-0" aria-hidden />
         {label}
         {count !== undefined && ` · ${count}`}
@@ -1084,7 +1084,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
           aria-checked={value === o.value}
           tabIndex={value === o.value ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-9', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted hover:text-heading')}
+          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted hover:text-heading')}
         >
           {o.label}
         </button>
@@ -1103,7 +1103,7 @@ export function FilterChips<T extends string>({ options, value, onChange, label 
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
+          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
         >
           <span className={value === o.value ? 'underline decoration-primary decoration-2 underline-offset-8' : undefined}>{o.label}</span>
           {o.count !== undefined && <span className="nums text-caption text-muted">{o.count}</span>}
@@ -1571,7 +1571,7 @@ export function Modal({ title, onClose, children, wide, typed, describedBy }: { 
         <h2 id={titleId} className="text-section min-w-0">
           {title}
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
+        <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 flex h-10 w-10 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
           <X size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </div>

@@ -534,7 +534,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
               {title}
             </h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close assistant" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:h-11 pointer-coarse:w-11">
+          <button type="button" onClick={onClose} aria-label="Close assistant" className="-mr-2 flex h-10 w-10 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:h-11 pointer-coarse:w-11">
             <X size={16} strokeWidth={1.75} aria-hidden />
           </button>
         </header>
@@ -711,7 +711,7 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
       </div>
       <p className="text-body mt-1 break-words">{proposal.summary}</p>
       {status === 'pending' && (
-        <Link to={inboxHref(proposal.studentId)} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
+        <Link to={inboxHref(proposal.studentId)} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           Review in the Inbox
         </Link>
       )}

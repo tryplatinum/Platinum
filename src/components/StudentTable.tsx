@@ -168,7 +168,7 @@ function Heading({ id, label, sort }: { id: StudentSortKey; label: string; sort?
         type="button"
         title={`Sort by ${label.toLowerCase()}: ${SORT_WORDS[id][(mine ? sort.dir === 'asc' : firstDir(id) === 'desc') ? 1 : 0]}`}
         onClick={() => sort.onSort(id, mine ? (sort.dir === 'asc' ? 'desc' : 'asc') : firstDir(id))}
-        className={cx('text-caption inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-control', mine ? 'text-heading' : 'text-muted hover:text-heading')}
+        className={cx('text-caption inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-control pointer-coarse:min-h-11 pointer-coarse:min-w-11', mine ? 'text-heading' : 'text-muted hover:text-heading')}
       >
         {label}
         {mine && <Icon size={14} strokeWidth={1.75} aria-hidden />}
@@ -279,7 +279,7 @@ function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection 
           <li key={id} className="border-b border-line">
             <div className="group/row flex min-h-16 items-center gap-3 py-2">
               {select && <Tick s={s} select={select} />}
-              <Link to={peek.href(id)} data-student-row={id} className="flex min-w-0 flex-1 items-center gap-3">
+              <Link to={peek.href(id)} data-student-row={id} className="flex min-w-0 flex-1 items-center gap-3 self-stretch">
                 <Portrait name={name} id={id} size={40} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-3">

@@ -449,7 +449,7 @@ export function StudentLayout() {
               ))}
             </select>
           </label>
-          <Link to={`/app/students/${student.id}`} className="text-label inline-flex min-h-8 items-center gap-2 text-accent hover:underline pointer-coarse:min-h-11">
+          <Link to={`/app/students/${student.id}`} className="text-label inline-flex min-h-8 items-center gap-2 text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             <ArrowLeft {...ICON} />
             Counselor view
           </Link>

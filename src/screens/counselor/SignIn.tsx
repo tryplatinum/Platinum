@@ -29,7 +29,7 @@ function useFrom(): string | undefined {
 }
 
 /** A text link under a form. */
-export const LINK_CLASS = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
+export const LINK_CLASS = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 export function Panel({ title, sub, children, onSubmit }: { title: string; sub?: ReactNode; children: ReactNode; onSubmit: (e: FormEvent) => void }) {
   usePageTitle(title)

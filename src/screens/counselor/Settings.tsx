@@ -80,7 +80,7 @@ export default function Settings() {
               replace
               aria-current={section === s.key ? 'page' : undefined}
               data-selected={section === s.key}
-              className={cx('row text-label flex h-10 shrink-0 items-center whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', section === s.key ? 'text-heading' : 'text-muted hover:text-heading')}
+              className={cx('row text-label flex h-10 shrink-0 items-center whitespace-nowrap pointer-coarse:h-11 max-lg:px-3 max-lg:before:inset-0', section === s.key ? 'text-heading' : 'text-muted hover:text-heading')}
             >
               {s.label}
             </Link>

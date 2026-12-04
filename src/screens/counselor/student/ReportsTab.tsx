@@ -81,7 +81,7 @@ export default function ReportsTab({ student }: { student: Student }) {
           count={sent.length || undefined}
           action={
             sent.length > 5 && (
-              <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+              <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
                 {showAll ? 'Fewer' : `All (${sent.length})`}
               </button>
             )

@@ -20,7 +20,7 @@ import { safeHref } from '../../../shared/safeUrl'
 /** The student this view belongs to, provided by StudentLayout. */
 const useStudent = () => useOutletContext<Student>()
 
-const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
+const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 /** The firm and the counselor, for the top of the page. A firm with no counselor's name on record shows the firm alone. */
 export const fromLine = (firmName: string, counselorName: string) => (counselorName.trim() && counselorName !== 'Your counselor' && counselorName !== firmName ? `${firmName} · ${counselorName}` : firmName)

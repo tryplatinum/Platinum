@@ -177,7 +177,7 @@ export function SeasonLine({ season, className }: { season: Season; className?: 
               onBlur={() => setHover((k) => (k === stop.key ? undefined : k))}
               onKeyDown={(e) => move(e, i)}
               onClick={() => setOpen(open === stop.key ? undefined : stop.key)}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full"
+              className="relative flex h-6 w-6 cursor-pointer items-center justify-center rounded-full pointer-coarse:before:absolute pointer-coarse:before:-inset-[10px] pointer-coarse:before:content-['']"
             >
               <span
                 aria-hidden
@@ -302,7 +302,7 @@ function SeasonPopover({ stop, today, sheet, onClose }: { stop: Stop; today: ISO
       {students.length > 0 && (
         <p className="pt-3">
           {/* Students has no filter for a set of people yet: it opens in deadline order, where these come first, and carries who was asked for. */}
-          <Link to={`/app/students?sort=deadline&ids=${students.join(',')}`} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
+          <Link to={`/app/students?sort=deadline&ids=${students.join(',')}`} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             See these students
           </Link>
         </p>

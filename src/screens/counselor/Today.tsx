@@ -233,7 +233,7 @@ function WaitingRow({ row, open, onToggle }: { row: InboxRow; open: boolean; onT
     <div>
       <div className="row flex min-h-14 items-center gap-3">
         {student ? (
-          <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${what}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
+          <button type="button" onClick={() => peek.open(student.id)} aria-label={`${name}: ${what}`} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             <Portrait name={name} id={student.id} size={28} />
             <span className="flex min-w-0 flex-col">
               <span data-student-name className="text-row truncate">
@@ -298,7 +298,7 @@ function Caseload({ all }: { all: StudentSummary[] }) {
         <ul className="min-w-0 flex-1">
           {parts.map((p) => (
             <li key={p.status} className="border-b border-line">
-              <Link to={studentsLink(p.status, year)} aria-label={`${p.count} ${STATUS_LABEL[p.status]}`} className="row text-caption flex min-h-10 items-center gap-2 text-muted pointer-coarse:min-h-11">
+              <Link to={studentsLink(p.status, year)} aria-label={`${p.count} ${STATUS_LABEL[p.status]}`} className="row text-caption flex min-h-10 items-center gap-2 text-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11">
                 <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', STATUS_DOT[p.status])} />
                 <span className={cx('flex-1', p.status === 'behind' && 'text-bad')}>{STATUS_LABEL[p.status]}</span>
                 <span className="nums text-heading">{p.count}</span>

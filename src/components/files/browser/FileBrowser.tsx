@@ -454,7 +454,7 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
           <ScrollRow as="ul" watch={`${current}:${places.length}`} className="gap-x-4 lg:flex-col lg:overflow-visible">
             {places.map((p) => (
               <li key={p.key} className="shrink-0">
-                <Link to={p.to} aria-current={current === p.key ? 'page' : undefined} data-selected={current === p.key} className={cx('row text-label flex h-10 items-center gap-2 whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', current === p.key ? 'text-heading' : 'text-muted hover:text-heading')}>
+                <Link to={p.to} aria-current={current === p.key ? 'page' : undefined} data-selected={current === p.key} className={cx('row text-label flex h-10 pointer-coarse:h-11 items-center gap-2 whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', current === p.key ? 'text-heading' : 'text-muted hover:text-heading')}>
                   <span className="flex-1">{p.label}</span>
                   {p.count ? (
                     <span className="nums text-caption text-muted" aria-label={`${p.count} ${p.hint ?? 'files'}`}>
@@ -489,11 +489,11 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
               <span key={i} className="flex items-center gap-1">
                 {i > 0 && <ChevronRight size={16} strokeWidth={1.75} className="text-faint" aria-hidden />}
                 {c.to ? (
-                  <Link to={c.to} {...(c.drop ? crumbDrop(i, c.drop) : {})} className={cx('flex min-h-8 items-center rounded-control px-1 text-accent hover:underline', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
+                  <Link to={c.to} {...(c.drop ? crumbDrop(i, c.drop) : {})} className={cx('flex min-h-8 items-center rounded-control px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-accent hover:underline', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
                     {c.label}
                   </Link>
                 ) : (
-                  <span {...(c.drop ? crumbDrop(i, c.drop) : {})} aria-current="page" className={cx('flex min-h-8 items-center rounded-control px-1 text-heading', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
+                  <span {...(c.drop ? crumbDrop(i, c.drop) : {})} aria-current="page" className={cx('flex min-h-8 items-center rounded-control px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-heading', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
                     {c.label}
                     {place === 'search' && <span className="nums text-caption ml-2 text-muted">{shown.length}</span>}
                   </span>

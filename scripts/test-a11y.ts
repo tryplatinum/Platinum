@@ -2,7 +2,7 @@
 // under a finger. Each one guards a fault found by driving every page (items 2.10 and 4.6).
 // The drive itself needs a browser and is kept out of the repository; these read the source.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { focusOwner, menuClosed, rememberMenuOpener } from '../src/lib/menuOpener.js'
 
 let failed = 0
@@ -44,6 +44,26 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   const ui = src('src/components/ui.tsx')
   check('every Modal remembers its opener through focusOwner', /opener\.current \?\?= focusOwner\(document\.activeElement\)/.test(ui))
   check('the menu says when it closes', /menuClosed\(from\)/.test(src('src/components/files/browser/Menu.tsx')))
+}
+
+// ── Under a finger every control is at least 44px each way ─────────────────
+{
+  const css = src('src/index.css')
+  const control = css.slice(css.indexOf('@utility control {'), css.indexOf('@utility control {') + 160)
+  check('a control is 44px wide as well as tall under a finger', /pointer: coarse\)[^}]*min-height: 44px;[^}]*min-width: 44px;/.test(control))
+  const ui = src('src/components/ui.tsx')
+  check('a text button is 44px each way under a finger', /const TEXT = '[^']*pointer-coarse:min-h-11[^']*pointer-coarse:min-w-11/.test(ui))
+  check('a section\'s link ("All", "Calendar") is too', /export function SectionLink[\s\S]{0,260}pointer-coarse:min-h-11 pointer-coarse:min-w-11/.test(ui))
+  check('Today\'s schedule links are too', /TEXT_LINK = '[^']*pointer-coarse:min-h-11/.test(src('src/components/today/Schedule.tsx')))
+  check('a season line dot is pressed through 44px around it under a finger', /pointer-coarse:before:-inset-\[10px\]/.test(src('src/components/today/SeasonLine.tsx')))
+  check('Today\'s and the Inbox\'s rows are 44px tall under a finger', [src('src/screens/counselor/Today.tsx'), src('src/components/today/FollowUps.tsx'), src('src/screens/counselor/Approvals.tsx')].every((f) => /min-h-10[^"]*pointer-coarse:min-h-11/.test(f)))
+  check('Settings\' sections are 44px tall under a finger', /pointer-coarse:h-11/.test(src('src/screens/counselor/Settings.tsx')))
+  const all = (['src/components', 'src/screens'] as const).flatMap((d) => readdirSync(d, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx')).map((f) => `${d}/${f}`))
+  const tallOnly = all.filter((f) => (src(f).match(/['"`][^'"`\n]*pointer-coarse:min-h-11[^'"`\n]*['"`]/g) ?? []).some((c) => !/pointer-coarse:(min-)?w-11/.test(c)))
+  check('nothing grows to 44px tall under a finger without growing to 44px wide', tallOnly.length === 0, tallOnly)
+  check('a segmented choice is 44px tall under a finger', /'text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11'/.test(ui))
+  check('a dialog\'s and the assistant\'s close buttons are 44px under a finger', /aria-label="Close" className="[^"]*pointer-coarse:h-11 pointer-coarse:w-11/.test(ui) && /aria-label="Close assistant" className="[^"]*pointer-coarse:h-11 pointer-coarse:w-11/.test(src('src/components/agent/AgentPanel.tsx')))
+  check('the legal pages\' links are 44px under a finger', (src('src/screens/Legal.tsx').match(/pointer-coarse:min-h-11 pointer-coarse:min-w-11/g) ?? []).length >= 3)
 }
 
 console.log(failed === 0 ? `\nAll ${count} accessibility checks passed.` : `\n${failed} of ${count} accessibility checks FAILED.`)

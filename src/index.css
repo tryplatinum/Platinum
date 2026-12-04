@@ -467,6 +467,7 @@ table {
   min-height: 40px;
   @media (pointer: coarse) {
     min-height: 44px;
+    min-width: 44px;
   }
 }
 @media (pointer: fine) {

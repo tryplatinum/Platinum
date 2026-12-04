@@ -345,7 +345,7 @@ export function FileEntries(props: EntriesProps) {
             <tr className="text-caption border-b border-line text-muted">
               {columns.map((c) => (
                 <th key={c.key} scope="col" className={cx('p-0 font-normal', c.className)} aria-sort={sort.key === c.key ? (sort.descending ? 'descending' : 'ascending') : 'none'}>
-                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left hover:text-heading', c.key === 'name' ? 'pl-[4.25rem]' : 'px-3')} onClick={() => onSort(c.key)}>
+                  <button type="button" className={cx('flex min-h-10 w-full items-center gap-1 whitespace-nowrap text-left pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:text-heading', c.key === 'name' ? 'pl-[4.25rem]' : 'px-3')} onClick={() => onSort(c.key)}>
                     {c.label}
                     {sort.key === c.key && (sort.descending ? <ArrowDown size={12} strokeWidth={2} aria-hidden /> : <ArrowUp size={12} strokeWidth={2} aria-hidden />)}
                   </button>

@@ -38,7 +38,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="min-h-full bg-canvas px-4 py-10 sm:px-6">
       <div className="mx-auto flex max-w-2xl flex-col gap-6">
-        <Link to="/" aria-label={`${PRODUCT_NAME} home`} className="self-start">
+        <Link to="/" aria-label={`${PRODUCT_NAME} home`} className="self-start pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           <Logo width={148} />
         </Link>
         <article className="flex flex-col gap-5 rounded-card border border-line bg-surface p-6 text-sm leading-relaxed text-ink sm:p-8">
@@ -50,13 +50,13 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
           {children}
         </article>
         <nav aria-label="Legal" className="flex flex-wrap gap-4 text-[13px] text-muted">
-          <Link className="underline" to="/">
+          <Link className="inline-flex min-h-8 items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" to="/">
             Home
           </Link>
-          <Link className="underline" to="/privacy">
+          <Link className="inline-flex min-h-8 items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" to="/privacy">
             Privacy
           </Link>
-          <Link className="underline" to="/terms">
+          <Link className="inline-flex min-h-8 items-center underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" to="/terms">
             Terms
           </Link>
         </nav>
