@@ -87,6 +87,12 @@ export function Privacy() {
           <li>Messages a counselor approves, and a record of who approved each one and when.</li>
         </ul>
         <p>Each firm’s data is kept apart from every other firm’s and can be read only by the people in that firm.</p>
+        <p>
+          <strong>How a counselor works.</strong> So the assistant can fit the way you work, {PRODUCT_NAME} counts a little about how you use it. For each student and each day it keeps one of five words (opened, met, messaged, task, file) and a
+          count, and nothing else: no page text and no time finer than a day. From your firm’s own records it works out a few habits, such as how often you meet a student and how long a draft waits for you, and from those it may point out
+          one thing on Today. This, with anything you type or paste under “How I work”, is visible to you alone: the owner of your firm cannot see it. What you type and paste there, and the habits counted, are given to the AI that drafts
+          for you. You can delete what was counted in Settings, How I work, with “Forget this” or “Forget everything”, and clear what you typed there yourself.
+        </p>
       </Section>
 
       <Section title="Google user data">

@@ -17,7 +17,9 @@
 //   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
-//   profile=sample|empty                            How I work: a counselor with a few learned values and one stopped kind, or one with nothing yet. Without it no profile is kept and the section is not listed
+//   profile=sample|empty|off                        The counselor's own profile. Default: a few learned values and enough invented history that Today has something to say (a meeting that is due, a quiet record, a meeting with no parent update, students who share a deadline).
+//                                                   sample adds five meetings tomorrow and one stopped kind; empty is a new firm's (nothing learned, nothing noticed, no line on Today); off keeps no profile, as before the migration is pushed (How I work is not listed)
+//   stop=kind,kind                                  with a profile: these kinds of observation start out stopped, so the next one in line can be seen on Today (also __dismissed(kind, n) from a script: n earlier dismissals of a kind)
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
@@ -40,6 +42,7 @@ import { buildSeed } from './src/data/seed'
 import { previewBackend } from './preview.backend'
 import { installPreviewFiles, previewFiles } from './preview.files'
 import { addPreviewSample } from './preview.sample'
+import { addPreviewHistory } from './preview.history'
 import { supabase } from './src/lib/supabase'
 import { allowPreparedDrafts } from './src/services/ai'
 import { setDraftTimeLimit } from './src/services/meetingDrafting'
@@ -47,7 +50,8 @@ import { emptyAppData, useStore } from './src/store/store'
 import { notify } from './src/lib/notify'
 import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
-import { emptyStated, type CounselorProfile, type Observation } from './src/lib/profile/types'
+import { shownKey } from './src/lib/profile/shown'
+import { OBSERVATION_KINDS, emptyStated, type CounselorProfile, type Observation, type ObservationKind } from './src/lib/profile/types'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
 
@@ -208,18 +212,27 @@ let draftRequests = 0
 const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
 
 // ── The counselor's own profile (How I work) ────────────────────────────────
-// `&profile=sample` or `&profile=empty`: an in-memory stand-in for the three profile tables, so the
-// section, its saves and "Forget this" can be seen. Nothing is kept past a reload.
-if (params.get('profile')) {
-  const sample = params.get('profile') === 'sample'
+// An in-memory stand-in for the three profile tables, so How I work, its saves, "Forget this" and what
+// Today has to say can be seen. Nothing is kept past a reload. With no `profile` the sample firm gets the
+// history; a firm with no students gets a new firm's empty profile.
+const profileMode = params.get('profile') ?? (params.get('empty') ? 'empty' : 'history')
+if (profileMode !== 'off') {
+  const sample = profileMode === 'sample'
+  const filled = sample || profileMode === 'history'
+  // The invented records the observations rest on, and the learned values that go with them.
+  const history = filled ? addPreviewHistory(seed, { heavyDay: sample }) : { students: {} }
   const named = (first: string) => seed.students.find((s) => s.firstName === first)?.id
   const rhythm = (first: string, gap: number, meetings: number) => {
     const id = named(first)
-    return id ? { [id]: { meetings, usualGapDays: { value: gap, n: meetings - 1 } } } : {}
+    return id && !history.students[id] ? { [id]: { meetings, usualGapDays: { value: gap, n: meetings - 1 } } } : {}
   }
-  let kept: CounselorProfile = sample
+  let kept: CounselorProfile = filled
     ? {
-        stated: { ...emptyStated(), words: 'I meet juniors every two weeks and seniors weekly in the fall. Parents hear from me after every meeting.', stopped: [{ kind: 'heavy_day' }] },
+        stated: {
+          ...emptyStated(),
+          words: 'I meet juniors every two weeks and seniors weekly in the fall. Parents hear from me after every meeting.',
+          stopped: [...(sample ? [{ kind: 'waiting' as const }] : []), ...(params.get('stop') ?? '').split(',').filter((k): k is ObservationKind => (OBSERVATION_KINDS as readonly string[]).includes(k)).map((kind) => ({ kind }))],
+        },
         learned: {
           // Counted today, so the daily count does not replace these on load.
           asOf: new Date().toLocaleDateString('en-CA'),
@@ -232,10 +245,11 @@ if (params.get('profile')) {
           taskLeadDays: { value: 10, n: 8 },
           longestQuietDays: { value: 12, n: 8 },
           drafts: { parent_update: { unchanged: 9, edited: 2, discarded: 1, n: 12 }, reminder_upcoming: { unchanged: 20, edited: 0, discarded: 0, n: 20 } },
-          students: { ...rhythm('Kevin', 14, 5), ...rhythm('Emily', 21, 4) },
+          students: { ...rhythm('Kevin', 14, 5), ...rhythm('Emily', 21, 4), ...history.students },
         },
       }
-    : { stated: emptyStated(), learned: {} }
+    : // A new firm: counted today and found empty, so the daily count does not fill it from the sample's records.
+      { stated: emptyStated(), learned: { asOf: new Date().toLocaleDateString('en-CA') } }
   let observations: Observation[] = []
   const memory: ProfileBackend = {
     available: async () => true,
@@ -249,6 +263,8 @@ if (params.get('profile')) {
     recordTouches: async () => true,
     loadObservations: async () => observations,
     addObservations: async (_who, list) => {
+      // A new firm's profile holds nothing noticed, whatever the sample's records would support.
+      if (!filled) return []
       const made = list.filter((o) => !observations.some((x) => x.key === o.key)).map((o, i): Observation => ({ ...o, id: `obs-${observations.length + i}`, status: 'new', createdAt: new Date().toISOString() }))
       observations = [...made, ...observations]
       return made
@@ -269,8 +285,25 @@ if (params.get('profile')) {
     },
   }
   setProfileBackend(memory)
+  // With no `profile` named, the two small notifications count as already said today, so they do not
+  // show on every page of every preview. `&profile=sample` shows them.
+  if (!params.get('profile')) {
+    try {
+      const key = shownKey('f', 'u')
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ day: new Date().toLocaleDateString('en-CA'), ids: [], told: ['reply_waiting', 'heavy_day'], waiting: [] }))
+    } catch {
+      // Private mode: they show.
+    }
+  }
   // For a script: what the counselor's profile store holds now.
   ;(window as never as { __profileStore: () => unknown }).__profileStore = () => useProfileStore.getState()
+  // For a script: what the stand-in holds, and a way to mark what was decided as decided a while ago.
+  ;(window as never as { __observations: () => Observation[] }).__observations = () => observations
+  ;(window as never as { __dismissed: (kind: ObservationKind, n: number) => void }).__dismissed = (kind, n) => {
+    const earlier = Array.from({ length: n }, (_, i): Observation => ({ id: `earlier-${kind}-${i}`, kind, key: `earlier:${kind}:${i}`, fact: {}, status: 'dismissed', createdAt: new Date(Date.now() - (i + 2) * 86_400_000).toISOString(), decidedAt: new Date(Date.now() - (i + 1) * 86_400_000).toISOString() }))
+    observations = [...observations, ...earlier]
+    useProfileStore.setState({ observations: [...useProfileStore.getState().observations, ...earlier] })
+  }
 }
 
 ;(window as unknown as { __preview: typeof net }).__preview = net
