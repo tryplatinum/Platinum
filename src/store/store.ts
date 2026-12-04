@@ -657,6 +657,8 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
     .then(async () => {
       if (queuedAt !== failures) return
       const queued: Awaited<ReturnType<typeof queueMessage>>[] = []
+      // The same reminder already queued or being sent, by another tab or a teammate: theirs is the one that goes.
+      const alreadyThere: ID[] = []
       try {
         for (const message of fresh) {
           const payload = validateQueuePayload({
@@ -677,9 +679,20 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             approvedBy: message.approval?.by ?? counselorName,
           })
           if (!payload.ok) throw new Error(payload.message)
-          queued.push(await queueMessage(payload.value))
+          try {
+            queued.push(await queueMessage(payload.value))
+          } catch (error) {
+            // Not a failure and not retried: nothing is said, and the reload below shows the one that is going.
+            if (!(error instanceof RepoError && error.alreadyQueued)) throw error
+            alreadyThere.push(message.id)
+          }
         }
         if (changes) await applyChanges(firmId, changes)
+        if (alreadyThere.length > 0) {
+          const gone = new Set(alreadyThere)
+          useStore.setState((s) => ({ data: { ...s.data, outbox: s.data.outbox.filter((m) => !gone.has(m.id)) } }))
+          void useStore.getState().reload(true)
+        }
         if (queued.length > 0) {
           const byId = new Map(queued.map((q) => [q.message.id, q.message]))
           useStore.setState((s) => ({

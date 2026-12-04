@@ -47,13 +47,20 @@ type DataTable = 'students' | 'parents' | 'meetings' | 'tasks' | 'colleges' | 'd
 export class RepoError extends Error {
   /** True when the server refused because the session is no longer good. */
   session?: boolean
+  /** True when the same reminder is already queued or being sent, from this browser or another one. */
+  alreadyQueued?: boolean
 }
+
+/** The database's refusal of a second live message with one reminder key (migration 20261215000003_outbox_once). */
+export const isAlreadyQueued = (error: { message?: string; code?: string } | null | undefined): boolean =>
+  error?.code === '23505' && /outbox_dedupe_in_flight/.test(error.message ?? '')
 
 function fail(error: { message: string; code?: string } | null, doing: string): never {
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false
   const reason = offline || /failed to fetch|networkerror|load failed/i.test(error?.message ?? '') ? 'There is no connection to the server.' : (error?.message ?? 'Unknown error.')
   const failure = new RepoError(`${doing}: ${reason}`)
   failure.session = error?.code === 'PGRST301' || error?.code === 'PGRST302' || /\bJWT\b/i.test(error?.message ?? '')
+  failure.alreadyQueued = isAlreadyQueued(error)
   throw failure
 }
 
