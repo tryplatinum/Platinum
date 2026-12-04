@@ -10,7 +10,7 @@
 import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
 import { notify, onNotify, type Notice } from '../lib/notify'
-import { showing } from '../lib/notices'
+import { noticePlace, showing } from '../lib/notices'
 import { goTo } from '../lib/where'
 import { messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
@@ -1346,6 +1346,49 @@ function SkipUndoToast({ skipId, message, onClose, leaving }: { skipId: string; 
   )
 }
 
+/** What a notification must never cover: a decision bar, the phone's bottom bar, a filled button. */
+const NOTICE_KEEP_CLEAR = '[data-decision-bar], [data-bottom-bar], button.bg-primary, a.bg-primary'
+
+/**
+ * Where the stack sits (lib/notices.ts has the rule). Measured while there is
+ * something to show: the page area changes width beside the assistant and the
+ * peek, and a decision bar comes and goes with the page.
+ */
+function useNoticePlace(stack: RefObject<HTMLDivElement | null>, active: boolean): CSSProperties | undefined {
+  const [place, setPlace] = useState<{ left: number; bottom: number }>()
+  useEffect(() => {
+    if (!active) return
+    const measure = () => {
+      const el = stack.current
+      if (!el) return
+      const box = (r: DOMRect) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom })
+      const main = document.getElementById('main')
+      const viewport = { width: window.innerWidth, height: window.innerHeight }
+      const obstacles = [...document.querySelectorAll<HTMLElement>(NOTICE_KEEP_CLEAR)]
+        .filter((o) => !o.closest('[data-notices], [data-sidebar], [data-styleguide-notices]'))
+        .map((o) => o.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < viewport.height)
+        .map(box)
+      const next = noticePlace({
+        viewport,
+        page: main ? box(main.getBoundingClientRect()) : null,
+        stack: { width: el.offsetWidth, height: el.offsetHeight },
+        obstacles,
+        laptop: window.matchMedia('(min-width: 1024px)').matches && Boolean(document.querySelector('[data-sidebar]')),
+      })
+      setPlace((was) => (was && was.left === next.left && was.bottom === next.bottom ? was : next))
+    }
+    measure()
+    const timer = setInterval(measure, 200)
+    window.addEventListener('resize', measure)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('resize', measure)
+    }
+  }, [stack, active])
+  return active && place ? { left: place.left, bottom: place.bottom } : undefined
+}
+
 /** How long a closed notification is kept to be seen leaving. */
 const TOAST_LEAVE_MS = 120
 
@@ -1375,11 +1418,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // The store reports failed saves and queued messages through lib/notify.
   useEffect(() => onNotify(push), [push])
   const visible = new Set(showing(toasts.map((t) => ({ id: t.id, held: heldNotice(t) }))).show.map((t) => t.id))
+  const stack = useRef<HTMLDivElement>(null)
+  const place = useNoticePlace(stack, toasts.length > 0)
   return (
     <ToastContext.Provider value={show}>
       <ConfirmProvider>{children}</ConfirmProvider>
       {toasts.map((t) => t.kind === 'queue' && <HoldRunner key={t.id} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onDone={() => close(t.id)} />)}
-      <div data-notices role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 pb-[env(safe-area-inset-bottom)] max-lg:bottom-[76px]">
+      {/* Bottom left of the page area, never over the sidebar; on a phone above the decision bar or the bottom bar. The first paint uses the classes, then useNoticePlace measures. */}
+      <div
+        ref={stack}
+        data-notices
+        role="status"
+        aria-live="polite"
+        style={place}
+        className="pointer-events-none fixed bottom-4 left-4 z-[70] flex max-w-[calc(100vw-32px)] flex-col items-start gap-2 max-lg:bottom-[calc(64px+env(safe-area-inset-bottom))] lg:left-[264px]"
+      >
         {toasts
           .filter((t) => visible.has(t.id))
           .map((t) =>

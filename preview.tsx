@@ -43,6 +43,7 @@ import { supabase } from './src/lib/supabase'
 import { allowPreparedDrafts } from './src/services/ai'
 import { setDraftTimeLimit } from './src/services/meetingDrafting'
 import { emptyAppData, useStore } from './src/store/store'
+import { notify } from './src/lib/notify'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
 
@@ -202,6 +203,9 @@ let draftRequests = 0
 // the next save is refused, and signing in again comes back as the same counselor.
 const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
 ;(window as unknown as { __preview: typeof net }).__preview = net
+// For a script driving the preview: `__notify('Saved.')` shows a notification, and `__store` is the store.
+;(window as unknown as { __notify: typeof notify; __store: typeof useStore }).__notify = notify
+;(window as unknown as { __store: typeof useStore }).__store = useStore
 
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
