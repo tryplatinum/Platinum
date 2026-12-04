@@ -36,7 +36,8 @@
     "build:programs": "node --env-file-if-exists=.env.local --import tsx scripts/build-cip-programs.ts",
     "eval:profile": "node --import tsx scripts/eval-profile.ts",
     "serve:dist": "node --import tsx scripts/serve-dist.ts",
-    "docs:access": "node --import tsx scripts/access-doc.ts"
+    "docs:access": "node --import tsx scripts/access-doc.ts",
+    "retention:report": "node --import tsx scripts/retention-report.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

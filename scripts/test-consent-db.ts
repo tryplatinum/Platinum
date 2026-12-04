@@ -6,6 +6,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { asService, asUser, chain, refusal, type Db } from './pgliteChain'
+import { AGED, cutoff, projectRef } from './retention-report'
 
 let failed = 0
 let count = 0
@@ -152,6 +153,18 @@ const consent = (extra: Record<string, unknown> = {}) => {
   const otherAfter = await countAll(otherFirm)
   check('another firm is untouched, table by table', JSON.stringify(otherAfter) === JSON.stringify(otherBefore))
   check('the owner’s sign-in is kept (deleting the account is its own step)', (await n(`select count(*)::int as n from auth.users where id = $1`, [owner])) === 1)
+}
+
+// ── The retention report reads columns that exist ──────────────────────────
+{
+  const missing: string[] = []
+  for (const { table, column } of AGED) {
+    const found = await n(`select count(*)::int as n from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = $2`, [table, column])
+    if (found !== 1) missing.push(`${table}.${column}`)
+  }
+  check('every table and column the retention report counts exists', missing.length === 0, missing.join(', '))
+  check('its cut-off is the stated age before now', cutoff(730, new Date('2026-12-04T00:00:00Z')) === '2024-12-04T00:00:00.000Z')
+  check('it names the project by its ref only', projectRef('https://abcdefgh.supabase.co') === 'abcdefgh' && projectRef('nonsense') === 'unknown')
 }
 
 console.log(failed === 0 ? `\nAll ${count} consent and deletion checks passed.` : `\n${failed} of ${count} consent and deletion checks FAILED.`)
