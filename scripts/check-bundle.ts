@@ -116,6 +116,23 @@ export function scan(dir: string, names: string[], values: Map<string, string>):
   return hits
 }
 
+/**
+ * The preview's switches (`preview.html?empty=1&profile=…&offline=1…`) live in `preview.tsx` and the files it
+ * imports, which only `preview.html` loads. The production build must hold neither that page nor any of them.
+ */
+export const PREVIEW_MARKERS = ['draftfail', 'drafthang', 'lastowner', '__preview', 'preview.backend', 'preview.history', 'preview.sample', 'preview.files']
+
+export function previewHits(dir: string): Hit[] {
+  const hits: Hit[] = []
+  for (const file of filesUnder(dir, () => true)) {
+    const where = relative(dir, file)
+    if (/(^|\/)preview\.html$/.test(where)) hits.push({ file: where, kind: 'the preview page' })
+    const text = readFileSync(file, 'latin1')
+    for (const marker of PREVIEW_MARKERS) if (text.includes(marker)) hits.push({ file: where, kind: `the preview's ${marker}` })
+  }
+  return hits
+}
+
 function selfTest(): boolean {
   const dir = mkdtempSync(join(tmpdir(), 'check-bundle-'))
   // Built at run time so this file holds nothing shaped like a key.
@@ -145,6 +162,15 @@ function selfTest(): boolean {
     ['the names read from server/ include the service role key and the Anthropic key', serverSettingNames().includes('SUPABASE_SERVICE_ROLE_KEY') && serverSettingNames().includes('ANTHROPIC_API_KEY')],
     ['the names read from server/ include names read through a helper', serverSettingNames().includes('GOOGLE_CLIENT_SECRET') && serverSettingNames().includes('GOOGLE_TOKEN_KEY')],
     ['no VITE_ name is treated as a server setting', !serverSettingNames().some((n) => n.startsWith('VITE_'))],
+    ['a preview switch or the preview page in the build is caught', (() => {
+      const d = mkdtempSync(join(tmpdir(), 'check-preview-'))
+      writeFileSync(join(d, 'preview.html'), '<html></html>')
+      writeFileSync(join(d, 'x.js'), 'if (params.get("draftfail")) {}')
+      writeFileSync(join(d, 'ok.js'), 'const empty = 1')
+      const found = previewHits(d)
+      rmSync(d, { recursive: true, force: true })
+      return found.some((h) => h.file === 'preview.html') && found.some((h) => h.file === 'x.js') && !found.some((h) => h.file === 'ok.js')
+    })()],
   ]
   let failed = 0
   for (const [name, ok] of checks) {
@@ -165,10 +191,10 @@ if (!existsSync(dist)) {
   process.exit(2)
 }
 const names = serverSettingNames()
-const hits = scan(dist, names, knownValues(names))
+const hits = [...scan(dist, names, knownValues(names)), ...previewHits(dist)]
 if (hits.length) {
   console.error(`The browser build holds ${hits.length} thing(s) it must not:`)
   for (const h of hits) console.error(`  dist/${h.file}: ${h.kind}`)
   process.exit(1)
 }
-console.log(`The browser build holds no server setting: ${filesUnder(dist, () => true).length} files checked against ${names.length} setting names and ${SHAPES.length} key shapes.`)
+console.log(`The browser build holds no server setting and nothing of the preview: ${filesUnder(dist, () => true).length} files checked against ${names.length} setting names, ${SHAPES.length} key shapes and ${PREVIEW_MARKERS.length} preview markers.`)

@@ -6,7 +6,7 @@
 //
 //   npm run test:screens      (also part of npm run test:notes)
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { buildSeed } from '../src/data/seed.js'
 import { answeredByHand, badgeOf, notSentCount, notSentLine, conversationOfMessage, conversationOfReply, conversations, filterCounts, matchesSearch, needsAttention, newestLine, onlyKind, passesFilter, replyLine, replyMark, timeline, whenShort, whoLine } from '../src/lib/conversations.js'
@@ -539,6 +539,13 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
     check('Reset demo is allowed only while every student is invented', canResetDemo({ students: seed.students }) && !canResetDemo(real) && !canResetDemo({ students: [...seed.students, real.students[0]] }) && !canResetDemo({ students: [] }))
     const store = readFileSync(new URL('../src/store/store.ts', import.meta.url), 'utf8')
     check('…and the store refuses both itself, whatever screen offered them', /loadSample: \(\) => \{\s*\/\/[^\n]*\n\s*if \(!canLoadSample\(get\(\)\.data\)\)/.test(store) && /resetDemo: \(\) => \{\s*\/\/[^\n]*\n\s*if \(!canResetDemo\(get\(\)\.data\)\)/.test(store))
+  }
+  {
+    // The preview's switches cannot reach a real firm: nothing the app loads imports the preview, and the app's page loads only its own entry.
+    const list = (dir: string): string[] => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? list(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
+    const importsPreview = list('src').filter((f) => /from ['"][./]*preview[.\w]*['"]/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')))
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+    check('no file of the app imports the preview, and index.html loads only src/main.tsx', importsPreview.length === 0 && [...page.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]).join() === '/src/main.tsx', importsPreview.join())
   }
   check('every student in the sample is known as invented', seed.students.length === 10 && seed.students.every(isSampleStudent) && allSampleStudents(seed.students) && hasSampleStudents(seed.students))
   check('a student a counselor typed is not, and one real student ends "all invented"', !isSampleStudent(nora) && !allSampleStudents([...seed.students, nora]) && hasSampleStudents([...seed.students, nora]))
