@@ -26,6 +26,8 @@ import { zipFiles } from '../../lib/zip'
 import { recordExport } from '../../data/repo'
 import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
+import { FIRM_TIME_ZONES } from '../../../shared/consent'
+import { useFirmTimeZone } from '../../services/firmTimeZone'
 
 const SECTIONS = [
   { key: 'you', label: 'You' },
@@ -162,7 +164,44 @@ function FirmForm() {
           </SettingRow>
         )}
       </form>
+      <FirmTimeZone />
     </Section>
+  )
+}
+
+/** The firm's time zone. Texts wait until 9 AM there when the server holds them in quiet hours. Only an owner changes it. */
+function FirmTimeZone() {
+  const account = useStore((s) => s.account)
+  const firmId = account.status === 'ready' ? account.firmId : undefined
+  const owner = account.status === 'ready' && account.role === 'owner'
+  const { zone, save } = useFirmTimeZone(firmId)
+  const toast = useToast()
+  if (zone === undefined || zone === 'missing') return null
+  const label = FIRM_TIME_ZONES.find((z) => z.zone === zone)?.label ?? zone
+  return (
+    <SettingRow label={<label htmlFor="settings-time-zone">Firm’s time zone</label>} caption={owner ? 'Texts are never handed over between 9 PM and 9 AM here.' : 'Only the firm’s owner can change this.'}>
+      {owner ? (
+        <select
+          id="settings-time-zone"
+          className={cx(inputBase, 'w-64 max-w-full')}
+          value={zone}
+          onChange={async (e) => {
+            const ok = await save(e.target.value)
+            toast(ok ? 'Saved.' : 'The time zone was not saved. Try again.')
+          }}
+        >
+          {FIRM_TIME_ZONES.map((z) => (
+            <option key={z.zone} value={z.zone}>
+              {z.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span id="settings-time-zone" className="text-body">
+          {label}
+        </span>
+      )}
+    </SettingRow>
   )
 }
 

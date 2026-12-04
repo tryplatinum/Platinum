@@ -534,6 +534,113 @@ check('every message handed to Gmail carried a bearer token in the header only',
   check('the stored failure reason holds no link either', !String(rowOf(failing).error).includes('/s/') && !String(rowOf(failing).error).includes('/s#'))
 }
 
+// ── Consent, the stop list and quiet hours (only with TEXT_CONSENT=required) ──
+// With the setting off (every check above), none of this is read and a send is as before.
+
+{
+  const { TEXT_CONSENT: WORDS, inQuietHours, stopValue, textConsent, treatedAsMinor } = await import('../shared/consent.js')
+  // A noon and a 10 PM, Pacific, on a winter day.
+  const NOON = new Date('2026-12-04T20:00:00Z')
+  const NIGHT = new Date('2026-12-05T06:00:00Z')
+  check('quiet hours run from 9 PM to 9 AM in the firm’s zone', !inQuietHours('America/Los_Angeles', NOON) && inQuietHours('America/Los_Angeles', NIGHT) && inQuietHours('America/Los_Angeles', new Date('2026-12-04T16:59:00Z')) && !inQuietHours('America/Los_Angeles', new Date('2026-12-04T17:00:00Z')) && !inQuietHours('America/New_York', new Date('2026-12-05T01:59:00Z')) && inQuietHours('America/New_York', new Date('2026-12-05T02:00:00Z')))
+  check('an unknown zone counts as Pacific', inQuietHours('Mars/Olympus', NIGHT) === inQuietHours('America/Los_Angeles', NIGHT))
+  check('a stop value is the number as +digits, or the address in lower case', stopValue('text', '(555) 123-4567') === '+15551234567' && stopValue('email', ' Mom@Example.com ') === 'mom@example.com' && stopValue('text', 'abc') === undefined)
+  check('a student still in high school is treated as a minor; a graduate is not', treatedAsMinor(2027, new Date('2026-12-04')) && !treatedAsMinor(2026, new Date('2026-12-04')) && treatedAsMinor(2026, new Date('2026-03-01')))
+  check('a parent needs their own consent; a minor student needs their own and a guardian’s', !textConsent([], { kind: 'parent', parentId: 'p' }).ok && textConsent([{ contact_kind: 'parent', parent_id: 'p', agreed_by: 'self', withdrawn_at: null }], { kind: 'parent', parentId: 'p' }).ok && !textConsent([{ contact_kind: 'student', parent_id: null, agreed_by: 'self', withdrawn_at: null }], { kind: 'student', minor: true }).ok && textConsent([{ contact_kind: 'student', parent_id: null, agreed_by: 'self', withdrawn_at: null }], { kind: 'student', minor: false }).ok)
+  check('a withdrawn consent does not count', !textConsent([{ contact_kind: 'parent', parent_id: 'p', agreed_by: 'self', withdrawn_at: '2026-12-01T00:00:00Z' }], { kind: 'parent', parentId: 'p' }).ok)
+  check('the agreed wording names the firm and says how to stop', /Reply STOP/.test(WORDS.text('Northgate')) && WORDS.text('Northgate').includes('Northgate'))
+
+  // Through the dispatcher, with the log transport. STUDENT graduates in 2027, so is a minor.
+  db.table('students').find((s) => s.id === STUDENT)!.grad_year = 2027
+  db.table('firms').push({ id: FIRM, name: 'Sample', time_zone: 'America/Los_Angeles' })
+  const ALLOW_ALL = '+15551234567, Allowed@example.com, +1 555 000 0001, student@example.com'
+  async function run(at: Date, required = true) {
+    process.env.SEND_ALLOWLIST = ALLOW_ALL
+    if (required) process.env.TEXT_CONSENT = 'required'
+    const { log, error } = console
+    console.log = () => {}
+    console.error = () => {}
+    try {
+      return await dispatchFirm(FIRM, { now: at })
+    } finally {
+      console.log = log
+      console.error = error
+      delete process.env.TEXT_CONSENT
+      delete process.env.SEND_ALLOWLIST
+    }
+  }
+  const settled = () => db.table('outbox').filter((r) => r.status === 'queued').forEach((r) => (r.status = 'cancelled'))
+  settled()
+
+  const offText = queue({ channel: 'text' })
+  const offSummary = await run(NIGHT, false)
+  check('with the setting off a text with no consent goes, at night, as before', rowOf(offText).status === 'sent' && !('held' in offSummary))
+
+  const parentText = queue({ channel: 'text' })
+  const studentText = queue({ channel: 'text', to_kind: 'student', to_name: 'Mia', parent_id: null })
+  const parentEmail = queue({})
+  const onSummary = await run(NOON)
+  check('with it required, a text to a parent with no consent is refused, with the reason shown in Messages', rowOf(parentText).status === 'failed' && rowOf(parentText).error === 'No consent to texts is recorded for this parent.')
+  check('…a text to a student with no consent too', rowOf(studentText).status === 'failed' && rowOf(studentText).error === 'No consent to texts is recorded for this student.')
+  check('…an email needs no consent and goes', rowOf(parentEmail).status === 'sent' && onSummary.held === 0)
+
+  db.table('contact_consents').push(
+    { id: 'c1', firm_id: FIRM, student_id: STUDENT, contact_kind: 'parent', parent_id: ALLOWED_PARENT, agreed_by: 'self', agreed_on: '2026-12-01', wording_version: WORDS.version, withdrawn_at: null },
+    { id: 'c2', firm_id: FIRM, student_id: STUDENT, contact_kind: 'student', parent_id: null, agreed_by: 'self', agreed_on: '2026-12-01', wording_version: WORDS.version, withdrawn_at: null },
+  )
+  const agreedParent = queue({ channel: 'text' })
+  const minorOnly = queue({ channel: 'text', to_kind: 'student', to_name: 'Mia', parent_id: null })
+  await run(NOON)
+  check('a parent who agreed is texted', rowOf(agreedParent).status === 'sent')
+  check('a minor who agreed but whose guardian has not is refused', rowOf(minorOnly).status === 'failed' && rowOf(minorOnly).error === 'No parent or guardian consent to texts is recorded for this student.')
+  db.table('contact_consents').push({ id: 'c3', firm_id: FIRM, student_id: STUDENT, contact_kind: 'student', parent_id: null, agreed_by: 'guardian', agreed_on: '2026-12-02', wording_version: WORDS.version, withdrawn_at: null })
+  const withGuardian = queue({ channel: 'text', to_kind: 'student', to_name: 'Mia', parent_id: null })
+  await run(NOON)
+  check('…and texted once a guardian agreed too', rowOf(withGuardian).status === 'sent')
+
+  db.table('contact_consents').find((c) => c.id === 'c1')!.withdrawn_at = '2026-12-03T00:00:00Z'
+  const afterWithdrawn = queue({ channel: 'text' })
+  await run(NOON)
+  check('a withdrawn consent stops the next text', rowOf(afterWithdrawn).status === 'failed')
+  db.table('contact_consents').find((c) => c.id === 'c1')!.withdrawn_at = null
+
+  db.table('contact_stops').push({ id: 's1', firm_id: FIRM, channel: 'text', value: '+15551234567' }, { id: 's2', firm_id: FIRM, channel: 'email', value: 'allowed@example.com' })
+  const stoppedText = queue({ channel: 'text' })
+  const stoppedEmail = queue({})
+  await run(NOON)
+  check('a number on the stop list is refused, consent or not', rowOf(stoppedText).status === 'failed' && rowOf(stoppedText).error === 'This number asked not to be texted.')
+  check('an address on the stop list is refused, matched in lower case', rowOf(stoppedEmail).status === 'failed' && rowOf(stoppedEmail).error === 'This address asked not to be emailed.')
+  db.table('contact_stops').length = 0
+
+  const night = queue({ channel: 'text' })
+  const nightEmail = queue({})
+  const nightSummary = await run(NIGHT)
+  check('at 10 PM the firm’s time a text is held, not failed: it stays queued', rowOf(night).status === 'queued' && nightSummary.held === 1)
+  check('…an email is not held', rowOf(nightEmail).status === 'sent')
+  db.table('firms').find((f) => f.id === FIRM)!.time_zone = 'America/New_York'
+  await run(new Date('2026-12-05T14:30:00Z'))
+  check('…and the first run after 9 AM, in the firm’s own zone, takes it', rowOf(night).status === 'sent')
+  db.table('firms').find((f) => f.id === FIRM)!.time_zone = 'America/Los_Angeles'
+
+  // The tables not there yet (the migration not pushed): a text is refused, never let through.
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (/\/rest\/v1\/(contact_consents|contact_stops)/.test(url.pathname)) return new Response(JSON.stringify({ code: 'PGRST205', message: 'not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
+    return realFetch(input, init)
+  }) as typeof fetch
+  const noTables = queue({ channel: 'text' })
+  const noTablesEmail = queue({})
+  try {
+    await run(NOON)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  check('with the consent tables missing and the setting on, a text is refused, not sent', rowOf(noTables).status === 'failed' && rowOf(noTables).error === 'The stop list could not be read, so nothing was sent.')
+  check('…and an email too, since the stop list cannot be read', rowOf(noTablesEmail).status === 'failed')
+  settled()
+}
+
 // ── Reminder skips ──────────────────────────────────────────────────────────
 
 {

@@ -43,6 +43,7 @@ export const SETTINGS = {
   TRANSPORT_EMAIL: { secret: false, about: 'gmail sends email from the approving counselor’s Gmail.' },
   TRANSPORT_TEXT: { secret: false, about: 'phone hands texts to the approving counselor’s iPhone.' },
   GMAIL_REPLIES: { secret: false, about: 'on lets a counselor turn on showing replies.' },
+  TEXT_CONSENT: { secret: false, about: 'required: refuse texts without consent, honour the stop list, hold texts in quiet hours.' },
   ALLOW_LOG_TRANSPORT: { secret: false, about: 'Development only: true lets the log transport count as able to send.' },
   PHONE_WAKE_FAKE: { secret: false, about: 'Local work only: 1 records wake emails instead of sending them.' },
   PUBLIC_APP_URL: { secret: false, about: 'Public origin for links minted at send time.' },
@@ -160,6 +161,8 @@ export const env = {
   textViaPhone: () => setting('TRANSPORT_TEXT').toLowerCase() === 'phone',
   /** Exactly on. */
   gmailReplies: () => setting('GMAIL_REPLIES') === 'on',
+  /** Exactly required. Off by default, and then sending is exactly as before. */
+  textConsentRequired: () => setting('TEXT_CONSENT').toLowerCase() === 'required',
   /**
    * Development only: the log transport counts as able to send. Never on Vercel's production
    * deployment, where it would mark a message sent that never left: there it is refused, and the

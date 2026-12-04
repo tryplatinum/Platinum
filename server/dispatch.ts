@@ -22,6 +22,7 @@ import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
 import { env } from './env.js'
 import { log } from './log.js'
+import { consentRefusal, firmRules, heldForQuietHours, type FirmRules } from './consentRules.js'
 
 type OutboxRow = {
   id: string
@@ -53,6 +54,8 @@ export type DispatchSummary = {
   waiting: number
   /** Texts given up on in this run because a phone never answered. Their rows changed, so the browser reloads. */
   swept: number
+  /** Only with TEXT_CONSENT=required: texts left queued because it is quiet hours where the firm is. */
+  held?: number
 }
 
 const kindLabel = (kind: string) => kind.replace(/_/g, ' ')
@@ -178,7 +181,7 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
   }
 }
 
-async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllowlist>): Promise<'sent' | 'failed' | 'waiting'> {
+async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllowlist>, rules?: FirmRules): Promise<'sent' | 'failed' | 'waiting'> {
   try {
     // Approved on a channel with no transport: the counselor copied it and sends it themselves.
     if (approvedToSendByHand(row)) {
@@ -194,6 +197,14 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     if (!allowlistAllows(allowlist, address.channel, address.to)) {
       await markFailed(row, 'recipient not on allowlist')
       return 'failed'
+    }
+    // Only with TEXT_CONSENT=required: consent and the stop list. This can only refuse.
+    if (rules) {
+      const refused = await consentRefusal(row, address)
+      if (refused) {
+        await markFailed(row, refused)
+        return 'failed'
+      }
     }
 
     const filled = await withStudentLink(row, row.body, row.body_en)
@@ -282,7 +293,7 @@ export async function settleStaleSends(firmId: string): Promise<number> {
  * Claims and sends every due queued message for one firm. Atomic claim:
  * status queued → sending, skip when another caller already took the row.
  */
-export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
+export async function dispatchFirm(firmId: string, options: { now?: Date } = {}): Promise<DispatchSummary> {
   // Texts a phone never answered for are given up on here too, so a row does not sit on
   // "Waiting for your phone" until someone opens a page. It sends nothing, and a failure
   // (the phone tables not being there, say) never stops the messages below from going out.
@@ -299,6 +310,8 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
     log.error('[dispatch] stale sends', {}, error)
   }
   const allowlist = parseAllowlist(env.sendAllowlist())
+  // Read only when the server requires consent. Otherwise every send below is exactly as before.
+  const rules = env.textConsentRequired() ? await firmRules(firmId) : undefined
   const now = new Date().toISOString()
   const { data: due, error } = await serviceClient()
     .from('outbox')
@@ -311,7 +324,13 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   if (error) throw new Error(`outbox read failed: ${error.message}`)
 
   const summary: DispatchSummary = { processed: 0, sent: 0, failed: 0, skipped: 0, waiting: 0, swept }
+  if (rules) summary.held = 0
   for (const candidate of due ?? []) {
+    // Quiet hours: a text is not claimed, so it stays queued and the first run after 9 AM takes it.
+    if (rules && heldForQuietHours(candidate, rules, options.now)) {
+      summary.held!++
+      continue
+    }
     const claimed = await serviceClient()
       .from('outbox')
       // The claim's time, so a send cut off part-way can be told from one under way (settleStaleSends).
@@ -328,7 +347,7 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
     }
 
     summary.processed++
-    const outcome = await processOne(claimed.data as OutboxRow, allowlist)
+    const outcome = await processOne(claimed.data as OutboxRow, allowlist, rules)
     if (outcome === 'sent') summary.sent++
     else if (outcome === 'waiting') summary.waiting++
     else summary.failed++

@@ -51,6 +51,8 @@ import { emptyAppData, useStore } from './src/store/store'
 import { notify } from './src/lib/notify'
 import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
+import { setConsentBackend, type ConsentState } from './src/services/consent'
+import { setTimeZoneBackend } from './src/services/firmTimeZone'
 import { shownKey } from './src/lib/profile/shown'
 import { OBSERVATION_KINDS, emptyStated, type CounselorProfile, type Observation, type ObservationKind } from './src/lib/profile/types'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
@@ -286,6 +288,34 @@ if (profileMode !== 'off') {
     },
   }
   setProfileBackend(memory)
+  {
+    let zone = 'America/Los_Angeles'
+    if (params.get('consent') !== 'off') setTimeZoneBackend({ load: async () => zone, save: async (_f, z) => ((zone = z), true) })
+  }
+  // Consent to texts and the stop list, kept in the page. `&consent=off` is a server without the tables.
+  if (params.get('consent') !== 'off') {
+    const kept: ConsentState = { consents: [], stops: [] }
+    setConsentBackend({
+      load: async (_firm, studentId) => ({ consents: kept.consents.filter((c) => c.student_id === studentId), stops: kept.stops }),
+      record: async (_firm, c) => {
+        kept.consents.unshift({ id: crypto.randomUUID(), student_id: c.studentId, contact_kind: c.contactKind, parent_id: c.contactKind === 'parent' ? (c.parentId ?? null) : null, agreed_by: c.agreedBy, agreed_on: c.agreedOn, wording_version: c.wordingVersion, recorded_at: new Date().toISOString(), withdrawn_at: null, note: null })
+        return true
+      },
+      withdraw: async (_firm, id) => {
+        const c = kept.consents.find((x) => x.id === id)
+        if (c) c.withdrawn_at = new Date().toISOString()
+        return true
+      },
+      addStop: async (_firm, channel, value) => {
+        if (!kept.stops.some((x) => x.channel === channel && x.value === value)) kept.stops.push({ id: crypto.randomUUID(), channel, value, added_at: new Date().toISOString() })
+        return true
+      },
+      removeStop: async (_firm, id) => {
+        kept.stops = kept.stops.filter((x) => x.id !== id)
+        return true
+      },
+    })
+  }
   // With no `profile` named, the two small notifications count as already said today, so they do not
   // show on every page of every preview. `&profile=sample` shows them.
   if (!params.get('profile')) {
