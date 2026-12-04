@@ -13,8 +13,9 @@ import { KIND_LABEL, TYPED_NOTE, kindLabelOf } from '../src/lib/conversations.js
 import { DRAFT_TIME_LIMIT_MS, draftingState, parseAttempt, type DraftAttempt } from '../src/lib/drafting.js'
 import { staleSide } from '../src/lib/language.js'
 import { pageName, reportHref, reportPath } from '../src/lib/report.js'
-import { parentHello, parentText, reminderQueue } from '../src/lib/reminders.js'
-import { buildSeed } from '../src/data/seed.js'
+import { canDeliver } from '../src/lib/delivery.js'
+import { automaticReminders, parentHello, parentText, reminderQueue, reminderSwitch } from '../src/lib/reminders.js'
+import { buildSeed, DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
 
 let failed = 0
@@ -136,6 +137,73 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('the error screen shows nothing of the error and sends nothing', !/error\.(message|stack)|console\.|fetch\(/.test(boundary) && boundary.includes('Something went wrong on this page.'))
   const env = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
   check('no address is kept in the repository', /^VITE_CONTACT_EMAIL=$/m.test(env))
+}
+
+// ── "Send reminders automatically": one switch, stored in the rules' modes ──
+{
+  type Mode = 'automatic' | 'needs_approval' | 'off'
+  const rules = (...modes: Mode[]) => modes.map((mode, i) => ({ id: DEFAULT_REMINDER_RULES[i].id, mode }))
+  const seed = buildSeed()
+  check('a new firm and the sample start with the switch off: no rule is stored as automatic', !reminderSwitch(DEFAULT_REMINDER_RULES).automatic && DEFAULT_REMINDER_RULES.every((r) => r.mode !== 'automatic') && !reminderSwitch(seed.reminderRules).automatic && seed.reminderRules.every((r) => r.mode !== 'automatic'))
+  check('no sample message claims to have been sent automatically', seed.outbox.every((m) => m.trigger !== 'automatic'))
+  const off = reminderSwitch(rules('needs_approval', 'needs_approval', 'off'))
+  const on = reminderSwitch(rules('automatic', 'automatic', 'off'))
+  const mixed = reminderSwitch(rules('automatic', 'needs_approval', 'off'))
+  const none = reminderSwitch(rules('off', 'off', 'off'))
+  check('the switch is on only when every rule that is on is automatic', !off.automatic && on.automatic && !mixed.automatic)
+  check('with no rule on the switch reads as off', !none.automatic && !none.anyOn && on.anyOn)
+  check('a rule is on unless it is stored off', on.isOn({ mode: 'automatic' }) && on.isOn({ mode: 'needs_approval' }) && !on.isOn({ mode: 'off' }))
+  check('a mixed firm reads as off and its automatic rules act as needs_approval', mixed.modeOf({ mode: 'automatic' }) === 'needs_approval' && mixed.modeOf({ mode: 'needs_approval' }) === 'needs_approval' && mixed.modeOf({ mode: 'off' }) === 'off')
+  check('a rule turned on is stored by the switch: needs_approval when off, automatic when on; turned off is off', off.stored(true) === 'needs_approval' && on.stored(true) === 'automatic' && off.stored(false) === 'off' && on.stored(false) === 'off')
+  check('flipping on rewrites exactly the rules that are on, and leaves the off ones off', JSON.stringify(off.flipped(true)) === JSON.stringify([{ id: DEFAULT_REMINDER_RULES[0].id, mode: 'automatic' }, { id: DEFAULT_REMINDER_RULES[1].id, mode: 'automatic' }]))
+  check('flipping off does the reverse', JSON.stringify(on.flipped(false)) === JSON.stringify([{ id: DEFAULT_REMINDER_RULES[0].id, mode: 'needs_approval' }, { id: DEFAULT_REMINDER_RULES[1].id, mode: 'needs_approval' }]))
+  check('flipping a mixed firm on rewrites only the rule that was not automatic, and off only the one that was', mixed.flipped(true).length === 1 && mixed.flipped(true)[0].mode === 'automatic' && mixed.flipped(false).length === 1 && mixed.flipped(false)[0].mode === 'needs_approval')
+  check('flipping to where it already is changes nothing', off.flipped(false).length === 0 && on.flipped(true).length === 0)
+
+  const firmOff = seed
+  const firmOn = { ...seed, reminderRules: seed.reminderRules.map((r) => ({ ...r, mode: r.mode === 'off' ? ('off' as const) : ('automatic' as const) })) }
+  const firmMixed = { ...seed, reminderRules: seed.reminderRules.map((r, i) => ({ ...r, mode: i === 0 ? ('automatic' as const) : r.mode })) }
+  const due = reminderQueue(firmOff)
+  check('the sample has reminders due, on more than one channel', due.length > 2 && due.some((r) => canDeliver(r.message.channel)) && due.some((r) => !canDeliver(r.message.channel)), `${due.length}`)
+  check('switch off: every due reminder is a draft to approve, and nothing is queued by itself', due.every((r) => r.mode === 'needs_approval') && automaticReminders(firmOff).length === 0)
+  check('a mixed firm: the same', reminderQueue(firmMixed).every((r) => r.mode === 'needs_approval') && automaticReminders(firmMixed).length === 0)
+  const auto = automaticReminders(firmOn)
+  const onQueue = reminderQueue(firmOn)
+  check('switch on: the same reminders are due, none added or dropped', onQueue.length === due.length && onQueue.every((r) => due.some((d) => d.key === r.key)))
+  check('…the ones Platinum can deliver are queued without asking', auto.length > 0 && auto.length === due.filter((r) => canDeliver(r.message.channel)).length && auto.every((r) => canDeliver(r.message.channel)))
+  check('…with the same key "Approve and send" would use', auto.every((r) => r.message.dedupeKey === r.key && r.key === `${r.ruleId}:${r.taskId}:${r.message.parentId ?? 'student'}`))
+  check('…a reminder on WeChat or LINE is never queued: it stays a draft to send by hand', onQueue.filter((r) => !canDeliver(r.message.channel)).every((r) => r.mode === 'needs_approval' && !auto.some((a) => a.key === r.key)))
+  check('…and only rule reminders: each is a reminder from a rule that is on', auto.every((r) => r.message.kind.startsWith('reminder_') && firmOn.reminderRules.some((rule) => rule.id === r.ruleId && rule.mode === 'automatic')))
+  {
+    // Everything else that can be sent is waiting in this firm too, and none of it comes through.
+    const waiting = { reports: firmOn.reports.length, drafts: firmOn.messageDrafts.length, proposals: firmOn.agentProposals.length, meetings: firmOn.meetings.filter((m) => m.ai).length, weekly: firmOn.weeklyTexts.length }
+    const bodies = new Set(auto.map((r) => r.message.body))
+    const otherText = [...firmOn.reports.flatMap((r) => [r.bodyEn, r.bodyLocal ?? ""]), ...firmOn.messageDrafts.map((d) => d.body), ...firmOn.weeklyTexts.map((w) => w.body)].filter(Boolean)
+    check('a parent update, a recap, an assistant draft, a template message, a typed message and a weekly text are never queued by the switch', waiting.reports + waiting.drafts + waiting.proposals + waiting.meetings > 0 && otherText.every((text) => !bodies.has(text)) && auto.every((r) => due.some((d) => d.key === r.key && d.message.body === r.message.body)), JSON.stringify(waiting))
+  }
+  const one = auto[0]
+  const row = (status: 'queued' | 'sent' | 'cancelled', trigger: 'automatic' | 'approved') => ({ ...one.message, id: 'auto-1', sentAt: new Date().toISOString(), sendAfter: new Date().toISOString(), status, trigger })
+  check('once queued it is not queued again: by this tab…', !automaticReminders(firmOn, new Set([one.key])).some((r) => r.key === one.key))
+  check('…or after a reload, while its message is in the outbox', !automaticReminders({ ...firmOn, outbox: [row('queued', 'automatic'), ...firmOn.outbox] }).some((r) => r.key === one.key) && !automaticReminders({ ...firmOn, outbox: [row('sent', 'automatic'), ...firmOn.outbox] }).some((r) => r.key === one.key))
+  {
+    const undone = { ...firmOn, outbox: [row('cancelled', 'automatic'), ...firmOn.outbox] }
+    check('one that was undone is not queued again: it waits as a draft', !automaticReminders(undone).some((r) => r.key === one.key) && reminderQueue(undone).find((r) => r.key === one.key)?.mode === 'needs_approval')
+  }
+  check('a skip wins: a skipped reminder is never queued', !automaticReminders({ ...firmOn, reminderSkips: [{ id: 'k', dedupeKey: one.key, skippedAt: new Date().toISOString() }] }).some((r) => r.key === one.key))
+  check('an archived student gets none', !automaticReminders({ ...firmOn, students: firmOn.students.map((s) => (s.id === one.studentId ? { ...s, archived: true } : s)) }).some((r) => r.studentId === one.studentId))
+
+  const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const service = src('services/automaticReminders.ts')
+  check('the one place that queues without a press takes its list from automaticReminders and nothing else', (service.match(/sendMessage\(/g) ?? []).length === 1 && /for \(const r of go\)/.test(service) && /const due = automaticReminders\(/.test(service) && /trigger: 'automatic'/.test(service))
+  check('…and asks the database which keys are taken before it queues', /await reminderKeysTaken\(/.test(service) && service.indexOf('reminderKeysTaken(') < service.indexOf('sendMessage('))
+  const screens = ['components/messages/Queue.tsx', 'components/messages/Thread.tsx', 'components/ApprovalCard.tsx', 'screens/counselor/Approvals.tsx', 'screens/counselor/Messages.tsx', 'components/meeting/MeetingReview.tsx', 'components/agent/AgentPanel.tsx', 'components/messages/WriteMessage.tsx']
+  check('no screen queues anything as automatic', screens.every((f) => !/trigger: 'automatic'/.test(src(f))))
+  check('"Send now" and the scheduled strip are gone from the Queue', !/Send now|scheduled<|runDailySend/.test(src('components/messages/Queue.tsx')))
+  const settings = src('components/ReminderSettings.tsx')
+  check('the switch says what it does, off and on', settings.includes('Reminders are drafted for you. Nothing is sent until you approve it.') && settings.includes('Reminders from the rules below are sent without asking, while you or a teammate has Platinum open. Messages written after a meeting always wait for you.'))
+  check('turning it on asks once, in these words', settings.includes('Reminders will be sent without your approval. You can undo each one for 10 seconds, and turn this off at any time.') && settings.includes("action: 'Turn on'"))
+  check('only the owner flips it, and a counselor is told so', settings.includes('Only the firm’s owner can change this.') && /disabled=\{!owner/.test(settings))
+  check('flipping is one save, and a failed save says so', /attempt\(\(\) => setRuleModes\(state\.flipped\(to\)\)\)/.test(settings) && settings.includes('The switch was not changed.'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} fault checks passed.` : `\n${failed} of ${count} fault checks FAILED.`)

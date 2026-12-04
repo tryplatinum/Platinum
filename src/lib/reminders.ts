@@ -2,14 +2,19 @@
 // counselor's rules; nothing is stored until one "goes out" (see the store's
 // sendReminder, which writes to the on-screen log).
 //
-// Reminders are fixed templates, not AI output. A counselor chooses per rule
-// whether they go out automatically or wait for approval.
+// Reminders are fixed templates, not AI output. Each rule is on or off, and the
+// firm has one switch, "Send reminders automatically", off by default. With the
+// switch off a due reminder is a draft to approve. With it on, a reminder
+// Platinum can deliver is queued without asking while the app is open (see
+// services/automaticReminders.ts). How the switch is stored is in
+// reminderSwitch below, and nowhere else.
 //
 // NOTE: Chinese templates need a native-speaker review.
 
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
 import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
+import { canDeliver } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
 import { zhGiven, zhGreeting } from './language.js'
 
@@ -36,10 +41,33 @@ export interface ReminderDraft {
 }
 
 /**
- * What each mode is called on screen. The stored value 'automatic' is unchanged, but nothing
- * here sends by itself: such a reminder is queued for the next daily send, which a person starts.
+ * The firm's one switch and each rule's on or off, read from the stored modes.
+ * Nothing new is stored: a rule that is off is `off`; a rule that is on is
+ * `needs_approval` while the switch is off and `automatic` while it is on.
+ *
+ * The switch reads as on only when at least one rule is on and every rule that
+ * is on is `automatic`. A firm with a mix (from before there was a switch)
+ * reads as off, and its `automatic` rules are treated as `needs_approval`
+ * until the switch is flipped. Every place that needs a rule's mode asks here.
  */
-export const REMINDER_MODE_LABEL = { automatic: 'Next daily send', needs_approval: 'Ask me first', off: 'Off' } as const
+export function reminderSwitch(rules: readonly Pick<ReminderRule, 'id' | 'mode'>[]) {
+  const on = rules.filter((r) => r.mode !== 'off')
+  const automatic = on.length > 0 && on.every((r) => r.mode === 'automatic')
+  /** What is stored for a rule that is on (true) or off, with the switch as it is, or as `to` says. */
+  const stored = (isOn: boolean, to: boolean = automatic): ReminderMode => (!isOn ? 'off' : to ? 'automatic' : 'needs_approval')
+  return {
+    /** "Send reminders automatically" is on. */
+    automatic,
+    /** At least one rule is on. With none, there is nothing for the switch to cover. */
+    anyOn: on.length > 0,
+    isOn: (rule: Pick<ReminderRule, 'mode'>): boolean => rule.mode !== 'off',
+    /** The mode a rule acts with, whatever a mixed firm has stored. */
+    modeOf: (rule: Pick<ReminderRule, 'mode'>): ReminderMode => stored(rule.mode !== 'off'),
+    stored,
+    /** Flipping the switch: the rules whose stored mode changes, for one save. Rules that are off stay off. */
+    flipped: (to: boolean): { id: ReminderRule['id']; mode: ReminderMode }[] => on.filter((r) => r.mode !== stored(true, to)).map((r) => ({ id: r.id, mode: stored(true, to) })),
+  }
+}
 
 /** A reminder that went out this recently is not queued again. */
 export const REPEAT_AFTER_DAYS = 3
@@ -131,14 +159,19 @@ export function reminderQueue(data: AppData): ReminderDraft[] {
       .map((o) => about(o.taskId!, o.toKind === 'parent' ? o.parentId : undefined)),
   )
   const skipped = activeSkipKeys(data.reminderSkips ?? [], today)
+  const firm = reminderSwitch(data.reminderRules)
+  // A reminder that was queued automatically and then undone is not queued again by itself: it waits as a draft.
+  const undone = new Set(data.outbox.filter((o) => o.status === 'cancelled' && o.trigger === 'automatic' && o.dedupeKey).map((o) => o.dedupeKey))
   const queue: ReminderDraft[] = []
   const escalated = new Set<ID>()
   const students = activeStudents(data)
 
   const add = (r: ReminderRule, s: Student, t: Task, message: ReminderDraft['message']) => {
     const key = `${r.id}:${t.id}:${message.parentId ?? 'student'}`
-    if (r.mode === 'off' || recentlySent.has(key) || recentlyReminded.has(about(t.id, message.parentId)) || skipped.has(key)) return
-    queue.push({ key, ruleId: r.id, mode: r.mode, studentId: s.id, taskId: t.id, taskTitle: t.title, message: { ...message, dedupeKey: key } })
+    if (!firm.isOn(r) || recentlySent.has(key) || recentlyReminded.has(about(t.id, message.parentId)) || skipped.has(key)) return
+    // Only what Platinum can deliver itself is ever sent without asking. WeChat and LINE stay drafts to send by hand.
+    const mode: ReminderMode = firm.modeOf(r) === 'automatic' && canDeliver(message.channel) && !undone.has(key) ? 'automatic' : 'needs_approval'
+    queue.push({ key, ruleId: r.id, mode, studentId: s.id, taskId: t.id, taskTitle: t.title, message: { ...message, dedupeKey: key } })
   }
 
   const toParent = (kind: Kind, p: Parent, s: Student, t: Task, late: number): ReminderDraft['message'] => ({
@@ -192,6 +225,19 @@ export function reminderQueue(data: AppData): ReminderDraft[] {
     }
   }
   return queue
+}
+
+/**
+ * The due reminders the switch covers: rule reminders (each carries its rule's
+ * key) that Platinum can deliver, with the switch on. Nothing else is ever
+ * returned, so a parent update, a recap, an assistant draft, a template message
+ * or a typed message cannot be queued through here. `already` holds keys that
+ * must not be queued again (this tab queued them, or the database has them).
+ */
+export function automaticReminders(data: AppData, already: ReadonlySet<string> = new Set()): ReminderDraft[] {
+  if (!reminderSwitch(data.reminderRules).automatic) return []
+  const active = new Set(activeStudents(data).map((s) => s.id))
+  return reminderQueue(data).filter((r) => r.mode === 'automatic' && active.has(r.studentId) && r.message.dedupeKey === r.key && canDeliver(r.message.channel) && !already.has(r.key))
 }
 
 // ── The weekly text ─────────────────────────────────────────────────────────

@@ -280,7 +280,7 @@ function StudentMeetingPanel({ summary }: { summary: StudentSummary }) {
                       {r.taskTitle}
                       <span className="text-caption block text-muted">To {r.message.toName}</span>
                     </span>
-                    <span className="text-caption shrink-0 text-muted">{r.mode === 'automatic' ? 'Next daily send' : 'Waits for you'}</span>
+                    <span className="text-caption shrink-0 text-muted">{r.mode === 'automatic' ? 'Sent automatically' : 'Waits for you'}</span>
                   </li>
                 ))}
               </ul>

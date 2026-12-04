@@ -1,6 +1,6 @@
 // The left pane of Messages: search with the kind filter at its end, the text filters on one row, and one
 // row per person with the student's portrait. The batch work (this week's
-// texts, the daily send) is on the Queue tab (Queue.tsx).
+// texts, reminders) is on the Queue tab (Queue.tsx).
 
 import { ListFilter, Search, X } from 'lucide-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
@@ -14,7 +14,6 @@ import { Button, Empty, LinkButton, ScrollRow, StateDot, cx, searchClass } from 
 const FILTERS: { value: ConversationFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'approve', label: 'Drafts' },
-  { value: 'scheduled', label: 'Scheduled' },
   { value: 'attention', label: 'Needs attention' },
   { value: 'weekly', label: 'Weekly' },
 ]

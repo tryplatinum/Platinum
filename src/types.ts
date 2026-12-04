@@ -716,7 +716,7 @@ export interface OutboxMessage {
   body: string
   /** English version, when body is in another language. */
   bodyEn?: string
-  /** 'automatic' = a rule the counselor ran. 'approved' = the counselor pressed the button. Both are approved. */
+  /** 'automatic' = a rule reminder queued without a press, because the firm turned on "Send reminders automatically". 'approved' = someone pressed the button. */
   trigger: 'automatic' | 'approved'
   taskId?: ID
   /** How it went out, when that is worth saying: "Sent from your own phone". */

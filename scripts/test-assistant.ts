@@ -478,7 +478,7 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
 
 // ── A reminder sent by hand is not queued again by the rule ─────────────────
 {
-  const { reminderQueue, REMINDER_MODE_LABEL } = await import('../src/lib/reminders.js')
+  const { reminderQueue } = await import('../src/lib/reminders.js')
   const lists = (store: AppData, taskId: string) => reminderQueue(store).some((r) => r.taskId === taskId && r.message.toKind === 'student')
   const before = await caseload()
   check('a late task with nothing sent is in the rule’s queue', lists(before, TASK_LATE))
@@ -491,7 +491,7 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('a message about another task does not hide this one', lists({ ...before, outbox: [...before.outbox, { ...byHand, taskId: TASK_DOC }] }, TASK_LATE))
 
   const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
-  check('no mode is called “Automatic” on screen: it is the next daily send, which a person starts', REMINDER_MODE_LABEL.automatic === 'Next daily send' && ['screens/counselor/Settings.tsx', 'screens/counselor/Messages.tsx', 'screens/counselor/Meetings.tsx'].every((f) => !/[“"'>]Automatic|'automatic' : 'automatic'/.test(src(f))))
+  check('no screen names the old three modes: a rule is on or off, and the firm has one switch', ['components/ReminderSettings.tsx', 'screens/counselor/Settings.tsx', 'screens/counselor/Messages.tsx', 'screens/counselor/Meetings.tsx', 'components/messages/Queue.tsx', 'components/messages/Thread.tsx', 'lib/pageHelp.ts', 'lib/reminders.ts'].every((f) => !/Next daily send|daily send|Ask me first|Send now/.test(src(f))))
   check('…and the stored value is unchanged', /export type ReminderMode = 'automatic' \| 'needs_approval' \| 'off'/.test(src('types.ts')))
   const reports = src('screens/counselor/student/ReportsTab.tsx')
   check('the report schedules that nothing acts on say “not active yet”', (reports.match(/\(not active yet\)/g) ?? []).length === 3 && /label: 'Only when I ask' }/.test(reports))

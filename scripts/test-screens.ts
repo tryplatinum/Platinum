@@ -142,7 +142,13 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const counts = filterCounts(list)
   check('drafts to approve are the Inbox’s own sends, each in one conversation', counts.approve === sends.length && sends.length > 0, `${counts.approve} of ${sends.length}`)
   check('a draft that is not a message to anyone is in no conversation', inbox.some((i) => !i.isSend) && list.every((c) => c.waiting.every((w) => w.type !== 'draft' || w.item.isSend)))
-  check('scheduled reminders are the queue’s “next daily send” ones', counts.scheduled === queue.filter((r) => r.mode === 'automatic').length && counts.scheduled > 0, String(counts.scheduled))
+  check('with the switch off (the sample), no reminder waits to go by itself: each due one is a draft', counts.scheduled === 0 && queue.length > 0 && queue.every((r) => r.mode === 'needs_approval'), String(counts.scheduled))
+  {
+    const on = { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+    const onQueue = reminderQueue(on)
+    const waitingToGo = onQueue.filter((r) => r.mode === 'automatic')
+    check('with the switch on, the ones Platinum can deliver wait to go by themselves, each in its conversation', filterCounts(conversations(on)).scheduled === waitingToGo.length && waitingToGo.length > 0, String(waitingToGo.length))
+  }
   check('weekly texts are this week’s rows, one per student', counts.weekly === weeklyTextRows(data).length && counts.weekly > 0)
   check('a reminder to a parent waits in the parent’s conversation, not the student’s', list.every((c) => c.waiting.every((w) => w.type !== 'scheduled' || (w.reminder.message.toKind === 'parent') === (c.who === 'parent'))))
   check('waiting items come from the same keys the Inbox uses', mine.waiting.filter((w) => w.type === 'draft').every((w) => inbox.some((i) => i.key === w.key)))

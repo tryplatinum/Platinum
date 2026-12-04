@@ -13,6 +13,7 @@
 //   savefail=2                                      the second save of an import is refused (Import students, a failure partway)
 //   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
+//   reminders=auto                                  "Send reminders automatically" is on: every rule that is on is stored as automatic, as after a reload with the switch on
 //   student=new                                     the student's own page (/s/x, or account=student on /me) for a student with nothing yet
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
@@ -44,6 +45,12 @@ import { setDraftTimeLimit } from './src/services/meetingDrafting'
 import { emptyAppData, useStore } from './src/store/store'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
 import { maySignIn } from './shared/account'
+
+/** `&reminders=auto`: the firm as it loads once the owner has turned on "Send reminders automatically". */
+function automaticOn<T extends { reminderRules: { mode: string }[] }>(data: T): T {
+  if (new URLSearchParams(location.search).get('reminders') !== 'auto') return data
+  return { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' })) }
+}
 
 const params = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = params.get('theme') ?? 'light'
@@ -272,7 +279,7 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
 } else if (who === 'student' || who === 'off') {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
 } else {
-  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed })
+  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed) })
 }
 ;(window as never as { seed: unknown }).seed = seed
 // `&crash=1`: the firm's activity (or, on a student's page, their tasks) is not a list, so the Activity page

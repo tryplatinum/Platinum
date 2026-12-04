@@ -191,7 +191,7 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /*
   }
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
   message(stamp(2, '09:10'), { channel: 'email', kind: 'meeting_recap', body: 'Hi Kevin,\n\nThanks for today. Three things before we meet again:\n1. Send me the third draft of the personal statement.\n2. Ask Ms. Brandt for the recommendation.\n3. Upload the fall progress report.\n\nSarah' })
-  message(stamp(2, '16:30'), { channel: 'text', kind: 'reminder_upcoming', trigger: 'automatic', body: 'Hi Kevin, a reminder that “Upload the fall progress report” is due in 2 days. Reply here if you are stuck.', taskId: late?.id })
+  message(stamp(2, '16:30'), { channel: 'text', kind: 'reminder_upcoming', trigger: 'approved', body: 'Hi Kevin, a reminder that “Upload the fall progress report” is due in 2 days. Reply here if you are stuck.', taskId: late?.id })
   message(stamp(2, '16:42'), { channel: 'text', kind: 'reminder_upcoming', status: 'cancelled', body: 'Hi Kevin, one more thing about Friday.' })
   message(stamp(1, '08:45'), { channel: 'email', kind: 'essay_feedback', body: 'Hi Kevin, my notes on the second draft are on your page. The opening works. The middle section tells me what happened twice: once is enough.' })
   message(stamp(1, '17:05'), { channel: 'text', kind: 'reminder_late', status: 'failed', detail: 'phone_failed', error: 'Your phone could not send this text.', body: 'Hi Kevin, the essay draft was due yesterday. Can you send what you have tonight?', taskId: late?.id })

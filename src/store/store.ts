@@ -302,6 +302,8 @@ interface Actions {
 
   // Messages
   updateRule: (id: ReminderRule['id'], patch: Partial<Pick<ReminderRule, 'mode' | 'days'>>) => void
+  /** Several rules' modes in one save: flipping "Send reminders automatically" rewrites every rule that is on. */
+  setRuleModes: (modes: { id: ReminderRule['id']; mode: ReminderRule['mode'] }[]) => void
   // Weekly texts
   /** Stores this week's draft for a student, replacing an earlier draft. Nothing is sent. */
   setWeeklyDraft: (studentId: ID, weekStart: string, draft: Pick<WeeklyText, 'body' | 'facts' | 'source' | 'usedNote' | 'lead'>) => void
@@ -1627,6 +1629,10 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     // ── Messages ──
     updateRule: (id, patch) => change((data) => ({ ...data, reminderRules: data.reminderRules.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
+    setRuleModes: (modes) => {
+      const next = new Map(modes.map((m) => [m.id, m.mode]))
+      change((data) => ({ ...data, reminderRules: data.reminderRules.map((r) => (next.has(r.id) ? { ...r, mode: next.get(r.id)! } : r)) }))
+    },
 
     // ── Weekly texts ──
     setWeeklyDraft: (studentId, weekStart, draft) =>

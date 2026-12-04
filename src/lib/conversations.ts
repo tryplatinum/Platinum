@@ -5,7 +5,7 @@
 //
 //   * a draft that needs approval and would be sent to them (the Inbox's own
 //     list, allPendingApprovals);
-//   * a reminder scheduled for the next daily send (reminderQueue, mode automatic);
+//   * a reminder that will go out by itself (reminderQueue, mode automatic: the firm's switch is on);
 //   * this week's text to a student, drafted or not (weeklyTextRows), and its
 //     parent copy in that parent's conversation.
 //
@@ -48,7 +48,7 @@ export function kindLabelOf(m: Pick<OutboxMessage, 'kind' | 'taskId' | 'dedupeKe
 export type WaitingItem =
   /** A draft in the Inbox that would be sent to this person. */
   | { type: 'draft'; key: string; text: string; item: ApprovalItem }
-  /** A reminder a rule has scheduled for the next daily send. */
+  /** A reminder that will go out by itself the next time the app checks: "Send reminders automatically" is on. */
   | { type: 'scheduled'; key: string; text: string; reminder: ReminderDraft }
   /** This week's text to the student, drafted or not. */
   | { type: 'weekly'; key: string; text: string; row: WeeklyTextRow }

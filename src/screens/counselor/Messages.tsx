@@ -1,7 +1,7 @@
 // Messages, as one messenger. On the left, a conversation per person: a
 // student, or one of their parents. On the right, that person's thread: what
 // was sent, then everything that is waiting to go out to them (drafts to
-// approve, scheduled reminders, this week's text).
+// approve, reminders, this week's text).
 //
 // Nothing about sending changed. Every send still goes through sendMessage, the
 // queue, the 10-second hold, the dispatcher and the allowlist; a weekly text is
@@ -14,8 +14,8 @@
 //   ?student=<id>   only that student and their parents
 //   ?kind=<kind>    only messages of one kind
 //   ?message=<id>   opens the conversation at that message (`reply-<id>` for a reply)
-//   ?tab=queue      the Queue tab: this week's texts and the scheduled reminders
-//   ?tab=weekly | scheduled | approve | attention   one of the text filters over the conversations
+//   ?tab=queue      the Queue tab: this week's texts, and reminders in their 10 seconds or sent automatically today
+//   ?tab=weekly | approve | attention   one of the text filters over the conversations (an old ?tab=scheduled shows them all)
 //   ?c=<id>         the open conversation
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -37,7 +37,7 @@ import { useData, useStore } from '../../store/store'
 const TWO_PANES = 880
 
 /** The filters over the conversations share `?tab=` with the Queue tab: any value that is not `queue` is Conversations. */
-const FILTER_OF_TAB: Record<string, ConversationFilter> = { weekly: 'weekly', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
+const FILTER_OF_TAB: Record<string, ConversationFilter> = { weekly: 'weekly', approve: 'approve', attention: 'attention' }
 const TAB_OF_FILTER: Record<ConversationFilter, string | undefined> = { all: undefined, weekly: 'weekly', scheduled: 'scheduled', approve: 'approve', attention: 'attention' }
 
 const TABS: TabItem<'conversations' | 'queue'>[] = [
