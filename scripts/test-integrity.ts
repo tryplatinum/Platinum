@@ -211,6 +211,39 @@ async function aStudentWithEverything(first: string): Promise<Record<string, str
   check('someone not signed in cannot call it', anon !== undefined)
 }
 
+// ── Two people editing one record ────────────────────────────────────────────
+
+{
+  const s = await aStudentWithEverything('Juno')
+  const pause = () => new Promise((r) => setTimeout(r, 15))
+  const version = async () => ((await service(`select updated_at::text v from public.tasks where id = $1`, [s.task])).rows[0] as { v: string } | undefined)?.v
+  const readAs = async () => ((await service(`select to_jsonb(updated_at) #>> '{}' v from public.tasks where id = $1`, [s.task])).rows[0] as { v: string }).v
+  const row = (title: string) => ({ id: s.task, student_id: s.student, title, category: 'essay', owner: 'student', due_date: '2026-12-10', status: 'todo', source: 'counselor' })
+  const saveAs = (who: string, title: string, expect?: string) =>
+    asUser(db, who, (tx) => one<{ r: { versions: Record<string, Record<string, string>> } }>(tx, `select public.save_changes($1, $2::jsonb, '[]'::jsonb) r`, [firm, JSON.stringify({ upsert: { tasks: [row(title)] }, delete: {}, ...(expect ? { expect: { tasks: { [s.task]: expect } } } : {}) })]))
+  const title = async () => ((await service(`select title from public.tasks where id = $1`, [s.task])).rows[0] as { title: string }).title
+
+  // Both read the task as it is now.
+  const read = await readAs()
+  await pause()
+  const first = await saveAs(owner, 'Owner’s change', read)
+  check('a save of the version that was read goes through, and answers with the row’s new version', (await title()) === 'Owner’s change' && first.r.versions.tasks?.[s.task] !== undefined && first.r.versions.tasks[s.task] !== read)
+  await pause()
+  const late = await refusal(() => saveAs(counselor, 'Counselor’s change, from the old version', read))
+  check('a later save of the version someone else has since changed is refused, as a conflict', late?.code === 'PT409', late?.message)
+  check('…and the earlier change is kept, not erased', (await title()) === 'Owner’s change')
+  await pause()
+  const again = await saveAs(counselor, 'Counselor’s change, knowingly over it', first.r.versions.tasks[s.task])
+  check('with the version that is there now, the save goes through', (await title()) === 'Counselor’s change, knowingly over it' && again.r.versions.tasks[s.task] !== first.r.versions.tasks[s.task])
+  await pause()
+  const plain = await refusal(() => saveAs(owner, 'Saved with nothing expected'))
+  check('a save that names no version is saved as before', plain === undefined && (await title()) === 'Saved with nothing expected')
+  const stale = await version()
+  await asUser(db, owner, (tx) => tx.query(`select public.apply_changes($1, $2::jsonb)`, [firm, JSON.stringify({ upsert: {}, delete: { tasks: [s.task] } })]))
+  const gone = await refusal(() => saveAs(counselor, 'Brought back by a stale page', stale ?? read))
+  check('a save of a record someone else has deleted is refused, not brought back', gone?.code === 'PT409' && (await service(`select 1 from public.tasks where id = $1`, [s.task])).rows.length === 0, gone?.message)
+}
+
 // ── What goes when a member goes ─────────────────────────────────────────────
 
 {

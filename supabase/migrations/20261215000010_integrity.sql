@@ -168,6 +168,18 @@ create trigger firm_members_leave_threads
 -- from another tab or a teammate) is not a failure: it is listed as
 -- `already` and the rest goes on, as the browser did with separate calls.
 
+--
+-- Two people editing one record. The browser sends, under changes.expect, the
+-- updated_at it read for each row it changes that someone else may also be
+-- editing: a student's profile, a parent, a task, a meeting (its notes), a
+-- template, an essay. When any of those rows has changed since, or is gone,
+-- nothing is saved and the press is refused with code PT409 (an HTTP 409),
+-- naming the rows in the detail. The rows are locked until the press is
+-- saved, so a change cannot slip in between the check and the save. What the
+-- press saved is answered with each such row's new updated_at, so the next
+-- press from the same page expects its own change. A press with no `expect`
+-- is saved as before.
+
 create or replace function public.save_changes(firm uuid, changes jsonb, messages jsonb default '[]'::jsonb)
 returns jsonb
 language plpgsql
@@ -175,7 +187,14 @@ security invoker
 set search_path = ''
 as $$
 declare
+  guarded constant text[] := array['students', 'parents', 'tasks', 'meetings', 'templates', 'documents'];
   m jsonb;
+  t text;
+  pair record;
+  current_version timestamptz;
+  conflicts jsonb := '[]'::jsonb;
+  versions jsonb := '{}'::jsonb;
+  written jsonb;
   queued jsonb := '[]'::jsonb;
   already jsonb := '[]'::jsonb;
   refused text;
@@ -187,8 +206,37 @@ begin
     raise exception 'The messages are missing.' using errcode = '22023';
   end if;
 
+  -- Has anything this press changes been changed by someone else since it was read?
+  if changes is not null and jsonb_typeof(changes -> 'expect') = 'object' then
+    foreach t in array guarded loop
+      continue when jsonb_typeof(changes -> 'expect' -> t) is distinct from 'object';
+      for pair in select key, value from jsonb_each_text(changes -> 'expect' -> t) loop
+        execute format('select updated_at from public.%I where firm_id = $1 and id = $2 for update', t)
+          into current_version using firm, pair.key::uuid;
+        if current_version is null or current_version <> pair.value::timestamptz then
+          conflicts := conflicts || jsonb_build_array(jsonb_build_object('table', t, 'id', pair.key));
+        end if;
+      end loop;
+    end loop;
+    if jsonb_array_length(conflicts) > 0 then
+      raise exception 'Someone else changed this just before you.' using errcode = 'PT409', detail = conflicts::text;
+    end if;
+  end if;
+
   if changes is not null and jsonb_typeof(changes) = 'object' then
     perform public.apply_changes(firm, changes);
+
+    -- The new updated_at of each guarded row this press wrote.
+    foreach t in array guarded loop
+      continue when jsonb_typeof(changes -> 'upsert' -> t) is distinct from 'array';
+      execute format(
+        'select coalesce(jsonb_object_agg(r.id, r.updated_at), ''{}''::jsonb) from public.%I r
+          where r.firm_id = $1 and r.id in (select (e ->> ''id'')::uuid from jsonb_array_elements($2) e where e ? ''id'')', t)
+        into written using firm, changes -> 'upsert' -> t;
+      if written <> '{}'::jsonb then
+        versions := versions || jsonb_build_object(t, written);
+      end if;
+    end loop;
   end if;
 
   for m in select value from jsonb_array_elements(coalesce(messages, '[]'::jsonb)) loop
@@ -203,7 +251,7 @@ begin
     end;
   end loop;
 
-  return jsonb_build_object('queued', queued, 'already', already);
+  return jsonb_build_object('queued', queued, 'already', already, 'versions', versions);
 end
 $$;
 

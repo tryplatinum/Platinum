@@ -569,6 +569,7 @@ export async function attempt<T>(work: () => T): Promise<Attempt<T>> {
 }
 
 const NOT_SAVED = 'The server did not accept it. Try again.'
+const CONFLICT = 'Someone else changed it just before you, and their version is shown now. Press again to save yours over it.'
 const SIGNED_OUT = 'You were signed out, so that was not saved. Sign in again: what you typed is still here.'
 
 /** A database's own words are not shown: only a sentence written for a counselor is. */
@@ -743,7 +744,8 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
           notify(SIGNED_OUT, { alert: true })
           return
         }
-        lastFailure = plainReason(error)
+        // Someone else saved a change to the same record first. Theirs is kept, and the reload below shows it.
+        lastFailure = error instanceof RepoError && error.conflict ? CONFLICT : plainReason(error)
         if (!quiet) {
           const what = whatWasNotSaved(changes, fresh.length > 0, before)
           // An approval is never repeated from a toast: the draft is back in the Inbox, with its full text, to approve again.

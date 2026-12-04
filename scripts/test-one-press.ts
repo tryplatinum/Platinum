@@ -6,12 +6,14 @@
 //   node --import tsx scripts/test-one-press.ts      (also run by npm run test:notes)
 
 type Row = Record<string, unknown>
-type Mode = 'together' | 'missing' | 'refused' | 'lost'
+type Mode = 'together' | 'missing' | 'refused' | 'lost' | 'conflict'
 let mode: Mode = 'together'
 const calls: string[] = []
 const outbox = new Map<string, Row>()
 const tasks = new Map<string, Row>()
 const cancelled: string[] = []
+const expected: unknown[] = []
+let version = 0
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 function queue(p: Row): Row {
@@ -39,11 +41,15 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (name === 'save_changes') {
     if (mode === 'missing') return json({ code: 'PGRST202', message: 'Could not find the function public.save_changes', details: null, hint: null }, 404)
     if (mode === 'refused') return json({ code: '22023', message: 'The message needs the parent it is addressed to.', details: null, hint: null }, 400)
+    expected.push((args.changes as Row | null)?.expect)
+    if (mode === 'conflict') return json({ code: 'PT409', message: 'Someone else changed this just before you.', details: '[{"table":"tasks"}]', hint: null }, 409)
     // All of it, or none of it: the stand-in does what the function does.
     apply(args.changes as Row | null)
     const queued = ((args.messages ?? []) as Row[]).map(queue)
     if (mode === 'lost') throw new TypeError('Failed to fetch')
-    return json({ queued, already: [] })
+    const written = (((args.changes as Row | null)?.upsert as Row | undefined)?.tasks ?? []) as Row[]
+    version++
+    return json({ queued, already: [], versions: written.length ? { tasks: Object.fromEntries(written.map((t) => [t.id, `2026-12-04T10:00:00.00000${version}+00:00`])) } : {} })
   }
   if (name === 'queue_message') return json(queue(args.payload as Row))
   if (name === 'apply_changes') {
@@ -63,7 +69,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
 const { supabase } = (await vite.ssrLoadModule('/src/lib/supabase.ts')) as typeof import('../src/lib/supabase')
-const { emptyAppData, useStore } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+const { attempt, emptyAppData, useStore } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+const { sawRows } = (await vite.ssrLoadModule('/src/data/versions.ts')) as typeof import('../src/data/versions')
 
 let failed = 0
 let count = 0
@@ -110,6 +117,9 @@ const settle = () => useStore.getState().whenSaved()
 const storeTitle = () => (useStore.getState().data.tasks.find((t) => t.id === task) as { title: string } | undefined)?.title
 const storeMessage = (id: string) => useStore.getState().data.outbox.find((m) => m.id === id)
 
+// The page read the task at this version.
+sawRows('tasks', [{ id: task, updated_at: '2026-12-04T09:00:00.000000+00:00' }])
+
 // ── With the database's one call ─────────────────────────────────────────────
 {
   calls.length = 0
@@ -120,15 +130,33 @@ const storeMessage = (id: string) => useStore.getState().data.outbox.find((m) =>
   check('…and the page shows the message queued', storeMessage(id)?.status === 'queued')
 }
 
+// ── Two people editing one record ────────────────────────────────────────────
+{
+  const sentFirst = expected[0] as { tasks?: Record<string, string> } | undefined
+  check('a save names the version of the task this page read', sentFirst?.tasks?.[task] === '2026-12-04T09:00:00.000000+00:00', expected)
+  expected.length = 0
+  useStore.getState().updateTask(task, { title: 'Draft the essay, second pass' })
+  await settle()
+  const sentNext = expected[0] as { tasks?: Record<string, string> } | undefined
+  check('…and the next save names the version the last one answered with, not the old one', sentNext?.tasks?.[task] === '2026-12-04T10:00:00.000001+00:00', expected)
+
+  mode = 'conflict'
+  const result = await attempt(() => useStore.getState().updateTask(task, { title: 'Changed on a stale page' }))
+  check('when someone else changed it first, the save is refused and the page says so plainly', !result.ok && /^Someone else changed it just before you/.test(result.reason), result)
+  check('…and their version stays: this page’s change is not kept', storeTitle() === 'Draft the essay, second pass' && (tasks.get(task) as Row).title === 'Draft the essay, second pass')
+  mode = 'together'
+}
+
 // ── The database refuses the press ───────────────────────────────────────────
 {
   mode = 'refused'
   calls.length = 0
+  const was = storeTitle()
   const id = press('Changed by a press that failed')
   await settle()
-  check('a refused press leaves the page as it was: the edit is not kept', storeTitle() === 'Draft the essay, first pass')
+  check('a refused press leaves the page as it was: the edit is not kept', storeTitle() === was)
   check('…the message is not on the page', storeMessage(id) === undefined)
-  check('…and nothing reached the database', (tasks.get(task) as Row | undefined)?.title === 'Draft the essay, first pass' && !outbox.has(id))
+  check('…and nothing reached the database', (tasks.get(task) as Row | undefined)?.title === was && !outbox.has(id))
 }
 
 // ── The answer is lost after the database saved it ───────────────────────────

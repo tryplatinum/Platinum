@@ -406,7 +406,17 @@ async function all<T extends DataTable>(client: Client, fail: Fail, table: T, fi
  * is loaded without it, so the text of a reply (written by someone outside the
  * firm) is never in anything a model reads.
  */
-export async function loadCaseload(client: Client, firmId: ID, userId: ID, fail: Fail = thrown, options: { replies?: boolean } = {}): Promise<AppData> {
+/**
+ * `seen` is told the raw rows of the records two people may edit at once, so
+ * the browser can say which version a later save changes (src/data/versions.ts).
+ */
+export async function loadCaseload(
+  client: Client,
+  firmId: ID,
+  userId: ID,
+  fail: Fail = thrown,
+  options: { replies?: boolean; seen?: (table: 'students' | 'parents' | 'tasks' | 'meetings' | 'templates' | 'documents', rows: readonly Record<string, unknown>[]) => void } = {},
+): Promise<AppData> {
   const [replies, firm, member, students, parents, tasks, meetings, colleges, documents, reports, outbox, activity, rules, weeklyTexts, personalNotes, documentTypes, listDrafts, listDraftItems, skips, proposals, templates, messageDrafts] = await Promise.all([
     options.replies ? loadReplies(client, firmId) : Promise.resolve<Reply[]>([]),
     client.from('firms').select('name, weekly_text_day, sort_files_automatically').eq('id', firmId).single(),
@@ -441,6 +451,15 @@ export async function loadCaseload(client: Client, firmId: ID, userId: ID, fail:
   if (proposals.error) fail(proposals.error, 'Could not load assistant proposals')
   if (templates.error) fail(templates.error, 'Could not load your templates')
   if (messageDrafts.error) fail(messageDrafts.error, 'Could not load your drafts')
+
+  if (options.seen) {
+    options.seen('students', students as unknown as Record<string, unknown>[])
+    options.seen('parents', parents as unknown as Record<string, unknown>[])
+    options.seen('tasks', tasks as unknown as Record<string, unknown>[])
+    options.seen('meetings', meetings as unknown as Record<string, unknown>[])
+    options.seen('templates', (templates.data ?? []) as unknown as Record<string, unknown>[])
+    options.seen('documents', documents as unknown as Record<string, unknown>[])
+  }
 
   const parentsOf = new Map<ID, Parent[]>()
   for (const p of parents) parentsOf.set(p.student_id, [...(parentsOf.get(p.student_id) ?? []), parentFrom(p)])

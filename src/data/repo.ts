@@ -10,6 +10,7 @@
 import { studentLinkExpiry } from '../../shared/dispatch'
 import { activityFrom, collegeFrom, listDraftFrom, listDraftItemFrom, loadCaseload, outboxFrom, reminderSkipFrom, stamp } from '../../shared/caseload'
 import type { QueuePayload } from '../../shared/outbox'
+import { expectedFor, forgetVersions, sawRows, sawSaved } from './versions'
 import type { Database, Json } from '../lib/database.types'
 import { supabase } from '../lib/supabase'
 import type {
@@ -49,6 +50,8 @@ export class RepoError extends Error {
   session?: boolean
   /** True when the same reminder is already queued or being sent, from this browser or another one. */
   alreadyQueued?: boolean
+  /** True when someone else changed a record this save changes, since this page read it (save_changes). */
+  conflict?: boolean
 }
 
 /** The database's refusal of a second live message with one reminder key (migration 20261215000003_outbox_once). */
@@ -61,6 +64,7 @@ function fail(error: { message: string; code?: string } | null, doing: string): 
   const failure = new RepoError(`${doing}: ${reason}`)
   failure.session = error?.code === 'PGRST301' || error?.code === 'PGRST302' || /\bJWT\b/i.test(error?.message ?? '')
   failure.alreadyQueued = isAlreadyQueued(error)
+  failure.conflict = error?.code === 'PT409'
   throw failure
 }
 
@@ -479,7 +483,10 @@ export async function applyChanges(firmId: ID, changes: Changes): Promise<void> 
 export { ACTIVITY_LIMIT, documentFrom, documentTypeFrom, firstNameOf, listDraftFrom, listDraftItemFrom } from '../../shared/caseload'
 
 /** Everything the firm has, in the shape the store holds. */
-export const loadAll = (firmId: ID, userId: ID): Promise<AppData> => loadCaseload(supabase, firmId, userId, fail, { replies: true })
+export const loadAll = (firmId: ID, userId: ID): Promise<AppData> => {
+  forgetVersions()
+  return loadCaseload(supabase, firmId, userId, fail, { replies: true, seen: sawRows })
+}
 
 /** Marks one reply as seen. Quiet when it cannot be: the reply simply shows as new again after a reload. */
 export async function markReplySeen(id: ID): Promise<void> {
@@ -650,14 +657,18 @@ export interface SavedTogether {
  * makes the separate calls it always made.
  */
 export async function saveTogether(firmId: ID, changes: Changes | undefined, messages: QueuePayload[]): Promise<SavedTogether | undefined> {
-  const { data, error, status } = await supabase.rpc('save_changes', { firm: firmId, changes: (changes ?? null) as unknown as Json, messages: messages as unknown as Json })
+  // The version of each record this page read, for the ones two people may edit at once.
+  const expect = changes ? expectedFor(changes.upsert) : undefined
+  const sent = changes && expect ? { ...changes, expect } : changes
+  const { data, error, status } = await supabase.rpc('save_changes', { firm: firmId, changes: (sent ?? null) as unknown as Json, messages: messages as unknown as Json })
   if (error) {
     if (error.code === 'PGRST202' || error.code === '42883' || status === 404) return undefined
     fail(error, messages.length > 0 ? 'Could not queue the message' : 'Could not save')
   }
   // A database that has the function always answers with both lists; anything else is a stand-in that does not.
-  const body = data as unknown as { queued?: Json[]; already?: unknown[] } | null
+  const body = data as unknown as { queued?: Json[]; already?: unknown[]; versions?: unknown } | null
   if (!body || !Array.isArray(body.queued) || !Array.isArray(body.already)) return undefined
+  sawSaved(body.versions)
   return { queued: body.queued.map(queuedFrom), already: body.already.map(String) }
 }
 
