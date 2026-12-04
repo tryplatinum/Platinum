@@ -227,12 +227,7 @@ export async function disconnect(caller: SignedIn): Promise<GoogleStatus> {
   requireAvailable()
   const row = await rowOf(caller.userId)
   if (row) {
-    try {
-      const refresh = decryptToken(row.refresh_token_encrypted, caller.userId, tokenKey())
-      await google.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }) })
-    } catch {
-      // Already revoked, unreadable, or Google is unreachable: our copy is deleted all the same.
-    }
+    await revokeAtGoogle(row.refresh_token_encrypted, caller.userId)
     const { error } = await connections().delete().eq('user_id', caller.userId)
     if (error) throw new Error(`deleting the Google connection failed: ${error.message}`)
     cached.delete(caller.userId)
@@ -252,10 +247,26 @@ export async function disconnectMember(who: Who): Promise<void> {
   try {
     const row = await rowOf(who.userId)
     if (!row || row.firm_id !== who.firmId) return
-    const refresh = decryptToken(row.refresh_token_encrypted, who.userId, tokenKey())
-    await google.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }) })
+    await revokeAtGoogle(row.refresh_token_encrypted, who.userId)
   } catch {
-    // Already revoked, unreadable, or Google is unreachable.
+    // The row could not be read: removing the member deletes it all the same.
+  }
+}
+
+/** How long Google has to answer a revocation before the local delete goes ahead without it. */
+export const REVOKE_TIMEOUT_MS = 5_000
+
+/**
+ * Asks Google to revoke a stored grant. Never throws and never waits longer
+ * than REVOKE_TIMEOUT_MS, so a slow or unreachable Google can never keep the
+ * row from being deleted: the delete that follows is what matters here.
+ */
+async function revokeAtGoogle(stored: string, userId: string): Promise<void> {
+  try {
+    const refresh = decryptToken(stored, userId, tokenKey())
+    await google.fetch(REVOKE_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }), signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS) })
+  } catch {
+    // Already revoked, unreadable, made with another key, or Google is slow or unreachable.
   }
 }
 
