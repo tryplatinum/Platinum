@@ -567,7 +567,7 @@ export async function attempt<T>(work: () => T): Promise<Attempt<T>> {
 }
 
 const NOT_SAVED = 'The server did not accept it. Try again.'
-const SIGNED_OUT = 'You were signed out, so that was not saved. Sign in again and you will come back to this page.'
+const SIGNED_OUT = 'You were signed out, so that was not saved. Sign in again: what you typed is still here.'
 
 /** A database's own words are not shown: only a sentence written for a counselor is. */
 const DEVELOPER_WORDS = /row-level security|violates|constraint|permission denied|PGRST|\bJWT\b|relation |column |function |schema|syntax|null value|duplicate key|statement|timeout|unexpected|JSON|apply_changes|queue_message|\bfetch\b|status \d|^\d{3}\b|Unknown error/i

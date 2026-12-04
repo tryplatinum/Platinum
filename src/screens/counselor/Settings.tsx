@@ -5,6 +5,7 @@
 // Each setting is a row: its name, at most one caption line, its control at
 // the right. What explains how the product works is behind the page's "?".
 
+import { SignInSecurity } from '../../components/account/SignInSecurity'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderSettings } from '../../components/files/FolderSettings'
@@ -84,7 +85,12 @@ export default function Settings() {
           ))}
         </ScrollRow>
         <div key={section} className="motion-page min-w-0 max-w-[600px] flex-1">
-          {section === 'you' && <FirmForm />}
+          {section === 'you' && (
+            <>
+              <FirmForm />
+              <SignInSecurity />
+            </>
+          )}
           {section === 'folders' && <FolderSettings />}
           {section === 'google' && <GoogleAccount />}
           {section === 'phone' && <YourPhone />}

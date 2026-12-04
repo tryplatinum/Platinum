@@ -88,7 +88,7 @@ notices.length = 0
 expired = true
 const late = await attempt(() => useStore.getState().updateStudent(rosa, { city: 'Irvine' }))
 check('a save the server refuses because the session ran out lets go of the session', !late.ok && signedOut === 1 && students()[0].city === 'Cupertino', { late, signedOut })
-check('…and says so, with where the counselor will come back to', notices.some((n) => n.kind === 'text' && /signed out/.test(n.message) && /come back to this page/.test(n.message)), notices)
+check('…and says so, and that what was typed is still there', notices.some((n) => n.kind === 'text' && /signed out/.test(n.message) && /still here/.test(n.message)), notices)
 expired = false
 session = { user: { id: 'u' } }
 online = false
