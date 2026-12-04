@@ -86,7 +86,7 @@ Vercel: it builds the Vite site and deploys `api/ai.ts` and `api/student.ts` as 
 | Weekly text to each student | **Real** drafts and a real record of what was sent or skipped each week. **You** send each text from your own phone ("Copy" or "Open in Messages"); Platinum texts nobody |
 | Things to remember about each student | **Real.** Personal details a student mentioned, suggested by the AI from meeting notes or typed in, saved only on approval, and used for one line in a text to the student |
 | "Also tell parent" | **Real** setting per student and a real, separate draft to the main contact. Approved and sent on its own, like any message |
-| Reminder rules and queue | Real rules, real queue, fixed wording. No scheduler: a button stands in for the daily send |
+| Reminder rules | **Real** rules with fixed wording. Off by default: each due reminder is a draft in the Inbox. With the owner's "Send reminders automatically" switch on, the owner's open browser queues rule reminders by itself, each with its 10 seconds and Undo |
 | Report schedule | A recorded intention. Nothing is drafted on a timer |
 | Meeting recording | None. You paste or type notes or a transcript |
 | Files | **Real.** Counselors and students upload PDFs, photos, Word and Excel files to a private storage bucket, sorted into the firm's folders. Opening one goes through a link that lives 60 seconds. Older rows that were a name or a link only stay as they are, labelled "name only, no file stored". See "Stored files" |

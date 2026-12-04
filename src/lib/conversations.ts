@@ -257,19 +257,18 @@ function inOrder(a: Conversation, b: Conversation): number {
 
 // ── Finding and narrowing ───────────────────────────────────────────────────
 
-export type ConversationFilter = 'all' | 'approve' | 'scheduled' | 'weekly' | 'attention'
+export type ConversationFilter = 'all' | 'approve' | 'weekly' | 'attention'
 
 export const passesFilter = (c: Conversation, filter: ConversationFilter): boolean =>
   filter === 'all' ||
   (filter === 'approve' && c.counts.drafts > 0) ||
-  (filter === 'scheduled' && c.counts.scheduled > 0) ||
   (filter === 'weekly' && c.waiting.some((w) => w.type === 'weekly' || w.type === 'weekly_parent')) ||
   (filter === 'attention' && c.counts.attention > 0)
 
 /** How many things each filter holds, for its chip. Things, not people: three drafts to one parent count three. */
 export function filterCounts(list: readonly Conversation[]): Record<ConversationFilter, number> {
   const sum = (pick: (c: Conversation) => number) => list.reduce((n, c) => n + pick(c), 0)
-  return { all: list.length, approve: sum((c) => c.counts.drafts), scheduled: sum((c) => c.counts.scheduled), weekly: sum((c) => c.counts.weekly), attention: sum((c) => c.counts.attention) }
+  return { all: list.length, approve: sum((c) => c.counts.drafts), weekly: sum((c) => c.counts.weekly), attention: sum((c) => c.counts.attention) }
 }
 
 /** Names (the person, and the student for a parent) and the words of every message, the English version included. */
@@ -368,7 +367,8 @@ export function badgeOf(c: Conversation, now = Date.now()): { label: string; ton
   const notSent = newestNotSent(c)
   if (notSent) return { label: notSent.status === 'failed' ? 'Failed' : 'Not confirmed', tone: 'bad' }
   if (c.counts.drafts > 0) return { label: c.counts.drafts > 1 ? `${c.counts.drafts} drafts` : 'Draft', tone: 'warn' }
-  if (c.counts.scheduled > 0) return { label: 'Scheduled', tone: 'neutral' }
+  // A due rule reminder that the owner's switch will send by itself; there is no filter for these any more.
+  if (c.counts.scheduled > 0) return { label: 'Goes automatically', tone: 'neutral' }
   if (c.counts.weekly > 0) return { label: 'Weekly text', tone: 'neutral' }
   return undefined
 }

@@ -152,12 +152,12 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const counts = filterCounts(list)
   check('drafts to approve are the Inbox’s own sends, each in one conversation', counts.approve === sends.length && sends.length > 0, `${counts.approve} of ${sends.length}`)
   check('a draft that is not a message to anyone is in no conversation', inbox.some((i) => !i.isSend) && list.every((c) => c.waiting.every((w) => w.type !== 'draft' || w.item.isSend)))
-  check('with the switch off (the sample), no reminder waits to go by itself: each due one is a draft', counts.scheduled === 0 && queue.length > 0 && queue.every((r) => r.mode === 'needs_approval'), String(counts.scheduled))
+  check('with the switch off (the sample), no reminder waits to go by itself: each due one is a draft', list.every((c) => c.counts.scheduled === 0) && queue.length > 0 && queue.every((r) => r.mode === 'needs_approval'))
   {
     const on = { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
     const onQueue = reminderQueue(on)
     const waitingToGo = onQueue.filter((r) => r.mode === 'automatic')
-    check('with the switch on, the ones Platinum can deliver wait to go by themselves, each in its conversation', filterCounts(conversations(on)).scheduled === waitingToGo.length && waitingToGo.length > 0, String(waitingToGo.length))
+    check('with the switch on, the ones Platinum can deliver wait to go by themselves, each in its conversation', conversations(on).reduce((n, c) => n + c.counts.scheduled, 0) === waitingToGo.length && waitingToGo.length > 0, String(waitingToGo.length))
   }
   check('weekly texts are this week’s rows, one per student', counts.weekly === weeklyTextRows(data).length && counts.weekly > 0)
   check('a reminder to a parent waits in the parent’s conversation, not the student’s', list.every((c) => c.waiting.every((w) => w.type !== 'scheduled' || (w.reminder.message.toKind === 'parent') === (c.who === 'parent'))))
@@ -175,7 +175,8 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const quiet = list.slice(firstQuiet)
   check('…then by newest activity', quiet.map((c) => c.newestAt).join() === [...quiet.map((c) => c.newestAt)].sort().reverse().join())
 
-  check('filters: each chip passes only conversations that hold such a thing', list.filter((c) => passesFilter(c, 'attention')).every((c) => c.counts.attention > 0) && list.filter((c) => passesFilter(c, 'scheduled')).every((c) => c.counts.scheduled > 0) && list.filter((c) => passesFilter(c, 'all')).length === list.length)
+  check('there is no “Scheduled” filter any more, and an old ?tab=scheduled shows every conversation', !/scheduled: 'scheduled'/.test(readFileSync(new URL('../src/screens/counselor/Messages.tsx', import.meta.url), 'utf8')) && !/ConversationFilter = [^\n]*'scheduled'/.test(readFileSync(new URL('../src/lib/conversations.ts', import.meta.url), 'utf8')) && !/value: 'scheduled'/.test(readFileSync(new URL('../src/components/messages/ConversationList.tsx', import.meta.url), 'utf8')))
+  check('filters: each chip passes only conversations that hold such a thing', list.filter((c) => passesFilter(c, 'attention')).every((c) => c.counts.attention > 0) && list.filter((c) => passesFilter(c, 'all')).length === list.length)
   check('search: the person’s name', matchesSearch(mine, 'kevin') && !matchesSearch(mine, 'nobody-by-this-name'))
   check('search: the student’s name finds their parent too', matchesSearch(his, 'kevin zhang'))
   check('search: message text, and the English version of a message in another language', matchesSearch(mine, 'same words') && matchesSearch(his, 'nudge at home') && matchesSearch(his, '您好'))
@@ -190,7 +191,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
 
   const holding = { ...mine, sent: [...mine.sent, message('q', 0, { status: 'queued', sendAfter: new Date(Date.now() + 8000).toISOString() })] }
   check('badge: “Sending in 8s” during the hold', /^Sending in [78]s$/.test(badgeOf(holding)?.label ?? ''), badgeOf(holding)?.label)
-  check('badge: then Draft, then Scheduled', /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, sent: [message('fine', 0, {})], counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Scheduled')
+  check('badge: then Draft, then “Goes automatically”', /^(\d+ drafts|Draft)$/.test(badgeOf({ ...mine, counts: { ...mine.counts, attention: 0, drafts: Math.max(1, mine.counts.drafts) } })?.label ?? '') && badgeOf({ ...mine, sent: [message('fine', 0, {})], counts: { drafts: 0, attention: 0, scheduled: 2, weekly: 0, unseen: 0 } })?.label === 'Goes automatically')
 
   // The row's word is its newest message's. An older one that did not go is said after it.
   const quietCounts = { drafts: 0, attention: 0, scheduled: 0, weekly: 0, unseen: 0 }

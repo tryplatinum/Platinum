@@ -205,9 +205,7 @@ function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; fil
     )
   }
   const title =
-    filter === 'scheduled'
-      ? 'No reminders are due.'
-      : filter === 'weekly'
+    filter === 'weekly'
         ? weeklyTextRows(data).length === 0 && data.weeklyTexts.length > 0
           ? 'This week’s texts are done.'
           : 'No student needs a text this week.'
@@ -218,11 +216,7 @@ function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; fil
             : 'No messages match.'
   return (
     <Empty title={title}>
-      {narrowed ? (
-        <Button onClick={onClearAll}>Clear filters</Button>
-      ) : (
-        filter === 'scheduled' && <LinkButton to="/app/settings#reminder-rules">Rules</LinkButton>
-      )}
+      {narrowed && <Button onClick={onClearAll}>Clear filters</Button>}
     </Empty>
   )
 }
