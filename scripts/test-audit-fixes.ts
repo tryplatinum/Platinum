@@ -166,5 +166,15 @@ await svc(`insert into public.students (id, firm_id, first_name, last_name, grad
   check('the student page turns the database’s refusal into the same sentence it gives itself', server.includes("made.error?.code === 'PL429'") && server.includes("made.error?.code === 'PL413'"))
 }
 
+// ── An assistant draft has a size limit ─────────────────────────────────────
+{
+  const thread = (await first<{ id: string }>(svc(`insert into public.agent_threads (firm_id, counselor_id, student_id, title) values ($1, $2, $3, 'Planning') returning id`, [firm, owner, student]))).id
+  const proposal = (await first<{ id: string }>(svc(`insert into public.agent_proposals (firm_id, student_id, thread_id, kind, payload) values ($1, $2, $3, 'task', $4::jsonb) returning id`, [firm, student, thread, JSON.stringify({ title: 'Send the activities list' })]))).id
+  const huge = await refusal(() => svc(`update public.agent_proposals set payload = $1::jsonb where id = $2`, [JSON.stringify({ title: 'Send the activities list', detail: 'x'.repeat(50_000) }), proposal]))
+  check('a draft cannot be made larger than the limit', huge?.code === '23514', huge?.message ?? 'accepted')
+  const fine = await refusal(() => svc(`update public.agent_proposals set payload = $1::jsonb where id = $2`, [JSON.stringify({ title: 'Send the activities list', detail: '你好。'.repeat(2_000) + 'Hello. '.repeat(1_000) }), proposal]))
+  check('…while a long two-language draft fits', fine === undefined, fine?.message)
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

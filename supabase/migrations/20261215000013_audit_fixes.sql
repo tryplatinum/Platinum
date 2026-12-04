@@ -261,3 +261,18 @@ drop trigger if exists documents_student_upload_limits on public.documents;
 create trigger documents_student_upload_limits
   before insert on public.documents
   for each row execute function public.student_upload_limits_();
+
+-- ---------------------------------------------------------------------------
+-- 7. An assistant draft has a size limit.
+--
+-- A pending draft can be edited by any member of the firm. Its stored form now
+-- has a ceiling, far above the largest real draft (a message of a few hundred
+-- words in two languages, or a short list of tasks or meeting times). Existing
+-- rows are not checked here: the constraint is added NOT VALID, and the
+-- release notes give the statement that validates it once the read-only
+-- pre-check finds no row over the limit.
+-- ---------------------------------------------------------------------------
+
+alter table public.agent_proposals drop constraint if exists agent_proposals_payload_size;
+alter table public.agent_proposals add constraint agent_proposals_payload_size
+  check (octet_length(payload::text) <= 40000) not valid;
