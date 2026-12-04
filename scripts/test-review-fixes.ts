@@ -95,5 +95,19 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   check('both bulk approvals use that one confirm', /<ApproveAll /.test(src('src/components/agent/AgentPanel.tsx')) && /<ApproveAll /.test(src('src/screens/counselor/Approvals.tsx')))
 }
 
+// ── The English beside a draft is for the draft as it reads now ─────────────
+{
+  const { englishIsCurrent } = await import('../shared/agent.js')
+  check('English written for this exact text counts', englishIsCurrent({ body: '您好', bodyEn: 'Hello', bodyEnOf: '您好' }))
+  check('English written for an earlier wording does not', !englishIsCurrent({ body: '您好，明天见', bodyEn: 'Hello', bodyEnOf: '您好' }))
+  check('English kept with no record of what it was written for does not', !englishIsCurrent({ body: '您好', bodyEn: 'Hello' }))
+  const route = src('api/translate.ts')
+  check('the translate route gives back stored English only when it is current, and records what new English is for', /englishIsCurrent\(payload\)/.test(route) && /bodyEnOf: payload\.body/.test(route))
+  check('the draft goes to the translator as data inside a wrapper', /wrap\('message', body\)/.test(src('server/agent/translate.ts')))
+  const card = src('src/components/ApprovalCard.tsx')
+  check('the card shows a proposal’s English only when it is current', /englishIsCurrent\(payload\)/.test(card) && /englishIsCurrent\(proposal\.payload\)/.test(card))
+  check('English the counselor types is recorded as written for the message as it then reads', /bodyEn: e\.target\.value, bodyEnOf: String\(payload\.body \?\? ''\)/.test(card))
+}
+
 console.log(failed === 0 ? `\nAll ${count} review checks passed.` : `\n${failed} of ${count} review checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

@@ -10,6 +10,7 @@ import { HttpError, failure, member, ok, route } from '../server/http.js'
 import { log } from '../server/log.js'
 import { takeAi } from '../server/aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../shared/contract.js'
+import { englishIsCurrent } from '../shared/agent.js'
 
 export const config = { maxDuration: 60 }
 
@@ -44,8 +45,9 @@ export const POST = route(
     const message = typeof payload.body === 'string' ? payload.body.trim() : ''
     if (!message) throw new HttpError(400, 'bad_request', 'That draft has no message.')
     const language = typeof payload.language === 'string' ? payload.language : 'en'
-    const stored = typeof payload.bodyEn === 'string' ? payload.bodyEn.trim() : ''
-    if (language === 'en' || stored) return ok({ ok: true, bodyEn: stored || message })
+    // Stored English is given back only when it was written for the message as it reads now.
+    if (language === 'en') return ok({ ok: true, bodyEn: message })
+    if (englishIsCurrent(payload)) return ok({ ok: true, bodyEn: String(payload.bodyEn).trim() })
 
     // One unit of the firm's daily AI allowance, as this person (server/aiBudget.ts).
     if (!(await takeAi(caller.firmId, caller.userId))) return failure(429, 'rate_limited', AI_BUDGET_MESSAGE)
@@ -56,7 +58,7 @@ export const POST = route(
       log.error('translate failed', {}, err)
       return failure(502, 'upstream', 'The English could not be written. Please try again.')
     }
-    const saved = await caller.client.rpc('edit_agent_proposal', { proposal: data.id, payload: { ...payload, bodyEn } as Json })
+    const saved = await caller.client.rpc('edit_agent_proposal', { proposal: data.id, payload: { ...payload, bodyEn, bodyEnOf: payload.body } as Json })
     if (saved.error) throw new Error(`saving the English: ${saved.error.message}`)
     return ok({ ok: true, bodyEn })
   },
