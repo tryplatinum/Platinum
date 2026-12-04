@@ -1202,15 +1202,17 @@ export function NoticeLine({
   const text = useRef<HTMLSpanElement>(null)
   const [cut, setCut] = useState(false)
   const [held, setHeld] = useState(false)
+  // A press on a cut sentence opens it in place, for a touch screen that has no hover; a second press closes it.
+  const [opened, setOpened] = useState(false)
   useLayoutEffect(() => {
     const el = text.current
-    if (el) setCut(el.scrollWidth > el.clientWidth + 1)
-  }, [children])
+    if (el && !opened) setCut(el.scrollWidth > el.clientWidth + 1)
+  }, [children, opened])
   useEffect(() => {
-    if (stays || !ms || held || !onClose) return
+    if (stays || !ms || held || opened || !onClose) return
     const timer = setTimeout(onClose, ms)
     return () => clearTimeout(timer)
-  }, [stays, ms, held]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stays, ms, held, opened]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div
       data-notice={tone}
@@ -1225,7 +1227,7 @@ export function NoticeLine({
       className={cx(NOTICE, NOTICE_TONE[tone], leaving ? 'motion-toast-out' : 'motion-toast')}
     >
       {lead}
-      <span ref={text} className={NOTICE_TEXT}>
+      <span ref={text} data-opened={opened || undefined} className={cx(NOTICE_TEXT, opened && 'whitespace-normal [overflow-wrap:anywhere]', (cut || opened) && 'cursor-pointer')} onClick={cut || opened ? () => setOpened(!opened) : undefined}>
         {children}
       </span>
       {action && (
