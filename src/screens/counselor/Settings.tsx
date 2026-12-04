@@ -27,7 +27,7 @@ import { FIRM_TIME_ZONES } from '../../../shared/consent'
 import { useFirmTimeZone } from '../../services/firmTimeZone'
 import { useFirmVideo } from '../../services/firmVideo'
 import { meetingSettingView } from '../../lib/meetingVideo'
-import type { FirmVideoDefault } from '../../../shared/meetingLinks'
+import { availableProviders, type FirmVideoDefault } from '../../../shared/meetingLinks'
 import { downloadExport, sizeWords, storedBytes } from '../../services/exportDownload'
 import { deleteAccount, deleteFirm } from '../../services/account'
 import { reenter, signOut } from '../../store/session'
@@ -61,10 +61,11 @@ export default function Settings() {
   const phone = phoneOffered === true
   // "How I work" is listed only where a profile can be kept: not before its tables exist.
   const profileKept = useProfileKept()
-  // "Meetings" likewise: not before the firm has a default way of meeting.
+  // "Meetings" likewise: not before the firm has a default way of meeting, nor while no provider can make a link.
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
   const firmVideo = useFirmVideo(firmId)
-  const videoKept = firmVideo.value === undefined ? undefined : firmVideo.value !== 'missing'
+  const providers = availableProviders().length > 0
+  const videoKept = !providers ? false : firmVideo.value === undefined ? undefined : firmVideo.value !== 'missing'
   const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : s.key === 'meetings' ? videoKept === true : true))
   const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined) || (asked === 'meetings' && videoKept === undefined)
   const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'

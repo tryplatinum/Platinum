@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { FIRM_VIDEO_DEFAULTS, VIDEO_LINK_MAX, availableProviders, providerLabel, validateVideoLink, withoutVideo } from '../shared/meetingLinks.js'
 import { meetingFrom } from '../shared/caseload.js'
-import { meetingSettingView, providerFor, videoChoiceFor } from '../src/lib/meetingVideo.js'
+import { meetingSettingView } from '../src/lib/meetingVideo.js'
 import { asService, asUser, chain, refusal } from './pgliteChain.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
@@ -52,7 +52,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
 
 // ── Providers ───────────────────────────────────────────────────────────────
 {
-  check('pasting a link is the only provider in this branch', JSON.stringify(availableProviders()) === '["manual"]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '["manual"]')
+  check('no provider can be chosen yet: pasting a link is not one, and Meet and Zoom come later', JSON.stringify(availableProviders()) === '[]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '[]')
   check('a firm’s default is none, manual, google_meet or zoom', JSON.stringify(FIRM_VIDEO_DEFAULTS) === '["none","manual","google_meet","zoom"]')
   check('each has a name a counselor reads', providerLabel('none') === 'None' && providerLabel('manual') === 'Paste a link' && providerLabel('google_meet') === 'Google Meet' && providerLabel('zoom') === 'Zoom')
   const meeting = meetingFrom({ id: 'm', firm_id: 'f', student_id: 's', seq: 1, title: 't', date: '2026-12-10', time: '16:00', duration_min: 45, location: null, status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, created_at: '', updated_at: '', video_link: LINK, video_provider: 'manual', video_external_id: null })
@@ -62,24 +62,15 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   check('withoutVideo takes off all three fields', JSON.stringify(withoutVideo({ id: 'm', videoLink: LINK, videoProvider: 'manual', videoExternalId: 'x' })) === '{"id":"m"}')
 }
 
-// ── The form starts from the firm's default ─────────────────────────────────
+// ── The form takes no link: it is made after the meeting is scheduled ──────
 {
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-  check('a firm that pastes links: a new meeting opens with an empty box to paste into', same(videoChoiceFor(undefined, 'manual'), { choice: 'paste', link: '' }))
-  check('a firm with no default: a new meeting starts with No video link', same(videoChoiceFor(undefined, 'none'), { choice: 'none', link: '' }))
-  check('a firm whose default cannot be read (column not pushed, or still loading): No video link', same(videoChoiceFor(undefined, 'missing'), { choice: 'none', link: '' }) && same(videoChoiceFor(undefined, undefined), { choice: 'none', link: '' }))
-  check('rescheduling keeps the meeting’s own link, whatever the firm’s default', same(videoChoiceFor({ videoLink: LINK }, 'none'), { choice: 'paste', link: LINK }))
-  check('…and a meeting with none keeps none, even in a firm that pastes links', same(videoChoiceFor({ videoLink: undefined }, 'manual'), { choice: 'none', link: '' }))
-  check('an unchanged link keeps its provider; a changed one is pasted', providerFor(LINK, { videoLink: LINK, videoProvider: 'zoom' }) === 'zoom' && providerFor('https://video.example/j/2', { videoLink: LINK, videoProvider: 'zoom' }) === 'manual' && providerFor(LINK, undefined) === 'manual')
   const form = src('src/components/forms.tsx')
   const modal = form.slice(form.indexOf('export function MeetingFormModal'), form.indexOf('// ── Log a meeting that happened'))
-  check('the Schedule and Reschedule form starts from the firm’s default through videoChoiceFor', modal.includes('useFirmVideo(firmId)') && modal.includes('videoChoiceFor(meeting, firmVideo)'))
-  check('…offers "No video link" and "Paste a link"', modal.includes("label: 'No video link'") && modal.includes("label: 'Paste a link'"))
-  check('…and no Video link where the column is missing, nor while that is still being read, so it never shows and then vanishes', modal.includes("const videoOn = firmVideo !== undefined && firmVideo !== 'missing'") && modal.includes('{videoOn && (') && modal.includes('videoOn ? { videoLink: undefined'))
-  check('…checks a pasted link before saving and shows the sentence instead', modal.indexOf('validateVideoLink(video.link)') > 0 && modal.indexOf('setLinkProblem(checked.reason)') < modal.indexOf('void save(') && /setLinkProblem\(checked\.reason\)\s*\n\s*return/.test(modal))
-  check('…and saves only through scheduleMeeting and changeMeeting', modal.includes('changeMeeting(meeting.id, { ...fields, ...videoFields })') && modal.includes('scheduleMeeting({ studentId: f.studentId, ...fields, videoLink: videoFields.videoLink') && !/addMeeting|updateMeeting/.test(modal))
+  check('the Schedule and Reschedule form has no field for a video link', !/Video link|Paste a link|No video link|validateVideoLink|setLink\(/.test(modal))
+  check('…so a reschedule leaves the meeting’s own link as it is, and a new meeting starts with none', modal.includes('changeMeeting(meeting.id, fields)') && modal.includes('scheduleMeeting({ studentId: f.studentId, ...fields })') && !/videoProvider|videoExternalId/.test(modal))
+  check('…and it saves only through scheduleMeeting and changeMeeting', !/addMeeting|updateMeeting/.test(modal))
   const meetings = src('src/lib/meetings.ts')
-  check('scheduleMeeting and changeMeeting refuse a link that fails the same rule, before the store changes', meetings.includes('addMeeting(checkedLink(meeting))') && meetings.includes('updateMeeting(id, checkedLink(patch))') && meetings.includes('validateVideoLink(fields.videoLink)'))
+  check('scheduleMeeting and changeMeeting still refuse a link that fails the rule, for one a provider writes later', meetings.includes('addMeeting(checkedLink(meeting))') && meetings.includes('updateMeeting(id, checkedLink(patch))') && meetings.includes('validateVideoLink(fields.videoLink)'))
   check('a link alone does not touch the calendar event', /const ON_THE_CALENDAR = \['title', 'date', 'time', 'durationMin', 'location'\] as const/.test(meetings))
 }
 
@@ -96,7 +87,9 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
 {
   const owner = meetingSettingView('owner', 'none')
   const counselor = meetingSettingView('counselor', 'manual')
-  check('an owner chooses between None and Paste a link', owner.editable && JSON.stringify(owner.options) === JSON.stringify([{ value: 'none', label: 'None' }, { value: 'manual', label: 'Paste a link' }]))
+  check('an owner is offered None and nothing else until a provider exists', owner.editable && JSON.stringify(owner.options) === JSON.stringify([{ value: 'none', label: 'None' }]))
+  const page = src('src/screens/counselor/Settings.tsx')
+  check('…so Settings lists no Meetings section until then', page.includes('const providers = availableProviders().length > 0') && page.includes('const videoKept = !providers ? false') && page.includes("s.key === 'meetings' ? videoKept === true"))
   check('Google Meet and Zoom are not in the list, not even turned off', owner.options.every((o) => o.value !== 'google_meet' && o.value !== 'zoom'))
   check('a counselor sees the setting, read only, with the reason', !counselor.editable && counselor.current === 'Paste a link' && counselor.caption === 'Only the firm’s owner can change this.')
   const settings = src('src/screens/counselor/Settings.tsx')
