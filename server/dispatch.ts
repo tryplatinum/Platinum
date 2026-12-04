@@ -40,6 +40,8 @@ type OutboxRow = {
   note: string | null
   /** 'approved' when a counselor approved this message; 'automatic' when a rule queued it. */
   trigger: string | null
+  /** Set when the message is about one task. Absent on older rows. */
+  task_id?: string | null
 }
 
 export type DispatchSummary = {
@@ -176,8 +178,37 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
   }
 }
 
+/** True when this row is still in the firm. A lookup error is thrown, so a database failure does not become a send. */
+async function rowExists(table: 'students' | 'parents' | 'tasks', id: string, firmId: string): Promise<boolean> {
+  const { data, error } = await serviceClient().from(table).select('id').eq('id', id).eq('firm_id', firmId).maybeSingle()
+  if (error) throw new Error(`${table} lookup failed: ${error.message}`)
+  return Boolean(data)
+}
+
 async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllowlist>): Promise<'sent' | 'failed' | 'waiting'> {
   try {
+    // A member removed in the same moment this was queued is no longer allowed to send.
+    // Checked before every transport, including the log transport and a hand-sent record.
+    if (row.approved_by) {
+      const { data, error } = await serviceClient().from('firm_members').select('user_id').eq('firm_id', row.firm_id).eq('user_id', row.approved_by).maybeSingle()
+      if (error) throw new Error(`membership lookup failed: ${error.message}`)
+      if (!data) {
+        await markFailed(row, 'The sender is no longer in this firm.')
+        return 'failed'
+      }
+    }
+    if (!(await rowExists('students', row.student_id, row.firm_id))) {
+      await markFailed(row, 'The student was removed before this could be sent.')
+      return 'failed'
+    }
+    if (row.to_kind === 'parent' && row.parent_id && !(await rowExists('parents', row.parent_id, row.firm_id))) {
+      await markFailed(row, 'The parent was removed before this could be sent.')
+      return 'failed'
+    }
+    if (row.task_id && !(await rowExists('tasks', row.task_id, row.firm_id))) {
+      await markFailed(row, 'The task was removed before this could be sent.')
+      return 'failed'
+    }
     // Approved on a channel with no transport: the counselor copied it and sends it themselves.
     if (approvedToSendByHand(row)) {
       await markSentByHand(row)
@@ -248,7 +279,7 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
   const now = new Date().toISOString()
   const { data: due, error } = await serviceClient()
     .from('outbox')
-    .select('id, firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, body_en, status, approved_by, note, trigger')
+    .select('id, firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, body_en, status, approved_by, note, trigger, task_id')
     .eq('firm_id', firmId)
     .eq('status', 'queued')
     .lte('send_after', now)
@@ -263,7 +294,7 @@ export async function dispatchFirm(firmId: string): Promise<DispatchSummary> {
       .update({ status: 'sending' })
       .eq('id', candidate.id)
       .eq('status', 'queued')
-      .select('id, firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, body_en, status, approved_by, note, trigger')
+      .select('id, firm_id, student_id, to_kind, to_name, parent_id, channel, language, kind, body, body_en, status, approved_by, note, trigger, task_id')
       .maybeSingle()
 
     if (claimed.error) throw new Error(`outbox claim failed: ${claimed.error.message}`)
