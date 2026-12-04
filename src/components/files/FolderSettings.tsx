@@ -5,6 +5,7 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useState } from 'react'
 import { foldersInOrder } from '../../lib/files'
+import { SORTING_OFF, SORTING_SENT } from '../../lib/sortingFacts'
 import { useData, useStore } from '../../store/store'
 import type { DocumentType, FolderSensitivity } from '../../types'
 import { SettingRow, Toggle } from '../settings'
@@ -77,7 +78,17 @@ export function FolderSettings() {
       }
     >
       <div>
-        <SettingRow label="Sort files automatically" caption="The AI files uploads. You confirm yours.">
+        <SettingRow
+          label="Sort files automatically"
+          caption={
+            <>
+              The AI files uploads. You confirm yours.
+              <span data-sorting-facts className="mt-1 block max-w-[72ch]">
+                {SORTING_SENT} {SORTING_OFF}
+              </span>
+            </>
+          }
+        >
           <Toggle label="Sort files automatically" checked={data.firm.sortFilesAutomatically} disabled={!owner} onChange={(sortFilesAutomatically) => updateFirm({ sortFilesAutomatically })} />
         </SettingRow>
         <ul>

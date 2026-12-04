@@ -5,6 +5,7 @@
 
 import { useLastCalendarRead } from '../../lib/calendarSync'
 import { formatTimestamp } from '../../lib/dates'
+import { CALENDAR_NO_GUESTS } from '../../lib/sortingFacts'
 import { useEffect, useState } from 'react'
 import { GoogleFailure, callGoogle, loadGoogleStatus, startGoogleConnect, takeGoogleStatus, useGoogleStatus } from '../../services/google'
 import type { GoogleStatus } from '../../../shared/google'
@@ -118,7 +119,7 @@ export function GoogleAccount() {
                 <StateDot tone={status.calendar ? 'good' : 'neutral'}>{status.calendar ? 'On' : 'Off'}</StateDot>
               </span>
             }
-            caption="Shows your calendar and adds scheduled meetings."
+            caption={`Shows your calendar and adds scheduled meetings. ${CALENDAR_NO_GUESTS}`}
           >
             {status.calendar ? (
               <Button busy={busy} aria-label="Turn off Google Calendar" onClick={() => void turnOffCalendar()}>

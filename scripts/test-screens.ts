@@ -22,6 +22,8 @@ import { assistantReady, caseload, classYears, daySentence, followUpCounts, foll
 import { addDays } from '../src/lib/dates.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
+import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT } from '../src/lib/sortingFacts.js'
+import { SEND_UPDATES, assertQuiet } from '../shared/calendar.js'
 import { CHOOSE_STUDENT, startingStudent } from '../src/lib/logMeeting.js'
 import { allSampleStudents, hasSampleStudents, isSampleStudent, removeInventedQuestion } from '../src/lib/sample.js'
 import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
@@ -558,6 +560,21 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const panel = read('components/agent/AgentPanel.tsx')
   check('an empty assistant thread on a firm with no students says to add one, with the button', panel.includes('Add a student first. Then ask about them here.') && panel.includes("runNew('student')"))
   check('an example request fills the box and does not send', /draft: prompt/.test(panel) && !/onClick=\{\(\) => submit\(prompt/.test(panel))
+  // ── Two facts back on screen ───────────────────────────────────────────────
+  {
+    const server = (file: string) => readFileSync(new URL(`../server/${file}`, import.meta.url), 'utf8')
+    const sorting = server('documentSorting.ts')
+    const prompts = server('prompts.ts')
+    const input = prompts.slice(prompts.indexOf('export interface SortPromptInput'), prompts.indexOf('export const SORT_PROMPT'))
+    const fields = [...input.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]).join()
+    check('what is sent to sort a file is what the server sends: these fields and no others', fields === 'filename,uploadedBy,folders,corrections,extractedText,hasFile,driveFolder', fields)
+    check('…two pages of a PDF and 4,000 characters of text, as the sentence says', /PDF_PAGES = 2\b/.test(server('fileText.ts')) && /TEXT_CHARS = 4_000\b/.test(server('fileText.ts')) && SORTING_SENT.includes('first two pages') && SORTING_SENT.includes('first 4,000 characters'))
+    check('…the sentence names each thing sent', ['file’s name', 'a student or a counselor added it', 'a photo', 'folders’ names and descriptions', 'titles of files you recently moved', 'Drive subfolder'].every((part) => SORTING_SENT.includes(part)))
+    check('…and with the switch off nothing is sent: every path that asks the model checks the switch first', (sorting.match(/if \(!\(await sortsAutomatically\(/g) ?? []).length === 3 && (sorting.match(/await classifyDocument\(/g) ?? []).length === 5 && (sorting.match(/retrySuggestion\(/g) ?? []).length === 2 && SORTING_OFF === 'With this off, nothing is sent.')
+    check('Settings, Folders says it beside the switch, and /privacy says the same', /data-sorting-facts[\s\S]{0,80}\{SORTING_SENT\} \{SORTING_OFF\}/.test(read('components/files/FolderSettings.tsx')) && read('screens/Legal.tsx').includes('{SORTING_SENT}') && !read('screens/Legal.tsx').includes('the first pages of an imported file'))
+    const calendar = server('google/calendar.ts')
+    check('the Calendar row says "Never invites anyone.", and the server never sends a guest', CALENDAR_NO_GUESTS === 'Never invites anyone.' && read('components/google/GoogleAccount.tsx').includes('${CALENDAR_NO_GUESTS}') && /sendUpdates=\$\{SEND_UPDATES\}/.test(calendar) && calendar.includes('assertQuiet(url, body)') && SEND_UPDATES === 'none' && (() => { try { assertQuiet('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=none', { summary: 'x', attendees: [{ email: 'guest@example.com' }] }); return false } catch { return true } })())
+  }
   // ── Log meeting asks who ───────────────────────────────────────────────────
   check('Log meeting opened with nobody named, on a firm with several students, starts with no student', startingStudent(undefined, undefined, ['a', 'b', 'c']) === '')
   check('…a firm with one student has only one answer, and an empty firm none', startingStudent(undefined, undefined, ['a']) === 'a' && startingStudent(undefined, undefined, []) === '')
