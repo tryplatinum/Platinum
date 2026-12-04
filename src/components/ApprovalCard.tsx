@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom'
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW, previewStudentLink } from '../../shared/dispatch'
 import { UNDO_SECONDS } from '../../shared/outbox'
 import { deciding, rememberSend, useApprovalSends } from '../lib/approvalSends'
+import { UPDATED_MESSAGE, reloadPage } from '../lib/updated'
 import { messageStatusLabel, sentByHand } from '../lib/delivery'
 import { APPROVAL_TYPE_LABEL, findStudent, fullName, type ApprovalItem } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
@@ -216,6 +217,14 @@ export function ApprovalCard({
       {error && (
         <span role="alert" className="text-caption block text-bad">
           {error}
+          {error === UPDATED_MESSAGE && (
+            <>
+              {' '}
+              <button type="button" className="tap-link text-accent hover:underline" onClick={reloadPage}>
+                Reload
+              </button>
+            </>
+          )}
         </span>
       )}
     </>

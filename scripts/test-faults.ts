@@ -17,6 +17,7 @@ import { pageName, reportHref, reportPath } from '../src/lib/report.js'
 import { canDeliver } from '../src/lib/delivery.js'
 import { automaticReminders, parentHello, parentText, reminderQueue, reminderSwitch } from '../src/lib/reminders.js'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
+import { AppUpdated, UPDATED_MESSAGE, isStaleChunk, loadPart } from '../src/lib/updated.js'
 import type { OutboxKind, Parent, Student, Task } from '../src/types.js'
 
 let failed = 0
@@ -25,6 +26,34 @@ function check(name: string, pass: boolean, detail = ''): void {
   count++
   if (!pass) failed++
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
+}
+
+// ── A tab left open across a deploy ─────────────────────────────────────────
+{
+  const gone = [
+    new TypeError('Failed to fetch dynamically imported module: https://app.example.com/assets/meetings-i9d-Zund.js'),
+    new TypeError('error loading dynamically imported module: https://app.example.com/assets/meetings-i9d-Zund.js'),
+    new TypeError('Importing a module script failed.'),
+    new Error('Unable to preload CSS for /assets/Landing-BXFU9D6N.css'),
+    new TypeError("'text/html' is not a valid JavaScript MIME type."),
+  ]
+  check('a part of the app that is gone is recognised in Chrome, Firefox and Safari', gone.every(isStaleChunk), gone.filter((e) => !isStaleChunk(e)).map((e) => e.message).join(' | '))
+  const other = [new Error('Sign in first.'), new TypeError('Failed to fetch'), new Error('NetworkError when attempting to fetch resource.'), undefined, null, 'no', { message: 'Failed to fetch dynamically imported module' }]
+  check('…and nothing else is: a lost connection, a refused save, something that is not an error', other.every((e) => !isStaleChunk(e)))
+  const caught = async (load: () => Promise<unknown>) => load().then(() => undefined, (e: unknown) => e)
+  const updated = await caught(() => loadPart(() => Promise.reject(gone[0])))
+  check('loading a part that is gone says "Platinum was updated. Reload to continue."', updated instanceof AppUpdated && updated.message === UPDATED_MESSAGE && UPDATED_MESSAGE === 'Platinum was updated. Reload to continue.' && isStaleChunk(updated))
+  const offline = new TypeError('Failed to fetch')
+  check('…any other failure is passed on as it was, and a part that loads is returned', (await caught(() => loadPart(() => Promise.reject(offline)))) === offline && (await loadPart(() => Promise.resolve({ ok: 1 }))).ok === 1)
+  const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const store = src('store/store.ts')
+  const approve = store.slice(store.indexOf('approveAgentProposal: async (id) => {'))
+  check('approving an assistant draft loads nothing new once the app has loaded: lib/meetings hands its scheduleMeeting to the store', /provideScheduleMeeting\(scheduleMeeting\)/.test(src('lib/meetings.ts')) && approve.includes('scheduleFromMeetings ??'))
+  check('…and where it must be fetched, that happens before anything is approved, so a failure leaves the draft pending', approve.indexOf("loadPart(() => import('../lib/meetings'))") > 0 && approve.indexOf("loadPart(() => import('../lib/meetings'))") < approve.indexOf('applyProposal(proposal') && approve.indexOf('applyProposal(proposal') < approve.indexOf("decideAgentProposal(id, 'approved')"))
+  const awaited = ['App.tsx', 'main.tsx', 'store/store.ts'].flatMap((file) => [...src(file).matchAll(/import\('\.[^']+'\)/g)].map((m) => `${file} ${m[0]}`))
+  const guarded = ['App.tsx', 'store/store.ts'].every((file) => [...src(file).matchAll(/(.{0,20})import\('\.[^']+'\)/g)].every((m) => m[1].endsWith('loadPart(() => '))) && src('main.tsx').includes('if (!isStaleChunk(error)) throw error')
+  check('every part loaded later is guarded: the landing page, the assistant’s meeting path, and the app’s own entry', awaited.length === 4 && guarded, awaited.join(' | '))
+  check('a page that fails that way shows the same sentence with Reload, and the card offers Reload beside it', src('components/ErrorBoundary.tsx').includes('updated ? UPDATED_MESSAGE') && /error === UPDATED_MESSAGE &&[\s\S]{0,200}onClick=\{reloadPage\}/.test(src('components/ApprovalCard.tsx')))
 }
 
 // ── What a message is called ────────────────────────────────────────────────

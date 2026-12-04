@@ -13,6 +13,7 @@ import { applyProposal } from '../lib/proposals'
 import { canDeliver } from '../lib/delivery'
 import { meetingName } from '../lib/meetingName'
 import { essayFeedbackNotice, recapNotice, returnToDraft, settleProposals } from '../lib/undoSend'
+import { loadPart } from '../lib/updated'
 import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
@@ -777,6 +778,16 @@ let batchDepth = 0
 let batchBefore: AppData | undefined
 
 // ── Store ───────────────────────────────────────────────────────────────────
+
+/**
+ * lib/meetings hands over its scheduleMeeting when it loads. It imports this
+ * store, so the store cannot import it back; and loading it only when a draft
+ * is approved failed in a tab left open across a deploy.
+ */
+let scheduleFromMeetings: ((meeting: NewMeeting, options?: { calendar?: boolean }) => ID) | undefined
+export const provideScheduleMeeting = (schedule: NonNullable<typeof scheduleFromMeetings>): void => {
+  scheduleFromMeetings = schedule
+}
 
 export const useStore = create<State & Actions>()((set, get) => {
   /**
@@ -1548,8 +1559,9 @@ export const useStore = create<State & Actions>()((set, get) => {
       if (account.status !== 'ready') throw new Error('Sign in first.')
       const proposal = data.agentProposals.find((p) => p.id === id && p.status === 'pending')
       if (!proposal) return undefined
-      // The meeting path keeps the calendar in step; it is loaded here because it uses this store.
-      const { scheduleMeeting } = await import('../lib/meetings')
+      // The meeting path keeps the calendar in step. It is given to the store when lib/meetings loads; where nothing
+      // has loaded it yet it is fetched here, before anything is approved, so a failure leaves the draft pending.
+      const scheduleMeeting = scheduleFromMeetings ?? (await loadPart(() => import('../lib/meetings'))).scheduleMeeting
       // Every kind is carried out in one place (src/lib/proposals.ts), by the actions the screens already use.
       const { messageId } = applyProposal(proposal, data, {
         sendMessage: (message) => get().sendMessage(message),
