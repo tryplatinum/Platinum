@@ -1286,8 +1286,13 @@ function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageI
   const left = going ? going.split(',') : []
   // On a channel that is not connected, the notice says it was approved to send by hand, never that it is being sent.
   const channel = useStore((s) => s.data.outbox.find((m) => m.id === messageId)?.channel) ?? 'text'
+  // Reminders the owner's switch queued name who they go to: nobody pressed anything for them.
+  const automaticTo = useStore((s) => {
+    const rows = left.map((id) => s.data.outbox.find((m) => m.id === id))
+    return rows.length > 0 && rows.every((m) => m?.trigger === 'automatic') ? rows.map((m) => m!.toName).join('\n') : ''
+  })
   const seconds = Math.max(0, Math.ceil((Date.parse(sendAfter) - now) / 1000))
-  const label = canDeliver(channel) ? countdownLine(left.length, seconds) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
+  const label = canDeliver(channel) ? countdownLine(left.length, seconds, automaticTo ? automaticTo.split('\n') : undefined) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
     <NoticeLine
       leaving={leaving}

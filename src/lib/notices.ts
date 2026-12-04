@@ -95,9 +95,20 @@ export function countdowns(queued: readonly Queued[]): Countdown[] {
   return out
 }
 
-/** What a countdown says. `left` is how many of its messages have not been undone. */
-export function countdownLine(left: number, seconds: number): string {
+/**
+ * What a countdown says. `left` is how many of its messages have not been undone.
+ * `automatic` names who the reminders go to, since no press of the counselor's queued
+ * them and the line is the only sign of what is going: "Sending to Nora in 9s".
+ */
+export function countdownLine(left: number, seconds: number, automatic?: readonly string[]): string {
   const s = Math.max(0, seconds)
+  const names = automatic?.map((n) => n.trim().split(/\s+/)[0]).filter(Boolean) ?? []
+  if (automatic && names.length > 0) {
+    const when = s > 0 ? `in ${s}s` : 'now'
+    if (names.length === 1) return `Sending to ${names[0]} ${when}`
+    const to = names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]} and ${names.length - 1} others`
+    return `Reminders to ${to}, sending ${when}`
+  }
   if (left > 1) return s > 0 ? `${left} messages, sending in ${s}s` : `${left} messages, sending now`
   return s > 0 ? `Sending in ${s}s` : 'Sending now'
 }
