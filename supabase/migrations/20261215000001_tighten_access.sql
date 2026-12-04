@@ -120,3 +120,40 @@ create trigger refs_stay_in_firm before insert or update of firm_id, parent_id, 
 drop trigger if exists refs_stay_in_firm on public.document_events;
 create trigger refs_stay_in_firm before insert or update of firm_id, document_id on public.document_events
   for each row execute function public.refs_stay_in_firm('document_id:documents');
+
+-- ── 3. Two file helpers answer only about the caller's own firm ─────────────
+--
+-- Both are used inside policies next to is_firm_member, so for a member their
+-- answer is unchanged. Called directly by a signed-in person of another firm,
+-- they now say "not readable" and "not open" instead of describing that
+-- firm's file or folder. With no signed-in person (the server) the answer is
+-- as before.
+
+create or replace function public.document_type_is_open(type uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select case when (select auth.uid()) is null or public.is_firm_member(t.firm_id)
+                then t.sensitivity = 'standard' else false end
+    from public.document_types t where t.id = type), true)
+$$;
+
+create or replace function public.document_is_readable(document uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select case when (select auth.uid()) is null or public.is_firm_member(d.firm_id)
+                then public.is_firm_owner(d.firm_id)
+                  or not public.document_is_owner_only(d.file_status, d.storage_path, d.kind, d.type_id)
+                else false end
+    from public.documents d where d.id = document), true)
+$$;
+
