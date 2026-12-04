@@ -241,7 +241,7 @@ function check(name: string, pass: boolean, detail = ''): void {
   check('no screen queues anything as automatic', screens.every((f) => !/trigger: 'automatic'/.test(src(f))))
   check('"Send now" and the scheduled strip are gone from the Queue', !/Send now|scheduled<|runDailySend/.test(src('components/messages/Queue.tsx')))
   const settings = src('components/ReminderSettings.tsx')
-  check('the switch says what it does, off and on', settings.includes('Reminders are drafted for you. Nothing is sent until you approve it.') && settings.includes('Reminders from the rules below are sent without asking, while you or a teammate has Platinum open. Messages written after a meeting always wait for you.'))
+  check('the switch says what it does, off and on', settings.includes('Reminders are drafted for you. Nothing is sent until you approve it.') && settings.includes('Reminders from the rules below are sent without asking. They go from your account, while you have Platinum open. Messages written after a meeting always wait for you.'))
   check('turning it on asks once, in these words', settings.includes('Reminders will be sent without your approval. You can undo each one for 10 seconds, and turn this off at any time.') && settings.includes("action: 'Turn on'"))
   check('only the owner flips it, and a counselor is told so', settings.includes('Only the firm’s owner can change this.') && /disabled=\{!owner/.test(settings))
   check('flipping is one save, and a failed save says so', /attempt\(\(\) => setRuleModes\(state\.flipped\(to\)\)\)/.test(settings) && settings.includes('The switch was not changed.'))

@@ -107,7 +107,7 @@ Open it with the Assistant button or Cmd/Ctrl+J. On a student's page it is that 
 - "The drafts could not be written." means the model was not reached or took too long. The meeting and its notes are saved; `Try again` writes the drafts.
 - "Not sent to (name)" in red, with `See why`, stays until you press or close it: the address is not in `SEND_ALLOWLIST`, the counselor who approved it has no Gmail connected, or the dispatcher did not run. See why opens the conversation, where the message shows the reason. A message that stays "Queued" past 10 seconds is the same fault.
 - After `Undo`, a message should be a draft again in the Inbox (and in the meeting's review, for a parent update or recap). If it is not, write down what kind of message it was.
-- With "Send reminders automatically" on, a reminder goes only while someone in the firm has Platinum open, on load and once an hour. A reminder on WeChat or LINE is never sent this way: it stays a draft to send by hand.
+- With "Send reminders automatically" on, a reminder goes only while the firm's owner has Platinum open, on load and once an hour, from the owner's account. A counselor's open Platinum sends nothing by itself. A reminder on WeChat or LINE is never sent this way: it stays a draft to send by hand.
 - "Platinum was updated. Reload to continue." with `Reload` means the tab was opened before a deploy. Nothing was approved by the press that showed it.
 - The assistant answering "Daily assistant limit reached" is the firm's budget (`AGENT_DAILY_LIMIT`).
 - "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before.

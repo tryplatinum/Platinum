@@ -1,4 +1,4 @@
-// "Send reminders automatically" (Settings, Reminders). With the switch on, the
+// "Send reminders automatically" (Settings, Reminders). With the switch on, an owner's
 // browser queues each due rule reminder when the app loads and once an hour
 // while it stays open, exactly as a press on "Approve and send" would: through
 // the store's sendMessage, so each gets its 10 seconds and Undo, and the
@@ -24,6 +24,9 @@ import { useStore } from '../store/store'
 
 const EVERY_MS = 60 * 60_000
 
+/** Whose open Platinum queues reminders by itself: an owner of the firm, and nobody else. */
+export const queuesAutomatically = (account: { status: string; role?: string }): boolean => account.status === 'ready' && account.role === 'owner'
+
 /** Keys this tab has queued since it opened. */
 const queuedHere = new Set<string>()
 let running = false
@@ -40,6 +43,8 @@ export async function runAutomaticReminders(): Promise<number> {
   if (running) return 0
   const { account, load, mode, data } = useStore.getState()
   if (account.status !== 'ready' || load !== 'ready' || mode !== 'firm') return 0
+  // Only an owner's browser sends by itself: the reminders go from the owner's account, as the switch says.
+  if (!queuesAutomatically(account)) return 0
   if (automaticReminders(data, queuedHere).length === 0) return 0
   const firmId = account.firmId
   running = true

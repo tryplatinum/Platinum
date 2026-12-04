@@ -107,6 +107,18 @@ check('…and no other refusal is taken for it', !isAlreadyQueued({ code: '23505
   check('Accept invitation uses useSubmit', /useSubmit\(\)/.test(src('src/screens/Join.tsx')))
 }
 
+// ── Only an owner's open Platinum sends reminders by itself ─────────────────
+{
+  const { queuesAutomatically } = (await vite.ssrLoadModule('/src/services/automaticReminders.ts')) as typeof import('../src/services/automaticReminders')
+  check('an owner’s browser queues reminders by itself', queuesAutomatically({ status: 'ready', role: 'owner' }))
+  check('a counselor’s does not, and neither does a browser not yet signed in', !queuesAutomatically({ status: 'ready', role: 'counselor' }) && !queuesAutomatically({ status: 'loading' }))
+  const { readFileSync } = await import('node:fs')
+  const run = readFileSync(new URL('../src/services/automaticReminders.ts', import.meta.url), 'utf8')
+  check('the automatic run asks that before anything else it does', /if \(account\.status !== 'ready'[^\n]*\n[^\n]*\n\s*if \(!queuesAutomatically\(account\)\) return 0/.test(run))
+  const settings = readFileSync(new URL('../src/components/ReminderSettings.tsx', import.meta.url), 'utf8')
+  check('the switch says whose account they go from', settings.includes('They go from your account, while you have Platinum open.') && !/teammate/.test(settings))
+}
+
 console.log(failed === 0 ? `\nAll ${count} once checks passed.` : `\n${failed} of ${count} once checks FAILED.`)
 await vite.close()
 process.exit(failed === 0 ? 0 : 1)
