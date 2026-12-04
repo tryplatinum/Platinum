@@ -18,7 +18,7 @@ import { firstDir, inView, isStudentSort, lastMeetingText, sortStudents, student
 import type { StudentSummary } from '../src/lib/derive.js'
 import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, replyRows, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
 import type { ApprovalItem } from '../src/lib/derive.js'
-import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
+import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays } from '../src/lib/dates.js'
 import { gettingStarted } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
@@ -285,8 +285,23 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const day = meetingsForToday({ ...seed, meetings }, new Date(2026, 11, 1, 12, 0), today)
   const event = (id: string, date: string, time?: string) => ({ id, title: id, date, time, cancelled: false })
   const schedule = todaySchedule(day.list, [event('lunch', today, '12:30'), event('holiday', today), event('other-day', addDays(today, 1), '09:00'), { ...event('off', today, '11:00'), cancelled: true }], today)
-  check('the schedule puts meetings held and not logged first, then today in time order with Google events', schedule.entries.map((e) => e.key).join() === 'old,morning,g:holiday,held,g:lunch,later', schedule.entries.map((e) => e.key).join())
+  check('the schedule puts meetings held and not logged first, then today in time order with Google events', schedule.entries.map((e) => e.key).join() === 'old,morning,g:holiday,g:lunch,later', schedule.entries.map((e) => e.key).join())
   check('…marks the unlogged ones, and counts tomorrow apart', schedule.entries.filter((e) => e.kind === 'meeting' && e.unlogged).length === 2 && schedule.tomorrow === 1)
+  // A logged meeting is not still to come.
+  {
+    const logged = [
+      meeting('at-four-logged-at-two', a.id, today, '16:00', { status: 'completed', transcript: 'Talked about the essay.' }),
+      meeting('never-scheduled', b.id, today, '16:00', { status: 'completed', transcript: 'Notes.' }),
+      meeting('later-no-notes', c.id, today, '17:00'),
+      meeting('held-blank-notes', d.id, today, '08:00', { status: 'completed', transcript: '  ' }),
+    ]
+    const at2 = meetingsForToday({ ...seed, meetings: logged }, new Date(2026, 11, 1, 14, 0), today)
+    const keys = at2.list.map((m) => m.meeting.id).join()
+    check('a meeting with notes leaves Today’s schedule, even with its time still ahead; one with no notes stays', keys === 'held-blank-notes,later-no-notes', keys)
+    check('…and the Meetings number counts only what is left', at2.list.filter((m) => m.when === 'today').length === 2)
+    check('…a held meeting with blank notes still asks to be logged', todaySchedule(at2.list, [], today).entries.find((e) => e.key === 'held-blank-notes' && e.kind === 'meeting' && e.unlogged) !== undefined)
+    check('…and no row left on the schedule is a logged meeting, so none is offered Brief or Open', at2.list.every((m) => !isLogged(m.meeting)) && isLogged({ transcript: 'x' }) && !isLogged({ transcript: ' ' }) && !isLogged({}))
+  }
 
   const load = caseload(all)
   check('the caseload lists every status with its count and share', load.total === all.length && load.parts.map((p) => p.status).join() === 'behind,slipping,on_track,new' && load.parts.reduce((x, p) => x + p.count, 0) === all.length && Math.abs(load.parts.reduce((x, p) => x + p.share, 0) - 1) < 1e-9)

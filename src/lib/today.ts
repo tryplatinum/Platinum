@@ -25,7 +25,14 @@ const minutes = (time: string) => {
 
 const byTime = (a: { meeting: Meeting }, b: { meeting: Meeting }) => (a.meeting.date + a.meeting.time).localeCompare(b.meeting.date + b.meeting.time)
 
-/** Meetings today and tomorrow in time order, after any that were held and not logged. `next` is the one after that. */
+/** A meeting with notes was held and written down. It is not still to come, whatever its day and time say. */
+export const isLogged = (meeting: Pick<Meeting, 'transcript'>): boolean => Boolean(meeting.transcript?.trim())
+
+/**
+ * Meetings today and tomorrow in time order, after any that were held and not
+ * logged. `next` is the one after that. A meeting that has notes is left out:
+ * it is on the student's page and in the review, not on the schedule.
+ */
 export function meetingsForToday(data: AppData, now = new Date(), today: ISODate = todayISO()): { list: TodayMeeting[]; next?: { meeting: Meeting; student: Student } } {
   const students = new Map(activeStudents(data).map((s) => [s.id, s]))
   const tomorrow = addDays(today, 1)
@@ -34,7 +41,7 @@ export function meetingsForToday(data: AppData, now = new Date(), today: ISODate
   const later: { meeting: Meeting; student: Student }[] = []
   for (const meeting of data.meetings) {
     const student = students.get(meeting.studentId)
-    if (!student) continue
+    if (!student || isLogged(meeting)) continue
     if (meeting.date === today) list.push({ meeting, student, when: 'today', over: clock >= minutes(meeting.time) + meeting.durationMin })
     else if (meeting.date === tomorrow) list.push({ meeting, student, when: 'tomorrow', over: false })
     else if (meeting.status === 'scheduled' && meeting.date < today && daysBetween(meeting.date, today) <= UNLOGGED_DAYS) list.push({ meeting, student, when: 'earlier', over: true })
@@ -130,7 +137,7 @@ export function followUps(data: AppData, all: StudentSummary[], today: ISODate =
 // ── The schedule ────────────────────────────────────────────────────────────
 
 /** Its time has passed, or it was held, and nothing was written down. */
-export const isUnlogged = (m: TodayMeeting): boolean => !m.meeting.transcript && (m.meeting.status === 'completed' || m.over)
+export const isUnlogged = (m: TodayMeeting): boolean => !isLogged(m.meeting) && (m.meeting.status === 'completed' || m.over)
 
 export type ScheduleEntry = { kind: 'meeting'; key: string; time: string; item: TodayMeeting; unlogged: boolean } | { kind: 'google'; key: string; time?: string; event: CalendarEvent }
 
