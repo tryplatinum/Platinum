@@ -1,6 +1,6 @@
 // Settings: a list of sections at the left and the chosen one at the right.
 // Which section is open is in the address (?section=you|folders|google|phone|
-// reminders|how|appearance|data). Older links that point at a section by its id
+// reminders|meetings|how|appearance|data). Older links that point at a section by its id
 // (/app/settings#reminder-rules, #google, #appearance …) open that section.
 // Each setting is a row: its name, at most one caption line, its control at
 // the right. What explains how the product works is behind the page's "?".
@@ -25,6 +25,9 @@ import { useData, useStore } from '../../store/store'
 import { setAppearance, useAppearance, type Appearance } from '../../theme'
 import { FIRM_TIME_ZONES } from '../../../shared/consent'
 import { useFirmTimeZone } from '../../services/firmTimeZone'
+import { useFirmVideo } from '../../services/firmVideo'
+import { meetingSettingView } from '../../lib/meetingVideo'
+import type { FirmVideoDefault } from '../../../shared/meetingLinks'
 import { downloadExport, sizeWords, storedBytes } from '../../services/exportDownload'
 import { deleteAccount, deleteFirm } from '../../services/account'
 import { reenter, signOut } from '../../store/session'
@@ -35,6 +38,7 @@ const SECTIONS = [
   { key: 'google', label: 'Google' },
   { key: 'phone', label: 'Phone' },
   { key: 'reminders', label: 'Reminders' },
+  { key: 'meetings', label: 'Meetings' },
   { key: 'how', label: 'How I work' },
   { key: 'appearance', label: 'Appearance' },
   { key: 'data', label: 'Data' },
@@ -57,8 +61,12 @@ export default function Settings() {
   const phone = phoneOffered === true
   // "How I work" is listed only where a profile can be kept: not before its tables exist.
   const profileKept = useProfileKept()
-  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : true))
-  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined)
+  // "Meetings" likewise: not before the firm has a default way of meeting.
+  const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
+  const firmVideo = useFirmVideo(firmId)
+  const videoKept = firmVideo.value === undefined ? undefined : firmVideo.value !== 'missing'
+  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : s.key === 'meetings' ? videoKept === true : true))
+  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined) || (asked === 'meetings' && videoKept === undefined)
   const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'
   // An older link's #id becomes the address of the section it meant.
   useEffect(() => {
@@ -97,6 +105,7 @@ export default function Settings() {
           {section === 'google' && <GoogleAccount />}
           {section === 'phone' && <YourPhone />}
           {section === 'reminders' && <ReminderSettings />}
+          {section === 'meetings' && firmVideo.value !== undefined && firmVideo.value !== 'missing' && <MeetingSettings current={firmVideo.value} save={firmVideo.save} />}
           {section === 'how' && <HowIWork />}
           {section === 'appearance' && <AppearanceSetting />}
           {section === 'data' && <DemoData />}
@@ -202,6 +211,37 @@ function FirmTimeZone() {
         </span>
       )}
     </SettingRow>
+  )
+}
+
+// ── Meetings ────────────────────────────────────────────────────────────────
+
+/** How a new meeting starts: with no video link, or with a box to paste one. Only an owner changes it. */
+function MeetingSettings({ current, save }: { current: FirmVideoDefault; save: (next: FirmVideoDefault) => Promise<boolean> }) {
+  const role = useStore((s) => (s.account.status === 'ready' ? s.account.role : 'counselor'))
+  const toast = useToast()
+  const view = meetingSettingView(role, current)
+  return (
+    <Section title="Meetings">
+      <div>
+        <SettingRow label="How your firm meets" caption={view.caption}>
+          {view.editable ? (
+            <SegmentedControl<FirmVideoDefault>
+              label="How your firm meets"
+              value={current}
+              onChange={async (next) => {
+                if (next === current) return
+                const ok = await save(next)
+                toast(ok ? 'Saved.' : 'This was not saved. Try again.')
+              }}
+              options={view.options}
+            />
+          ) : (
+            <span className="text-body">{view.current}</span>
+          )}
+        </SettingRow>
+      </div>
+    </Section>
   )
 }
 

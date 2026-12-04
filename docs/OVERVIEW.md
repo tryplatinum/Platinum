@@ -98,6 +98,7 @@ Status: **Working** (in use end to end), **Partial** (works with a stated piece 
 | Roster | Students list with status, under a line about the firm's caseload | Store data plus derived status, late counts and deadlines from `derive.ts` | `src/screens/counselor/Students.tsx`, `src/lib/derive.ts` | Working |
 | Student detail | Tabs for profile, tasks (owned by student, parent or counselor), college list, documents, essays, meetings, reports | Store actions diffed into one `apply_changes` transaction | `src/screens/counselor/StudentPage.tsx`, `student/*.tsx`, `src/components/TaskRows.tsx` | Working |
 | Meetings and paste-in notes | Schedule a meeting, log one by pasting notes or a transcript; calendar view | No recording or calendar sync. Notes are stored on the meeting | `src/screens/counselor/Meetings.tsx`, `src/components/forms.tsx` | Working |
+| Meeting video links | Schedule and Reschedule have "Video link": No video link, or Paste a link. The next meeting shows "Join link" with Open and Copy. Settings, Meetings: "How your firm meets" (None or Paste a link), changed by an owner and read by a counselor | `validateVideoLink` (https only, 2,048 characters) in the form, in `scheduleMeeting` and `changeMeeting`, and in the database. A new meeting starts from the firm's default; a rescheduled one keeps its own. The link never reaches the student page, the assistant, a log or the calendar event (`scripts/test-meeting-links.ts`). `server/meetingLinks/types.ts` is the interface Google Meet (Z1) and Zoom (Z2) will implement | `shared/meetingLinks.ts`, `src/lib/meetingVideo.ts`, `src/services/firmVideo.ts`, `src/components/meeting/JoinLink.tsx`, `supabase/migrations/20261215000014_meeting_links.sql` | Working in the preview and offline. Pasting is the only provider. **The migration is not on the database yet**; until it is, Settings lists no Meetings and the form offers no Video link, so nothing pasted is lost |
 | Meeting drafts loop | After logging notes: a review with recap, tasks, profile changes, things to remember, parent updates | `draftFromMeeting` on `/api/ai`. Drafts are `pending`; approval creates the real rows. The "drafts are ready" activity line comes from `log_meeting_drafts_ready` | `src/services/workflows.ts`, `src/components/meeting/MeetingReview.tsx`, `server/prompts.ts` | Working |
 | Inbox and Undo | `/app`: every pending draft and assistant proposal, files to file or check, and college list drafts, as a list of short rows with the open one shown whole beside it (in place of it on a phone). `?item=` holds what is open. An Undo toast for the length of the hold (`UNDO_SECONDS`, 10 seconds) after approving a send. A draft on WeChat or LINE, which are not connected, offers Copy instead of a send | Approve calls `queue_message`, which holds the row for the hold; Undo calls `cancel_message` | `src/screens/counselor/Approvals.tsx`, `src/lib/inbox.ts`, `src/lib/delivery.ts`, `src/store/store.ts`, `src/data/repo.ts` | Working |
 | Activity | Firm-wide log, newest first, filters, Load more | `activity` table; counselor lines carry `actor_user`; AI and system lines come from functions or the server | `src/screens/counselor/Activity.tsx` | Working |
@@ -318,12 +319,12 @@ Row level security is enabled on every table below. "Members" means policies lim
 
 | Table | Holds | Access |
 | --- | --- | --- |
-| `firms` | Firm name, weekly text day, sorting switch | Members read; owner updates |
+| `firms` | Firm name, weekly text day, sorting switch, time zone, how the firm meets (`default_video_provider`) | Members read; owner updates |
 | `firm_members` | User, firm, role, display name | Members read. No direct writes for anyone signed in: `create_firm`, `accept_counselor_invitation`, `set_member_role`, `remove_member`, `leave_firm`, `rename_self` |
 | `invitations` | Firm, kind (counselor or student), invited address in lower case, the student for a student invitation, hash of the secret, who made it, expiry, accepted, revoked | Members read every column except the hash. No direct writes |
 | `students` | Profile, contact, settings | Members |
 | `parents` | Contact, language, channel | Members |
-| `meetings` | Schedule, notes, drafts, recap | Members |
+| `meetings` | Schedule, notes, drafts, recap, video link (https only; for members alone, never on the student page, to the assistant, in a log or on the calendar) | Members |
 | `tasks` | Title, owner (student, parent, counselor), due date, status | Members |
 | `colleges` | A student's list, optional link to the directory | Members |
 | `documents` | Essays, stored files, name-or-link rows | Members; owner-only rule for restricted folders |
@@ -533,17 +534,21 @@ Before reporting work done: `typecheck`, `lint`, `test:notes`, `test:outbox`, `b
 | `20261212000001_calendar_event_id_check.sql` | A meeting's calendar event id is checked |
 | `20261213000001_email_replies.sql` | Replies to emails: `inbound_messages`, `mark_reply_seen`, the outbox's Gmail conversation id |
 | `20261214000001_counselor_profile.sql` | Counselor profiles, touches and observations, each private to its member |
-| `20261215000001_tighten_access.sql` | **Not pushed.** Assistant conversations are private to their member; references stay inside a firm; two document helpers answer only for the caller's firm; no CREATE on `public` |
-| `20261215000002_rate_limits.sql` | **Not pushed.** Rate limits shared by every server instance |
-| `20261215000003_outbox_once.sql` | **Not pushed.** One reminder key in flight at a time |
-| `20261215000004_reminder_owner.sql` | **Not pushed.** Only an owner stores or queues an automatic reminder |
-| `20261215000005_reminder_edits.sql` | **Not pushed.** A reworded reminder is shared by the firm's devices |
-| `20261215000007_file_paths.sql` | **Not pushed.** A document names only its own stored file; a deleted file's path is noted for removal. (There is no `…000006`.) |
-| `20261215000008_student_links.sql` | **Not pushed.** Revocation is final; expiry moves later only with a new token; the maker is the caller |
-| `20261215000009_audit_trail.sql` | **Not pushed.** Activity is append-only for members; sensitive operations write their own line; `record_export` |
-| `20261215000010_integrity.sql` | **Not pushed.** Constraints and indexes; `save_changes` (one transaction per press, refusing a save over a newer one) |
-| `20261215000011_consent.sql` | **Not pushed.** Consent records, the stop list, the firm's time zone, `delete_firm` |
-| `20261215000012_ai_budget.sql` | **Not pushed.** The daily AI allowance; a pending draft names only people on the student's record |
+| `20261215000001_tighten_access.sql` | Assistant conversations are private to their member; references stay inside a firm; two document helpers answer only for the caller's firm; no CREATE on `public` |
+| `20261215000002_rate_limits.sql` | Rate limits shared by every server instance |
+| `20261215000003_outbox_once.sql` | One reminder key in flight at a time |
+| `20261215000004_reminder_owner.sql` | Only an owner stores or queues an automatic reminder |
+| `20261215000005_reminder_edits.sql` | A reworded reminder is shared by the firm's devices |
+| `20261215000007_file_paths.sql` | A document names only its own stored file; a deleted file's path is noted for removal. (There is no `…000006`.) |
+| `20261215000008_student_links.sql` | Revocation is final; expiry moves later only with a new token; the maker is the caller |
+| `20261215000009_audit_trail.sql` | Activity is append-only for members; sensitive operations write their own line; `record_export` |
+| `20261215000010_integrity.sql` | Constraints and indexes; `save_changes` (one transaction per press, refusing a save over a newer one) |
+| `20261215000011_consent.sql` | Consent records, the stop list, the firm's time zone, `delete_firm` |
+| `20261215000012_ai_budget.sql` | The daily AI allowance; a pending draft names only people on the student's record |
+| `20261215000013_audit_fixes.sql` | A message goes to the address it was approved for; what a member made for others to get in ends when they leave; a new file record cannot take over an old stored file; the approver of a list and the skipper of a reminder is whoever did it; a student link is turned off, never erased; a student's daily file limit holds under parallel uploads; an assistant draft has a size limit; no sequence use for someone not signed in |
+| `20261215000014_meeting_links.sql` | **Not pushed.** A meeting's video link (`meetings.video_link`, https only, at most 2,048 characters), who made it (`video_provider`: `manual`, `google_meet`, `zoom`) and the provider's id for it (`video_external_id`); how the firm meets (`firms.default_video_provider`, `none` by default). Columns only |
+
+The `20261215000001`–`…000013` rows were applied to the linked project by Dec 4, 2026 (`npx supabase migration list --remote`).
 
 ## 15. Known limitations and roadmap
 

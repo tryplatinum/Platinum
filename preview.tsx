@@ -55,6 +55,8 @@ import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
 import { setConsentBackend, type ConsentState } from './src/services/consent'
 import { setTimeZoneBackend } from './src/services/firmTimeZone'
+import { setFirmVideoBackend } from './src/services/firmVideo'
+import type { FirmVideoDefault } from './shared/meetingLinks'
 import { shownKey } from './src/lib/profile/shown'
 import { OBSERVATION_KINDS, emptyStated, type CounselorProfile, type Observation, type ObservationKind } from './src/lib/profile/types'
 import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/account'
@@ -99,6 +101,18 @@ const student = seed.students[0]
 const fullStudentPage = { ...seed, students: [{ ...student, lastName: '', parents: [], counselorNotes: '' }], tasks: seed.tasks.filter((t) => t.studentId === student.id), meetings: seed.meetings.filter((m) => m.studentId === student.id), colleges: seed.colleges.filter((c) => c.studentId === student.id), documents: seed.documents.filter((d) => d.studentId === student.id) }
 // `&student=new`: a student who was only just added, so every section of their page is empty.
 const studentPage = new URLSearchParams(location.search).get('student') === 'new' ? { ...emptyAppData(), firm: seed.firm, students: fullStudentPage.students } : fullStudentPage
+/**
+ * The page /api/student answers. A meeting scheduled in this session is on it, field by field as
+ * server/studentLink.ts writes it: no video link, no notes. Open it with `__go('/s#x')` to keep the session.
+ */
+function studentPageNow() {
+  const { mode, data } = useStore.getState()
+  if (studentPage !== fullStudentPage || mode !== 'firm') return studentPage
+  const upcoming = data.meetings
+    .filter((m) => m.studentId === student.id && m.status === 'scheduled')
+    .map((m) => ({ id: m.id, studentId: m.studentId, title: m.title, date: m.date, time: m.time, durationMin: m.durationMin, location: m.location, status: m.status }))
+  return { ...studentPage, meetings: [...upcoming, ...studentPage.meetings.filter((m) => m.status !== 'scheduled')] }
+}
 
 const day = 86_400_000
 const at = (days: number) => new Date(Date.now() + days * day).toISOString()
@@ -223,6 +237,12 @@ let draftRequests = 0
 // connection, so each write can be seen failing. `__preview.expire()`: the session ends, as it does when it has run out;
 // the next save is refused, and signing in again comes back as the same counselor.
 const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
+
+// How the firm meets, kept in the page. `&video=off` is a server without the column (Settings lists no Meetings).
+{
+  let video: FirmVideoDefault = 'none'
+  setFirmVideoBackend(params.get('video') === 'off' ? { load: async () => 'missing', save: async () => false } : { load: async () => video, save: async (_f, v) => ((video = v), true) })
+}
 
 // ── The counselor's own profile (How I work) ────────────────────────────────
 // An in-memory stand-in for the three profile tables, so How I work, its saves, "Forget this" and what
@@ -356,7 +376,7 @@ window.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   if (net.offline && (url.includes('/api/') || url.includes('/rest/v1/') || url.includes('/storage/v1/') || url.includes('/functions/v1/'))) throw new TypeError('Failed to fetch')
   if (net.expired && url.includes('/rest/v1/')) return new Response(JSON.stringify({ code: 'PGRST301', message: 'JWT expired', details: null, hint: null }), { status: 401, headers: { 'content-type': 'application/json' } })
-  if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPage }), { headers: { 'content-type': 'application/json' } })
+  if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPageNow() }), { headers: { 'content-type': 'application/json' } })
   // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
   if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)

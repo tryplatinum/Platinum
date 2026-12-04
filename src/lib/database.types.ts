@@ -1116,6 +1116,7 @@ export type Database = {
       firms: {
         Row: {
           created_at: string
+          default_video_provider: string
           id: string
           name: string
           sort_files_automatically: boolean
@@ -1125,6 +1126,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          default_video_provider?: string
           id?: string
           name: string
           sort_files_automatically?: boolean
@@ -1134,6 +1136,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          default_video_provider?: string
           id?: string
           name?: string
           sort_files_automatically?: boolean
@@ -1268,6 +1271,9 @@ export type Database = {
           title: string
           transcript: string | null
           updated_at: string
+          video_external_id: string | null
+          video_link: string | null
+          video_provider: string | null
         }
         Insert: {
           agenda?: Json | null
@@ -1289,6 +1295,9 @@ export type Database = {
           title: string
           transcript?: string | null
           updated_at?: string
+          video_external_id?: string | null
+          video_link?: string | null
+          video_provider?: string | null
         }
         Update: {
           agenda?: Json | null
@@ -1310,6 +1319,9 @@ export type Database = {
           title?: string
           transcript?: string | null
           updated_at?: string
+          video_external_id?: string | null
+          video_link?: string | null
+          video_provider?: string | null
         }
         Relationships: [
           {

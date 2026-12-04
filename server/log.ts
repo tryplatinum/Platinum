@@ -14,12 +14,12 @@
 //     being handled (server/http.ts puts them here); a caller cannot add them.
 //   * Other fields are kept only when their name is in FIELDS, and a value is
 //     kept only when it is a number, a boolean, or a short plain token
-//     (letters, digits and . _ : / -). Anything else is dropped, so a name, an
+//     (letters, digits and . _ : / -) that is not a link. Anything else is dropped, so a name, an
 //     address, a phone number, a message body, notes or a prompt cannot ride in
 //     a field by accident.
 //   * An error is reduced to its code, its status and its message, and the
 //     message goes through scrub(): email addresses, phone numbers, bearer
-//     tokens, JWTs, API keys, long hex or base64 runs, quoted values and the
+//     tokens, JWTs, API keys, everything in a link after its host, long hex or base64 runs, quoted values and the
 //     "Key (column)=(value)" part of a database error are replaced. A
 //     PostgREST error's `details` and `hint`, which can quote row values, are
 //     never read.
@@ -112,7 +112,8 @@ function keep(name: string, value: Value | readonly string[]): Value | string[] 
   if (typeof value !== 'string') return undefined
   // maskRecipient's shapes only: "n…@example.com" (first letter and domain) or "…0147" (last four digits).
   if (MASKED.has(name)) return /^[^\s@…]?…@[A-Za-z0-9.-]{1,80}$|^…\d{0,4}$/.test(value) ? value : undefined
-  return TOKEN.test(value) ? value : undefined
+  // A link is never a token: a meeting link can carry a passcode in its path.
+  return TOKEN.test(value) && !value.includes('://') ? value : undefined
 }
 
 /**
@@ -135,8 +136,8 @@ export function scrub(text: string): string {
       .replace(/\b1\/\/[A-Za-z0-9_-]{10,}/g, '[token]')
       .replace(/\bya29\.[A-Za-z0-9_.-]+/g, '[token]')
       .replace(/-----BEGIN [A-Z ]+-----[\s\S]*?(-----END [A-Z ]+-----|$)/g, '[key]')
-      // A link may carry a token in its query or fragment.
-      .replace(/\bhttps?:\/\/[^\s"'<>)]+/gi, (url) => url.replace(/[?#].*$/, '?…'))
+      // A link may carry a token or a meeting's passcode anywhere after its host: only the host is kept.
+      .replace(/\bhttps?:\/\/[^\s"'<>)]+/gi, (url) => `${/^https?:\/\/[^/?#]*/i.exec(url)?.[0] ?? 'https://'}/…`)
       // People.
       .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
       .replace(/(?<![\w-])\+?\d[\d\s().-]{6,}\d(?![\w-])/g, (run) => (run.replace(/\D/g, '').length >= 7 ? '[number]' : run))

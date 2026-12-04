@@ -132,6 +132,9 @@ export const ROW_CONTRACTS = {
     time: z.string(),
     title: z.string(),
     transcript: z.string().nullish(),
+    video_link: z.string().nullish(),
+    video_provider: z.string().nullish(),
+    video_external_id: z.string().nullish(),
   }),
   colleges: z.looseObject({
     deadline: z.string().nullish(),

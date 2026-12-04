@@ -183,6 +183,9 @@ const meetingRow = (m: Meeting): Out<'meetings'> => ({
   recap: json(m.recap),
   google_event_id: n(m.googleEventId),
   google_sync: n(m.googleSync),
+  video_link: n(m.videoLink),
+  video_provider: n(m.videoProvider),
+  video_external_id: n(m.videoExternalId),
 })
 
 const collegeRow = (c: CollegeApp): Out<'colleges'> => ({

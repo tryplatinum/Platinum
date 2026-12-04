@@ -12,10 +12,19 @@
 
 import { provideScheduleMeeting, useStore, type NewMeeting } from '../store/store'
 import type { ID, Meeting } from '../types'
+import { validateVideoLink } from '../../shared/meetingLinks'
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
 
-/** What about a meeting is on the calendar. An agenda is not. */
+/** What about a meeting is on the calendar. An agenda is not, and neither is its video link. */
 const ON_THE_CALENDAR = ['title', 'date', 'time', 'durationMin', 'location'] as const
+
+/** A video link is kept only as validateVideoLink returns it. Anything else is refused with its sentence, before the store changes. */
+function checkedLink<T extends { videoLink?: string }>(fields: T): T {
+  if (fields.videoLink === undefined) return fields
+  const checked = validateVideoLink(fields.videoLink)
+  if (!checked.ok) throw new Error(checked.reason)
+  return { ...fields, videoLink: checked.link }
+}
 
 /**
  * Makes a meeting and puts it on the calendar. `calendar: false` is for a
@@ -23,7 +32,7 @@ const ON_THE_CALENDAR = ['title', 'date', 'time', 'durationMin', 'location'] as 
  * A meeting made from a Google event already has its event and is not sent back.
  */
 export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boolean } = {}): ID {
-  const id = useStore.getState().addMeeting(meeting)
+  const id = useStore.getState().addMeeting(checkedLink(meeting))
   if (options.calendar !== false && !meeting.googleEventId) void syncMeetingToCalendar(id)
   return id
 }
@@ -31,10 +40,10 @@ export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boole
 // The store approves an assistant's meeting through this, and cannot import this file itself.
 provideScheduleMeeting(scheduleMeeting)
 
-/** Changes a meeting. When the change names its title, time, length or place, its calendar event follows. An agenda alone does not. */
-export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda'>>): void {
+/** Changes a meeting. When the change names its title, time, length or place, its calendar event follows. An agenda or a video link alone does not. */
+export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda' | 'videoLink' | 'videoProvider' | 'videoExternalId'>>): void {
   const before = useStore.getState().data.meetings.find((m) => m.id === id)
-  useStore.getState().updateMeeting(id, patch)
+  useStore.getState().updateMeeting(id, checkedLink(patch))
   if (before && before.status === 'scheduled' && ON_THE_CALENDAR.some((key) => key in patch)) void syncMeetingToCalendar(id)
 }
 

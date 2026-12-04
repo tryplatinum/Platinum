@@ -1,0 +1,297 @@
+// Offline checks for a meeting's video link and the firm's default way of
+// meeting: what a link may be, how the form starts, who may change the
+// setting, what the database refuses, and the five places a link must never
+// reach (the student page, the assistant's tools, its prompts, the logs and the
+// calendar event). No keys and no network: the database is PGlite with the
+// whole migration chain, Supabase is the in-memory stand-in, Google is the
+// invented calendar and the model is a fixed answer.
+//
+//   node --import tsx scripts/test-meeting-links.ts      (also run by npm run test:notes)
+
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { FIRM_VIDEO_DEFAULTS, VIDEO_LINK_MAX, availableProviders, providerLabel, validateVideoLink, withoutVideo } from '../shared/meetingLinks.js'
+import { meetingFrom } from '../shared/caseload.js'
+import { meetingSettingView, providerFor, videoChoiceFor } from '../src/lib/meetingVideo.js'
+import { asService, asUser, chain, refusal } from './pgliteChain.js'
+import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
+
+let failed = 0
+let count = 0
+// Written straight to stdout: console.* is listened to below, for what the server logs.
+const say = (line: string) => process.stdout.write(`${line}\n`)
+function check(name: string, pass: boolean, detail = ''): void {
+  count++
+  if (!pass) failed++
+  say(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
+}
+const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+// An invented link with a passcode in it. None of its parts may reach anywhere but the firm's own screens.
+const LINK = 'https://video.example/j/8551234567?pwd=Q1w2e3r4Passcode'
+const PARTS = [LINK, 'video.example', '8551234567', 'Q1w2e3r4Passcode']
+const leaked = (text: string) => PARTS.filter((part) => text.includes(part))
+// A log may name the host, to say which service failed. What opens the meeting (its path, its passcode) never.
+const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].filter((part) => text.includes(part))
+
+// ── What a link may be ──────────────────────────────────────────────────────
+{
+  const ok = validateVideoLink(`  ${LINK}  `)
+  check('an https link is kept, trimmed', ok.ok && ok.link === LINK)
+  const refused = (raw: string) => {
+    const r = validateVideoLink(raw)
+    return r.ok ? '' : r.reason
+  }
+  check('http is refused, and the sentence says to use https', /https:\/\//.test(refused('http://video.example/j/1')), refused('http://video.example/j/1'))
+  check('javascript: is refused with a sentence', refused('javascript:alert(1)').endsWith('.') && refused('javascript:alert(1)').length > 20, refused('javascript:alert(1)'))
+  check('data:, mailto:, an address with no scheme and plain words are refused', ['data:text/html,hi', 'mailto:a@b.example', '//video.example/j/1', 'video.example/j/1', 'join me'].every((raw) => refused(raw) !== ''))
+  check(`a link over ${VIDEO_LINK_MAX} characters is refused`, refused(`https://video.example/${'a'.repeat(VIDEO_LINK_MAX)}`).includes('2,048'))
+  check('an empty link is refused, and the sentence offers No video link', refused('').includes('No video link') && refused('   ').includes('No video link'))
+  check('every refusal is one plain sentence', ['', 'http://x.example', 'javascript:alert(1)', `https://x.example/${'a'.repeat(3000)}`].every((raw) => /^[A-Z].*\.$/.test(refused(raw))))
+}
+
+// ── Providers ───────────────────────────────────────────────────────────────
+{
+  check('pasting a link is the only provider in this branch', JSON.stringify(availableProviders()) === '["manual"]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '["manual"]')
+  check('a firm’s default is none, manual, google_meet or zoom', JSON.stringify(FIRM_VIDEO_DEFAULTS) === '["none","manual","google_meet","zoom"]')
+  check('each has a name a counselor reads', providerLabel('none') === 'None' && providerLabel('manual') === 'Paste a link' && providerLabel('google_meet') === 'Google Meet' && providerLabel('zoom') === 'Zoom')
+  const meeting = meetingFrom({ id: 'm', firm_id: 'f', student_id: 's', seq: 1, title: 't', date: '2026-12-10', time: '16:00', duration_min: 45, location: null, status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, created_at: '', updated_at: '', video_link: LINK, video_provider: 'manual', video_external_id: null })
+  check('a meeting row is read with its link and provider', meeting.videoLink === LINK && meeting.videoProvider === 'manual')
+  check('a provider the app does not know is read as none', meetingFrom({ id: 'm', video_provider: 'skype' } as never).videoProvider === undefined)
+  check('a meeting from before the migration (no video columns) reads with no link', meetingFrom({ id: 'm', title: 't' } as never).videoLink === undefined)
+  check('withoutVideo takes off all three fields', JSON.stringify(withoutVideo({ id: 'm', videoLink: LINK, videoProvider: 'manual', videoExternalId: 'x' })) === '{"id":"m"}')
+}
+
+// ── The form starts from the firm's default ─────────────────────────────────
+{
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  check('a firm that pastes links: a new meeting opens with an empty box to paste into', same(videoChoiceFor(undefined, 'manual'), { choice: 'paste', link: '' }))
+  check('a firm with no default: a new meeting starts with No video link', same(videoChoiceFor(undefined, 'none'), { choice: 'none', link: '' }))
+  check('a firm whose default cannot be read (column not pushed, or still loading): No video link', same(videoChoiceFor(undefined, 'missing'), { choice: 'none', link: '' }) && same(videoChoiceFor(undefined, undefined), { choice: 'none', link: '' }))
+  check('rescheduling keeps the meeting’s own link, whatever the firm’s default', same(videoChoiceFor({ videoLink: LINK }, 'none'), { choice: 'paste', link: LINK }))
+  check('…and a meeting with none keeps none, even in a firm that pastes links', same(videoChoiceFor({ videoLink: undefined }, 'manual'), { choice: 'none', link: '' }))
+  check('an unchanged link keeps its provider; a changed one is pasted', providerFor(LINK, { videoLink: LINK, videoProvider: 'zoom' }) === 'zoom' && providerFor('https://video.example/j/2', { videoLink: LINK, videoProvider: 'zoom' }) === 'manual' && providerFor(LINK, undefined) === 'manual')
+  const form = src('src/components/forms.tsx')
+  const modal = form.slice(form.indexOf('export function MeetingFormModal'), form.indexOf('// ── Log a meeting that happened'))
+  check('the Schedule and Reschedule form starts from the firm’s default through videoChoiceFor', modal.includes('useFirmVideo(firmId)') && modal.includes('videoChoiceFor(meeting, firmVideo)'))
+  check('…offers "No video link" and "Paste a link"', modal.includes("label: 'No video link'") && modal.includes("label: 'Paste a link'"))
+  check('…and no Video link where the column is missing, nor while that is still being read, so it never shows and then vanishes', modal.includes("const videoOn = firmVideo !== undefined && firmVideo !== 'missing'") && modal.includes('{videoOn && (') && modal.includes('videoOn ? { videoLink: undefined'))
+  check('…checks a pasted link before saving and shows the sentence instead', modal.indexOf('validateVideoLink(video.link)') > 0 && modal.indexOf('setLinkProblem(checked.reason)') < modal.indexOf('void save(') && /setLinkProblem\(checked\.reason\)\s*\n\s*return/.test(modal))
+  check('…and saves only through scheduleMeeting and changeMeeting', modal.includes('changeMeeting(meeting.id, { ...fields, ...videoFields })') && modal.includes('scheduleMeeting({ studentId: f.studentId, ...fields, videoLink: videoFields.videoLink') && !/addMeeting|updateMeeting/.test(modal))
+  const meetings = src('src/lib/meetings.ts')
+  check('scheduleMeeting and changeMeeting refuse a link that fails the same rule, before the store changes', meetings.includes('addMeeting(checkedLink(meeting))') && meetings.includes('updateMeeting(id, checkedLink(patch))') && meetings.includes('validateVideoLink(fields.videoLink)'))
+  check('a link alone does not touch the calendar event', /const ON_THE_CALENDAR = \['title', 'date', 'time', 'durationMin', 'location'\] as const/.test(meetings))
+}
+
+// ── The meeting's own page shows it, to the firm ────────────────────────────
+{
+  const brief = src('src/components/meeting/BriefCard.tsx')
+  const join = src('src/components/meeting/JoinLink.tsx')
+  check('the meeting shows "Join link", or nothing when there is none', brief.includes("label: 'Join link'") && brief.includes('hide: !meeting.videoLink'))
+  check('…with Open, through ExternalLink and https only, and Copy', join.includes('<ExternalLink href={link} http={false} mailto={false}') && join.includes('Open') && join.includes('copyText(link)') && join.includes('Copy'))
+  check('the Meetings screen and the student’s Meetings tab both show the meeting through that card', src('src/screens/counselor/Meetings.tsx').includes('<BriefCard') && src('src/screens/counselor/student/MeetingsTab.tsx').includes('<BriefCard'))
+}
+
+// ── Settings, Meetings ──────────────────────────────────────────────────────
+{
+  const owner = meetingSettingView('owner', 'none')
+  const counselor = meetingSettingView('counselor', 'manual')
+  check('an owner chooses between None and Paste a link', owner.editable && JSON.stringify(owner.options) === JSON.stringify([{ value: 'none', label: 'None' }, { value: 'manual', label: 'Paste a link' }]))
+  check('Google Meet and Zoom are not in the list, not even turned off', owner.options.every((o) => o.value !== 'google_meet' && o.value !== 'zoom'))
+  check('a counselor sees the setting, read only, with the reason', !counselor.editable && counselor.current === 'Paste a link' && counselor.caption === 'Only the firm’s owner can change this.')
+  const settings = src('src/screens/counselor/Settings.tsx')
+  const section = settings.slice(settings.indexOf('function MeetingSettings'), settings.indexOf('// ── Appearance'))
+  check('the section is "Meetings" with the row "How your firm meets"', settings.includes("{ key: 'meetings', label: 'Meetings' }") && section.includes('title="Meetings"') && section.includes('label="How your firm meets"'))
+  check('only an editable view has a control; everyone else reads the value', /view\.editable \? \(\s*<SegmentedControl/.test(section) && /\) : \(\s*<span className="text-body">\{view\.current\}<\/span>/.test(section))
+  check('the section names no provider and disables nothing', !/Zoom|Google Meet|disabled/.test(section))
+}
+
+// ── The database ────────────────────────────────────────────────────────────
+{
+  const { db, applied } = await chain()
+  check(`the migration chain runs clean through ${applied.at(-1)}`, applied.includes('20261215000014_meeting_links.sql'))
+  const person = async (email: string) => {
+    const id = randomUUID()
+    await db.query('insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())', [id, email])
+    return id
+  }
+  const owner = await person('owner@harborlight.example')
+  const counselor = await person('counselor@harborlight.example')
+  const firm = (await asUser(db, owner, (tx) => tx.query<{ id: string }>(`select public.create_firm('Harbor Light College Advising', 'Rowan Ashby') as id`))).rows[0].id
+  await db.query(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Jules Marlow')`, [firm, counselor])
+  const student = randomUUID()
+  await asService(db, (tx) => tx.query(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Tessa', 'Wren', 2027)`, [student, firm]))
+  const meeting = (extra: string, values: unknown[] = []) =>
+    refusal(() => asService(db, (tx) => tx.query(`insert into public.meetings (firm_id, student_id, title, date, time, status${extra ? `, ${extra.split('=')[0]}` : ''}) values ($1, $2, 'Check-in', '2026-12-10', '16:00', 'scheduled'${extra ? ', $3' : ''})`, [firm, student, ...values])))
+  const checkFailed = (r: Awaited<ReturnType<typeof refusal>>) => r?.code === '23514'
+  check('a meeting with an https link is stored', (await meeting('video_link=', [LINK])) === undefined)
+  check('a meeting with no link is stored', (await meeting('')) === undefined)
+  check('the database refuses an http link', checkFailed(await meeting('video_link=', ['http://video.example/j/1'])))
+  check('…a javascript: link', checkFailed(await meeting('video_link=', ['javascript:alert(1)'])))
+  check('…a link over 2,048 characters', checkFailed(await meeting('video_link=', [`https://video.example/${'a'.repeat(2048)}`])))
+  check('…an empty link and one with a space in it', checkFailed(await meeting('video_link=', [''])) && checkFailed(await meeting('video_link=', ['https://video.example/j/1 x'])))
+  check('…a provider it does not know', checkFailed(await meeting('video_provider=', ['skype'])) && (await meeting('video_provider=', ['zoom'])) === undefined)
+  check('…a provider id over 255 characters', checkFailed(await meeting('video_external_id=', ['x'.repeat(256)])) && (await meeting('video_external_id=', ['x'.repeat(255)])) === undefined)
+  const saved = randomUUID()
+  const save = await refusal(() => asUser(db, counselor, (tx) => tx.query(`select public.save_changes($1, $2::jsonb)`, [firm, JSON.stringify({ upsert: { meetings: [{ id: saved, student_id: student, title: 'Essay review', date: '2026-12-11', time: '16:00', duration_min: 45, status: 'scheduled', video_link: LINK, video_provider: 'manual' }] } })])))
+  const stored = (await asService(db, (tx) => tx.query<{ video_link: string; video_provider: string }>('select video_link, video_provider from public.meetings where id = $1', [saved]))).rows[0]
+  check('a counselor’s save writes the link through save_changes, with no change to that function', save === undefined && stored?.video_link === LINK && stored.video_provider === 'manual', save?.message)
+  const refused = await refusal(() => asUser(db, counselor, (tx) => tx.query(`select public.apply_changes($1, $2::jsonb)`, [firm, JSON.stringify({ upsert: { meetings: [{ id: randomUUID(), student_id: student, title: 'x', date: '2026-12-11', time: '16:00', status: 'scheduled', video_link: 'javascript:alert(1)' }] } })])))
+  check('…and the same check refuses a bad link that comes through apply_changes', refused?.code === '23514')
+  const read = async () => (await asService(db, (tx) => tx.query<{ v: string }>('select default_video_provider as v from public.firms where id = $1', [firm]))).rows[0].v
+  check('a new firm meets with no link by default', (await read()) === 'none')
+  const byCounselor = await asUser(db, counselor, (tx) => tx.query(`update public.firms set default_video_provider = 'manual' where id = $1`, [firm]))
+  check('a counselor cannot change how the firm meets', (byCounselor.affectedRows ?? 0) === 0 && (await read()) === 'none')
+  const byOwner = await asUser(db, owner, (tx) => tx.query(`update public.firms set default_video_provider = 'manual' where id = $1`, [firm]))
+  check('the owner can', byOwner.affectedRows === 1 && (await read()) === 'manual')
+  check('…to none, manual, google_meet or zoom only', checkFailed(await refusal(() => asUser(db, owner, (tx) => tx.query(`update public.firms set default_video_provider = 'teams' where id = $1`, [firm])))))
+  check('a counselor reads the firm’s default', (await asUser(db, counselor, (tx) => tx.query<{ v: string }>('select default_video_provider as v from public.firms where id = $1', [firm]))).rows[0]?.v === 'manual')
+  await db.close()
+}
+
+// ── Where a link must never go ──────────────────────────────────────────────
+process.env.VITE_SUPABASE_URL = FAKE_SUPABASE_URL
+process.env.VITE_SUPABASE_ANON_KEY = 'anon'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
+process.env.ANTHROPIC_API_KEY = 'test-key-never-used'
+process.env.GOOGLE_CLIENT_ID = 'links-client.apps.googleusercontent.com'
+process.env.GOOGLE_CLIENT_SECRET = 'links-secret'
+process.env.GOOGLE_TOKEN_KEY = Buffer.alloc(32, 9).toString('base64')
+process.env.PUBLIC_APP_URL = 'https://app.example'
+for (const name of ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'VERCEL', 'NODE_ENV', 'GOOGLE_FAKE', 'GOOGLE_FAKE_STATE', 'SEND_ALLOWLIST']) delete process.env[name]
+
+const store = fakeSupabase()
+const toModel: string[] = []
+const outside: string[] = []
+const realFetch = globalThis.fetch
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const answer = await store.fetch(input, init)
+  if (answer) return answer
+  const url = new URL(input instanceof Request ? input.url : String(input))
+  if (url.origin === 'https://api.anthropic.com') {
+    toModel.push(input instanceof Request ? await input.text() : String(init?.body ?? ''))
+    return new Response(JSON.stringify({ id: 'msg_links', type: 'message', role: 'assistant', model: 'stand-in', content: [{ type: 'text', text: 'Noted.' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } })
+  }
+  outside.push(url.origin)
+  throw new Error('An offline test tried to leave the machine')
+}) as typeof fetch
+
+// Everything the server writes to the console from here on.
+const written: string[] = []
+const realConsole = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug }
+for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) console[method] = (...args: unknown[]) => void written.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
+
+const F = { firm: 'cccccccc-0000-4000-8000-000000000001', owner: 'cccccccc-0000-4000-8000-0000000000a1', student: 'cccccccc-0000-4000-8000-0000000000a3', meeting: 'cccccccc-0000-4000-8000-0000000000a5', thread: 'cccccccc-0000-4000-8000-0000000000a6' }
+const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
+const LINK_TOKEN = 'MeetingLinksTokenForTheStudentPage_01234567'
+for (const [table, row] of [
+  ['firms', { id: F.firm, name: 'Harbor Light College Advising', default_video_provider: 'manual', time_zone: 'America/Los_Angeles' }],
+  ['firm_members', { firm_id: F.firm, user_id: F.owner, role: 'owner', display_name: 'Rowan Ashby' }],
+  ['students', { id: F.student, firm_id: F.firm, first_name: 'Tessa', last_name: 'Wren', grad_year: 2027, archived: false, onboarded_on: '2026-09-01', activities: [] }],
+  // Every row holds all three video fields, as a read of `*` would. What the code chooses to pass on is what is checked.
+  ['meetings', { id: F.meeting, firm_id: F.firm, student_id: F.student, title: 'Princeton essay review', date: soon, time: '16:00', duration_min: 45, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, video_link: LINK, video_provider: 'manual', video_external_id: '8551234567' }],
+  ['student_links', { id: 'cccccccc-0000-4000-8000-0000000000a9', firm_id: F.firm, student_id: F.student, token_hash: createHash('sha256').update(LINK_TOKEN).digest('hex'), expires_at: '2099-01-01T00:00:00.000Z', revoked_at: null }],
+] as const) store.table(table).push({ seq: 1, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-01T00:00:00.000Z', ...row })
+store.users.set('owner-token', F.owner)
+store.people.set(F.owner, { email: 'rowan@harborlight.example', confirmed: true })
+store.rpc('reserve_agent_call', () => true)
+
+const { limiter } = await import('../server/rateLimit.js')
+let next = 0
+async function send(handler: (request: Request) => Promise<Response>, init: { method?: string; body?: unknown; headers?: Record<string, string> }) {
+  limiter.forget()
+  const headers: Record<string, string> = { 'x-forwarded-for': `10.88.0.${next++ % 250}`, ...(init.headers ?? {}) }
+  if (init.body !== undefined) headers['content-type'] = 'application/json'
+  const response = await handler(new Request('http://localhost/api/x', { method: init.method ?? 'POST', headers, body: init.body === undefined ? null : JSON.stringify(init.body) }))
+  return { status: response.status, text: await response.text() }
+}
+
+// 1. The student page, by link (and a student's sign-in, which gets the same page).
+{
+  const student = await import('../api/student.js')
+  const page = await send(student.GET, { method: 'GET', headers: { 'x-student-token': LINK_TOKEN } })
+  check('the student page shows the meeting', page.status === 200 && page.text.includes('Princeton essay review'), String(page.status))
+  check('…and not its link', leaked(page.text).length === 0 && !/video/i.test(page.text), leaked(page.text).join(', '))
+  check('server/studentLink.ts reads meetings by named columns and names no video column', !/video/i.test(src('server/studentLink.ts')) && !/from\('meetings'\)\.select\('\*'\)/.test(src('server/studentLink.ts')))
+  check('the student’s screens never read a video link', !/videoLink|video_link/.test(src('src/screens/student/StudentView.tsx')))
+}
+
+// 2. The assistant: its prompt, the student's header and every meeting tool.
+{
+  const agent = await import('../api/agent.js')
+  toModel.length = 0
+  const answer = await send(agent.POST, { headers: { authorization: 'Bearer owner-token' }, body: { studentId: F.student, message: 'When do I see Tessa next?' } })
+  check('the assistant was asked about the student with the meeting', answer.status === 200 && toModel.length > 0 && toModel.some((body) => body.includes('Princeton essay review')), `${answer.status} ${answer.text.slice(0, 120)}`)
+  check('…and nothing of the link went into the system prompt, the summary or the turn', toModel.every((body) => leaked(body).length === 0), toModel.flatMap(leaked).join(', '))
+
+  const { createClient } = await import('@supabase/supabase-js')
+  const { runTool } = await import('../server/agent/tools.js')
+  const client = createClient(FAKE_SUPABASE_URL, 'anon', { auth: { persistSession: false }, global: { headers: { Authorization: 'Bearer owner-token' } } })
+  const service = createClient(FAKE_SUPABASE_URL, 'service', { auth: { persistSession: false } })
+  const ctx = { firmId: F.firm, counselorId: F.owner, counselorName: 'Rowan Ashby', counselorFirstName: 'Rowan', firmName: 'Harbor Light College Advising', studentId: F.student, threadId: F.thread, user: client, service, createdProposals: [], today: new Date().toISOString().slice(0, 10) } as never
+  for (const [tool, input] of [
+    ['list_meetings', { studentId: F.student }],
+    ['search_meetings', { keyword: 'Princeton' }],
+    ['list_pending_review', {}],
+    ['list_reminders_due', {}],
+    ['get_student', {}],
+    ['list_calendar', {}],
+  ] as const) {
+    const result = await runTool(ctx, tool, { ...input })
+    const text = JSON.stringify(result)
+    check(`${tool}: its result holds nothing of the link`, leaked(text).length === 0 && !/video/i.test(text), `${leaked(text).join(', ')} ${text.slice(0, 160)}`)
+  }
+  const listed = await runTool(ctx, 'list_meetings', { studentId: F.student })
+  check('…and list_meetings did find the meeting', JSON.stringify(listed).includes('Princeton essay review'))
+  toModel.length = 0
+  const brief = await runTool(ctx, 'prepare_meeting_brief', { meetingId: F.meeting })
+  check('prepare_meeting_brief: nothing of the link in what it asked the model or what it answered', toModel.every((body) => leaked(body).length === 0) && leaked(JSON.stringify(brief)).length === 0, toModel.flatMap(leaked).join(', '))
+  const agentFiles = ['server/agent/run.ts', 'server/agent/summary.ts', 'server/agent/brief.ts', 'server/prompts.ts', 'server/agent/toolDefinitions.ts']
+  check('no assistant file or prompt names a video column', agentFiles.every((f) => !/video/i.test(src(f))), agentFiles.filter((f) => /video/i.test(src(f))).join(', '))
+  check('the assistant’s copy of the caseload has every meeting’s video taken off', src('server/agent/tools.ts').includes('meetings: data.meetings.map(withoutVideo)'))
+}
+
+// 3. The calendar event.
+{
+  const { CALENDAR_SCOPE, DRIVE_SCOPE } = { CALENDAR_SCOPE: (await import('../shared/calendar.js')).CALENDAR_SCOPE, DRIVE_SCOPE: (await import('../shared/google.js')).DRIVE_SCOPE }
+  const { eventPayload } = await import('../shared/calendar.js')
+  const { putEvent } = await import('../server/google/calendar.js')
+  const { google } = await import('../server/google/config.js')
+  const { forgetAccessTokens } = await import('../server/google/connection.js')
+  const { fakeGoogle, resetFakeCalendar } = await import('../server/google/fakeDrive.js')
+  const { encryptToken } = await import('../server/google/secrets.js')
+  const { createClient } = await import('@supabase/supabase-js')
+  const sent: unknown[] = []
+  google.fetch = (url, init) => {
+    if (typeof init?.body === 'string') sent.push(init.body)
+    sent.push(url)
+    return fakeGoogle(url, init)
+  }
+  resetFakeCalendar()
+  store.table('google_connections').push({ user_id: F.owner, firm_id: F.firm, google_address: 'rowan.counselor@example.com', scopes: [DRIVE_SCOPE, CALENDAR_SCOPE], refresh_token_encrypted: encryptToken('fake-refresh-token', F.owner, process.env.GOOGLE_TOKEN_KEY!), connected_at: new Date().toISOString(), last_error: null })
+  forgetAccessTokens()
+  const me = { ok: true as const, userId: F.owner, firmId: F.firm, role: 'owner' as const, client: createClient(FAKE_SUPABASE_URL, 'anon', { auth: { persistSession: false } }) as never }
+  const made = await putEvent(me, new Request('https://app.example/api/google', { method: 'POST' }), F.meeting)
+  const body = sent.map(String).join('\n')
+  check('a meeting with a link is put on the calendar', made.sync === 'synced' && body.includes('Princeton essay review'), made.sync)
+  check('…and nothing of the link is in what was sent to Google', leaked(body).length === 0, leaked(body).join(', '))
+  const payload = eventPayload({ id: F.meeting, title: 'Essay review', date: soon, time: '16:00', durationMin: 45, location: 'Online', videoLink: LINK } as never, 'Tessa', 'https://app.example/app/meetings', 'America/Los_Angeles')
+  check('the event body is built field by field: a link on the meeting is not in it', leaked(JSON.stringify(payload)).length === 0)
+  check('server/google/calendar.ts reads no video column', !/video/i.test(src('server/google/calendar.ts')))
+}
+
+// 4. The logs.
+{
+  const { line, scrub } = await import('../server/log.js')
+  const logged = JSON.stringify(line('error', `could not open ${LINK}`, { setting: LINK, code: 'https://video.example/j/8551234567', outcome: LINK }, new Error(`refused ${LINK} for "${LINK}"`)))
+  check('a log line keeps nothing that opens a meeting: not in the event, a field or an error', opens(logged).length === 0 && !logged.includes('"setting"') && !logged.includes('"outcome"') && !logged.includes('"code"'), logged)
+  check('…a link in free text keeps its host only', scrub('see https://meet.example/abc-defg-hij now') === 'see https://meet.example/… now', scrub('see https://meet.example/abc-defg-hij now'))
+  check('nothing the server wrote in this run holds any part of the link', written.length > 0 && written.every((text) => leaked(text).length === 0), written.filter((t) => leaked(t).length > 0).slice(0, 2).join(' | '))
+}
+
+check('nothing tried to reach anything outside the stand-ins', outside.length === 0, outside.join(', '))
+Object.assign(console, realConsole)
+globalThis.fetch = realFetch
+
+say(failed ? `\n${failed} of ${count} meeting link checks FAILED.` : `\nAll ${count} meeting link checks passed.`)
+process.exit(failed ? 1 : 0)
