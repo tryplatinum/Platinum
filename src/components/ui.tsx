@@ -1233,7 +1233,7 @@ function HoldRunner({ messageId, sendAfter, also, onDone }: { messageId: string;
  * The countdown of one message, or of every message one press queued (`also`):
  * then it is one notice, "2 messages, sending in 9s", and its Undo cancels them all.
  */
-function QueueToast({ messageId, sendAfter, also, kept, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; kept?: boolean; onClose: () => void; leaving?: boolean }) {
+function QueueToast({ messageId, sendAfter, also, kept, link, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; kept?: boolean; link?: 'with' | 'without'; onClose: () => void; leaving?: boolean }) {
   const [now, setNow] = useState(Date.now())
   const [opened] = useState(() => new Date().toISOString())
   const [busy, setBusy] = useState(false)
@@ -1254,7 +1254,7 @@ function QueueToast({ messageId, sendAfter, also, kept, onClose, leaving }: { me
     return rows.length > 0 && rows.every((m) => m?.trigger === 'automatic') ? rows.map((m) => m!.toName).join('\n') : ''
   })
   const seconds = Math.max(0, Math.ceil((Date.parse(sendAfter) - now) / 1000))
-  const label = canDeliver(channel) ? countdownLine(left.length, seconds, automaticTo ? automaticTo.split('\n') : undefined) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
+  const label = canDeliver(channel) ? countdownLine(left.length, seconds, automaticTo ? automaticTo.split('\n') : undefined, link) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
     <NoticeLine
       leaving={leaving}
@@ -1475,7 +1475,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast key={t.id} leaving={t.leaving} skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
-              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} kept={t.kept} onClose={() => close(t.id)} />
+              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} kept={t.kept} link={t.link} onClose={() => close(t.id)} />
             ),
           )}
       </div>

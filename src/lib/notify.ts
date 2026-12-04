@@ -21,7 +21,7 @@ export interface NoticeOptions {
 
 export type Notice =
   | ({ kind: 'text'; message: string } & NoticeOptions)
-  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[]; /** The press also approved things that send nothing; they stay approved after Undo, and the Undo says so. */ kept?: true }
+  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[]; /** The press also approved things that send nothing; they stay approved after Undo, and the Undo says so. */ kept?: true; /** Meeting notices that waited for the meeting's video link: whether they go with it. */ link?: 'with' | 'without' }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
   | { kind: 'undo'; message: string; undo: () => void }
@@ -63,6 +63,14 @@ export function nextPressKeepsTheRest(): void {
   keptByNextPress = true
 }
 
+/** Set by a press of meeting notices that waited for the meeting's video link. */
+let linkByNextPress: 'with' | 'without' | undefined
+
+/** The next countdown is for meeting notices that waited for the video link: it says whether they go with it. Undefined forgets it. */
+export function nextPressLink(link: 'with' | 'without' | undefined): void {
+  linkByNextPress = link
+}
+
 /** Messages queued while `asOneNotice` is running, kept back to be told as one. */
 let collecting: Queued[] | undefined
 
@@ -75,8 +83,13 @@ export function notifyQueued(queued: readonly Queued[]): void {
   }
   const kept = keptByNextPress
   keptByNextPress = false
+  const link = linkByNextPress
+  linkByNextPress = undefined
   // Only the countdown of the messages Platinum sends: one copied by hand has no Undo of the press.
-  countdowns(queued).forEach((c, i) => emit({ kind: 'queue', ...c, ...(kept && i === 0 && !queued.find((q) => q.id === c.messageId)?.byHand ? { kept: true as const } : {}) }))
+  countdowns(queued).forEach((c, i) => {
+    const first = i === 0 && !queued.find((q) => q.id === c.messageId)?.byHand
+    emit({ kind: 'queue', ...c, ...(kept && first ? { kept: true as const } : {}), ...(link && first ? { link } : {}) })
+  })
 }
 
 /**

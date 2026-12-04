@@ -11,7 +11,9 @@
 // update through the meeting's own approved drafts: a recap to that meeting's
 // student while its recap is approved, or a parent update to a parent whose
 // update from that meeting is approved. That can hold a meeting for a message
-// from the student's other meeting, for those 10 seconds only.
+// from the student's other meeting, for those 10 seconds only. A meeting notice
+// names its meeting and never holds it: the notice that a meeting is cancelled
+// is queued just before the meeting is deleted (src/lib/meetingNotify.ts).
 
 import type { AppData, ID, OutboxMessage } from '../types'
 import { canDeliver } from './delivery'

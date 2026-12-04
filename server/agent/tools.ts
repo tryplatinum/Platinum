@@ -11,6 +11,7 @@ import { CALENDAR_SCOPE } from '../../shared/calendar.js'
 import { withoutStudentLinks } from '../../shared/dispatch.js'
 import { loadCaseload } from '../../shared/caseload.js'
 import { withoutVideo } from '../../shared/meetingLinks.js'
+import { withoutMeetingLink } from '../../shared/meetingNotice.js'
 import { describePatch, readProfilePatch } from '../../shared/profilePatch.js'
 import { PLACEHOLDERS, parseTemplateContent, planDates, planNeedsDate, type MessageContent, type TaskPlanContent } from '../../shared/templates.js'
 import { inboxContents, inboxGroups } from '../../src/lib/inbox.js'
@@ -292,8 +293,8 @@ async function listRecentMessages(ctx: AgentContext, studentId: string | undefin
       sentAt: r.sent_at,
       sendAfter: r.send_after,
       error: r.error,
-      // A sent body can hold a working student link. The model sees the length of the message, not the link.
-      bodyPreview: withoutStudentLinks(String(r.body)).slice(0, 160),
+      // A sent body can hold a working student link, and a meeting notice the meeting's video link. The model sees neither.
+      bodyPreview: withoutMeetingLink(withoutStudentLinks(String(r.body))).slice(0, 160),
     })),
   }
 }
@@ -611,8 +612,12 @@ const clipLine = (text: string, max = 140) => {
  * src/lib/reminders.ts), not by a second copy here.
  */
 function caseload(ctx: AgentContext): Promise<AppData> {
-  // A meeting's video link is the firm's alone: the assistant's copy never holds it.
-  ctx.caseload ??= loadCaseload(ctx.user, ctx.firmId, ctx.counselorId).then((data) => ({ ...data, meetings: data.meetings.map(withoutVideo) }))
+  // A meeting's video link is the firm's alone: the assistant's copy never holds it, on a meeting or in a notice's text.
+  ctx.caseload ??= loadCaseload(ctx.user, ctx.firmId, ctx.counselorId).then((data) => ({
+    ...data,
+    meetings: data.meetings.map(withoutVideo),
+    outbox: data.outbox.map((m) => (m.kind === 'meeting_notice' ? { ...m, body: withoutMeetingLink(m.body), bodyEn: m.bodyEn && withoutMeetingLink(m.bodyEn) } : m)),
+  }))
   return ctx.caseload
 }
 

@@ -39,13 +39,18 @@ function rpc(name: string, args: Row): Response {
     }
     case 'queue_message': {
       const p = (args.payload ?? {}) as Row
+      // As the database: a meeting notice names a meeting of the same student, and no other kind names one.
+      const meetingId = typeof args.p_meeting_id === 'string' ? args.p_meeting_id : null
+      const meeting = meetingId ? useStore.getState().data.meetings.find((m) => m.id === meetingId) : undefined
+      if (p.kind === 'meeting_notice' && (!meeting || meeting.studentId !== p.studentId)) return json({ code: '22023', message: 'The meeting notice needs a meeting of this student.', details: null, hint: null }, 400)
+      if (p.kind !== 'meeting_notice' && meetingId) return json({ code: '22023', message: 'Only a meeting notice names a meeting.', details: null, hint: null }, 400)
       const at = now()
       const row: Row = {
         id: p.id, firm_id: 'f', student_id: p.studentId, sent_at: at, to_kind: p.toKind, to_name: p.toName, parent_id: p.parentId ?? null,
         channel: p.channel, language: p.language, kind: p.kind, body: p.body, body_en: p.bodyEn ?? null, trigger: p.trigger ?? 'approved',
         task_id: p.taskId ?? null, note: p.note ?? null, dedupe_key: p.dedupeKey ?? null, approval: { by: p.approvedBy ?? 'Counselor', byId: 'u', at },
         status: 'queued', send_after: new Date(Date.now() + UNDO_SECONDS * 1000).toISOString(), approved_by: 'u', approved_at: at,
-        provider_message_id: null, error: null, delivery_detail: null,
+        provider_message_id: null, error: null, delivery_detail: null, meeting_id: meetingId,
       }
       outbox.set(String(p.id), row)
       return json({ message: row, activity: activity(p.studentId, 'counselor', `Approved a ${words(p.kind)} to ${String(p.toName)}.`) })

@@ -186,5 +186,56 @@ await service(`insert into public.tasks (id, firm_id, student_id, title, categor
   check('a fingerprint written in the insert is replaced by the database’s own', forged === undefined && stored?.to_address_hash === print('someone.else@example.com'), forged?.message ?? JSON.stringify(stored))
 }
 
+// ── A meeting notice names its own student's meeting ────────────────────────
+{
+  check('the chain ends with the meeting notices migration', applied.includes('20261215000015_meeting_notices.sql'), applied.at(-1))
+  const meeting = randomUUID()
+  const sibling = randomUUID()
+  const siblingMeeting = randomUUID()
+  const otherStudent = randomUUID()
+  const otherMeeting = randomUUID()
+  await service(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Ava', 'Chen', 2028), ($3, $4, 'Nia', 'Okafor', 2027)`, [sibling, firm, otherStudent, otherFirm])
+  await service(
+    `insert into public.meetings (id, firm_id, student_id, title, date, time, status) values ($1, $2, $3, 'Essay review', current_date + 3, '16:00', 'scheduled'), ($4, $2, $5, 'Check-in', current_date + 4, '16:00', 'scheduled'), ($6, $7, $8, 'Check-in', current_date + 4, '16:00', 'scheduled')`,
+    [meeting, firm, student, siblingMeeting, sibling, otherMeeting, otherFirm, otherStudent],
+  )
+  const notice = (extra: Record<string, unknown> = {}) => JSON.stringify({ studentId: student, toKind: 'student', toName: 'Emily', channel: 'email', language: 'en', kind: 'meeting_notice', body: 'Hi Emily, you have a meeting on Friday.', ...extra })
+  const queueNotice = (who: string, meetingId: string | null, extra: Record<string, unknown> = {}) => refused(who, `select public.queue_message($1::jsonb, $2::uuid)`, [notice(extra), meetingId])
+  const before = Date.now()
+  const queued = (await rpc(counselor, `select public.queue_message($1::jsonb, $2::uuid) as r`, [notice(), meeting])).rows[0] as { r: { message: { id: string; meeting_id: string; send_after: string; approved_by: string; kind: string } } }
+  const row = queued.r.message
+  check('a meeting notice for this student’s meeting is queued, with its meeting', row.kind === 'meeting_notice' && row.meeting_id === meeting && row.approved_by === counselor)
+  const hold = (Date.parse(row.send_after) - before) / 1000
+  check('…held for 10 seconds, as every message is', hold > 9 && hold <= 11, `${hold.toFixed(1)}s`)
+  const line = (await service(`select text from public.activity where student_id = $1 and text like 'Approved a meeting notice%'`, [student])).rows[0] as { text: string } | undefined
+  check('…and Activity says who approved it', line?.text === 'Approved a meeting notice to Emily.', line?.text)
+  const otherFirmsMeeting = await queueNotice(owner, otherMeeting)
+  check('another firm’s meeting is refused', otherFirmsMeeting?.code === '22023' && otherFirmsMeeting.message === 'The meeting notice needs a meeting of this student.', otherFirmsMeeting?.message)
+  const siblingsMeeting = await queueNotice(owner, siblingMeeting)
+  check('a meeting of another student of the same firm is refused', siblingsMeeting?.code === '22023', siblingsMeeting?.message)
+  const noMeeting = await queueNotice(owner, null)
+  check('a meeting notice without a meeting is refused', noMeeting?.code === '22023', noMeeting?.message)
+  const oneParameter = await refused(owner, `select public.queue_message($1::jsonb)`, [notice()])
+  check('…also when the meeting is left out of the call altogether', oneParameter?.code === '22023', oneParameter?.message)
+  const otherKind = await refused(owner, `select public.queue_message($1::jsonb, $2::uuid)`, [notice({ kind: 'meeting_recap' }), meeting])
+  check('any other kind that names a meeting is refused', otherKind?.code === '22023' && otherKind.message === 'Only a meeting notice names a meeting.', otherKind?.message)
+  const stranger = await queueNotice(otherOwner, meeting)
+  check('a member of another firm cannot queue a notice about this firm’s meeting', stranger?.code === '42501', stranger?.message)
+  const direct = await refused(owner, `insert into public.outbox (firm_id, student_id, to_kind, to_name, channel, language, kind, body, trigger, status, send_after, meeting_id) values ($1, $2, 'student', 'Emily', 'email', 'en', 'meeting_notice', 'x', 'approved', 'queued', now(), $3)`, [firm, student, meeting])
+  check('direct inserts are still refused', direct !== undefined, direct?.message)
+  const crossFirm = await refusal(() => service(`insert into public.outbox (firm_id, student_id, to_kind, to_name, channel, language, kind, body, trigger, status, send_after, meeting_id) values ($1, $2, 'student', 'Emily', 'email', 'en', 'meeting_notice', 'x', 'approved', 'queued', now(), $3)`, [firm, student, otherMeeting]))
+  check('even the server cannot store a notice that points at another firm’s meeting', crossFirm !== undefined, crossFirm?.message)
+  const functions = (await service(`select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'queue_message'`)).rows[0] as { n: number }
+  check('there is one queue_message, with the meeting as its last parameter', functions.n === 1)
+  const grants = (await service(`select has_function_privilege('anon', 'public.queue_message(jsonb, uuid)', 'execute') as anon, has_function_privilege('authenticated', 'public.queue_message(jsonb, uuid)', 'execute') as member`)).rows[0] as { anon: boolean; member: boolean }
+  check('…which a signed-in member may call and someone not signed in may not', grants.member && !grants.anon)
+  const cancelled = await refused(counselor, `select public.cancel_message($1)`, [row.id])
+  check('Undo cancels a meeting notice', cancelled === undefined, cancelled?.message)
+  const cancelling = (await rpc(owner, `select public.queue_message($1::jsonb, $2::uuid) as r`, [notice({ body: 'Hi Emily, Friday’s meeting is cancelled.' }), meeting])).rows[0] as { r: { message: { id: string } } }
+  const gone = await refused(owner, `select public.apply_changes($1, $2::jsonb)`, [firm, JSON.stringify({ delete: { meetings: [meeting] } })])
+  const kept = (await service(`select meeting_id, status from public.outbox where id = $1`, [cancelling.r.message.id])).rows[0] as { meeting_id: string | null; status: string }
+  check('a meeting deleted inside its cancellation notice’s hold is deleted, and the notice stays queued with no meeting', gone === undefined && kept.status === 'queued' && kept.meeting_id === null, gone?.message ?? JSON.stringify(kept))
+}
+
 console.log(failed === 0 ? `\nAll ${count} outbox database checks passed.` : `\n${failed} of ${count} outbox database checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

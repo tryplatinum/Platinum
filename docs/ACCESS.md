@@ -139,7 +139,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `member_removal_summary` | yes | — | — | — | — | Owner only. |
 | `owner_only_file_count` | yes | yes | — | — | — | Counts, for the caller’s own firm. |
 | `path_uuid` | about self | about self | about self | — | — | Reads a segment of a text; touches no row. |
-| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). |
+| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. |
 | `record_touches` | yes | yes | — | — | — | The caller’s own counts, for students of their firm. |
 | `record_export` | yes | yes | — | — | — | Writes one Activity line, as the caller, that the caller downloaded the firm’s data (or one student’s). Firm and caller come from who is signed in. |
 | `remove_member` | yes | — | — | — | — | Owner only; not themselves, not another owner. |

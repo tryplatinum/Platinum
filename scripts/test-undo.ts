@@ -466,6 +466,7 @@ check('…and the notice a student is sent quotes that name, with its next steps
     'src/components/ApprovalCard.tsx': 'Approve and send on a reminder in the Inbox',
     'src/components/ReminderComposer.tsx': 'Approve and send in Remind, on a task',
     'src/components/messages/SentBubble.tsx': 'Send again, on a message that was not sent',
+    'src/lib/meetingNotify.ts': 'Schedule, Save or Cancel this meeting, with people ticked under Also notify',
     'src/lib/proposals.ts': 'Approve on an assistant draft (approveAgentProposal)',
     'src/store/templates.ts': 'Approve on a template or typed message (approveMessageDraft)',
     'src/services/automaticReminders.ts': 'the owner’s automatic reminders: the one send without a press',

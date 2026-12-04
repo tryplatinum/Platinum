@@ -729,7 +729,7 @@ export interface ParentReport {
   approval?: Approval
 }
 
-export type OutboxKind = 'parent_report' | 'reminder_upcoming' | 'reminder_late' | 'meeting_recap' | 'essay_feedback' | 'weekly_text'
+export type OutboxKind = 'parent_report' | 'reminder_upcoming' | 'reminder_late' | 'meeting_recap' | 'essay_feedback' | 'weekly_text' | 'meeting_notice'
 
 /** Where a queued message is. Delivery itself arrives in M1. */
 export type OutboxStatus = 'queued' | 'cancelled' | 'sending' | 'sent' | 'failed'
@@ -769,6 +769,8 @@ export interface OutboxMessage {
   error?: string
   /** Where a text handed to the counselor's own phone stands (outbox.delivery_detail). Unset for every other message. */
   detail?: DeliveryDetail
+  /** The meeting a meeting notice is about. Unset for every other kind, and once the meeting is deleted. */
+  meetingId?: ID
 }
 
 /**
