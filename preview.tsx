@@ -15,6 +15,7 @@
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
 //   reminders=auto                                  "Send reminders automatically" is on: every rule that is on is stored as automatic, as after a reload with the switch on
 //   student=new                                     the student's own page (/s#x, or account=student on /me) for a student with nothing yet
+//   size=large                                      a large invented firm for measuring speed (preview.large.ts): 300 students, 3,000 tasks, 1,500 meetings, 5,000 messages
 // Files and Google Drive (preview.files.ts):
 //   replies=on|off                                  "Show replies" in Settings: on, or offered and off (default: the server has no such feature)
 //   profile=sample|empty|off                        The counselor's own profile. Default: a few learned values and enough invented history that Today has something to say (a meeting that is due, a quiet record, a meeting with no parent update, students who share a deadline).
@@ -37,6 +38,7 @@ import '@fontsource-variable/newsreader/wght.css'
 import '@fontsource-variable/newsreader/wght-italic.css'
 import './src/index.css'
 import App from './src/App'
+import { buildLarge } from './preview.large'
 import { ToastProvider } from './src/components/ui'
 import { stableId, withFreshIds } from './src/data/ids'
 import { buildSeed } from './src/data/seed'
@@ -417,7 +419,7 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
 } else if (who === 'student' || who === 'off') {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
 } else {
-  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : seed) })
+  useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : params.get('size') === 'large' ? { ...buildLarge(), documentTypes: seed.documentTypes, templates: seed.templates } : seed) })
 }
 ;(window as never as { seed: unknown }).seed = seed
 // `&crash=1`: the firm's activity (or, on a student's page, their tasks) is not a list, so the Activity page
