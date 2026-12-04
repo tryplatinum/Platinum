@@ -178,6 +178,8 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `write_line_` | database | database | database | database | — | Writes an Activity line; called only by the functions above. |
 | `member_leaves_threads` | database | database | database | database | — | When a member leaves, deletes the messages of their own assistant conversations and clears the titles; the threads stay for the drafts they proposed (a trigger). |
 | `reminder_edits_follow` | database | database | database | database | — | Clears a reworded reminder when the task or parent it was about is deleted (a trigger). |
+| `take_ai_budget` | server | server | server | server | — | The server, before every model call: takes one unit of the firm’s daily allowance and the member’s share, or refuses. |
+| `agent_proposal_recipient_on_record` | database | database | database | database | — | Refuses a pending draft that names someone not already on that student’s record (a trigger). |
 
 ## Tables
 
@@ -229,3 +231,4 @@ Each cell is select / insert / update / delete.
 | `tasks` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `templates` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `weekly_texts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `ai_usage` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. How many AI requests a firm and each member made today, kept so one daily allowance holds across server instances. |

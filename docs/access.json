@@ -1385,6 +1385,37 @@
         "anonymous": "none"
       },
       "note": "Firm data: any member of the firm."
+    },
+    "ai_usage": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The server only. How many AI requests a firm and each member made today, kept so one daily allowance holds across server instances."
     }
   },
   "functions": {
@@ -1885,6 +1916,22 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Clears a reworded reminder when the task or parent it was about is deleted (a trigger)."
+    },
+    "take_ai_budget": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "The server, before every model call: takes one unit of the firm’s daily allowance and the member’s share, or refuses."
+    },
+    "agent_proposal_recipient_on_record": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Refuses a pending draft that names someone not already on that student’s record (a trigger)."
     }
   },
   "routes": {
