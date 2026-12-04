@@ -14,7 +14,13 @@ The question: does deleting a meeting that has a meeting notice fail, because a 
 
 **`package.json`** in that merge: one change, `test:notes` runs `scripts/test-meeting-notify.ts` after `scripts/test-meeting-links.ts`. No dependency was added.
 
-**Commits:** `1801aad` (the foreign key's checks), `50c73d2` (the `held.ts` checks), then this entry. `typecheck`, `lint`, `test:notes`, `test:outbox`, `build` pass. Nothing pushed.
+**Commits:** `1801aad` (the foreign key's checks), `50c73d2` (the `held.ts` checks), then this entry. `typecheck`, `lint`, `test:notes`, `test:outbox`, `build` pass, also after merging `main` at `848246d` (no link field).
+
+## No link field in the meeting dialog (branch `feat/no-link-input`, from `main` at `a0ee82e`)
+
+Decided by Aaron on Dec 4: a meeting's link is made automatically after the counselor schedules it, not typed while scheduling. So Z0's "Video link" field (No video link / Paste a link) is gone from Schedule and Reschedule (`MeetingFormModal` in `src/components/forms.tsx`), with `videoChoiceFor` and `providerFor` (`src/lib/meetingVideo.ts`). A new meeting starts with no link; a rescheduled one keeps whatever link it has. "Join link" on the meeting's card, the video columns, `validateVideoLink` in `scheduleMeeting`/`changeMeeting`, and the notice's "Join:" line are unchanged, for the link a provider will write.
+- `availableProviders` offers nothing until Z1 (Meet) or Z2 (Zoom) adds one: pasting is not a choice any more. Settings lists Meetings only once a provider can be chosen, so it is hidden now (Aaron's choice); an old `?section=meetings` address opens You. A firm that stored "Paste a link" as its default keeps the value; nothing reads it.
+- Checks: `scripts/test-meeting-links.ts` (73) now checks the form has no link field and leaves a meeting's link alone, that no provider is offered, and that Settings hides Meetings. `typecheck`, `lint`, `test:notes`, `test:outbox` and `build` pass.
 
 ## Schedule and notify (branch `feat/schedule-and-notify`, from `main` at `68703d3`)
 

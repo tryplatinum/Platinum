@@ -4,9 +4,10 @@
 // rule as the check on meetings.video_link). It is for the firm's members: the
 // student page, the assistant, the logs and the calendar event never carry it.
 //
-// Google Meet and Zoom will make links themselves (Z1 and Z2). Until then the
-// only way to add one is to paste it, so availableProviders offers 'manual'
-// alone and Settings shows nothing about the others.
+// Google Meet and Zoom will make links themselves, after a meeting is scheduled
+// (Z1 and Z2). Until one can, availableProviders offers nothing and Settings
+// lists no Meetings section. 'manual' stays a stored value for a link a meeting
+// already has.
 
 import { safeHref } from './safeUrl.js'
 
@@ -56,9 +57,13 @@ export interface ProviderStatus {
   zoom?: boolean
 }
 
-/** The providers a firm may choose now. Pasting a link is the only one until Z1 (Meet) and Z2 (Zoom). */
+/**
+ * The providers a firm may choose: ones that make a meeting's link after it is
+ * scheduled. None yet; Z1 (Meet) and Z2 (Zoom) add theirs. Pasting a link is
+ * not a choice: the meeting form takes no link.
+ */
 export function availableProviders(_status?: ProviderStatus): VideoProvider[] {
-  return ['manual']
+  return []
 }
 
 /** A meeting with its video fields taken off, for anything that is not the firm's own screens. */
