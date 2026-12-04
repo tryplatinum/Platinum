@@ -4,8 +4,11 @@
 
 import { useSyncExternalStore } from 'react'
 import { GOOGLE_ENDPOINT, type GoogleStatus } from '../../shared/google'
+import { isGoogleConsentUrl } from '../../shared/safeUrl'
 import { accessToken } from '../store/session'
 import { useStore } from '../store/store'
+import { withRef } from '../lib/requestRef'
+import { readReply } from '../lib/reply'
 
 /** A failure with a message fit to show. `code` is 'reconnect' when Google has ended the connection. */
 export class GoogleFailure extends Error {
@@ -17,8 +20,6 @@ export class GoogleFailure extends Error {
     this.status = status
   }
 }
-
-type Reply<T> = { ok: true; data: T } | { ok: false; code: string; message: string }
 
 async function post(token: string, body: string, timeoutMs: number): Promise<Response> {
   try {
@@ -40,11 +41,11 @@ export async function callGoogle<T>(action: string, body: Record<string, unknown
     if (fresh) res = await post(fresh, payload, timeoutMs)
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new GoogleFailure('The server did not answer as expected. Please try again.', 'not_available', 404)
-  const reply = (await res.json()) as Reply<T>
+  const reply = await readReply<T>(res)
   if (!reply.ok) {
     // Google ended the connection: every screen switches to "Reconnect Google".
     if (reply.code === 'reconnect' && status?.connected && !status.reconnect) setStatus({ ...status, reconnect: true })
-    throw new GoogleFailure(reply.message, reply.code, res.status)
+    throw new GoogleFailure(withRef(reply.message, res), reply.code, res.status)
   }
   return reply.data
 }
@@ -112,5 +113,7 @@ export const driveReady = (s: GoogleStatus | undefined) => Boolean(s?.available 
 /** Sends the person to Google's consent screen. They come back to /app?google=…. */
 export async function startGoogleConnect(options: { gmail?: boolean; calendar?: boolean; replies?: boolean } = {}): Promise<void> {
   const { url } = await callGoogle<{ url: string }>('connect', options)
+  // Only Google's own consent screen, or this site's own callback (the server's invented Google, in development).
+  if (!isGoogleConsentUrl(url, window.location.origin)) throw new GoogleFailure('Google could not be reached. Try again.')
   window.location.assign(url)
 }

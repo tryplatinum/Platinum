@@ -14,6 +14,7 @@
 
 import type { AgentHistoryMessage, AgentHistoryProposal, AgentProposalOut, AgentResponse, AgentTurnSource } from '../../shared/agent'
 import { AgentNetworkError, AgentRequestError, type AgentClient } from './agentClient'
+import { AI_BUDGET_MESSAGE } from '../../shared/contract'
 
 type Phase = 'source' | 'proposals' | 'limit' | 'network' | 'long'
 
@@ -170,7 +171,7 @@ export const mockAgentClient: AgentClient = {
 
     if (phase === 'limit') {
       remember(thread, text)
-      throw new AgentRequestError(429, 'Daily assistant limit reached.')
+      throw new AgentRequestError(429, AI_BUDGET_MESSAGE)
     }
     if (phase === 'network') {
       if (!thread.networkSeen.has(text)) {

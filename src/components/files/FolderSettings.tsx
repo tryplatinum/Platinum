@@ -5,11 +5,11 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useState } from 'react'
 import { foldersInOrder } from '../../lib/files'
-import { SORTING_OFF, SORTING_SENT } from '../../lib/sortingFacts'
+import { SORTING_SENT, SORTING_SHORT } from '../../lib/sortingFacts'
 import { useData, useStore } from '../../store/store'
 import type { DocumentType, FolderSensitivity } from '../../types'
 import { SettingRow, Toggle } from '../settings'
-import { Button, Field, IconButton, ModalFooter, Section, SectionFooter, inputClass } from '../ui'
+import { Button, Disclosure, Field, IconButton, ModalFooter, Section, SectionFooter, inputClass } from '../ui'
 
 const WHO: Record<FolderSensitivity, string> = { standard: 'Everyone in the firm', restricted: 'Owner only', firm_only: 'Owner only (firm paperwork)' }
 
@@ -83,9 +83,13 @@ export function FolderSettings() {
           caption={
             <>
               The AI files uploads. You confirm yours.
-              <span data-sorting-facts className="mt-1 block max-w-[72ch]">
-                {SORTING_SENT} {SORTING_OFF}
-              </span>
+              <span className="block">{SORTING_SHORT}</span>
+              {/* The full list, one press away; the same words as /privacy. */}
+              <Disclosure label="What is sent" className="mt-1">
+                <span data-sorting-facts className="block max-w-[72ch] pb-1">
+                  {SORTING_SENT}
+                </span>
+              </Disclosure>
             </>
           }
         >

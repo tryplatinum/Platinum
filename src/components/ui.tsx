@@ -9,9 +9,11 @@
 
 import { ATTENTION_RULE } from '../../shared/attention'
 import { Bell, CalendarClock, Check, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CornerUpLeft, FileText, GraduationCap, LayoutTemplate, LoaderCircle, MessageSquare, Ellipsis, NotebookPen, Paperclip, Send, X, type LucideIcon } from 'lucide-react'
-import { notify, onNotify, type Notice } from '../lib/notify'
-import { countdownLine, noticePlace, showing } from '../lib/notices'
+import { notify, onClearNotices, onNotify, type Notice } from '../lib/notify'
+import { countdownLine, noticePlace, showing, undoneLine } from '../lib/notices'
+import { focusOwner } from '../lib/menuOpener'
 import { goTo } from '../lib/where'
+import { onlyOne } from '../lib/oneAtATime'
 import { canDeliver, messageStatusLabel } from '../lib/delivery'
 import { runDispatch } from '../services/dispatch'
 import { checkReplies } from '../services/replies'
@@ -44,9 +46,9 @@ import {
 } from 'react'
 import { Link, useNavigate, useSearchParams, type LinkProps, type To } from 'react-router-dom'
 import { Menu, opensMenu, under, type MenuItem } from './files/browser/Menu'
-import { formatTimestamp, parseISODate, type ISODate } from '../lib/dates'
-import type { StudentStatus, TaskProgress } from '../lib/derive'
-import type { AiSource, Approval, OwnerType, Review } from '../types'
+import { formatTimestamp } from '../lib/dates'
+import type { StudentStatus } from '../lib/derive'
+import type { AiSource, Approval, Review } from '../types'
 import { PRODUCT_NAME } from '../brand'
 import { Spark } from './Logo'
 import { HoldRing, Reveal, focusNear, ghostOf, reducedMotion, useMarker, useMediaQuery, useReveal } from './motion'
@@ -246,7 +248,7 @@ export function IconButton({ label, children, className, tone, ...rest }: Omit<B
 
 /** The link at the far right of a section heading: "All", "Calendar". */
 export function SectionLink({ className, ...rest }: LinkProps) {
-  return <Link {...rest} className={cx('text-label inline-flex min-h-8 items-center text-accent hover:underline', className)} />
+  return <Link {...rest} className={cx('text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11', className)} />
 }
 
 /**
@@ -560,7 +562,7 @@ type Variant = 'primary' | 'quiet' | 'text' | 'secondary' | 'remind' | 'danger'
 
 const BUTTON_BASE = 'text-label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control transition-[color,background-color,opacity,transform] disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45'
 const SOLID = 'control px-4'
-const TEXT = 'min-h-8 px-1 pointer-coarse:min-h-11'
+const TEXT = 'min-h-8 px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 const QUIET = `${SOLID} bg-surface-2 text-heading hover:bg-line`
 const BUTTON_VARIANT: Record<Variant, string> = {
   primary: `${SOLID} bg-primary font-semibold text-on-primary hover:bg-primary-hover`,
@@ -675,7 +677,7 @@ export function Disclosure({ label, children, start = false, className, count }:
   const reveal = useReveal(start)
   return (
     <div className={className}>
-      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11">
+      <button type="button" {...reveal.button} className="text-label flex min-h-10 items-center gap-1 rounded-control text-muted hover:text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11">
         <ChevronRight size={16} strokeWidth={1.75} className="motion-chevron shrink-0" aria-hidden />
         {label}
         {count !== undefined && ` · ${count}`}
@@ -730,10 +732,8 @@ export function Pill({ tone = 'neutral', children, className }: { tone?: Tone; c
 }
 
 export const STATUS_LABEL: Record<StudentStatus, string> = { behind: 'Behind', slipping: 'Slipping', on_track: 'On track', new: 'New' }
-export const STATUS_TONE: Record<StudentStatus, Tone> = { behind: 'bad', slipping: 'warn', on_track: 'good', new: 'accent' }
 /** The dot's colour for each status. */
 export const STATUS_DOT: Record<StudentStatus, string> = { behind: 'bg-bad', slipping: 'bg-warn', on_track: 'bg-good', new: 'bg-accent' }
-const STATUS_BAR: Record<StudentStatus, string> = { behind: 'bg-bad-bar', slipping: 'bg-warn-bar', on_track: 'bg-good-bar', new: 'bg-accent' }
 
 /** How a student is doing: an 8px dot and a word. Only "Behind" is in colour. The status itself comes from lib/derive.ts. */
 export function Status({ status, className }: { status: StudentStatus; className?: string }) {
@@ -745,9 +745,6 @@ export function Status({ status, className }: { status: StudentStatus; className
     </span>
   )
 }
-/** The older name for <Status>. */
-export const StatusPill = Status
-
 /** Any state as a dot and a word: "Connected", "Off". */
 export function StateDot({ tone, children }: { tone: Tone; children: ReactNode }) {
   const dot = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', neutral: 'bg-line-strong', accent: 'bg-accent' }[tone]
@@ -786,11 +783,6 @@ export function KindIcon({ kind, name, className }: { kind: Kind; /** Said in pl
 /** How late something is, in red words: "10 days late". */
 export function Late({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cx('nums text-caption whitespace-nowrap text-bad', className)}>{children}</span>
-}
-
-/** Who owns a task, in words. Pass the label from derive.ownerLabel(). */
-export function OwnerChip({ label }: { owner: OwnerType; label: string }) {
-  return <span className="text-caption whitespace-nowrap text-muted">{label}</span>
 }
 
 /** Marks AI-written content: the spark, with where it came from as its tooltip. Sample text is never passed off as AI output: its spark is amber and says so. */
@@ -859,16 +851,6 @@ export function AiErrorNote({ message }: { message?: string }) {
 
 // ── Dates, progress, check marks ────────────────────────────────────────────
 
-/** A date as two words, month then day: the easiest thing to read in a row. No fill. */
-export function DateChip({ date, tone = 'neutral' }: { date: ISODate; tone?: Tone }) {
-  const d = parseISODate(date)
-  return (
-    <div className={cx('nums text-caption w-14 shrink-0', tone === 'neutral' ? 'text-muted' : TONE[tone])}>
-      {d.toLocaleDateString('en-US', { month: 'short' })} {d.getDate()}
-    </div>
-  )
-}
-
 /** The moving part of a progress bar. `value` is 0 to 1. */
 function Fill({ value, className }: { value: number; className: string }) {
   return <div className={cx('motion-progress motion-bar-draw h-1 w-full', className)} style={{ transform: `scaleX(${Math.min(1, Math.max(0, value))})` }} />
@@ -880,27 +862,6 @@ export function ProgressBar({ label, done, total = 1, className }: { label: stri
   return (
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} className={cx('h-1 overflow-hidden rounded-full bg-track', className)}>
       <Fill value={value} className="bg-accent" />
-    </div>
-  )
-}
-
-function Bar({ progress, status }: { progress: TaskProgress; status: StudentStatus }) {
-  return (
-    <div role="img" aria-label={`${progress.done} of ${progress.total} tasks done`} className="h-1 overflow-hidden rounded-full bg-track">
-      <Fill value={progress.total ? progress.done / progress.total : 0} className={STATUS_BAR[status]} />
-    </div>
-  )
-}
-
-/** "3 of 8 done" as one caption, and a 4px bar under it coloured by the student's status. */
-export function ProgressWithCount({ progress, status, text, long = false }: { progress: TaskProgress; status: StudentStatus; text?: string; long?: boolean }) {
-  return (
-    <div>
-      <div className="nums text-caption mb-2 flex justify-between gap-2 text-muted">
-        <span>{long ? `${progress.done} of ${progress.total} done` : `${progress.done}/${progress.total}`}</span>
-        {text && <span className={status === 'behind' ? 'text-bad' : undefined}>{text}</span>}
-      </div>
-      <Bar progress={progress} status={status} />
     </div>
   )
 }
@@ -1123,7 +1084,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
           aria-checked={value === o.value}
           tabIndex={value === o.value ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-9', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted hover:text-heading')}
+          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted hover:text-heading')}
         >
           {o.label}
         </button>
@@ -1142,7 +1103,7 @@ export function FilterChips<T extends string>({ options, value, onChange, label 
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
+          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
         >
           <span className={value === o.value ? 'underline decoration-primary decoration-2 underline-offset-8' : undefined}>{o.label}</span>
           {o.count !== undefined && <span className="nums text-caption text-muted">{o.count}</span>}
@@ -1201,15 +1162,17 @@ export function NoticeLine({
   const text = useRef<HTMLSpanElement>(null)
   const [cut, setCut] = useState(false)
   const [held, setHeld] = useState(false)
+  // A press on a cut sentence opens it in place, for a touch screen that has no hover; a second press closes it.
+  const [opened, setOpened] = useState(false)
   useLayoutEffect(() => {
     const el = text.current
-    if (el) setCut(el.scrollWidth > el.clientWidth + 1)
-  }, [children])
+    if (el && !opened) setCut(el.scrollWidth > el.clientWidth + 1)
+  }, [children, opened])
   useEffect(() => {
-    if (stays || !ms || held || !onClose) return
+    if (stays || !ms || held || opened || !onClose) return
     const timer = setTimeout(onClose, ms)
     return () => clearTimeout(timer)
-  }, [stays, ms, held]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stays, ms, held, opened]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div
       data-notice={tone}
@@ -1224,7 +1187,7 @@ export function NoticeLine({
       className={cx(NOTICE, NOTICE_TONE[tone], leaving ? 'motion-toast-out' : 'motion-toast')}
     >
       {lead}
-      <span ref={text} className={NOTICE_TEXT}>
+      <span ref={text} data-opened={opened || undefined} className={cx(NOTICE_TEXT, opened && 'whitespace-normal [overflow-wrap:anywhere]', (cut || opened) && 'cursor-pointer')} onClick={cut || opened ? () => setOpened(!opened) : undefined}>
         {children}
       </span>
       {action && (
@@ -1270,7 +1233,7 @@ function HoldRunner({ messageId, sendAfter, also, onDone }: { messageId: string;
  * The countdown of one message, or of every message one press queued (`also`):
  * then it is one notice, "2 messages, sending in 9s", and its Undo cancels them all.
  */
-function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; onClose: () => void; leaving?: boolean }) {
+function QueueToast({ messageId, sendAfter, also, kept, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; kept?: boolean; onClose: () => void; leaving?: boolean }) {
   const [now, setNow] = useState(Date.now())
   const [opened] = useState(() => new Date().toISOString())
   const [busy, setBusy] = useState(false)
@@ -1285,8 +1248,13 @@ function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageI
   const left = going ? going.split(',') : []
   // On a channel that is not connected, the notice says it was approved to send by hand, never that it is being sent.
   const channel = useStore((s) => s.data.outbox.find((m) => m.id === messageId)?.channel) ?? 'text'
+  // Reminders the owner's switch queued name who they go to: nobody pressed anything for them.
+  const automaticTo = useStore((s) => {
+    const rows = left.map((id) => s.data.outbox.find((m) => m.id === id))
+    return rows.length > 0 && rows.every((m) => m?.trigger === 'automatic') ? rows.map((m) => m!.toName).join('\n') : ''
+  })
   const seconds = Math.max(0, Math.ceil((Date.parse(sendAfter) - now) / 1000))
-  const label = canDeliver(channel) ? countdownLine(left.length, seconds) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
+  const label = canDeliver(channel) ? countdownLine(left.length, seconds, automaticTo ? automaticTo.split('\n') : undefined) : messageStatusLabel({ channel, status: 'queued', sendAfter }, now)
   return (
     <NoticeLine
       leaving={leaving}
@@ -1302,7 +1270,12 @@ function QueueToast({ messageId, sendAfter, also, onClose, leaving }: { messageI
                 void (async () => {
                   for (const id of left) await useStore.getState().cancelQueued(id)
                 })()
-                  .then(onClose)
+                  .then(() => {
+                    // The press also approved notes or tasks: they stay approved, and that is said, so it does not read as if everything was undone.
+                    const said = undoneLine(kept === true)
+                    if (said) notify(said)
+                    onClose()
+                  })
                   .catch((error: unknown) => {
                     setBusy(false)
                     notify(error instanceof Error ? error.message : 'Could not undo the message.')
@@ -1418,6 +1391,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: string) => push({ kind: 'text', message }), [push])
   // The store reports failed saves and queued messages through lib/notify.
   useEffect(() => onNotify(push, true), [push])
+  // Someone signed out: a line naming their families, or one that would act in their name, goes. A countdown ends by itself.
+  useEffect(() => onClearNotices(() => setToasts((all) => all.filter((t) => t.kind === 'queue'))), [])
   const visible = new Set(showing(toasts.map((t) => ({ id: t.id, held: heldNotice(t) }))).show.map((t) => t.id))
   const stack = useRef<HTMLDivElement>(null)
   const place = useNoticePlace(stack, toasts.length > 0)
@@ -1500,7 +1475,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : t.kind === 'skip_undo' ? (
               <SkipUndoToast key={t.id} leaving={t.leaving} skipId={t.skipId} message={t.message} onClose={() => close(t.id)} />
             ) : (
-              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} onClose={() => close(t.id)} />
+              <QueueToast key={t.id} leaving={t.leaving} messageId={t.messageId} sendAfter={t.sendAfter} also={t.also} kept={t.kept} onClose={() => close(t.id)} />
             ),
           )}
       </div>
@@ -1559,7 +1534,8 @@ export function Modal({ title, onClose, children, wide, typed, describedBy }: { 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog || dialog.open) return
-    opener.current ??= document.activeElement
+    // Opened from a menu item, focus goes back to the menu's own button: the item will be gone.
+    opener.current ??= focusOwner(document.activeElement)
     dialog.showModal()
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus()
   }, [])
@@ -1595,7 +1571,7 @@ export function Modal({ title, onClose, children, wide, typed, describedBy }: { 
         <h2 id={titleId} className="text-section min-w-0">
           {title}
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
+        <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 flex h-10 w-10 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
           <X size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </div>
@@ -1755,17 +1731,20 @@ export function Thinking({ label = 'AI is drafting…', inline }: { label?: stri
 export function useAi(): { busy: boolean; error?: string; run: (work: () => Promise<void>) => Promise<void> } {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true)
-    setError(undefined)
-    try {
-      await work()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
-    } finally {
-      aiFinishedAt = Date.now()
-      setBusy(false)
-    }
-  }
+  // A second press while the first is still running (Enter twice, a double click) starts nothing.
+  const [guard] = useState(onlyOne)
+  const run = (work: () => Promise<void>) =>
+    guard(async () => {
+      setBusy(true)
+      setError(undefined)
+      try {
+        await work()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
+      } finally {
+        aiFinishedAt = Date.now()
+        setBusy(false)
+      }
+    }).then(() => undefined)
   return { busy, error, run }
 }

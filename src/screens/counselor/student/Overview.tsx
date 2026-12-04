@@ -100,7 +100,7 @@ function Tasks({ student }: { student: Student }) {
         ) : undefined
       }
       action={
-        <button type="button" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 items-center text-accent hover:underline">
+        <button type="button" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center text-accent hover:underline">
           Add
         </button>
       }

@@ -21,6 +21,7 @@
 // DICTIONARY_RELEASED and DATA_YEARS below first: the API does not say which
 // year a field describes. See "The college directory" in the README.
 
+import './linkedGuard.js'
 import { createClient } from '@supabase/supabase-js'
 import { SCORECARD_SOURCE, type SourceGroup } from '../shared/colleges.js'
 import type { Database } from '../src/lib/database.types.js'

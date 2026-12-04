@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           actor: string
           actor_user: string | null
+          kind: string | null
           at: string
           created_at: string
           firm_id: string
@@ -30,6 +31,7 @@ export type Database = {
         Insert: {
           actor: string
           actor_user?: string | null
+          kind?: string | null
           at?: string
           created_at?: string
           firm_id: string
@@ -42,6 +44,7 @@ export type Database = {
         Update: {
           actor?: string
           actor_user?: string | null
+          kind?: string | null
           at?: string
           created_at?: string
           firm_id?: string
@@ -615,6 +618,117 @@ export type Database = {
           },
         ]
       }
+      contact_consents: {
+        Row: {
+          agreed_by: string
+          agreed_on: string
+          channel: string
+          contact_kind: string
+          firm_id: string
+          id: string
+          note: string | null
+          parent_id: string | null
+          recorded_at: string
+          recorded_by: string | null
+          student_id: string
+          withdrawn_at: string | null
+          withdrawn_by: string | null
+          wording_version: string
+        }
+        Insert: {
+          agreed_by: string
+          agreed_on: string
+          channel?: string
+          contact_kind: string
+          firm_id: string
+          id?: string
+          note?: string | null
+          parent_id?: string | null
+          recorded_at?: string
+          recorded_by?: string | null
+          student_id: string
+          withdrawn_at?: string | null
+          withdrawn_by?: string | null
+          wording_version: string
+        }
+        Update: {
+          agreed_by?: string
+          agreed_on?: string
+          channel?: string
+          contact_kind?: string
+          firm_id?: string
+          id?: string
+          note?: string | null
+          parent_id?: string | null
+          recorded_at?: string
+          recorded_by?: string | null
+          student_id?: string
+          withdrawn_at?: string | null
+          withdrawn_by?: string | null
+          wording_version?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_consents_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_consents_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "parents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_consents_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      contact_stops: {
+        Row: {
+          added_at: string
+          added_by: string | null
+          channel: string
+          firm_id: string
+          id: string
+          note: string | null
+          value: string
+        }
+        Insert: {
+          added_at?: string
+          added_by?: string | null
+          channel: string
+          firm_id: string
+          id?: string
+          note?: string | null
+          value: string
+        }
+        Update: {
+          added_at?: string
+          added_by?: string | null
+          channel?: string
+          firm_id?: string
+          id?: string
+          note?: string | null
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_stops_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       counselor_profiles: {
         Row: {
           created_at: string
@@ -1005,6 +1119,7 @@ export type Database = {
           id: string
           name: string
           sort_files_automatically: boolean
+          time_zone: string
           updated_at: string
           weekly_text_day: number
         }
@@ -1013,6 +1128,7 @@ export type Database = {
           id?: string
           name: string
           sort_files_automatically?: boolean
+          time_zone?: string
           updated_at?: string
           weekly_text_day?: number
         }
@@ -1021,6 +1137,7 @@ export type Database = {
           id?: string
           name?: string
           sort_files_automatically?: boolean
+          time_zone?: string
           updated_at?: string
           weekly_text_day?: number
         }
@@ -1457,6 +1574,7 @@ export type Database = {
           task_id: string | null
           to_kind: string
           to_name: string
+          to_address_hash: string | null
           trigger: string
           updated_at: string
         }
@@ -1487,6 +1605,7 @@ export type Database = {
           task_id?: string | null
           to_kind: string
           to_name: string
+          to_address_hash?: string | null
           trigger: string
           updated_at?: string
         }
@@ -1517,6 +1636,7 @@ export type Database = {
           task_id?: string | null
           to_kind?: string
           to_name?: string
+          to_address_hash?: string | null
           trigger?: string
           updated_at?: string
         }
@@ -1892,6 +2012,12 @@ export type Database = {
           },
         ]
       }
+      rate_limits: {
+        Row: { hits: number; key: string; window_start: string }
+        Insert: { hits?: number; key: string; window_start: string }
+        Update: { hits?: number; key?: string; window_start?: string }
+        Relationships: []
+      }
       reminder_rules: {
         Row: {
           created_at: string
@@ -1923,6 +2049,41 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "reminder_rules_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reminder_edits: {
+        Row: {
+          body: Json
+          edited_at: string
+          edited_by: string | null
+          firm_id: string
+          reminder_key: string
+          rule_text_hash: string
+        }
+        Insert: {
+          body: Json
+          edited_at?: string
+          edited_by?: string | null
+          firm_id: string
+          reminder_key: string
+          rule_text_hash: string
+        }
+        Update: {
+          body?: Json
+          edited_at?: string
+          edited_by?: string | null
+          firm_id?: string
+          reminder_key?: string
+          rule_text_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reminder_edits_firm_id_fkey"
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "firms"
@@ -2052,6 +2213,12 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      stored_files_to_remove: {
+        Row: { firm_id: string; id: number; noted_at: string; path: string }
+        Insert: { firm_id: string; id?: number; noted_at?: string; path: string }
+        Update: { firm_id?: string; id?: number; noted_at?: string; path?: string }
+        Relationships: []
       }
       student_account_consents: {
         Row: {
@@ -2604,6 +2771,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      delete_firm: { Args: { confirm_name: string }; Returns: undefined }
       accept_counselor_invitation: {
         Args: { display_name: string; hash: string; person: string }
         Returns: Json
@@ -2687,6 +2855,14 @@ export type Database = {
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
+      save_changes: {
+        Args: { firm: string; changes: Json; messages?: Json }
+        Returns: Json
+      }
+      take_rate_limit: {
+        Args: { max_hits: number; rate_key: string; window_seconds: number }
+        Returns: boolean
+      }
       reserve_agent_call: {
         Args: { day_limit: number; firm: string }
         Returns: boolean
@@ -2708,6 +2884,7 @@ export type Database = {
       leave_firm: { Args: never; Returns: Json }
       member_removal_summary: { Args: { member: string }; Returns: Json }
       remove_member: { Args: { member: string }; Returns: Json }
+      record_export: { Args: { student?: string }; Returns: undefined }
       rename_self: { Args: { display_name: string }; Returns: undefined }
       revoke_invitation: { Args: { invitation: string }; Returns: undefined }
       set_member_role: {

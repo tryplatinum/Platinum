@@ -3,6 +3,8 @@
 
 import { DISPATCH_ENDPOINT } from '../../shared/constants'
 import { accessToken } from '../store/session'
+import { bodyOf } from '../lib/reply'
+import { z } from 'zod'
 
 async function post(token: string): Promise<Response> {
   return fetch(DISPATCH_ENDPOINT, {
@@ -12,6 +14,9 @@ async function post(token: string): Promise<Response> {
 }
 
 /** Ask the server to send this firm's due queued messages. Quiet on failure. Resolves to how many it sent. */
+/** What the dispatcher answers. Only the counts are read; anything else in it is passed over. */
+const dispatchReply = z.looseObject({ ok: z.boolean().optional(), processed: z.number().optional(), swept: z.number().optional(), sent: z.number().optional() })
+
 export async function runDispatch(): Promise<number> {
   try {
     const token = await accessToken()
@@ -23,7 +28,9 @@ export async function runDispatch(): Promise<number> {
     }
     if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return 0
     // Refresh local outbox after a send so status/error show up.
-    const body = (await res.json()) as { ok?: boolean; processed?: number; swept?: number; sent?: number }
+    const read = dispatchReply.safeParse(await bodyOf(res))
+    if (!read.success) return 0
+    const body = read.data
     if (body.ok && (body.processed ?? 0) + (body.swept ?? 0) > 0) {
       const { useStore } = await import('../store/store')
       void useStore.getState().reload(true)

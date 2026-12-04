@@ -39,6 +39,12 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     decided.push(String(args.proposal))
     return json(true)
   }
+  // One message's status, read before an assistant draft is recorded as approved.
+  if (url.includes('/rest/v1/outbox') && url.includes('select=status')) {
+    const id = /id=eq\.([^&]+)/.exec(url)?.[1]
+    const row = id ? outbox.get(decodeURIComponent(id)) : undefined
+    return json(row ? { status: row.status } : null, row ? 200 : 406)
+  }
   if (url.includes('/reminder_skips') && (init?.method ?? (input instanceof Request ? input.method : 'GET')) === 'POST') {
     return json({ id: crypto.randomUUID(), firm_id: 'f', dedupe_key: args.dedupe_key, skipped_by: 'u', until: args.until ?? null, skipped_at: new Date().toISOString() })
   }
@@ -148,7 +154,7 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   const { reminderHasGone } = (await vite.ssrLoadModule('/src/services/automaticReminders.ts')) as typeof import('../src/services/automaticReminders')
   const kept = new Map<string, string>()
   const device = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k), key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size } }
-  edits.openReminderEdits('f', device)
+  await edits.openReminderEdits('f', device, undefined, 'u')
   const other = reminderQueue(data()).find((r) => r.key !== due.key && r.message.toKind === 'parent' && r.message.bodyEn !== undefined) ?? reminderQueue(data()).find((r) => r.key !== due.key)
   if (!other) throw new Error('The sample has no second reminder due.')
   const mine = () => reminderQueue(data()).find((r) => r.key === other.key)
@@ -157,12 +163,14 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   const english = rule.bodyEn === undefined ? undefined : `${rule.bodyEn} Thank you.`
   edits.setReminderEdit(other.key, { base: rule.body, baseEn: rule.bodyEn, body: local, bodyEn: english })
   check('reworded reminder: the draft everywhere reads the new words, in both languages, and knows the rule’s own', mine()?.message.body === local && mine()?.message.bodyEn === english && mine()?.ruleBody === rule.body && mine()?.message.dedupeKey === other.key)
-  check('reworded reminder: it is kept on this device by firm, and nowhere in the firm’s data', [...kept.keys()].join() === 'platinum.reminder-edits.f' && !JSON.stringify(data()).includes('麻烦您了'))
-  edits.openReminderEdits('f', device)
+  check('reworded reminder: it is kept on this device by firm and person, and nowhere in the firm’s data', [...kept.keys()].join() === 'platinum.reminder-edits.f.u' && !JSON.stringify(data()).includes('麻烦您了'))
+  await edits.openReminderEdits('f', device, undefined, 'u')
   check('reworded reminder: a reload brings it back', mine()?.message.body === local)
-  edits.openReminderEdits('another-firm', device)
+  await edits.openReminderEdits('another-firm', device, undefined, 'u')
   check('reworded reminder: another firm on the same device does not get it', mine()?.message.body === rule.body)
-  edits.openReminderEdits('f', device)
+  await edits.openReminderEdits('f', device, undefined, 'u')
+  check('reworded reminder: another person on the same device does not get it', (await edits.openReminderEdits('f', device, undefined, 'someone-else'), mine()?.message.body === rule.body))
+  await edits.openReminderEdits('f', device, undefined, 'u')
 
   // With the switch on, the one being reworded is passed over; the rest still go.
   const before = data()
@@ -205,6 +213,78 @@ check('rule reminder: both rows carry the rule’s key, and the database took th
   edits.openReminderEdits(undefined, undefined)
 }
 
+// ── A reminder written from "Remind" on a task ──────────────────────────────
+// It has no draft stored anywhere: the cancelled message is the record of its
+// words, and it comes back from there as a draft in the Inbox.
+{
+  const task = data().tasks.find((t) => t.status !== 'done' && t.owner === 'student' && t.studentId === student.id) ?? data().tasks.find((t) => t.status !== 'done' && t.owner === 'student')!
+  const who = data().students.find((s) => s.id === task.studentId)!
+  const words = `Hi ${who.firstName}, a reminder written by hand about “${task.title}”.`
+  const typed = (): ReturnType<typeof reminderQueue>[number] | undefined => reminderQueue(data()).find((r) => r.typed && r.taskId === task.id)
+  const countBefore = inboxCount(data())
+  store().sendMessage({ studentId: who.id, toKind: 'student', toName: `${who.firstName} ${who.lastName}`, channel: 'email', language: 'en', kind: 'reminder_upcoming', body: words, trigger: 'approved', taskId: task.id })
+  await saved()
+  const first = newest()
+  // A reminder about the task that has just gone holds back the rule's own for that task, so the count is taken here.
+  const countSent = inboxCount(data())
+  check('Remind reminder: approving queues it, and nothing is left behind as a draft', first.status === 'queued' && first.body === words && typed() === undefined)
+  await store().cancelQueued(first.id)
+  await saved()
+  const back = typed()
+  check('Remind reminder: after Undo it is a draft in the Inbox with its words', back !== undefined && back.message.body === words && back.mode === 'needs_approval' && inboxCount(data()) === countBefore + 1, { back: back?.message.body, count: inboxCount(data()), was: countBefore })
+  check('Remind reminder: …Messages does not show the cancelled one beside it', backAsDraft(data(), data().outbox.find((m) => m.id === first.id)!, new Set(reminderQueue(data()).map((r) => r.key))))
+  const { automaticReminders } = (await vite.ssrLoadModule('/src/lib/reminders.ts')) as typeof import('../src/lib/reminders')
+  const on = { ...data(), reminderRules: data().reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+  check('Remind reminder: the switch never sends it by itself', !automaticReminders(on).some((r) => r.key === back?.key) && reminderQueue(on).find((r) => r.key === back?.key)?.mode === 'needs_approval')
+  store().sendMessage({ ...back!.message, trigger: 'approved' })
+  await saved()
+  const second = newest()
+  check('Remind reminder: approving it again queues the same words, and it leaves the Inbox', second.id !== first.id && second.body === words && typed() === undefined && inboxCount(data()) === countSent, { same: second.id !== first.id, body: second.body, typed: typed()?.key, count: inboxCount(data()), was: countBefore })
+  await store().cancelQueued(second.id)
+  await saved()
+  check('Remind reminder: undone a second time it comes back once, not twice', reminderQueue(data()).filter((r) => r.typed && r.taskId === task.id).length === 1 && typed()?.message.body === words)
+  await store().skipReminder(typed()!.key, 'once', who.id, task.title).catch(() => undefined)
+  await saved()
+  check('Remind reminder: Skip lets it go for good', typed() === undefined)
+}
+
+// ── Essay feedback ──────────────────────────────────────────────────────────
+// Approving moves the essay on to "revising"; Undo puts it back where it was.
+{
+  const essay = data().documents.find((d) => d.kind === 'essay' && d.studentId === student.id) ?? data().documents.find((d) => d.kind === 'essay')!
+  store().updateDocument(essay.id, { status: 'drafting' })
+  store().setEssayFeedback(essay.id, { overall: 'Clear opening; the middle wanders.', strengths: ['A real voice'], points: [], review: 'pending', generatedOn: new Date().toISOString().slice(0, 10), source: { kind: 'ai', model: 'x', at: new Date().toISOString() } as never })
+  await saved()
+  const doc = () => data().documents.find((d) => d.id === essay.id)!
+  await roundTrip('essay feedback', () => store().reviewEssayFeedback(essay.id, 'approved'), () => doc().feedback?.review === 'pending', () => `${doc().feedback?.overall}`)
+  check('essay feedback: approved, the essay is being revised', doc().status === 'revising')
+  const last = newest()
+  await store().cancelQueued(last.id)
+  await saved()
+  check('essay feedback: after Undo the essay is back at the status it had before, not "needs feedback"', doc().status === 'drafting' && doc().feedback?.review === 'pending', { status: doc().status })
+}
+
+// ── A thing to remember that a message mentioned ────────────────────────────
+// Sending marks it as mentioned, so it is not said twice. Undo un-marks it.
+{
+  const note = data().personalNotes[0]
+  if (!note) throw new Error('The sample has no thing to remember.')
+  const task = data().tasks.find((t) => t.status !== 'done' && t.owner === 'student' && t.studentId === note.studentId) ?? data().tasks.find((t) => t.status !== 'done' && t.owner === 'student')!
+  const who = data().students.find((s) => s.id === task.studentId)!
+  const uses = () => data().personalNotes.find((n) => n.id === note.id)!.uses.length
+  const before = uses()
+  store().sendMessage({ studentId: who.id, toKind: 'student', toName: `${who.firstName} ${who.lastName}`, channel: 'email', language: 'en', kind: 'reminder_upcoming', body: `Hi ${who.firstName}, good luck this weekend. Also “${task.title}”.`, trigger: 'approved', taskId: task.id }, { id: note.id, text: note.text, stage: 'ahead' })
+  await saved()
+  const sent = newest()
+  check('a thing to remember: a message that mentions it marks it as mentioned', uses() === before + 1)
+  await store().cancelQueued(sent.id)
+  await saved()
+  check('a thing to remember: Undo un-marks it, so a later message may still mention it', uses() === before, { uses: uses(), was: before })
+  const back = reminderQueue(data()).find((r) => r.typed && r.key === `typed:${sent.id}`)
+  if (back) await store().skipReminder(back.key, 'once', who.id, task.title).catch(() => undefined)
+  await saved()
+}
+
 // ── A template message and a typed message: both are message drafts ─────────
 const parent = student.parents[0]
 for (const [kind, templateId] of [['template message', data().templates.find((t) => t.kind === 'message')?.id], ['typed message', undefined]] as const) {
@@ -237,6 +317,46 @@ check('assistant draft: when every message of it was undone it stays pending', u
 const older = settleProposals({ ...loaded, agentProposals: [{ ...proposal, createdAt: new Date(Date.now() + 60_000).toISOString() }] }, Date.now())
 check('assistant draft: a message from before the draft was made is not taken for it', older.data.agentProposals[0].status === 'pending')
 
+// Settled by someone else's load: shown under the member who pressed Approve, and left for them to record.
+const byOther = settleProposals(loaded, Date.now() + 11_000, 'someone-else')
+check('assistant draft: settled by another member’s load it reads as approved by the one who pressed Approve', byOther.data.agentProposals[0].status === 'approved' && byOther.data.agentProposals[0].decidedBy === 'u')
+check('…and it is not recorded under the member whose load found it: it is left for the one who approved it', byOther.record.length === 0 && byOther.held.length === 0)
+const byMe = settleProposals(loaded, Date.now() + 11_000, 'u')
+check('…the one who approved it records it on their next load', byMe.record.join() === PROPOSAL)
+
+// In its 10 seconds the card reads "Sending…", and never "Approved" for a message that was undone.
+{
+  const { proposalSendState } = (await vite.ssrLoadModule('/src/lib/undoSend.ts')) as typeof import('../src/lib/undoSend')
+  const p = inHold.data.agentProposals[0]
+  check('assistant draft: in its 10 seconds the card reads "Sending…"', proposalSendState(inHold.data, p) === 'sending')
+  const gone = { ...inHold.data, outbox: inHold.data.outbox.map((m) => (m.id === assistant.second.id ? { ...m, status: 'sent' as const } : m)) }
+  check('…and "Approved" once the message has gone', proposalSendState(gone, p) === 'approved')
+  const cancelled = { ...inHold.data, agentProposals: [{ ...p, status: 'approved' as const }], outbox: inHold.data.outbox.map((m) => (m.id === assistant.second.id || m.id === assistant.first.id ? { ...m, status: 'cancelled' as const } : m)) }
+  check('…and a draft whose every message was undone never reads "Approved"', proposalSendState(cancelled, cancelled.agentProposals[0]) === 'undone')
+}
+
+// Undone from another tab inside the 10 seconds: the timer here must not record it as approved.
+// Two drafts approved at once; the other tab undoes one of them; both timers run out (10 seconds).
+{
+  await store().cancelQueued(assistant.second.id)
+  await saved()
+  const twin = (id: string, body: string): AgentProposal => ({ ...proposal, id, status: 'pending', createdAt: new Date(Date.now() - 1_000).toISOString(), payload: { ...proposal.payload, body, bodyEn: `${body} (en)` } })
+  const ELSEWHERE = crypto.randomUUID()
+  const ALONE = crypto.randomUUID()
+  useStore.setState((s) => ({ data: { ...s.data, agentProposals: [...s.data.agentProposals, twin(ELSEWHERE, '另一個分頁撤回了這則。'), twin(ALONE, '這則沒有人撤回。')] } }))
+  decided.length = 0
+  await store().approveAgentProposal(ELSEWHERE)
+  await store().approveAgentProposal(ALONE)
+  await saved()
+  const undoneThere = data().outbox.find((m) => m.body === '另一個分頁撤回了這則。')!
+  // The other tab: the database has it cancelled; this tab's copy still says queued.
+  outbox.get(undoneThere.id)!.status = 'cancelled'
+  await new Promise((r) => setTimeout(r, 11_500))
+  await saved()
+  check('assistant draft: undone in another tab inside its 10 seconds, it is not recorded as approved here', !decided.includes(ELSEWHERE), decided)
+  check('…and one left alone is recorded once its 10 seconds are over', decided.includes(ALONE), decided)
+}
+
 // ── One press after a meeting ───────────────────────────────────────────────
 await store().cancelQueued(parentUpdate.second.id)
 await store().cancelQueued(recap.second.id)
@@ -265,6 +385,32 @@ store().reviewParentUpdate(meetingId, updateId, 'approved')
 await saved()
 stop()
 
+// ── The one press also approved things that send nothing ────────────────────
+// Undo gives back the messages; notes, tasks and profile changes approved by
+// the same press stay approved, and the Undo says so.
+{
+  const notifyMod = (await vite.ssrLoadModule('/src/lib/notify.ts')) as typeof import('../src/lib/notify')
+  const noticesMod = (await vite.ssrLoadModule('/src/lib/notices.ts')) as typeof import('../src/lib/notices')
+  const heard: Notice[] = []
+  const off = notifyMod.onNotify((n) => heard.push(n))
+  const at = new Date(Date.now() + 10_000).toISOString()
+  notifyMod.nextPressKeepsTheRest()
+  notifyMod.notifyQueued([{ id: 'k1', sendAfter: at, byHand: false }, { id: 'k2', sendAfter: at, byHand: false }])
+  notifyMod.notifyQueued([{ id: 'k3', sendAfter: at, byHand: false }])
+  off()
+  const [press, later] = heard.filter((n) => n.kind === 'queue')
+  check('one press that also approved notes or tasks: its countdown knows the rest stays approved', press?.kind === 'queue' && press.kept === true, press)
+  check('…and only that press: the next countdown does not', later?.kind === 'queue' && later.kept === undefined, later)
+  check('…its Undo says the messages are drafts again and the rest stays approved, in one short line', typeof noticesMod.undoneLine === 'function' && noticesMod.undoneLine(true) === 'Back as drafts. The rest stays approved.' && (noticesMod.undoneLine(true) ?? '').length <= 48 && noticesMod.undoneLine(false) === undefined)
+  const review = (await import('node:fs')).readFileSync(new URL('../src/components/meeting/MeetingReview.tsx', import.meta.url), 'utf8')
+  const ui = (await import('node:fs')).readFileSync(new URL('../src/components/ui.tsx', import.meta.url), 'utf8')
+  check('…the review marks a press that approves messages with other parts, and the countdown says the line after its Undo', /nextPressKeepsTheRest\(\)/.test(review) && /undoneLine\(kept/.test(ui))
+  // The browser drive of this is in the audit notes (390 and 1440); offline, the rule is read from the review itself.
+  const pressCode = review.slice(review.indexOf('const approveAll = () => {'), review.indexOf('// J and K move'))
+  check('the one Approve sends nothing until each sending part has been on screen to its end: it takes the counselor there and asks again', /const unread = parts\.filter\(\(p\) => p\.sends && p\.waiting\.length > 0 && !seen\.has\(p\.key\)\)/.test(pressCode) && pressCode.indexOf('if (unread.length > 0)') < pressCode.indexOf('together(') && /to the end, then press again\./.test(pressCode))
+  check('…a part that sends carries the mark whose coming into view counts as read', /onSeen=\{part\.sends \? \(\) => markSeen\(part\.key\) : undefined\}/.test(review) && /\{onSeen && <SeenMark onSeen=\{onSeen\} \/>\}/.test(review) && /new IntersectionObserver/.test(review))
+}
+
 // ── An untitled meeting is named by its date ────────────────────────────────
 const year = new Date().getFullYear()
 check('a meeting logged with no title is "Meeting on Dec 3"', meetingName({ title: 'Meeting', date: `${year}-12-03` }) === 'Meeting on Dec 3' && meetingName({ title: '  ', date: `${year}-12-03` }) === 'Meeting on Dec 3')
@@ -285,10 +431,72 @@ check('…and the notice a student is sent quotes that name, with its next steps
   check('the meeting’s record says "Approved. Sending to …" until then', record.includes('reportSendState(data, r)') && record.includes('Approved. Sending to ${name}.'))
 }
 
+// ── Everything that can queue a message ─────────────────────────────────────
+// A message reaches the outbox only from the store: an action adds a queued row
+// (deliver, or sendMessage, which calls it), and save() hands each new queued
+// row to queueMessage. Every caller below needs a person's press, except the
+// owner's automatic reminders. A new caller fails this check until it is
+// added here, with what presses it.
+{
+  const { readFileSync, readdirSync, statSync } = await import('node:fs')
+  const { join, relative } = await import('node:path')
+  const root = new URL('..', import.meta.url).pathname
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const full = join(dir, f); return statSync(full).isDirectory() ? files(full) : /\.(ts|tsx)$/.test(f) ? [full] : [] })
+  const sources = ['src', 'server', 'shared', 'api'].flatMap((d) => files(join(root, d))).map((f) => ({ file: relative(root, f), text: readFileSync(f, 'utf8') }))
+  const store = sources.find((s) => s.file === 'src/store/store.ts')!.text
+  // queueMessage: only save() calls it.
+  const queueCallers = sources.filter((s) => /\bqueueMessage\(/.test(s.text.replace(/export async function queueMessage\(/, ''))).map((s) => s.file)
+  check('only the store’s save() calls queueMessage', queueCallers.join() === 'src/store/store.ts' && (store.match(/\bqueueMessage\(/g) ?? []).length === 1, queueCallers)
+  // deliver(): the store actions that add a queued row, each pressed by a person.
+  const DELIVER: Record<string, string> = {
+    reviewEssayFeedback: 'Approve on essay feedback',
+    reviewRecap: 'Approve on a meeting’s recap, or the one Approve',
+    reviewParentUpdate: 'Approve on a parent update, or the one Approve',
+    approveReport: 'Approve on a parent report',
+    sendWeeklyText: 'Sent from your own phone, on a weekly text',
+    sendWeeklyParentCopy: 'Approve on a weekly text’s parent copy',
+    sendMessage: 'see the callers below',
+  }
+  const lines = store.split('\n')
+  const actionAt = (n: number) => { for (let i = n; i >= 0; i--) { const m = /^ {4}([a-zA-Z]+): /.exec(lines[i]!); if (m) return m[1]! } return '?' }
+  const delivers = [...new Set(lines.flatMap((l, i) => (/[^a-zA-Z]deliver\(/.test(l) && !/function deliver\(/.test(l) ? [actionAt(i)] : [])))].sort()
+  check('every store action that adds a queued message is one a person presses', delivers.join() === Object.keys(DELIVER).sort().join(), delivers)
+  // sendMessage(): who calls it outside the store.
+  const SEND: Record<string, string> = {
+    'src/components/ApprovalCard.tsx': 'Approve and send on a reminder in the Inbox',
+    'src/components/ReminderComposer.tsx': 'Approve and send in Remind, on a task',
+    'src/components/messages/SentBubble.tsx': 'Send again, on a message that was not sent',
+    'src/lib/proposals.ts': 'Approve on an assistant draft (approveAgentProposal)',
+    'src/store/templates.ts': 'Approve on a template or typed message (approveMessageDraft)',
+    'src/services/automaticReminders.ts': 'the owner’s automatic reminders: the one send without a press',
+  }
+  const senders = sources.filter((s) => s.file !== 'src/store/store.ts' && /\bsendMessage\(/.test(s.text)).map((s) => s.file).sort()
+  check('everything outside the store that queues a message is in the list', senders.join() === Object.keys(SEND).sort().join(), senders)
+  check('…and inside the store sendMessage is only handed on to an assistant draft', (store.match(/\.sendMessage\(/g) ?? []).length === 1 && /sendMessage: \(message\) => get\(\)\.sendMessage\(message\)/.test(store))
+  // The one path without a press does nothing unless every condition holds.
+  const { automaticReminders } = (await vite.ssrLoadModule('/src/lib/reminders.ts')) as typeof import('../src/lib/reminders')
+  const base = data()
+  const on = { ...base, outbox: [], reminderRules: base.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' as const })) }
+  const auto = automaticReminders(on)
+  const one = auto[0]
+  check('the automatic run has reminders to send in this firm with the switch on', one !== undefined)
+  if (one) {
+    const ruleOff = { ...on, reminderRules: on.reminderRules.map((r) => (r.id === one.ruleId ? { ...r, mode: 'off' as const } : r)) }
+    check('automatic: nothing when the switch is off', automaticReminders({ ...on, reminderRules: on.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'needs_approval' as const })) }).length === 0)
+    check('automatic: nothing from a rule that is off', !automaticReminders(ruleOff).some((r) => r.ruleId === one.ruleId))
+    check('automatic: nothing for a skipped reminder', !automaticReminders({ ...on, reminderSkips: [{ id: 'k', dedupeKey: one.key, skippedAt: new Date().toISOString() }] }).some((r) => r.key === one.key))
+    const undoneRow = { ...one.message, id: 'u-1', sentAt: new Date().toISOString(), sendAfter: new Date().toISOString(), status: 'cancelled' as const, trigger: 'automatic' as const }
+    check('automatic: nothing for one that was undone', !automaticReminders({ ...on, outbox: [undoneRow] }).some((r) => r.key === one.key))
+    check('automatic: nothing on WeChat or LINE, or to someone with no number or address', automaticReminders(on).every((r) => r.message.channel !== 'wechat' && r.message.channel !== 'line'))
+    const bare = { ...on, students: on.students.map((s) => (s.id === one.studentId ? { ...s, phone: undefined, email: undefined, parents: s.parents.map((p) => ({ ...p, phone: undefined, email: undefined })) } : s)) }
+    check('…no number or address: none for that student', !automaticReminders(bare).some((r) => r.studentId === one.studentId))
+  }
+}
+
 // ── Things with nothing behind them ─────────────────────────────────────────
 const lone = { studentId: student.id, toKind: 'student' as const, kind: 'reminder_upcoming' as const, body: 'Typed on a task, kept nowhere.' }
 check('a message with no draft behind it leaves the data as it was', returnToDraft(data(), lone) === data())
-check('nothing is left queued by mistake: one message for each second approval', queued().length === 7, queued().map((m) => m.kind))
+check('nothing is left queued by mistake: one message for each second approval', queued().length === 8, queued().map((m) => m.kind))
 
 await vite.close()
 if (failed > 0) {

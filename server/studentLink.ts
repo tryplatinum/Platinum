@@ -14,8 +14,12 @@ import { linkIsExpired } from '../shared/dispatch.js'
 import { STUDENT_FILES_PER_DAY, STUDENT_TOTAL_BYTES, STUDENT_UPLOAD_SECONDS, DOCUMENTS_BUCKET, uploadWindowClosed } from '../shared/files.js'
 import type { StudentUpload, StudentUploadTicket, StudentWrite } from '../shared/student.js'
 import type { AppData, Attachment, CollegeApp, EssayFeedback, Meeting, Recap, StudentDocument, Task } from '../src/types.js'
-import { FileError, checkDeclared, confirmUpload, removeAbandonedUploads, removeObjects, sortStudentDrop, uploadingRow } from './documentSorting.js'
+import { FileError, checkDeclared, confirmUpload, firmHasRoom, removeAbandonedUploads, removeObjects, sortStudentDrop, uploadingRow } from './documentSorting.js'
 import { serviceClient } from './supabase.js'
+import { log } from './log.js'
+
+/** The most rows of one kind a student's page is sent. */
+const LIST_MAX = 500
 
 export interface Link {
   firmId: string
@@ -40,7 +44,7 @@ const daysFromNow = (days: number) => isoDate(new Date(Date.now() + days * 86_40
 /** SHA-256 of the link token. The raw token is never written down. */
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
-/** The student a token opens, or undefined when it is unknown, revoked, or expired. Lookup is by hash only. */
+/** The student a token opens, or undefined when it is unknown, revoked, expired, or the student is archived. Lookup is by hash only. */
 export async function findLink(token: string): Promise<Link | undefined> {
   const { data, error } = await serviceClient()
     .from('student_links')
@@ -51,6 +55,10 @@ export async function findLink(token: string): Promise<Link | undefined> {
   if (error) throw new Error(`student link lookup failed: ${error.message}`)
   if (!data) return undefined
   if (linkIsExpired(data.expires_at)) return undefined
+  // An archived student's link opens nothing, the same way an unknown one does.
+  const student = await serviceClient().from('students').select('archived').eq('firm_id', data.firm_id).eq('id', data.student_id).maybeSingle()
+  if (student.error) throw new Error(`student link lookup failed: ${student.error.message}`)
+  if (!student.data || student.data.archived) return undefined
   return { firmId: data.firm_id, studentId: data.student_id, id: data.id }
 }
 
@@ -93,12 +101,13 @@ export async function studentPage(link: Link): Promise<AppData> {
     db.from('students').select('id, first_name, grad_year, onboarded_on').eq('firm_id', link.firmId).eq('id', link.studentId).single(),
     mine(db.from('tasks').select('id, title, detail, category, owner, due_date, status, progress_note, completed_on, completed_by, created_on, attachments'))
       .or(`status.neq.done,completed_on.gte.${daysFromNow(-RECENT_DAYS)}`)
-      .order('seq'),
+      .order('seq')
+      .limit(LIST_MAX),
     // From yesterday (UTC), so a meeting later today is included in every time zone.
     mine(db.from('meetings').select('id, title, date, time, duration_min, location')).eq('status', 'scheduled').gte('date', daysFromNow(-1)).order('date').order('time').limit(5),
     mine(db.from('meetings').select('id, title, date, time, duration_min, recap')).eq('status', 'completed').eq('recap->>review', 'approved').order('date', { ascending: false }).limit(1),
-    mine(db.from('colleges').select('id, name, plan, deadline, status, fit')).order('seq'),
-    mine(db.from('documents').select('id, name, category, added_on, feedback')).eq('kind', 'essay').eq('feedback->>review', 'approved').order('seq', { ascending: false }),
+    mine(db.from('colleges').select('id, name, plan, deadline, status, fit')).order('seq').limit(LIST_MAX),
+    mine(db.from('documents').select('id, name, category, added_on, feedback')).eq('kind', 'essay').eq('feedback->>review', 'approved').order('seq', { ascending: false }).limit(LIST_MAX),
   ])
   for (const result of [firm, owner, student, tasks, upcoming, recapped, colleges, essays]) {
     if (result.error) throw new Error(`student page query failed: ${result.error.message}`)
@@ -213,6 +222,10 @@ function categoryFor(task: { expects_document: string | null; category: string }
 }
 
 /** One of the three writes, checked against the link's student. Mirrors the store's actions for actor 'student'. */
+/** At most this many links and files on one task, and this many links a student adds through the page in a day. */
+export const STUDENT_LINKS_PER_TASK = 20
+export const STUDENT_LINKS_PER_DAY = 30
+
 export async function studentWrite(link: Link, write: StudentWrite): Promise<void> {
   const db = serviceClient()
   const [task, student] = await Promise.all([
@@ -250,7 +263,20 @@ export async function studentWrite(link: Link, write: StudentWrite): Promise<voi
       activity += `: ${write.progressNote}`
     }
   } else {
-    const attachments = [...((t.attachments ?? []) as unknown as Attachment[]), { id: randomUUID(), kind: 'link', name: write.name, url: write.url, addedOn: today, addedBy: 'student' } satisfies Attachment]
+    const before = (t.attachments ?? []) as unknown as Attachment[]
+    if (before.length >= STUDENT_LINKS_PER_TASK) throw new StudentLinkError(`This task already has ${STUDENT_LINKS_PER_TASK} links and files, which is the limit. Send the rest to your counselor.`, 429)
+    // Links the student added through the page in the last day, across every task.
+    const lately = await db
+      .from('documents')
+      .select('id', { count: 'exact', head: true })
+      .eq('firm_id', link.firmId)
+      .eq('student_id', link.studentId)
+      .eq('added_by', 'student')
+      .not('url', 'is', null)
+      .gte('created_at', new Date(Date.now() - 86_400_000).toISOString())
+    if (lately.error) throw new Error(`student link count failed: ${lately.error.message}`)
+    if ((lately.count ?? 0) >= STUDENT_LINKS_PER_DAY) throw new StudentLinkError(`You have added ${STUDENT_LINKS_PER_DAY} links today, which is the limit. Add the rest tomorrow, or send them to your counselor.`, 429)
+    const attachments = [...before, { id: randomUUID(), kind: 'link', name: write.name, url: write.url, addedOn: today, addedBy: 'student' } satisfies Attachment]
     patch = { status: t.status === 'todo' ? 'in_progress' : t.status, attachments }
     activity = `${who} linked “${write.name}” on “${t.title}”`
     document = { name: write.name, url: write.url, category: categoryFor(t) }
@@ -299,11 +325,16 @@ export async function startStudentUpload(link: Link, upload: Extract<StudentUplo
   if (today >= STUDENT_FILES_PER_DAY) throw new StudentLinkError(`You have added ${STUDENT_FILES_PER_DAY} files today, which is the limit. Add the rest tomorrow, or send them to your counselor.`, 429)
   const stored = existing.data.reduce((sum, d) => sum + (d.size_bytes ?? 0), 0)
   if (stored + declared.size > STUDENT_TOTAL_BYTES) throw new StudentLinkError('There is no room left for more files. Ask your counselor to make space.', 413)
+  // The firm's own total too (FIRM_STORAGE_BYTES), counted across every student.
+  if (!(await firmHasRoom(db, link.firmId, declared.size))) throw new StudentLinkError('There is no room left for more files. Ask your counselor to make space.', 413)
 
   const day = [daysFromNow(-1), daysFromNow(0), daysFromNow(1)].includes(upload.today) ? upload.today : daysFromNow(0)
   // The cap above is per student. Which link the file came through is recorded for the counselor to see.
   const row = { ...uploadingRow({ firmId: link.firmId, studentId: link.studentId, ...declared, by: 'student_link', today: day }), student_link_id: link.id ?? null }
   const made = await db.from('documents').insert(row)
+  // The database holds the same limits under a lock, so uploads started at once cannot pass them together.
+  if (made.error?.code === 'PL429') throw new StudentLinkError(`You have added ${STUDENT_FILES_PER_DAY} files today, which is the limit. Add the rest tomorrow, or send them to your counselor.`, 429)
+  if (made.error?.code === 'PL413') throw new StudentLinkError('There is no room left for more files. Ask your counselor to make space.', 413)
   if (made.error) throw new Error(`student upload row failed: ${made.error.message}`)
   // Supabase Storage takes no expiry for an upload URL; it lasts the project's fixed time. finishStudentUpload enforces STUDENT_UPLOAD_SECONDS.
   const signed = await db.storage.from(DOCUMENTS_BUCKET).createSignedUploadUrl(row.storage_path)
@@ -343,7 +374,7 @@ export async function finishStudentUpload(link: Link, documentId: string): Promi
     db.from('document_events').insert({ firm_id: link.firmId, document_id: row.id, actor_kind: 'student_link', action: 'uploaded', detail: { by: 'student_link' } }),
     db.from('activity').insert({ firm_id: link.firmId, student_id: link.studentId, at: new Date().toISOString(), actor: 'student', text: `${student.data?.first_name ?? 'The student'} added a file` }),
   ])
-  if (event.error ?? activity.error) console.error('[student] upload log not written:', (event.error ?? activity.error)!.message)
+  if (event.error ?? activity.error) log.error('student upload log not written', {}, event.error ?? activity.error)
 
   return { name: row.original_filename ?? row.name, sort: () => sortStudentDrop(link.firmId, row.id, bytes) }
 }

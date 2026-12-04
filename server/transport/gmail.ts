@@ -21,7 +21,7 @@ import type { Transport, TransportResult, TransportSend } from './types.js'
 // ── The message ─────────────────────────────────────────────────────────────
 
 /** Header values are one line: a line break in a name or subject can never start a new header. */
-const oneLine = (text: string) => text.replace(/[\p{Cc}]+/gu, ' ').trim()
+const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim()
 
 const ASCII = /^[\x20-\x7e]*$/
 
@@ -62,10 +62,14 @@ const EMAIL = /^[^\s@<>,;:"()[\]\\]+@[^\s@<>,;:"()[\]\\]+\.[^\s@<>,;:"()[\]\\]+$
  * base64, 76 characters to a line. Pure, so the tests can read it back.
  */
 export function buildMessage(input: { fromName: string; fromAddress: string; to: string; subject: string; body: string }): string {
+  // Each address is exactly one plain address, or nothing is built.
+  const from = oneLine(input.fromAddress)
+  const to = oneLine(input.to)
+  if (!EMAIL.test(from) || !EMAIL.test(to)) throw new Error('not a valid email address')
   const body = Buffer.from(input.body.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n')
   return [
-    `From: ${displayName(input.fromName)} <${oneLine(input.fromAddress)}>`,
-    `To: <${oneLine(input.to)}>`,
+    `From: ${displayName(input.fromName)} <${from}>`,
+    `To: <${to}>`,
     `Subject: ${encodeHeader(input.subject)}`,
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',

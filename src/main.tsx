@@ -7,6 +7,7 @@
 // checks properly, and shows the landing page itself if that session turns out
 // to be over (src/App.tsx).
 
+import './lib/zodConfig'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/manrope/wght.css'
 import '@fontsource-variable/newsreader/wght.css'

@@ -50,3 +50,16 @@ export function removeInventedQuestion(invented: number, own: number): string {
   const staying = own === 0 ? 'You have added no students of your own.' : `The ${own === 1 ? 'student' : `${own} students`} you added ${own === 1 ? 'stays' : 'stay'}.`
   return `This removes the ${going} with their parents, tasks, meetings, files and drafts. ${staying} It cannot be undone.`
 }
+
+/**
+ * The invented students may be loaded only into a firm with nothing of its own yet: no student
+ * (archived ones count), no meeting, no task. A real caseload is never one press from a demo.
+ */
+export const canLoadSample = (data: { students: readonly unknown[]; meetings: readonly unknown[]; tasks: readonly unknown[] }) =>
+  data.students.length === 0 && data.meetings.length === 0 && data.tasks.length === 0
+
+/** "Reset demo" deletes everything, so it is allowed only while every student is an invented one. */
+export const canResetDemo = (data: { students: readonly Named[] }) => allSampleStudents(data.students)
+
+export const SAMPLE_REFUSED = 'The invented students can be loaded only into a firm with no students, meetings or tasks of its own.'
+export const RESET_REFUSED = 'Reset demo is for a firm whose students are all invented. Nothing was changed.'

@@ -38,9 +38,10 @@ export const ACTIONS: { [K in ActionSpec['type']]: Handler<K> } = {
   propose_times: (spec, env) => askAbout(spec.studentId, spec.ask, env),
   draft_checkin: (spec, env) => askAbout(spec.studentId, spec.ask, env),
 
-  // The Parent reports tab, where "Draft a report" writes one for the Inbox.
+  // The Parent reports tab, drafting at once: `draft=` presses "Draft a report" there. The draft waits in the
+  // Inbox like any other; nothing is approved or sent by opening it.
   draft_parent_update: (spec, env) => {
-    env.go(spec.to)
+    env.go(withDraftParam(spec.to, spec.meetingId))
     return DONE
   },
 
@@ -99,3 +100,6 @@ export async function act(spec: ActionSpec, env: ActEnv): Promise<ActResult> {
     return { ok: false, reason: 'That did not work. Try again in a moment.' }
   }
 }
+
+/** The Parent reports address with `draft=<meeting>`, which drafts an update once on arrival. */
+export const withDraftParam = (to: string, meetingId: string): string => `${to}${to.includes('?') ? '&' : '?'}draft=${encodeURIComponent(meetingId)}`

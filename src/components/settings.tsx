@@ -14,7 +14,8 @@ export function SettingRow({ label, state, caption, tone, children, className, c
           <span className="text-row min-w-0 break-words">{label}</span>
           {state}
         </div>
-        {caption && <p className={cx('text-caption', tone === 'warn' ? 'text-warn' : tone === 'bad' ? 'text-bad' : 'text-muted')}>{caption}</p>}
+        {/* A div, not a p: a caption may hold a disclosure. */}
+        {caption && <div className={cx('text-caption', tone === 'warn' ? 'text-warn' : tone === 'bad' ? 'text-bad' : 'text-muted')}>{caption}</div>}
       </div>
       {children && <div className="flex max-w-full flex-wrap items-center gap-2">{children}</div>}
     </div>

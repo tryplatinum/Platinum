@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { CalendarEvent, CalendarRead } from '../../shared/calendar'
 import { calendarReady, callGoogle, googleStatusNow, loadGoogleStatus, useGoogleStatus } from '../services/google'
-import { useStore } from '../store/store'
+import { attempt, useStore } from '../store/store'
 import type { ID, Meeting } from '../types'
 import { notify } from './notify'
 import { oneAtATime } from './oneAtATime'
@@ -42,7 +42,12 @@ async function putMeetingOnCalendar(meetingId: ID): Promise<void> {
   if (!useStore.getState().data.meetings.some((m) => m.id === meetingId)) return
   try {
     const { eventId, sync } = await callGoogle<{ eventId: string; sync: 'synced' | 'linked' }>('calendar_put', { meetingId })
-    useStore.getState().setMeetingCalendar(meetingId, { googleEventId: eventId, googleSync: sync })
+    // Saved quietly: a database that refuses the event id (one without migration 20261212000001, whose
+    // check on the column could never pass) must not leave a "not saved" notice that no retry can clear.
+    // Then the state alone is saved: the event is on the calendar, and the server finds it again by its
+    // mark, so a later Retry or an edit never makes a second one.
+    const saved = await attempt(() => useStore.getState().setMeetingCalendar(meetingId, { googleEventId: eventId, googleSync: sync }))
+    if (!saved.ok) await attempt(() => useStore.getState().setMeetingCalendar(meetingId, { googleSync: sync }))
   } catch {
     useStore.getState().setMeetingCalendar(meetingId, { googleSync: 'failed' })
   }

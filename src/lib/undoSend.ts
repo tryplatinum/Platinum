@@ -42,7 +42,7 @@ type Origin =
   | { type: 'essay'; docId: string }
   | { type: 'proposal'; proposalId: string }
 
-type Message = Pick<OutboxMessage, 'studentId' | 'toKind' | 'parentId' | 'kind' | 'body' | 'bodyEn'>
+type Message = Pick<OutboxMessage, 'studentId' | 'toKind' | 'parentId' | 'kind' | 'body' | 'bodyEn'> & { id?: string }
 
 /**
  * What a message was made from, looking for it in the state named: `approved`
@@ -99,7 +99,8 @@ function originOf(data: AppData, m: Message, state: 'approved' | 'pending'): Ori
  * student's Parent reports tab; that report is taken away with it, because
  * nothing was sent. Approving again makes a new one.
  */
-export function returnToDraft(data: AppData, cancelled: Message): AppData {
+export function returnToDraft(given: AppData, cancelled: Message): AppData {
+  const data = unmention(given, cancelled.id)
   const origin = originOf(data, cancelled, 'approved')
   if (!origin) return data
   switch (origin.type) {
@@ -125,11 +126,25 @@ export function returnToDraft(data: AppData, cancelled: Message): AppData {
     case 'weekly_parent':
       return { ...data, weeklyTexts: data.weeklyTexts.map((w) => (w.id === origin.weeklyId && w.parentCopy ? { ...w, parentCopy: { ...w.parentCopy, status: 'draft', approval: undefined } } : w)) }
     case 'essay':
-      // Approving moved the essay on to "revising"; it is the counselor's turn again.
-      return { ...data, documents: data.documents.map((d) => (d.id === origin.docId && d.feedback ? { ...d, status: 'needs_feedback', feedback: { ...d.feedback, review: 'pending', approval: undefined } } : d)) }
+      // Approving moved the essay on to "revising"; it goes back to where it was. Feedback approved before
+      // that was recorded has nothing to go back to, and it is the counselor's turn again.
+      return {
+        ...data,
+        documents: data.documents.map((d) => {
+          if (d.id !== origin.docId || !d.feedback) return d
+          const { statusBefore, ...feedback } = d.feedback
+          return { ...d, status: statusBefore ?? 'needs_feedback', feedback: { ...feedback, review: 'pending', approval: undefined } }
+        }),
+      }
     case 'proposal':
       return { ...data, agentProposals: data.agentProposals.map((p) => (p.id === origin.proposalId ? { ...p, status: 'pending', decidedBy: undefined, decidedAt: undefined } : p)) }
   }
+}
+
+/** A thing to remember that the cancelled message mentioned is not mentioned after all, so a later message may still bring it up. */
+function unmention(data: AppData, messageId: string | undefined): AppData {
+  if (!messageId || !data.personalNotes.some((n) => n.uses.some((u) => u.messageId === messageId))) return data
+  return { ...data, personalNotes: data.personalNotes.map((n) => (n.uses.some((u) => u.messageId === messageId) ? { ...n, uses: n.uses.filter((u) => u.messageId !== messageId) } : n)) }
 }
 
 /**
@@ -141,6 +156,8 @@ export function returnToDraft(data: AppData, cancelled: Message): AppData {
 export function backAsDraft(data: AppData, m: OutboxMessage, reminderKeys?: ReadonlySet<string>): boolean {
   if (m.status !== 'cancelled') return false
   if (m.dedupeKey && reminderKeys?.has(m.dedupeKey)) return true
+  // A reminder written from "Remind" comes back under a key made from the cancelled message (lib/reminders.ts).
+  if (reminderKeys?.has(`typed:${m.id}`)) return true
   if (originOf(data, m, 'pending') !== undefined) return true
   // Approved again since: the message that went is in the thread, and the undone attempt is in Activity.
   return data.outbox.some((o) => o.id !== m.id && o.status !== 'cancelled' && o.studentId === m.studentId && o.toKind === m.toKind && o.toName === m.toName && o.body === m.body && o.sentAt >= m.sentAt)
@@ -166,6 +183,22 @@ export function reportSendState(data: Pick<AppData, 'outbox'>, report: Pick<Pare
 }
 
 /**
+ * What an approved assistant draft's card says. `sending` while its message is
+ * in its 10 seconds or with the sender; `approved` once it has gone (or for a
+ * draft that sends nothing); `undone` when every message it queued was
+ * cancelled, so a card never reads "Approved" for something that did not go.
+ */
+export function proposalSendState(data: Pick<AppData, 'outbox'>, p: AgentProposal): 'sending' | 'approved' | 'undone' {
+  if (!sendsAMessage(p) || p.status !== 'approved') return 'approved'
+  const made = data.outbox.filter((m) => isMessageOfProposal(p, m) && (m.approvedAt ?? m.sentAt) >= p.createdAt)
+  // An older record with no message loaded behind it stays as it was.
+  if (made.length === 0) return 'approved'
+  const live = made.filter((m) => m.status !== 'cancelled')
+  if (live.length === 0) return 'undone'
+  return live.some((m) => m.status === 'queued' || m.status === 'sending') ? 'sending' : 'approved'
+}
+
+/**
  * An assistant draft that queues a message is recorded as approved in the
  * database only once its 10 seconds have passed, so that Undo can give it back
  * as a pending draft (the database lets a proposal be decided once). Until
@@ -175,8 +208,13 @@ export function reportSendState(data: Pick<AppData, 'outbox'>, report: Pick<Pare
  * Returns the data as the screens should see it, the proposals whose message
  * is past its 10 seconds and still to be recorded (`record`), and those still
  * inside them with the instant they end (`held`).
+ *
+ * The database records the decision under whoever records it, so only the
+ * member who pressed Approve (`me`, the message's `approvedBy`) records it.
+ * Found by anyone else's load, it reads as approved by the one who pressed it
+ * and is left for their next load.
  */
-export function settleProposals(data: AppData, now: number): { data: AppData; record: string[]; held: { proposalId: string; messageId: string; until: string }[] } {
+export function settleProposals(data: AppData, now: number, me?: string): { data: AppData; record: string[]; held: { proposalId: string; messageId: string; until: string }[] } {
   const record: string[] = []
   const held: { proposalId: string; messageId: string; until: string }[] = []
   const shown = new Map<string, OutboxMessage>()
@@ -186,6 +224,7 @@ export function settleProposals(data: AppData, now: number): { data: AppData; re
     const message = data.outbox.find((m) => m.status !== 'cancelled' && isMessageOfProposal(p, m) && (m.approvedAt ?? m.sentAt) >= p.createdAt)
     if (!message) continue
     shown.set(p.id, message)
+    if (me !== undefined && message.approvedBy !== undefined && message.approvedBy !== me) continue
     if (message.status === 'queued' && Date.parse(message.sendAfter) > now) held.push({ proposalId: p.id, messageId: message.id, until: message.sendAfter })
     else record.push(p.id)
   }

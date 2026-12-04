@@ -141,8 +141,9 @@ export function SentBubble({ message: m, marked, dated }: { message: OutboxMessa
 
       {/* One quiet line: how it went, and when. The full date and time are on hover and focus of the Paper. */}
       <p className="text-caption flex max-w-full flex-wrap items-center gap-x-2 text-muted">
-        <span className={failed ? 'text-bad' : 'text-ink'}>{messageStatusLabel(m, now)}</span>
-        {m.trigger !== 'approved' && <span>· By a reminder rule</span>}
+        {/* A reminder the owner's switch sent says so in one phrase; nobody pressed anything for it. */}
+        <span className={failed ? 'text-bad' : 'text-ink'}>{automaticallySent(m) ? 'Sent automatically by a reminder rule' : messageStatusLabel(m, now)}</span>
+        {m.trigger !== 'approved' && !automaticallySent(m) && <span>· Automatically, by a reminder rule</span>}
         {note && <span>· {note}</span>}
         <span>
           ·{' '}
@@ -222,3 +223,6 @@ export function SentBubble({ message: m, marked, dated }: { message: OutboxMessa
     </div>
   )
 }
+
+/** A message the owner's "Send reminders automatically" switch queued, and that has gone. */
+export const automaticallySent = (m: Pick<OutboxMessage, 'trigger' | 'status'>): boolean => m.trigger === 'automatic' && m.status === 'sent'

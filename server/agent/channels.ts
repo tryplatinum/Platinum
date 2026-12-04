@@ -7,6 +7,7 @@
 // ALLOW_LOG_TRANSPORT=true, which is for development.
 
 import { activeDevice, gmailOf, textViaPhone } from '../phoneGateway/config.js'
+import { env } from '../env.js'
 
 export type SendChannel = 'email' | 'text' | 'line' | 'wechat'
 
@@ -16,10 +17,10 @@ type Person = { email?: string | null; phone?: string | null; lineId?: string | 
 
 type Caps = { email: { ok: boolean; why: string }; text: { ok: boolean; why: string } }
 
-const gmailTransport = () => (process.env.TRANSPORT_EMAIL || '').trim().toLowerCase() === 'gmail'
+const gmailTransport = () => env.emailViaGmail()
 
 /** Development only. Empty or anything but true means the log transport cannot send. */
-export const logTransportAllowed = () => (process.env.ALLOW_LOG_TRANSPORT || '').trim().toLowerCase() === 'true'
+export const logTransportAllowed = () => env.logTransportAllowed()
 
 /** Firm-wide: can this counselor's configured transports carry email and text. */
 export async function transportCaps(firmId: string, counselorId: string): Promise<Caps> {

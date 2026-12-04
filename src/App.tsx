@@ -6,7 +6,7 @@
 //   /app/…            counselor screens, behind sign-in and a firm (RequireFirm)
 //   /app/styleguide   every shared component in each state; not in the navigation
 //   /student/:id      the counselor's preview of a student's page, also behind sign-in
-//   /s#<secret>       the student's own page, opened from their secret link, no login (/s/<secret> still opens)
+//   /s#<secret>       the student's own page, opened from their secret link, no login (/s/<secret> opens nothing)
 //   /phone-setup      opened on the counselor's own phone from the QR code in Settings, no login
 
 import { Suspense, lazy } from 'react'
@@ -34,7 +34,7 @@ import ImportStudents from './screens/counselor/ImportStudents'
 import StudentPage from './screens/counselor/StudentPage'
 import Students from './screens/counselor/Students'
 import Today from './screens/counselor/Today'
-import { StudentLinkLayout } from './screens/student/StudentLinkLayout'
+import { OldStudentLink, StudentLinkLayout } from './screens/student/StudentLinkLayout'
 import { StudentHome, StudentProfile } from './screens/student/StudentView'
 import ListDraft from './screens/counselor/ListDraft'
 import Styleguide from './screens/counselor/Styleguide'
@@ -94,13 +94,13 @@ export default function App() {
 
       <Route path="/phone-setup" element={<PhoneSetup />} />
 
-      {/* /s#<secret> is the address a new link has. /s/<secret> is what older links have; it still opens. */}
+      {/* /s#<secret> is the address of a student link: the secret is after #, which a browser never sends to a server. */}
       <Route path="/s" element={<StudentLinkLayout />}>
         <Route index element={<StudentHome />} />
       </Route>
-      <Route path="/s/:token" element={<StudentLinkLayout />}>
-        <Route index element={<StudentHome />} />
-      </Route>
+      {/* Older links had the secret in the path (/s/<secret>), where it reaches server logs. They open
+          nothing: the page asks for a new link, without saying whether the old one would have worked. */}
+      <Route path="/s/*" element={<OldStudentLink />} />
 
       {/* A student's sign-in: the same screens as the link, fed by their session. */}
       <Route path="/me" element={<StudentAccountLayout />}>

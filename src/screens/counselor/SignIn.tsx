@@ -18,6 +18,7 @@ import { MIN_PASSWORD } from '../../../shared/account'
 import { Button, Field, LinkButton, inputClass, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
 import { returnPath } from '../../lib/returnPath'
+import { onlyOne } from '../../lib/oneAtATime'
 import { supabaseConfigured } from '../../lib/supabase'
 import { homeOf, pendingFirm, sendPasswordReset, setPassword, setUpFirm, signIn, signOut, signUp, startFirm } from '../../store/session'
 import { useStore } from '../../store/store'
@@ -28,7 +29,7 @@ function useFrom(): string | undefined {
 }
 
 /** A text link under a form. */
-export const LINK_CLASS = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11'
+export const LINK_CLASS = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 export function Panel({ title, sub, children, onSubmit }: { title: string; sub?: ReactNode; children: ReactNode; onSubmit: (e: FormEvent) => void }) {
   usePageTitle(title)
@@ -69,17 +70,20 @@ export function PasswordInput({ value, onChange, autoComplete }: { value: string
 export function useSubmit() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true)
-    setError('')
-    try {
-      await work()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
+  // A second submit while the first is still running (Enter twice, a double click) sends nothing.
+  const [guard] = useState(onlyOne)
+  const run = (work: () => Promise<void>) =>
+    guard(async () => {
+      setBusy(true)
+      setError('')
+      try {
+        await work()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.')
+      } finally {
+        setBusy(false)
+      }
+    }).then(() => undefined)
   return { busy, error, run, clear: () => setError('') }
 }
 

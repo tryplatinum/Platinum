@@ -28,11 +28,15 @@ import {
   ALLOWED_MIME_TYPES,
   DOCUMENTS_BUCKET,
   FILE_TYPES_LABEL,
+  FIRM_FULL_MESSAGE,
+  FIRM_STORAGE_BYTES,
   MAX_FILE_BYTES,
   MIME,
   SIGNED_URL_SECONDS,
   STUCK_SORTING_MS,
   declaredMime,
+  isOwnStoragePath,
+  opensInPage,
   sniffMime,
   storagePathFor,
   titleFromFilename,
@@ -40,10 +44,13 @@ import {
 import type { Database, Json } from '../src/lib/database.types.js'
 import type { DocumentAction, FileSuggestion } from '../src/types.js'
 import { AiError, hasAnthropicKey, runWithFile, type FileContent } from './claude.js'
+import { spendAi } from './aiBudget.js'
 import { firstPages, officeText, reducedPhoto } from './fileText.js'
 import { SORT_PROMPT, type SortPromptInput } from './prompts.js'
 import { rememberRemovedHere } from './google/removedHere.js'
 import { serviceClient, serviceConfigured, type Caller } from './supabase.js'
+import { personMessage } from './http.js'
+import { log } from './log.js'
 
 type Db = SupabaseClient<Database>
 export type DocumentRow = Database['public']['Tables']['documents']['Row']
@@ -69,7 +76,7 @@ const failed = (doing: string, error: { message: string }) => new Error(`${doing
 const pending = new Set<Promise<unknown>>()
 
 export function inBackground(work: Promise<unknown>): void {
-  const safe = work.catch((error) => console.error('[documents] background work failed:', error instanceof Error ? error.message : 'unknown'))
+  const safe = work.catch((error) => log.error('documents background work failed', {}, error))
   pending.add(safe)
   void safe.finally(() => pending.delete(safe))
   try {
@@ -107,7 +114,7 @@ export async function removeObjects(db: Db, paths: string[]): Promise<void> {
 export async function logEvent(db: Db, row: Pick<DocumentRow, 'id' | 'firm_id'>, actor: { kind: 'counselor' | 'student_link' | 'system'; user?: string }, action: DocumentAction, detail: Record<string, unknown> = {}): Promise<void> {
   const { error } = await db.from('document_events').insert({ firm_id: row.firm_id, document_id: row.id, actor_kind: actor.kind, actor_user: actor.user ?? null, action, detail: detail as Json })
   // The log never blocks the work it describes.
-  if (error) console.error('[documents] event not written:', action, error.message)
+  if (error) log.error('documents event not written', { kind: action }, error)
 }
 
 /** An event with no signed-in person behind it. Needs the service role; without it the event is skipped. */
@@ -167,6 +174,26 @@ export function uploadingRow(input: { firmId: string; studentId?: string; filena
   }
 }
 
+/** Files read at most to add up a firm's total. A firm past this many files is treated as full, which errs toward refusing. */
+const FIRM_TOTAL_ROWS = 50_000
+
+/**
+ * True when a new file of `size` bytes still fits in the firm's total (FIRM_STORAGE_BYTES).
+ * Read with the service client where there is one, so a counselor's total counts the owner-only files too; always by the caller's firm.
+ */
+export async function firmHasRoom(db: Db, firmId: string, size: number): Promise<boolean> {
+  const { data, error } = await db.from('documents').select('size_bytes').eq('firm_id', firmId).not('size_bytes', 'is', null).limit(FIRM_TOTAL_ROWS)
+  if (error) throw failed('adding up the firm’s files failed', error)
+  if (data.length >= FIRM_TOTAL_ROWS) return false
+  const stored = data.reduce((sum, d) => sum + (d.size_bytes ?? 0), 0)
+  return stored + size <= FIRM_STORAGE_BYTES
+}
+
+/** firmHasRoom, or a 413 with the sentence the counselor reads. */
+export async function assertFirmHasRoom(db: Db, firmId: string, size: number): Promise<void> {
+  if (!(await firmHasRoom(db, firmId, size))) throw new FileError(FIRM_FULL_MESSAGE, 413)
+}
+
 /** The declared name, size and type of a file about to be uploaded, or the reason it cannot be. */
 export function checkDeclared(filename: unknown, size: unknown, type: unknown): { filename: string; size: number; mime: string } {
   if (typeof filename !== 'string' || !filename.trim()) throw new FileError('That file has no name.')
@@ -192,6 +219,11 @@ export const plausibleDay = (value: unknown): string => {
  * copied from Google Drive) and so already holds the bytes: the checks are the same.
  */
 export async function confirmUpload(db: Db, row: DocumentRow, given?: Uint8Array): Promise<{ bytes: Uint8Array; hash: string }> {
+  // A row whose path is not its own is removed, and nothing is read or removed at that path.
+  if (!isOwnStoragePath(row)) {
+    await db.from('documents').delete().eq('id', row.id).eq('firm_id', row.firm_id)
+    throw new FileError('The file did not arrive. Please add it again.', 409)
+  }
   const path = row.storage_path!
   const reject = async (message: string, status = 400): Promise<never> => {
     await removeObjects(db, [path]).catch(() => undefined)
@@ -316,7 +348,15 @@ export async function contentFor(bytes: Uint8Array, mime: string | null): Promis
  * descriptions, and the firm's last 20 corrections. Throws when the model
  * cannot be asked or does not answer; the callers below decide what happens then.
  */
+/** Whose share of the firm's AI allowance sorting this file takes. */
+export function sortedFor(row: Pick<DocumentRow, 'uploaded_by_kind' | 'uploaded_by_user' | 'drive_file_id'>): string {
+  if (row.uploaded_by_kind === 'student_link') return 'student-link'
+  if (row.drive_file_id) return 'drive'
+  return row.uploaded_by_user ?? 'server'
+}
+
 export async function classifyDocument(db: Db, row: DocumentRow, given?: Uint8Array, driveFolder?: string): Promise<FileSuggestion> {
+  if (!given && !isOwnStoragePath(row)) throw new FileError('The file could not be read from storage.', 409)
   const bytes = given ?? (await download(db, row.storage_path!))
   if (!bytes) throw new FileError('The file could not be read from storage.', 409)
   const folders = await foldersOf(db, row.firm_id)
@@ -326,6 +366,8 @@ export async function classifyDocument(db: Db, row: DocumentRow, given?: Uint8Ar
   const content = await contentFor(bytes, row.mime_type)
 
   const ids = open.map((f) => f.id) as [string, ...string[]]
+  // One unit of the firm's daily AI allowance (server/aiBudget.ts): the student link and a Drive sync each count as one person.
+  await spendAi(row.firm_id, sortedFor(row), { client: db })
   const { output, model } = await sorter.classify(
     {
       filename: row.original_filename ?? row.name,
@@ -378,6 +420,7 @@ async function ownRow(caller: SignedIn, documentId: unknown): Promise<DocumentRo
 /** Step 1: the row that lets the browser upload straight to storage, to exactly one path. */
 export async function startCounselorUpload(caller: SignedIn, input: { filename?: unknown; size?: unknown; type?: unknown; studentId?: unknown; today?: unknown }): Promise<DocumentRow> {
   const declared = checkDeclared(input.filename, input.size, input.type)
+  await assertFirmHasRoom(serviceConfigured() ? serviceClient() : caller.client, caller.firmId, declared.size)
   const row = uploadingRow({ firmId: caller.firmId, studentId: typeof input.studentId === 'string' && input.studentId ? input.studentId : undefined, ...declared, by: 'counselor', userId: caller.userId, today: plausibleDay(input.today) })
   const { data, error } = await caller.client.from('documents').insert(row).select('*').single()
   if (error) throw error.code === '23503' ? new FileError('That student was not found.', 404) : failed('creating the upload failed', error)
@@ -562,7 +605,7 @@ export async function fileDocument(caller: SignedIn, input: { documentId?: unkno
   // The student this file is being given to already holds a copy of the same Drive file.
   if (error?.code === '23505') throw new FileError('That student already has this file from Google Drive.', 409)
   // 42501 is also Postgres's own "permission denied", so its text is not passed on.
-  if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(error.message, 400) : failed('filing failed', error)
+  if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(personMessage(error.message, 'That file could not be filed. Check the folder and the student, then try again.'), 400) : failed('filing failed', error)
 
   const after = await caller.client.from('documents').select('*').eq('id', row.id).maybeSingle()
   if (after.error) throw failed('reading the filed document failed', after.error)
@@ -589,12 +632,16 @@ export async function renameDocument(caller: SignedIn, input: { documentId?: unk
 export async function openDocument(caller: SignedIn, input: { documentId?: unknown; mode?: unknown }): Promise<{ url: string; document: DocumentRow }> {
   const row = await ownRow(caller, input.documentId)
   if (row.file_status === 'uploading') throw new FileError('That file is still uploading.', 409)
-  const download = input.mode === 'download'
+  if (!isOwnStoragePath(row)) throw new FileError('That file could not be opened.', 404)
+  // Only a PDF or a picture is ever served to be shown in the page; anything else is a download.
+  // 'export' is a download for "Download my data": it does not count as opening the file.
+  const exporting = input.mode === 'export'
+  const download = exporting || input.mode === 'download' || !opensInPage(row.mime_type)
   const signed = await bucket(caller.client).createSignedUrl(row.storage_path!, SIGNED_URL_SECONDS, download ? { download: row.original_filename ?? true } : undefined)
   if (signed.error || !signed.data?.signedUrl) throw new FileError('That file could not be opened.', 404)
   await logEvent(caller.client, row, { kind: 'counselor', user: caller.userId }, download ? 'downloaded' : 'viewed')
   let document = row
-  if (!row.opened_at) {
+  if (!row.opened_at && !exporting) {
     const opened = await caller.client.from('documents').update({ opened_at: new Date().toISOString() }).eq('id', row.id).is('opened_at', null).select('*').maybeSingle()
     if (opened.data) document = opened.data
   }
@@ -604,10 +651,6 @@ export async function openDocument(caller: SignedIn, input: { documentId?: unkno
 // ── Deleting ────────────────────────────────────────────────────────────────
 
 export type DeleteScope = { documentId: string } | { studentId: string } | { firm: true }
-
-/** The same words the database uses when it refuses (apply_changes). */
-export const ownerOnlyRefusal = (count: number, doing: string) =>
-  `${count === 1 ? '1 owner-only file is' : `${count} owner-only files are`} in the way: only the firm’s owner can open ${count === 1 ? 'it' : 'them'}, so only the owner can ${doing}. Nothing was changed.`
 
 /**
  * THE one path that removes stored files. apply_changes and a cascade from
@@ -645,7 +688,8 @@ export async function deleteStoredFiles(caller: SignedIn, scope: DeleteScope): P
       return { removed }
     }
 
-    await removeObjects(db, data.map((d) => d.storage_path!))
+    // Only each row's own object: a row that names another path loses its row, never that object.
+    await removeObjects(db, data.filter(isOwnStoragePath).map((d) => d.storage_path!))
     const gone = await db.from('documents').delete().eq('firm_id', caller.firmId).in('id', data.map((d) => d.id)).select('id')
     if (gone.error) throw failed('deleting the document rows failed', gone.error)
     if (gone.data.length === 0) throw new FileError('Those files could not be deleted.', 403)
@@ -663,15 +707,45 @@ export async function deleteStoredFiles(caller: SignedIn, scope: DeleteScope): P
 
 /** Removes rows left 'uploading' for over an hour, with any object that did arrive. */
 export async function removeAbandonedUploads(db: Db, firmId: string, studentId?: string, olderThanMs = ABANDONED_UPLOAD_MS): Promise<string[]> {
-  let query = db.from('documents').select('id, storage_path').eq('firm_id', firmId).eq('file_status', 'uploading').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(200)
+  let query = db.from('documents').select('id, firm_id, storage_path').eq('firm_id', firmId).eq('file_status', 'uploading').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - olderThanMs).toISOString()).limit(200)
   if (studentId) query = query.eq('student_id', studentId)
   const { data, error } = await query
   if (error) throw failed('reading abandoned uploads failed', error)
   if (data.length === 0) return []
-  await removeObjects(db, data.map((d) => d.storage_path!))
+  await removeObjects(db, data.filter(isOwnStoragePath).map((d) => d.storage_path!))
   const gone = await db.from('documents').delete().eq('firm_id', firmId).eq('file_status', 'uploading').in('id', data.map((d) => d.id)).select('id')
   if (gone.error) throw failed('deleting abandoned uploads failed', gone.error)
   return gone.data.map((d) => d.id)
+}
+
+/** Notes the server reads at most per call. */
+const LEFT_BEHIND_PER_CALL = 200
+
+/**
+ * Removes objects whose rows were deleted some other way than deleteStoredFiles
+ * (a cascade from deleting a student, or apply_changes clearing the caseload).
+ * The database notes each deleted row's path in stored_files_to_remove; this
+ * removes those objects and forgets the notes. A note is acted on only when its
+ * path is this firm's and no row holds that path any more. Needs the service
+ * role (members cannot read the notes). With the table missing (its migration
+ * not yet pushed) it does nothing. Returns the paths removed.
+ */
+export async function removeLeftBehind(db: Db, firmId: string): Promise<string[]> {
+  const notes = await db.from('stored_files_to_remove').select('id, path').eq('firm_id', firmId).order('id').limit(LEFT_BEHIND_PER_CALL)
+  if (notes.error) {
+    if (['PGRST205', '42P01'].includes(notes.error.code ?? '')) return []
+    throw failed('reading files left behind failed', notes.error)
+  }
+  if (notes.data.length === 0) return []
+  const firmPaths = notes.data.filter((n) => n.path.startsWith(`${firmId}/`)).map((n) => n.path)
+  const held = firmPaths.length ? await db.from('documents').select('storage_path').eq('firm_id', firmId).in('storage_path', firmPaths) : { data: [], error: null }
+  if (held.error) throw failed('reading files left behind failed', held.error)
+  const kept = new Set((held.data ?? []).map((d) => d.storage_path))
+  const remove = firmPaths.filter((p) => !kept.has(p))
+  await removeObjects(db, remove)
+  const forget = await db.from('stored_files_to_remove').delete().eq('firm_id', firmId).in('id', notes.data.map((n) => n.id))
+  if (forget.error) throw failed('forgetting files left behind failed', forget.error)
+  return remove
 }
 
 // ── Settling ────────────────────────────────────────────────────────────────
@@ -687,6 +761,8 @@ export async function removeAbandonedUploads(db: Db, firmId: string, studentId?:
 export async function settleFiles(caller: SignedIn, input: { ids?: unknown }): Promise<{ documents: DocumentRow[]; missing: string[] }> {
   const db = serviceConfigured() ? serviceClient() : caller.client
   await removeAbandonedUploads(db, caller.firmId)
+  // Objects left behind by rows deleted another way. Never in the way of loading documents.
+  if (serviceConfigured()) await removeLeftBehind(db, caller.firmId).catch((error: unknown) => log.error('documents files left behind not removed', {}, error))
   const stuck = await db.from('documents').select('id, firm_id, uploaded_by_kind').eq('firm_id', caller.firmId).eq('file_status', 'sorting').not('storage_path', 'is', null).lt('updated_at', new Date(Date.now() - STUCK_SORTING_MS).toISOString()).limit(200)
   if (stuck.error) throw failed('reading unfinished files failed', stuck.error)
   if (stuck.data.length) {

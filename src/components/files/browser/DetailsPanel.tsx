@@ -10,6 +10,7 @@ import { duplicateOf, fileKind, fileTitle, folderOf, isNewFile, isStoredFile, is
 import { useData, useStore } from '../../../store/store'
 import type { StudentDocument } from '../../../types'
 import { Pill } from '../../ui'
+import { ExternalLink } from '../../ExternalLink'
 
 export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; goneFromDrive?: boolean }) {
   const data = useData()
@@ -57,9 +58,9 @@ export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; gone
           line(
             'From Google Drive',
             doc.driveUrl ? (
-              <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link font-medium text-accent underline">
+              <ExternalLink href={doc.driveUrl} http={false} className="tap-link font-medium text-accent underline">
                 Open it in Drive
-              </a>
+              </ExternalLink>
             ) : (
               'Copied from Drive'
             ),

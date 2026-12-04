@@ -7,9 +7,10 @@
 // pushed), or before the profile has loaded, nothing here does anything at all.
 // Nothing here blocks a page, and nothing here shows an error.
 
-import { todayISO } from '../lib/dates'
-import { afterResponse, forAssistant, forNotification, nextToShow, notice, sentenceFor, toClose, type NoticeInput, type NoticeResponse } from '../lib/profile/notice'
-import { readShown, shownKey, withShown, withTold, withWaiting, withoutWaiting, type ShownDay } from '../lib/profile/shown'
+import { toISODate, todayISO } from '../lib/dates'
+import { onDeviceCleared } from '../lib/deviceData'
+import { NOTICE, afterResponse, forAssistant, forNotification, nextToShow, notice, sentenceFor, toClose, type NoticeInput, type NoticeResponse } from '../lib/profile/notice'
+import { readShown, saidToday, shownKey, withShown, withTold, withWaiting, withoutWaiting, type ShownDay } from '../lib/profile/shown'
 import type { Observation, StoppedKind } from '../lib/profile/types'
 import { notify, notifyUndo, type NoticeAction } from '../lib/notify'
 import { goTo, whereNow } from '../lib/where'
@@ -17,6 +18,8 @@ import { useStore } from '../store/store'
 import type { ID } from '../types'
 import { act, type ActEnv, type ActResult } from './noticeActions'
 import { addObservations, closeObservations, decideObservation, saveStated, useProfileStore } from './profile'
+
+const dayOf = (at: string) => toISODate(new Date(at))
 
 type Ctx = Omit<NoticeInput, 'observations'>
 
@@ -58,6 +61,10 @@ export function shownTodayIds(): ID[] {
 
 /** At most one a load: chosen the first time Today has something to say, and not replaced when it is answered or closed. */
 let chosen: ID | undefined
+// Someone else signed in, or this person signed out: nothing chosen for one is kept for the next.
+onDeviceCleared(() => {
+  chosen = undefined
+})
 
 /**
  * The observation for Today's line on this load, or nothing. Choosing it marks
@@ -70,7 +77,9 @@ export function lineForToday(observations: readonly Observation[]): Observation 
   // Nothing stored yet: this may be the moment before the runner has looked. Ask again on the next change.
   if (!observations.length) return undefined
   const day = shown(ctx)
-  const next = nextToShow(observations, ctx, { today: day.ids.length, ids: day.ids })
+  // One budget a day for the line, the small notifications and what the assistant brought up; and not a kind already said as a notification today.
+  const sayable = observations.filter((o) => day.ids.includes(o.id) || !day.told.includes(o.kind))
+  const next = nextToShow(sayable, ctx, { today: saidToday(day, observations, ctx.today, dayOf), ids: day.ids })
   // Nothing to say yet: left open, so the first thing noticed on this load can still be the one.
   if (!next) return undefined
   chosen = next.id
@@ -154,9 +163,12 @@ function tell(ctx: Ctx & { firmId: ID }): void {
   const where = whereNow()
   // One a look: two at once would be the app talking over itself. The other waits for the next load.
   let told = false
-  for (const o of forNotification(useProfileStore.getState().observations, ctx)) {
+  const observations = useProfileStore.getState().observations
+  for (const o of forNotification(observations, ctx)) {
     if (told) break
-    if (day.told.includes(o.kind) || o.id === chosen) continue
+    // Not past the day's budget, and never what Today's line already said today (on any load).
+    if (saidToday(day, observations, ctx.today, dayOf) >= NOTICE.perDay) break
+    if (day.told.includes(o.kind) || o.id === chosen || day.ids.includes(o.id)) continue
     const said = sentenceFor(o, ctx.data)
     if (!said) continue
     const spec = said.action.do

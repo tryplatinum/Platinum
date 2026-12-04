@@ -78,7 +78,7 @@ export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meet
     <Section
       title={heading}
       action={
-        <button type="button" aria-label="More for this meeting" title="More for this meeting" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11">
+        <button type="button" aria-label="More for this meeting" title="More for this meeting" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           More
         </button>
       }
@@ -179,7 +179,7 @@ export function NoMeeting({ onSchedule }: { onSchedule: () => void }) {
     <Section
       title="Next meeting"
       action={
-        <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11" onClick={onSchedule}>
+        <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={onSchedule}>
           Schedule
         </button>
       }

@@ -15,16 +15,18 @@ import { GmailTransport } from './gmail.js'
 import { LogTransport } from './log.js'
 import { PhoneGatewayTransport } from './phoneGateway.js'
 import type { Transport } from './types.js'
+import { env } from '../env.js'
+import { log } from '../log.js'
 
 export type { Transport, TransportResult, TransportSend } from './types.js'
 
 export function getTransport(channel?: QueueChannel): Transport {
-  if (channel === 'email' && (process.env.TRANSPORT_EMAIL || '').trim().toLowerCase() === 'gmail') return new GmailTransport()
+  if (channel === 'email' && env.emailViaGmail()) return new GmailTransport()
   if (channel === 'text' && textViaPhone()) return new PhoneGatewayTransport()
-  const name = (process.env.TRANSPORT || 'log').trim().toLowerCase()
+  const name = env.transport() || 'log'
   if (name === 'log' || name === '') return new LogTransport()
   // M1 will add resend / twilio here. Unknown values stay on the log path so a
   // mis-set env does not invent a live send.
-  console.warn(`[transport] unknown TRANSPORT="${name}", using log`)
+  log.warn('unknown TRANSPORT setting, using log', { transport: name })
   return new LogTransport()
 }

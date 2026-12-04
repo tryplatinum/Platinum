@@ -30,7 +30,7 @@ export interface ScheduleActions {
 /** "3:00 PM" as "3:00": the whole time is in the tooltip. */
 const shortTime = (time: string) => formatTime(time).replace(/ (AM|PM)$/, '')
 
-const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline'
+const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<typeof meetingsForToday> } & ScheduleActions) {
   const data = useData()

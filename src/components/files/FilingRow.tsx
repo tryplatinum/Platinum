@@ -13,6 +13,7 @@ import { catchAllFolder, duplicateOf, fileKind, fileTitle, folderById, openFolde
 import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Pill, Thinking, cx, inputBase, useConfirm, useToast } from '../ui'
+import { ExternalLink } from '../ExternalLink'
 
 /** What the owner-only folders mean for someone who is not the owner. */
 export const hiddenNote = (folderName: string) => `Filed under ${folderName}. Only the firm’s owner can open files in that folder, so it has left your lists.`
@@ -139,9 +140,9 @@ export function FilingRow({
         )}
         {doc.source === 'google_drive' &&
           (doc.driveUrl ? (
-            <a href={doc.driveUrl} target="_blank" rel="noreferrer" className="tap-link text-caption font-medium text-ink-soft underline">
+            <ExternalLink href={doc.driveUrl} http={false} className="tap-link text-caption font-medium text-ink-soft underline">
               From Google Drive
-            </a>
+            </ExternalLink>
           ) : (
             <span className="text-caption text-muted">From Google Drive</span>
           ))}

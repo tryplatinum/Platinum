@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { Link, useSearchParams } from 'react-router-dom'
 import { activeStudents, fullName } from '../../../lib/derive'
 import { canAcceptSuggestion, driveFiles, fileTitle, filesToFile, folderById, folderOf, isSorting, isStoredFile, isWaiting, listableFiles, recentFiles, searchFiles, sortFiles, studentFiles, studentFolders, type FileSortKey } from '../../../lib/files'
+import { safeHref } from '../../../../shared/safeUrl'
 import { useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student, StudentDocument } from '../../../types'
@@ -246,7 +247,11 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
   const downloadThese = (docs: StudentDocument[]) => void each(docs, downloadFile, (n) => `Downloading ${n} ${n === 1 ? 'file' : 'files'}.`)
   const open = (doc: StudentDocument, list: StudentDocument[] = shown) => {
     // A link opens in a new tab, as it always did. Everything else opens here.
-    if (!isStoredFile(doc) && doc.url) return void window.open(doc.url, '_blank', 'noreferrer')
+    if (!isStoredFile(doc) && doc.url) {
+      const href = safeHref(doc.url)
+      if (href) window.open(href, '_blank', 'noopener,noreferrer')
+      return
+    }
     const ids = list.filter((d) => !isSorting(d)).map((d) => d.id)
     setPreview({ ids: ids.includes(doc.id) ? ids : [doc.id], open: doc.id })
   }
@@ -449,7 +454,7 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
           <ScrollRow as="ul" watch={`${current}:${places.length}`} className="gap-x-4 lg:flex-col lg:overflow-visible">
             {places.map((p) => (
               <li key={p.key} className="shrink-0">
-                <Link to={p.to} aria-current={current === p.key ? 'page' : undefined} data-selected={current === p.key} className={cx('row text-label flex h-10 items-center gap-2 whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', current === p.key ? 'text-heading' : 'text-muted hover:text-heading')}>
+                <Link to={p.to} aria-current={current === p.key ? 'page' : undefined} data-selected={current === p.key} className={cx('row text-label flex h-10 pointer-coarse:h-11 items-center gap-2 whitespace-nowrap max-lg:px-3 max-lg:before:inset-0', current === p.key ? 'text-heading' : 'text-muted hover:text-heading')}>
                   <span className="flex-1">{p.label}</span>
                   {p.count ? (
                     <span className="nums text-caption text-muted" aria-label={`${p.count} ${p.hint ?? 'files'}`}>
@@ -484,11 +489,11 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
               <span key={i} className="flex items-center gap-1">
                 {i > 0 && <ChevronRight size={16} strokeWidth={1.75} className="text-faint" aria-hidden />}
                 {c.to ? (
-                  <Link to={c.to} {...(c.drop ? crumbDrop(i, c.drop) : {})} className={cx('flex min-h-8 items-center rounded-control px-1 text-accent hover:underline', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
+                  <Link to={c.to} {...(c.drop ? crumbDrop(i, c.drop) : {})} className={cx('flex min-h-8 items-center rounded-control px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-accent hover:underline', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
                     {c.label}
                   </Link>
                 ) : (
-                  <span {...(c.drop ? crumbDrop(i, c.drop) : {})} aria-current="page" className={cx('flex min-h-8 items-center rounded-control px-1 text-heading', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
+                  <span {...(c.drop ? crumbDrop(i, c.drop) : {})} aria-current="page" className={cx('flex min-h-8 items-center rounded-control px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-heading', overCrumb === i && 'bg-accent-soft outline-2 outline-accent')}>
                     {c.label}
                     {place === 'search' && <span className="nums text-caption ml-2 text-muted">{shown.length}</span>}
                   </span>

@@ -34,7 +34,7 @@ import { emailSubject } from '../shared/emailSubject.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE } from '../shared/google.js'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { QUEUE_CHANNELS, QUEUE_KINDS, QUEUE_LANGUAGES, UNDO_SECONDS, outboxStatusLabel, validateQueuePayload } from '../shared/outbox.js'
-import { approvedToSendByHand, dispatchFirm } from '../server/dispatch.js'
+import { ADDRESS_CHANGED, addressFingerprint, approvedToSendByHand, dispatchFirm } from '../server/dispatch.js'
 import { google } from '../server/google/config.js'
 import { forgetAccessTokens } from '../server/google/connection.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
@@ -246,6 +246,17 @@ check('no encoded word is longer than 75 characters', (buildMessage({ fromName: 
 check('a long subject is not cut inside a character', readMessage(buildMessage({ fromName: 'A', fromAddress: 'a@example.com', to: 'b@example.com', subject: '會議紀要😊'.repeat(20), body: 'x' })).headers.subject === '會議紀要😊'.repeat(20))
 const injected = buildMessage({ fromName: 'Dana\r\nBcc: someone@example.com', fromAddress: 'a@example.com', to: 'b@example.com', subject: 'Hello\r\nBcc: other@example.com', body: 'x' })
 check('a line break in a name or subject cannot add a header', !/^Bcc:/m.test(injected) && injected.split('\r\n\r\n')[0].split('\r\n').length === 6)
+const separators = buildMessage({ fromName: 'Dana\u2028Bcc: someone@example.com', fromAddress: 'a@example.com', to: 'b@example.com', subject: 'Hello\u2029Bcc: other@example.com\u0085Cc: x@example.com', body: 'x' })
+check('a Unicode line or paragraph separator in a name or subject cannot add a header', !/^(Bcc|Cc):/m.test(separators) && separators.split('\r\n\r\n')[0].replace(/\r\n /g, ' ').split('\r\n').length === 6)
+const refusesAddress = (fromAddress: string, to: string) => {
+  try {
+    buildMessage({ fromName: 'A', fromAddress, to, subject: 'x', body: 'x' })
+    return false
+  } catch {
+    return true
+  }
+}
+check('an address that is more than one plain address builds no message', refusesAddress('a@example.com>, <b@example.com', 'c@example.com') && refusesAddress('a@example.com', 'c@example.com>\r\nBcc: <d@example.com') && refusesAddress('a@example.com', 'c@example.com, d@example.com') && !refusesAddress('a@example.com', 'c@example.com'))
 check('an English name is quoted, not encoded', buildMessage({ fromName: 'Dana "D" Whitfield', fromAddress: 'a@example.com', to: 'b@example.com', subject: 'Progress update', body: 'x' }).startsWith('From: "Dana D Whitfield" <a@example.com>\r\nTo: <b@example.com>\r\nSubject: Progress update\r\n'))
 
 // ── GmailTransport, and the dispatcher in front of it ───────────────────────
@@ -364,6 +375,27 @@ const ALLOW = 'allowed@example.com, +15551234567'
 const viaLog = queue({})
 await dispatch({ allowlist: ALLOW })
 check('with TRANSPORT_EMAIL unset the dispatcher keeps email on the log transport', rowOf(viaLog).status === 'sent' && String(rowOf(viaLog).provider_message_id).startsWith('log_') && gmailSends.length === 1)
+check('a claim records when it was made', typeof rowOf(viaLog).updated_at === 'string' && Date.now() - Date.parse(String(rowOf(viaLog).updated_at)) < 60_000)
+
+// A send cut off part-way: the row sits on 'sending'. It is settled as not known, never sent again.
+{
+  const old = new Date(Date.now() - 20 * 60_000).toISOString()
+  const cutOff = queue({ status: 'sending', updated_at: old })
+  const underWay = queue({ status: 'sending', updated_at: new Date().toISOString() })
+  const onPhone = queue({ status: 'sending', updated_at: old, channel: 'text', delivery_detail: 'phone_waiting' })
+  const withJob = queue({ status: 'sending', updated_at: old, channel: 'text' })
+  db.table('phone_send_jobs').push({ id: '88888888-8888-4888-8888-000000000001', outbox_id: withJob, status: 'claimed' })
+  const sendsBefore = gmailSends.length
+  const summary = await dispatch({ allowlist: ALLOW })
+  check('a send cut off part-way is settled as failed, with a reason that says it may have gone', rowOf(cutOff).status === 'failed' && String(rowOf(cutOff).error).startsWith('It is not known whether this went out'))
+  check('…and it is not sent again', !rowOf(cutOff).provider_message_id && gmailSends.length === sendsBefore)
+  check('…and the browser is told to reload', summary.swept >= 1)
+  check('…with an Activity line', db.table('activity').some((a) => String(a.text).startsWith('Not known whether a parent report to 陳媽媽 was sent')))
+  check('a send under way is left alone', rowOf(underWay).status === 'sending')
+  check('a text waiting on the phone is left to the phone', rowOf(onPhone).status === 'sending')
+  check('a row the phone has a job for is left to the phone', rowOf(withJob).status === 'sending')
+  for (const id of [underWay, onPhone, withJob]) rowOf(id).status = 'cancelled'
+}
 
 const good = queue({})
 const offList = queue({ parent_id: OTHER_PARENT, to_name: 'Stranger' })
@@ -428,6 +460,35 @@ check('with an empty allowlist nothing reaches Gmail', await (async () => {
   return rowOf(blocked).status === 'failed' && rowOf(blocked).error === 'recipient not on allowlist' && gmailSends.length === 2
 })())
 
+// Two dispatch runs at once (two browsers' runDispatch, or a retry overlapping the first) send each row once.
+// The claim is one update: status queued → sending where it is still queued. A run that loses takes nothing.
+check('three dispatcher runs at once send each due row exactly once', await (async () => {
+  const rows = [queue({}), queue({}), queue({}), queue({})]
+  const handed: string[] = []
+  const original = LogTransport.prototype.send
+  LogTransport.prototype.send = async function (input) {
+    handed.push(String(input.outboxId))
+    return original.call(this, input)
+  }
+  delete process.env.TRANSPORT_EMAIL
+  process.env.SEND_ALLOWLIST = ALLOW
+  const { log, error } = console
+  console.log = () => {}
+  console.error = () => {}
+  let summaries: Awaited<ReturnType<typeof dispatchFirm>>[]
+  try {
+    summaries = await Promise.all([dispatchFirm(FIRM), dispatchFirm(FIRM), dispatchFirm(FIRM)])
+  } finally {
+    LogTransport.prototype.send = original
+    console.log = log
+    console.error = error
+    delete process.env.SEND_ALLOWLIST
+  }
+  const processed = summaries.reduce((n, s) => n + s.processed, 0)
+  const skipped = summaries.reduce((n, s) => n + s.skipped, 0)
+  return handed.length === rows.length && new Set(handed).size === rows.length && processed === rows.length && skipped > 0 && rows.every((r) => rowOf(r).status === 'sent')
+})())
+
 // Consent expired (every 7 days while the Google project is in testing).
 writeFileSync(driveState, JSON.stringify({ expired: true }))
 forgetAccessTokens()
@@ -490,6 +551,113 @@ check('every message handed to Gmail carried a bearer token in the header only',
   check('the stored failure reason holds no link either', !String(rowOf(failing).error).includes('/s/') && !String(rowOf(failing).error).includes('/s#'))
 }
 
+// ── Consent, the stop list and quiet hours (only with TEXT_CONSENT=required) ──
+// With the setting off (every check above), none of this is read and a send is as before.
+
+{
+  const { TEXT_CONSENT: WORDS, inQuietHours, stopValue, textConsent, treatedAsMinor } = await import('../shared/consent.js')
+  // A noon and a 10 PM, Pacific, on a winter day.
+  const NOON = new Date('2026-12-04T20:00:00Z')
+  const NIGHT = new Date('2026-12-05T06:00:00Z')
+  check('quiet hours run from 9 PM to 9 AM in the firm’s zone', !inQuietHours('America/Los_Angeles', NOON) && inQuietHours('America/Los_Angeles', NIGHT) && inQuietHours('America/Los_Angeles', new Date('2026-12-04T16:59:00Z')) && !inQuietHours('America/Los_Angeles', new Date('2026-12-04T17:00:00Z')) && !inQuietHours('America/New_York', new Date('2026-12-05T01:59:00Z')) && inQuietHours('America/New_York', new Date('2026-12-05T02:00:00Z')))
+  check('an unknown zone counts as Pacific', inQuietHours('Mars/Olympus', NIGHT) === inQuietHours('America/Los_Angeles', NIGHT))
+  check('a stop value is the number as +digits, or the address in lower case', stopValue('text', '(555) 123-4567') === '+15551234567' && stopValue('email', ' Mom@Example.com ') === 'mom@example.com' && stopValue('text', 'abc') === undefined)
+  check('a student still in high school is treated as a minor; a graduate is not', treatedAsMinor(2027, new Date('2026-12-04')) && !treatedAsMinor(2026, new Date('2026-12-04')) && treatedAsMinor(2026, new Date('2026-03-01')))
+  check('a parent needs their own consent; a minor student needs their own and a guardian’s', !textConsent([], { kind: 'parent', parentId: 'p' }).ok && textConsent([{ contact_kind: 'parent', parent_id: 'p', agreed_by: 'self', withdrawn_at: null }], { kind: 'parent', parentId: 'p' }).ok && !textConsent([{ contact_kind: 'student', parent_id: null, agreed_by: 'self', withdrawn_at: null }], { kind: 'student', minor: true }).ok && textConsent([{ contact_kind: 'student', parent_id: null, agreed_by: 'self', withdrawn_at: null }], { kind: 'student', minor: false }).ok)
+  check('a withdrawn consent does not count', !textConsent([{ contact_kind: 'parent', parent_id: 'p', agreed_by: 'self', withdrawn_at: '2026-12-01T00:00:00Z' }], { kind: 'parent', parentId: 'p' }).ok)
+  check('the agreed wording names the firm and says how to stop', /Reply STOP/.test(WORDS.text('Northgate')) && WORDS.text('Northgate').includes('Northgate'))
+
+  // Through the dispatcher, with the log transport. STUDENT graduates in 2027, so is a minor.
+  db.table('students').find((s) => s.id === STUDENT)!.grad_year = 2027
+  db.table('firms').push({ id: FIRM, name: 'Sample', time_zone: 'America/Los_Angeles' })
+  const ALLOW_ALL = '+15551234567, Allowed@example.com, +1 555 000 0001, student@example.com'
+  async function run(at: Date, required = true) {
+    process.env.SEND_ALLOWLIST = ALLOW_ALL
+    if (required) process.env.TEXT_CONSENT = 'required'
+    const { log, error } = console
+    console.log = () => {}
+    console.error = () => {}
+    try {
+      return await dispatchFirm(FIRM, { now: at })
+    } finally {
+      console.log = log
+      console.error = error
+      delete process.env.TEXT_CONSENT
+      delete process.env.SEND_ALLOWLIST
+    }
+  }
+  const settled = () => db.table('outbox').filter((r) => r.status === 'queued').forEach((r) => (r.status = 'cancelled'))
+  settled()
+
+  const offText = queue({ channel: 'text' })
+  const offSummary = await run(NIGHT, false)
+  check('with the setting off a text with no consent goes, at night, as before', rowOf(offText).status === 'sent' && !('held' in offSummary))
+
+  const parentText = queue({ channel: 'text' })
+  const studentText = queue({ channel: 'text', to_kind: 'student', to_name: 'Mia', parent_id: null })
+  const parentEmail = queue({})
+  const onSummary = await run(NOON)
+  check('with it required, a text to a parent with no consent is refused, with the reason shown in Messages', rowOf(parentText).status === 'failed' && rowOf(parentText).error === 'No consent to texts is recorded for this parent.')
+  check('…a text to a student with no consent too', rowOf(studentText).status === 'failed' && rowOf(studentText).error === 'No consent to texts is recorded for this student.')
+  check('…an email needs no consent and goes', rowOf(parentEmail).status === 'sent' && onSummary.held === 0)
+
+  db.table('contact_consents').push(
+    { id: 'c1', firm_id: FIRM, student_id: STUDENT, contact_kind: 'parent', parent_id: ALLOWED_PARENT, agreed_by: 'self', agreed_on: '2026-12-01', wording_version: WORDS.version, withdrawn_at: null },
+    { id: 'c2', firm_id: FIRM, student_id: STUDENT, contact_kind: 'student', parent_id: null, agreed_by: 'self', agreed_on: '2026-12-01', wording_version: WORDS.version, withdrawn_at: null },
+  )
+  const agreedParent = queue({ channel: 'text' })
+  const minorOnly = queue({ channel: 'text', to_kind: 'student', to_name: 'Mia', parent_id: null })
+  await run(NOON)
+  check('a parent who agreed is texted', rowOf(agreedParent).status === 'sent')
+  check('a minor who agreed but whose guardian has not is refused', rowOf(minorOnly).status === 'failed' && rowOf(minorOnly).error === 'No parent or guardian consent to texts is recorded for this student.')
+  db.table('contact_consents').push({ id: 'c3', firm_id: FIRM, student_id: STUDENT, contact_kind: 'student', parent_id: null, agreed_by: 'guardian', agreed_on: '2026-12-02', wording_version: WORDS.version, withdrawn_at: null })
+  const withGuardian = queue({ channel: 'text', to_kind: 'student', to_name: 'Mia', parent_id: null })
+  await run(NOON)
+  check('…and texted once a guardian agreed too', rowOf(withGuardian).status === 'sent')
+
+  db.table('contact_consents').find((c) => c.id === 'c1')!.withdrawn_at = '2026-12-03T00:00:00Z'
+  const afterWithdrawn = queue({ channel: 'text' })
+  await run(NOON)
+  check('a withdrawn consent stops the next text', rowOf(afterWithdrawn).status === 'failed')
+  db.table('contact_consents').find((c) => c.id === 'c1')!.withdrawn_at = null
+
+  db.table('contact_stops').push({ id: 's1', firm_id: FIRM, channel: 'text', value: '+15551234567' }, { id: 's2', firm_id: FIRM, channel: 'email', value: 'allowed@example.com' })
+  const stoppedText = queue({ channel: 'text' })
+  const stoppedEmail = queue({})
+  await run(NOON)
+  check('a number on the stop list is refused, consent or not', rowOf(stoppedText).status === 'failed' && rowOf(stoppedText).error === 'This number asked not to be texted.')
+  check('an address on the stop list is refused, matched in lower case', rowOf(stoppedEmail).status === 'failed' && rowOf(stoppedEmail).error === 'This address asked not to be emailed.')
+  db.table('contact_stops').length = 0
+
+  const night = queue({ channel: 'text' })
+  const nightEmail = queue({})
+  const nightSummary = await run(NIGHT)
+  check('at 10 PM the firm’s time a text is held, not failed: it stays queued', rowOf(night).status === 'queued' && nightSummary.held === 1)
+  check('…an email is not held', rowOf(nightEmail).status === 'sent')
+  db.table('firms').find((f) => f.id === FIRM)!.time_zone = 'America/New_York'
+  await run(new Date('2026-12-05T14:30:00Z'))
+  check('…and the first run after 9 AM, in the firm’s own zone, takes it', rowOf(night).status === 'sent')
+  db.table('firms').find((f) => f.id === FIRM)!.time_zone = 'America/Los_Angeles'
+
+  // The tables not there yet (the migration not pushed): a text is refused, never let through.
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (/\/rest\/v1\/(contact_consents|contact_stops)/.test(url.pathname)) return new Response(JSON.stringify({ code: 'PGRST205', message: 'not found' }), { status: 404, headers: { 'content-type': 'application/json' } })
+    return realFetch(input, init)
+  }) as typeof fetch
+  const noTables = queue({ channel: 'text' })
+  const noTablesEmail = queue({})
+  try {
+    await run(NOON)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  check('with the consent tables missing and the setting on, a text is refused, not sent', rowOf(noTables).status === 'failed' && rowOf(noTables).error === 'The stop list could not be read, so nothing was sent.')
+  check('…and an email too, since the stop list cannot be read', rowOf(noTablesEmail).status === 'failed')
+  settled()
+}
+
 // ── Reminder skips ──────────────────────────────────────────────────────────
 
 {
@@ -509,6 +677,29 @@ check('every message handed to Gmail carried a bearer token in the header only',
     today,
   )
   check('activeSkipKeys keeps future and permanent skips', keys.has('keep') && keys.has('forever') && !keys.has('gone'))
+}
+
+// A message goes to the address it was approved for. The database fingerprints the address on the
+// row when it is queued (migration 20261215000013); a change before the send is refused, not followed.
+{
+  const parent = db.table('parents').find((p) => p.id === ALLOWED_PARENT)!
+  const sendsBefore = gmailSends.length
+  const pinned = queue({ to_address_hash: addressFingerprint(String(parent.email)) })
+  const moved = queue({ to_address_hash: addressFingerprint(String(parent.email)) })
+  const oldRow = queue({})
+  // Another member changes the parent's email inside the ten seconds, to an address that is also allowed.
+  await dispatch({ allowlist: ALLOW })
+  check('a message whose address is unchanged goes out', rowOf(pinned).status === 'sent' && rowOf(oldRow).status === 'sent', JSON.stringify([rowOf(pinned).status, rowOf(pinned).error, rowOf(oldRow).status, rowOf(oldRow).error]))
+  const changed = queue({ to_address_hash: addressFingerprint('allowed@example.com') })
+  const was = parent.email
+  parent.email = 'second.allowed@example.com'
+  await dispatch({ allowlist: `${ALLOW}, second.allowed@example.com` })
+  parent.email = was
+  check('a message whose address changed after approval is not sent', rowOf(changed).status === 'failed' && rowOf(changed).error === ADDRESS_CHANGED)
+  check('…and it was handed to no transport', !rowOf(changed).provider_message_id && gmailSends.length === sendsBefore)
+  check('…the reason tells the counselor to approve it again', ADDRESS_CHANGED === 'The address changed after this was approved. Approve it again to send it to the new address.')
+  check('the fingerprint ignores case and surrounding spaces, as the database does', addressFingerprint('  Allowed@Example.com ') === addressFingerprint('allowed@example.com'))
+  void moved
 }
 
 if (failed > 0) {

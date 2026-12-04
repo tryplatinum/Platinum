@@ -138,8 +138,11 @@ const SARAH_ADDRESS = 'sample.counselor@example.com'
 
 db.table('firms').push({ id: FIRM, name: 'Alder & Vine', weekly_text_day: 1, sort_files_automatically: false })
 db.table('firm_members').push({ firm_id: FIRM, user_id: SARAH, role: 'owner', display_name: 'Sarah Lindqvist' }, { firm_id: FIRM, user_id: PRIYA, role: 'counselor', display_name: 'Priya Raman' }, { firm_id: FIRM, user_id: NO_READ, role: 'counselor', display_name: 'Sam Okafor' })
-db.table('students').push({ id: KEVIN, firm_id: FIRM, first_name: 'Kevin', last_name: 'Zhang', email: 'kevin.zhang@example.com', phone: null, archived: false }, { id: EMILY, firm_id: FIRM, first_name: 'Emily', last_name: 'Chen', email: 'emily.chen@example.com', phone: null, archived: false })
-db.table('parents').push({ id: PARENT, firm_id: FIRM, student_id: EMILY, name: 'Chen Chih-hao', email: 'allowed@example.com', phone: null })
+// Whole rows, as the database answers a select of every column: the caseload leaves out a row
+// that does not hold what the app reads (shared/rowContracts.ts).
+const studentColumns = { phone: null, archived: false, city: '', school: '', counselor_notes: '', grad_year: 2027, onboarded_on: '2026-09-01', parent_copy: 'when_slipping', weekly_text: true }
+db.table('students').push({ id: KEVIN, firm_id: FIRM, first_name: 'Kevin', last_name: 'Zhang', email: 'kevin.zhang@example.com', ...studentColumns }, { id: EMILY, firm_id: FIRM, first_name: 'Emily', last_name: 'Chen', email: 'emily.chen@example.com', ...studentColumns })
+db.table('parents').push({ id: PARENT, firm_id: FIRM, student_id: EMILY, name: 'Chen Chih-hao', email: 'allowed@example.com', phone: null, relationship: 'Father', language: 'zh-Hant', channel: 'email', is_primary: true })
 const ALL = [DRIVE_SCOPE, GMAIL_SEND_SCOPE, GMAIL_READ_SCOPE]
 const connection = (user: string, address: string, scopes: string[]) => ({ user_id: user, firm_id: FIRM, google_address: address, scopes, refresh_token_encrypted: encryptToken('fake-refresh-token-gmail', user, KEY), last_error: null, replies_checked_at: null, connected_at: '2026-11-01T00:00:00.000Z' })
 db.table('google_connections').push(connection(SARAH, SARAH_ADDRESS, ALL), connection(PRIYA, 'priya@example.com', ALL), connection(NO_READ, 'sam@example.com', [DRIVE_SCOPE, GMAIL_SEND_SCOPE]))

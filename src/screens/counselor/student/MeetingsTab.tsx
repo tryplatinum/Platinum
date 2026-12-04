@@ -81,7 +81,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
             count={past.length}
             action={
               past.length > 4 && (
-                <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                <button type="button" className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
                   {showAll ? 'Fewer' : `All (${past.length})`}
                 </button>
               )

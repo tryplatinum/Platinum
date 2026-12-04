@@ -9,6 +9,7 @@
 
 import { create } from 'zustand'
 import { withFreshIds } from '../data/ids'
+import { safeHref } from '../../shared/safeUrl'
 import { applyProposal } from '../lib/proposals'
 import { canDeliver } from '../lib/delivery'
 import { meetingName } from '../lib/meetingName'
@@ -18,13 +19,14 @@ import { notesText, recapText } from '../lib/profile/learn'
 import { notesApproved, reminderDecided } from '../lib/profile/signals'
 import { reminderQueue } from '../lib/reminders'
 import { setReminderEdit } from '../lib/reminderEdits'
+import { provideDeviceScope } from '../lib/deviceData'
 import { touch } from '../services/touches'
-import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
+import { ACTIVITY_LIMIT, RepoError, applyChanges, cancelMessage, outboxStatus, createStudentLink, decideAgentProposal, diffData, firstNameOf, listStudentLinks, loadAll, logMeetingDraftsReady, markReplySeen, queueMessage, revokeStudentLink, saveTogether, rotateStudentLink, skipReminder as writeSkip, stillSignedIn, undoReminderSkip, updateAgentProposalPayload, type Changes } from '../data/repo'
 import { buildSeed, DEFAULT_REMINDER_RULES } from '../data/seed'
 import type { ImportStudent } from '../lib/importStudents'
 import { heldReason } from '../lib/held'
 import { notify, notifyQueued, notifyRetry, notifySkipUndo } from '../lib/notify'
-import { UNDO_SECONDS, validateQueuePayload } from '../../shared/outbox'
+import { UNDO_SECONDS, validateQueuePayload, type QueuePayload } from '../../shared/outbox'
 import { studentLinkWrite, type StudentWrite } from '../services/studentLink'
 import { addDays, nowTimestamp, todayISO, type ISODate } from '../lib/dates'
 import { fullName } from '../lib/derive'
@@ -63,14 +65,13 @@ import type {
   UsedNote,
   WeeklyText,
 } from '../types'
-import { CATEGORY_FOR_KIND, migrate } from './migrate'
-import { isSampleStudent } from '../lib/sample'
+import { CATEGORY_FOR_KIND } from './migrate'
+import { RESET_REFUSED, SAMPLE_REFUSED, canLoadSample, canResetDemo, isSampleStudent } from '../lib/sample'
 import { clearStoredFiles, clearStudentFiles, fileActions, type FileActions } from './files'
 import { listDraftActions, type ListDraftActions } from './listDrafts'
 import { templateActions, type TemplateActions } from './templates'
 
 /** Where versions before accounts kept everything. Read once, to offer an import. */
-const LEGACY_STORAGE_KEY = 'platinum-v0'
 
 export type Decision = 'approved' | 'dismissed'
 
@@ -157,11 +158,6 @@ interface Actions {
   /** Deletes the firm's data, for a counselor entering their own students. */
   /** As resetDemo: true once the caseload is cleared, false when nothing was changed. */
   startEmpty: () => Promise<boolean>
-  /** True when this browser still holds data saved by a version before accounts. */
-  hasLegacyData: () => boolean
-  /** Copies that saved data into the firm, then removes it from the browser. */
-  importLegacyData: () => boolean
-  dismissLegacyData: () => void
   /** Makes a secret link for a student and returns its token. The token cannot be read again later. */
   createStudentLink: (studentId: ID) => Promise<string>
   /** Replaces a link's secret. The previous token stops working. Returns the new token once. */
@@ -403,9 +399,9 @@ function deliver(data: AppData, message: OutgoingMessage, id: ID = newId()): App
  * twice. It goes by what the draft said it used: if the counselor cut the
  * personal line by hand before sending, the note still counts as mentioned.
  */
-function markNoteUsed(data: AppData, used: UsedNote | undefined, via: NoteUse['in']): AppData {
+function markNoteUsed(data: AppData, used: UsedNote | undefined, via: NoteUse['in'], messageId: ID): AppData {
   if (!used?.stage || !data.personalNotes.some((n) => n.id === used.id)) return data
-  const use: NoteUse = { at: nowTimestamp(), stage: used.stage, in: via }
+  const use: NoteUse = { at: nowTimestamp(), stage: used.stage, in: via, messageId }
   return { ...data, personalNotes: patchById(data.personalNotes, used.id, (n) => ({ ...n, uses: [...n.uses, use] })) }
 }
 
@@ -524,6 +520,8 @@ const NO_FIRM: Firm = { name: '', weeklyTextDay: 0, sortFilesAutomatically: true
 
 let writes: Promise<void> = Promise.resolve()
 let pendingWrites = 0
+/** Whether the database saves a press's edits and messages together (save_changes). Learned on the first save. */
+let atomicSave = true
 /** Goes up when a write fails, so changes queued behind it (and already undone with it) are skipped. */
 let failures = 0
 /** Goes up on every change, so a background refresh that raced with one is thrown away. */
@@ -565,7 +563,8 @@ export async function attempt<T>(work: () => T): Promise<Attempt<T>> {
 }
 
 const NOT_SAVED = 'The server did not accept it. Try again.'
-const SIGNED_OUT = 'You were signed out, so that was not saved. Sign in again and you will come back to this page.'
+const CONFLICT = 'Someone else changed it just before you, and their version is shown now. Press again to save yours over it.'
+const SIGNED_OUT = 'You were signed out, so that was not saved. Sign in again: what you typed is still here.'
 
 /** A database's own words are not shown: only a sentence written for a counselor is. */
 const DEVELOPER_WORDS = /row-level security|violates|constraint|permission denied|PGRST|\bJWT\b|relation |column |function |schema|syntax|null value|duplicate key|statement|timeout|unexpected|JSON|apply_changes|queue_message|\bfetch\b|status \d|^\d{3}\b|Unknown error/i
@@ -656,7 +655,12 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
     .then(async () => {
       if (queuedAt !== failures) return
       const queued: Awaited<ReturnType<typeof queueMessage>>[] = []
+      // The same reminder already queued or being sent, by another tab or a teammate: theirs is the one that goes.
+      const alreadyThere: ID[] = []
+      // Every message this press queues, by its own id: after a failure each one is undone, even one whose answer was lost.
+      const tried: ID[] = []
       try {
+        const payloads: QueuePayload[] = []
         for (const message of fresh) {
           const payload = validateQueuePayload({
             id: message.id,
@@ -676,9 +680,32 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             approvedBy: message.approval?.by ?? counselorName,
           })
           if (!payload.ok) throw new Error(payload.message)
-          queued.push(await queueMessage(payload.value))
+          payloads.push(payload.value)
         }
-        if (changes) await applyChanges(firmId, changes)
+        tried.push(...payloads.map((p) => p.id).filter((id): id is ID => Boolean(id)))
+        // One transaction for the edits and the messages, when the database has it.
+        const together = atomicSave ? await saveTogether(firmId, changes, payloads) : undefined
+        if (together) {
+          queued.push(...together.queued)
+          alreadyThere.push(...together.already)
+        } else {
+          atomicSave = false
+          for (const payload of payloads) {
+            try {
+              queued.push(await queueMessage(payload))
+            } catch (error) {
+              // Not a failure and not retried: nothing is said, and the reload below shows the one that is going.
+              if (!(error instanceof RepoError && error.alreadyQueued)) throw error
+              alreadyThere.push(payload.id as ID)
+            }
+          }
+          if (changes) await applyChanges(firmId, changes)
+        }
+        if (alreadyThere.length > 0) {
+          const gone = new Set(alreadyThere)
+          useStore.setState((s) => ({ data: { ...s.data, outbox: s.data.outbox.filter((m) => !gone.has(m.id)) } }))
+          void useStore.getState().reload(true)
+        }
         if (queued.length > 0) {
           const byId = new Map(queued.map((q) => [q.message.id, q.message]))
           useStore.setState((s) => ({
@@ -692,11 +719,13 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
           notifyQueued(queued.map((q) => ({ id: q.message.id, sendAfter: q.message.sendAfter, byHand: !canDeliver(q.message.channel) })))
         }
       } catch (error) {
-        for (const q of queued) {
+        // In one transaction nothing was saved, unless the answer was lost after it was: then the messages are
+        // on their way while this page says they are not. Each is undone, as the separate calls always did.
+        for (const id of new Set([...queued.map((q) => q.message.id), ...tried])) {
           try {
-            await cancelMessage(q.message.id)
+            await cancelMessage(id)
           } catch {
-            // The row may already be gone. The reload below is the source of truth.
+            // Never queued, or already gone. The reload below is the source of truth.
           }
         }
         failures++
@@ -709,7 +738,8 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
           notify(SIGNED_OUT, { alert: true })
           return
         }
-        lastFailure = plainReason(error)
+        // Someone else saved a change to the same record first. Theirs is kept, and the reload below shows it.
+        lastFailure = error instanceof RepoError && error.conflict ? CONFLICT : plainReason(error)
         if (!quiet) {
           const what = whatWasNotSaved(changes, fresh.length > 0, before)
           // An approval is never repeated from a toast: the draft is back in the Inbox, with its full text, to approve again.
@@ -736,16 +766,24 @@ async function recordApproved(proposalId: ID): Promise<void> {
   }
 }
 
-/** Records the approval when the message's 10 seconds are over, unless it was undone or never queued. */
+/**
+ * Records the approval when the message's 10 seconds are over, unless it was
+ * undone or never queued. It may have been undone in another tab, which this
+ * tab's copy does not know: the database is asked first, and when it cannot
+ * be asked nothing is recorded (the next load settles it from the outbox).
+ */
 function recordAfterHold(proposalId: ID, messageId: ID, until: string): void {
   if (held.has(messageId)) return
   held.set(messageId, proposalId)
   setTimeout(
     () => {
-      void writes.then(() => {
+      void writes.then(async () => {
         if (!held.delete(messageId)) return
         const message = useStore.getState().data.outbox.find((m) => m.id === messageId)
-        if (message && message.status !== 'cancelled') void recordApproved(proposalId)
+        if (!message || message.status === 'cancelled') return
+        const stored = await outboxStatus(messageId).catch(() => undefined)
+        if (stored === undefined || stored === 'cancelled') return
+        void recordApproved(proposalId)
       })
     },
     Math.max(0, Date.parse(until) - Date.now()) + 1000,
@@ -856,24 +894,6 @@ export const useStore = create<State & Actions>()((set, get) => {
 
   const sample = () => withFreshIds(buildSeed())
 
-  const legacyData = (): AppData | undefined => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) ?? 'null') as { state?: { schema?: unknown; data?: unknown } } | null
-      const data = migrate(saved?.state?.schema, saved?.state?.data)
-      // Saved before weekly texts and things to remember existed.
-      return data && data.students.length > 0 ? { ...data, replies: [], templates: data.templates ?? [], messageDrafts: data.messageDrafts ?? [], weeklyTexts: data.weeklyTexts ?? [], personalNotes: (data.personalNotes ?? []).map((n) => ({ ...n, uses: n.uses ?? [] })) } : undefined
-    } catch {
-      return undefined
-    }
-  }
-  const forgetLegacyData = () => {
-    try {
-      localStorage.removeItem(LEGACY_STORAGE_KEY)
-    } catch {
-      // Storage unavailable: nothing to remove.
-    }
-  }
-
   return {
     account: { status: 'loading' },
     load: 'idle',
@@ -893,7 +913,8 @@ export const useStore = create<State & Actions>()((set, get) => {
         if (quiet && (startedAt !== revision || pendingWrites > 0)) return
         if (get().account.status !== 'ready' || get().mode !== 'firm') return
         // An assistant draft whose message is in the outbox reads as approved, and is recorded so once its 10 seconds are over.
-        const settled = settleProposals(data, Date.now())
+        // Recorded only by the member who pressed Approve: the database writes the decision under whoever records it.
+        const settled = settleProposals(data, Date.now(), account.userId)
         set({ data: settled.data, studentLinks, load: 'ready', loadError: undefined })
         for (const proposalId of settled.record) void recordApproved(proposalId)
         for (const h of settled.held) recordAfterHold(h.proposalId, h.messageId, h.until)
@@ -908,12 +929,22 @@ export const useStore = create<State & Actions>()((set, get) => {
     // caseload first removes every stored file through the server (objects, then rows):
     // apply_changes removes rows only and would leave the objects behind.
     loadSample: () => {
+      // Never into a firm that has anything of its own: whatever screen offered it.
+      if (!canLoadSample(get().data)) {
+        notify(SAMPLE_REFUSED)
+        return
+      }
       const data = sample()
       install(data, false)
       void writes.then(() => get().addSampleFiles(data.students))
     },
-    resetDemo: () =>
-      clearStoredFiles(get()).then(
+    resetDemo: () => {
+      // It deletes everything: refused unless every student is an invented one, whatever screen offered it.
+      if (!canResetDemo(get().data)) {
+        notify(RESET_REFUSED)
+        return Promise.resolve(false)
+      }
+      return clearStoredFiles(get()).then(
         () => {
           const data = sample()
           install(data, true)
@@ -924,7 +955,8 @@ export const useStore = create<State & Actions>()((set, get) => {
           notify(notCleared(error))
           return false
         },
-      ),
+      )
+    },
     startEmpty: () =>
       clearStoredFiles(get()).then(
         () => {
@@ -936,16 +968,6 @@ export const useStore = create<State & Actions>()((set, get) => {
           return false
         },
       ),
-
-    hasLegacyData: () => legacyData() !== undefined,
-    importLegacyData: () => {
-      const saved = legacyData()
-      if (!saved) return false
-      install(withFreshIds(saved), false)
-      forgetLegacyData()
-      return true
-    },
-    dismissLegacyData: forgetLegacyData,
 
     createStudentLink: async (studentId) => {
       const { account } = get()
@@ -1060,8 +1082,10 @@ export const useStore = create<State & Actions>()((set, get) => {
       return failures === failedBefore ? ids : undefined
     },
 
-    logImport: (studentId, count) =>
-      change((data) => logActivity(data, studentId, 'counselor', `${data.firm.counselorFirstName} imported ${count} ${count === 1 ? 'student' : 'students'} from a spreadsheet`)),
+    // About the firm, not its first student, so undoing the import (which deletes the
+    // students and their own lines) leaves the record that it happened.
+    logImport: (_studentId, count) =>
+      change((data) => logActivity(data, '', 'counselor', `${data.firm.counselorFirstName} imported ${count} ${count === 1 ? 'student' : 'students'} from a spreadsheet`)),
 
     removeImportedStudents: async (ids) => {
       const failedBefore = failures
@@ -1200,10 +1224,15 @@ export const useStore = create<State & Actions>()((set, get) => {
         return logActivity({ ...data, tasks: patchById(data.tasks, id, () => after) }, before.studentId, actor, text)
       }, { action: 'progress', taskId: id, status: patch.status, progressNote: patch.progressNote, today: todayISO() }),
 
-    attachToTask: (id, attachment, actor) =>
+    attachToTask: (id, given, actor) =>
       change((data) => {
         const task = data.tasks.find((t) => t.id === id)
         if (!task) return data
+        // A link is kept only when it may be followed; otherwise nothing is attached.
+        // A student's own page takes https links only.
+        const rule = actor === 'student' ? { http: false, mailto: false } : {}
+        const attachment = given.url === undefined ? given : { ...given, url: safeHref(given.url, rule) }
+        if (given.url !== undefined && !attachment.url) return data
         const today = todayISO()
         const tasks = patchById(data.tasks, id, (t) => ({
           ...t,
@@ -1229,7 +1258,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           actor,
           `${who} ${attachment.kind === 'link' ? 'linked' : 'uploaded'} “${attachment.name}” on “${task.title}”`,
         )
-      }, attachment.kind === 'link' && attachment.url ? { action: 'attach_link', taskId: id, name: attachment.name, url: attachment.url, today: todayISO() } : undefined),
+      }, given.kind === 'link' && safeHref(given.url, { http: false, mailto: false }) ? { action: 'attach_link', taskId: id, name: given.name, url: safeHref(given.url, { http: false, mailto: false }) as string, today: todayISO() } : undefined),
 
     deleteTask: (id) =>
       change((data) => {
@@ -1258,8 +1287,10 @@ export const useStore = create<State & Actions>()((set, get) => {
       change((data) => (data.colleges.some((c) => c.id === college.id) || !data.students.some((s) => s.id === college.studentId) ? data : { ...data, colleges: [...data.colleges, college] })),
 
     // ── Documents and essays ──
-    addDocument: (doc) => {
+    addDocument: (given) => {
       const id = newId()
+      // A document saved as a link keeps the address only when it may be followed.
+      const doc = given.url === undefined ? given : { ...given, url: safeHref(given.url) }
       change((data) => ({
         ...data,
         documents: [{ category: CATEGORY_FOR_KIND[doc.kind], ...(doc.kind === 'essay' ? { essayGroup: 'college' as const, status: 'not_started' as EssayStatus, drafts: [] } : {}), ...doc, id, addedOn: todayISO() }, ...data.documents],
@@ -1319,7 +1350,7 @@ export const useStore = create<State & Actions>()((set, get) => {
           documents: patchById(data.documents, docId, (d) => ({
             ...d,
             status: decision === 'approved' ? 'revising' : d.status,
-            feedback: { ...d.feedback!, review: decision, approval: stamp(data, decision) },
+            feedback: { ...d.feedback!, review: decision, approval: stamp(data, decision), ...(decision === 'approved' ? { statusBefore: d.status } : {}) },
           })),
         }
         if (decision === 'approved') {
@@ -1812,8 +1843,9 @@ export const useStore = create<State & Actions>()((set, get) => {
         const student = data.students.find((s) => s.id === text?.studentId)
         if (!text || !student || text.status !== 'draft' || !text.body.trim()) return data
         let next: AppData = { ...data, weeklyTexts: patchById(data.weeklyTexts, id, (w) => ({ ...w, status: 'sent', approval: approvalBy(data), sentVia: via })) }
-        next = deliver(next, { ...toStudent(student), channel: 'text', kind: 'weekly_text', body: text.body, trigger: 'approved', note: 'Sent from your own phone' })
-        return markNoteUsed(next, text.usedNote, 'weekly_text')
+        const messageId = newId()
+        next = deliver(next, { ...toStudent(student), channel: 'text', kind: 'weekly_text', body: text.body, trigger: 'approved', note: 'Sent from your own phone' }, messageId)
+        return markNoteUsed(next, text.usedNote, 'weekly_text', messageId)
       }),
 
     skipWeeklyText: (studentId, weekStart) =>
@@ -1886,9 +1918,9 @@ export const useStore = create<State & Actions>()((set, get) => {
       // A rule reminder a person approved: was it sent as drafted, or changed first? One sent by the switch is not a decision.
       if ((message.kind === 'reminder_upcoming' || message.kind === 'reminder_late') && message.dedupeKey && message.trigger === 'approved') {
         const drafted = reminderQueue(get().data).find((r) => r.key === message.dedupeKey)
-        if (drafted) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
+        if (drafted && !drafted.typed) reminderDecided({ kind: message.kind, outcome: (drafted.ruleBody ?? drafted.message.body).trim() === message.body.trim() ? 'unchanged' : 'edited' })
       }
-      change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder'))
+      change((data) => markNoteUsed(deliver(data, message, id), usedNote, 'reminder', id))
       return id
     },
 
@@ -1898,6 +1930,12 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     ...templateActions({ get, change, batch, log: (data, studentId, text) => logActivity(data, studentId, 'counselor', text) }),
   }
+})
+
+// What is kept in this browser is kept for the firm and the person signed in now (lib/deviceData.ts).
+provideDeviceScope(() => {
+  const { account } = useStore.getState()
+  return account.status === 'ready' ? { firmId: account.firmId, userId: account.userId } : {}
 })
 
 /** An empty dataset, for when nobody is signed in. */

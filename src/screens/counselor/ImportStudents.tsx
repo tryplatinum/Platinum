@@ -39,6 +39,7 @@ import {
 import { useData, useStore } from '../../store/store'
 import { useLeaveGuard } from '../../components/unsaved'
 import type { ID } from '../../types'
+import { onlyOne } from '../../lib/oneAtATime'
 
 /** Students saved in one change. Small, so a failure partway loses little and the count moves. */
 const BATCH = 10
@@ -131,7 +132,10 @@ export default function ImportStudents() {
     setRows((all) => all.map((row) => (row.id === id ? { ...row, ticked: on } : row)))
   }, [])
 
-  const run = async () => {
+  // One import at a time: a second press while one is saving adds nothing.
+  const [guard] = useState(onlyOne)
+  const run = () => guard(importTicked)
+  const importTicked = async () => {
     const { addImportedStudents, logImport } = useStore.getState()
     const going = ticked
     setFailure(undefined)

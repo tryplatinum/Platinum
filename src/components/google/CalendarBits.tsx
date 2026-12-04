@@ -8,6 +8,7 @@
 // An event is not stored unless a counselor links it.
 
 import { useState } from 'react'
+import { onCalendar } from '../../lib/calendarState'
 import { alreadyKept, googleChange, suggestStudent, type CalendarEvent, type GoogleChange } from '../../../shared/calendar'
 import { removeMeetingFromCalendar, syncMeetingToCalendar } from '../../lib/calendarSync'
 import { refusedWhileHeld } from '../../lib/heldGuard'
@@ -166,7 +167,8 @@ export function CalendarLine({ meeting, className }: { meeting: Meeting; classNa
   const on = calendarReady(useGoogleStatus())
   const [busy, setBusy] = useState(false)
   if (!on || meeting.status !== 'scheduled') return null
-  const there = Boolean(meeting.googleEventId) && meeting.googleSync !== 'failed'
+  // On the calendar when the server said so, with or without the event id saved beside it (see calendarSync.ts).
+  const there = onCalendar(meeting)
   if (there) return <p className={cx('text-caption text-muted', className)}>{meeting.googleSync === 'linked' ? 'Tied to an event on your Google Calendar.' : 'On your Google Calendar.'}</p>
   return (
     <p className={cx('text-caption flex flex-wrap items-center gap-x-2 text-warn', className)}>
