@@ -27,6 +27,12 @@ export async function insertProposal(
     throw new Error('Could not check that student. Nothing was saved.')
   }
   if (!student.data) throw new Error('That student is not in this firm. Nothing was saved.')
+  // A parent a draft names must be one of this student's, read as the counselor. The database checks the same on write.
+  for (const parentId of parentsNamed(args.payload)) {
+    const parent = await ctx.user.from('parents').select('id').eq('id', parentId).eq('student_id', student.data.id).eq('firm_id', ctx.firmId).maybeSingle()
+    if (parent.error) throw new Error('Could not check that parent. Nothing was saved.')
+    if (!parent.data) throw new Error('That parent is not on this student’s record. Nothing was saved.')
+  }
 
   const { data, error } = await ctx.service
     .from('agent_proposals')
@@ -64,4 +70,14 @@ export async function insertProposal(
     confirmation: `Proposal saved for the counselor to review in the Inbox (${args.kind}). id=${proposal.id}`,
     proposal,
   }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Every parent a draft's payload names: parentId, ownerParentId, and a task change's patch.ownerParentId. A value that is not an id is named too, so it is refused. */
+export function parentsNamed(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object') return []
+  const p = payload as Record<string, unknown>
+  const patch = p.patch && typeof p.patch === 'object' ? (p.patch as Record<string, unknown>) : {}
+  return [p.parentId, p.ownerParentId, patch.ownerParentId].filter((v) => v !== undefined && v !== null && v !== '').map((v) => (typeof v === 'string' && UUID.test(v) ? v : '00000000-0000-0000-0000-000000000000'))
 }

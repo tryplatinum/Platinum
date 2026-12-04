@@ -44,7 +44,10 @@ export function agentServerError(doing: string, error?: { message?: string } | n
   return new AgentHttpError('server', AGENT_SERVER_MESSAGE, 500)
 }
 
-const FULL_REPLY_TOKENS = 4_000
+/** Tool calls run in one turn, across every round. A turn that asks for more is told to answer with what it has. */
+export const MAX_TOOL_CALLS_PER_TURN = 24
+
+export const FULL_REPLY_TOKENS = 4_000
 const SHORT_REPLY_TOKENS = 200
 
 /** True when the reply ran out of room while it was still writing a tool call. Such a call must not be run. */
@@ -318,6 +321,7 @@ export async function runAgent(args: {
   // The whole turn must answer inside the route's 120 seconds (server/timeouts.ts).
   const turnEnds = Date.now() + AGENT_TURN_MS
   const turnSources: AgentTurnSource[] = []
+  let toolCalls = 0
   const timing: AgentTiming = { rounds: 0, models: [], tools: [] }
 
   try {
@@ -401,7 +405,14 @@ export async function runAgent(args: {
     const settled = await Promise.all(
       toolUses.map(async (use) => {
         const started = Date.now()
-        const result = use.name === MENTION_TOOL_NAME ? await recordMention(caller, turn, use.input) : await runTool(ctx, use.name, use.input)
+        // At most MAX_TOOL_CALLS_PER_TURN calls are run in one turn, however many the model asks for. The rest are answered, not run.
+        toolCalls += 1
+        const result =
+          toolCalls > MAX_TOOL_CALLS_PER_TURN
+            ? { ok: false as const, error: `Stopped: at most ${MAX_TOOL_CALLS_PER_TURN} tool calls in one turn. Answer with what you have.` }
+            : use.name === MENTION_TOOL_NAME
+              ? await recordMention(caller, turn, use.input)
+              : await runTool(ctx, use.name, use.input)
         const ms = Date.now() - started
         return { use, result, ms }
       }),
