@@ -1,5 +1,7 @@
-// Offline checks for every route through the front door (server/http.ts).
-// No network and no keys: Supabase is the in-memory stand-in.
+// Offline checks for every route through the front door (server/http.ts) and
+// for the shared rate limit (server/rateLimit.ts and public.take_rate_limit).
+// No network and no keys: Supabase is the in-memory stand-in, and the database
+// function is checked in PGlite.
 
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
@@ -58,7 +60,7 @@ const api = {
   student: await import('../api/student.js'),
   translate: await import('../api/translate.js'),
 }
-const { limiter } = await import('../server/rateLimit.js')
+const { limiter, limited } = await import('../server/rateLimit.js')
 const { personMessage } = await import('../server/http.js')
 
 let next = 0
@@ -198,6 +200,65 @@ const posts = Object.entries(api).map(([name, mod]) => [name, (mod as { POST: Ha
   const ai: number[] = []
   for (let i = 0; i < 31; i++) ai.push((await send(api.ai.POST, { body: json({ feature: 'nope', input: {} }), token: 'owner-token', from: `10.54.0.${i}` })).status)
   check('AI requests are limited per person', ai.slice(0, 30).every((s) => s === 400) && ai[30] === 429, ai.slice(-2))
+}
+
+// ── The database limit: shared, counted in one statement, quiet when missing ──
+{
+  limiter.forget()
+  printed.length = 0
+  // The function is not in the database yet: the stand-in answers PGRST202, and memory counts instead.
+  const missing: boolean[] = []
+  for (let i = 0; i < 4; i++) missing.push(await limited('fallback-check', 3))
+  check('with the function missing, memory counts: the 4th of 3 is refused', missing.join() === 'false,false,false,true', missing)
+  check('…and the missing function is logged once', printed.filter((line) => line.includes('take_rate_limit')).length === 1, printed)
+
+  limiter.forget()
+  const seen: Record<string, unknown>[] = []
+  const counts = new Map<string, number>()
+  db.rpc('take_rate_limit', (args) => {
+    seen.push(args)
+    const n = (counts.get(String(args.rate_key)) ?? 0) + 1
+    counts.set(String(args.rate_key), n)
+    return n <= Number(args.max_hits)
+  })
+  const shared: boolean[] = []
+  for (let i = 0; i < 3; i++) shared.push(await limited('user:abc', 2))
+  check('with the function there, the database decides', shared.join() === 'false,false,true' && seen.length === 3, shared)
+  check('the key the database sees is a hash, never the address or the user id', seen.every((args) => typeof args.rate_key === 'string' && !String(args.rate_key).includes('abc') && String(args.rate_key).length === 43))
+}
+
+{
+  // PGlite: the function itself.
+  const { chain, asService, asUser, refusal } = await import('./pgliteChain.js')
+  const { db: pg } = await chain()
+  const results = await Promise.all(Array.from({ length: 50 }, () => asService(pg, (tx) => tx.query<{ ok: boolean }>(`select public.take_rate_limit('k-concurrent', 10, 60) as ok`))))
+  const allowed = results.filter((r) => r.rows[0].ok).length
+  check('50 calls at once with a limit of 10: exactly 10 are let through', allowed === 10, allowed)
+  const row = await asService(pg, (tx) => tx.query<{ hits: number }>(`select hits from public.rate_limits where key = 'k-concurrent'`))
+  check('…and every one was counted, once', row.rows[0]?.hits === 50, row.rows[0]?.hits)
+  const other = await asService(pg, (tx) => tx.query<{ ok: boolean }>(`select public.take_rate_limit('k-other', 10, 60) as ok`))
+  check('another key has its own count', other.rows[0].ok === true)
+  const someone = '77777777-7777-4777-8777-777777777777'
+  const asMember = await refusal(() => asUser(pg, someone, (tx) => tx.query(`select public.take_rate_limit('k-x', 10, 60)`)))
+  const asAnon = await refusal(() =>
+    pg.transaction(async (tx) => {
+      await tx.exec('set local role anon')
+      return tx.query(`select public.take_rate_limit('k-x', 10, 60)`)
+    }),
+  )
+  check('a signed-in member cannot call it', asMember?.code === '42501', asMember)
+  check('an anonymous caller cannot call it', asAnon?.code === '42501', asAnon)
+  const readTable = await refusal(() => asUser(pg, someone, (tx) => tx.query(`select * from public.rate_limits`)))
+  check('a member cannot read the counters', readTable?.code === '42501', readTable)
+  const badArgs = await Promise.all([
+    refusal(() => asService(pg, (tx) => tx.query(`select public.take_rate_limit('', 10, 60)`))),
+    refusal(() => asService(pg, (tx) => tx.query(`select public.take_rate_limit('k', 0, 60)`))),
+    refusal(() => asService(pg, (tx) => tx.query(`select public.take_rate_limit('k', 10, 0)`))),
+  ])
+  check('an empty key, a limit under 1 and a window under a second are refused', badArgs.every((r) => r?.code === '22023'), badArgs)
+  const rls = await asService(pg, (tx) => tx.query<{ on: boolean }>(`select relrowsecurity as on from pg_class where relname = 'rate_limits'`))
+  check('row level security is on for the counters', rls.rows[0]?.on === true)
+  await pg.close()
 }
 
 globalThis.fetch = realFetch

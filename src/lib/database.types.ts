@@ -1892,6 +1892,12 @@ export type Database = {
           },
         ]
       }
+      rate_limits: {
+        Row: { hits: number; key: string; window_start: string }
+        Insert: { hits?: number; key: string; window_start: string }
+        Update: { hits?: number; key?: string; window_start?: string }
+        Relationships: []
+      }
       reminder_rules: {
         Row: {
           created_at: string
@@ -2687,6 +2693,10 @@ export type Database = {
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
+      take_rate_limit: {
+        Args: { max_hits: number; rate_key: string; window_seconds: number }
+        Returns: boolean
+      }
       reserve_agent_call: {
         Args: { day_limit: number; firm: string }
         Returns: boolean
