@@ -85,13 +85,6 @@ async function loadFirmName(user: Db, firmId: string): Promise<string> {
   return data?.name?.trim() || ''
 }
 
-async function loadStudent(user: Db, firmId: string, studentId: string) {
-  const { data, error } = await user.from('students').select('id, first_name, last_name, grad_year, onboarded_on').eq('id', studentId).eq('firm_id', firmId).maybeSingle()
-  if (error) throw agentServerError('loading the student', error)
-  if (!data) throw new AgentHttpError('not_found', 'Student not found.', 404)
-  return data
-}
-
 async function ensureThread(service: Db, firmId: string, counselorId: string, studentId: string | null): Promise<string> {
   let q = service.from('agent_threads').select('id').eq('firm_id', firmId).eq('counselor_id', counselorId)
   q = studentId ? q.eq('student_id', studentId) : q.is('student_id', null)
@@ -245,8 +238,11 @@ export async function runAgent(args: {
     throw new AgentHttpError('no_key', 'Drafting with AI is not working on this server right now. Please try again later.', 503)
   }
 
-  // The first model call is taken before anything is written. Every later round takes its own.
-  if (!(await reserveCall(args.service, args.firmId, args.counselorId))) {
+  // The budget is taken before anything is written and before the model is called.
+  // Opening the thread is the first write, and it waits for that reservation.
+  const started = Date.now()
+  const [reserved, today] = await Promise.all([reserveCall(args.service, args.firmId, args.counselorId), firmToday(args.firmId)])
+  if (!reserved) {
     throw new AgentHttpError('rate_limited', AI_BUDGET_MESSAGE, 429)
   }
 
@@ -255,25 +251,25 @@ export async function runAgent(args: {
   }
 
   // The firm's date, not the server's: on a server in UTC a US evening is already tomorrow.
-  const today = await firmToday(args.firmId)
-  const [counselor, firmName, header, page] = await Promise.all([
+  const [counselor, firmName, packed, page, threadId, profile] = await Promise.all([
     loadCounselorName(args.user, args.counselorId),
     loadFirmName(args.user, args.firmId),
-    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId, today) : Promise.resolve(''),
+    args.studentId ? buildStudentHeader(args.user, args.firmId, args.counselorId, args.studentId, today) : Promise.resolve(null),
     pageLine(args.user, args.firmId, args.page, args.studentId).catch(() => ''),
+    ensureThread(args.service, args.firmId, args.counselorId, args.studentId),
+    profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId }),
   ])
   let studentName: string | undefined
   let studentGradYear: number | undefined
   let studentOnboarded: string | undefined
+  let header = ''
   if (args.studentId) {
-    const s = await loadStudent(args.user, args.firmId, args.studentId)
-    studentName = `${s.first_name} ${s.last_name}`
-    studentGradYear = s.grad_year
-    studentOnboarded = s.onboarded_on
+    if (!packed?.student) throw new AgentHttpError('not_found', 'Student not found.', 404)
+    studentName = `${packed.student.first_name} ${packed.student.last_name}`
+    studentGradYear = packed.student.grad_year
+    studentOnboarded = packed.student.onboarded_on
+    header = packed.text
   }
-
-  const threadId = await ensureThread(args.service, args.firmId, args.counselorId, args.studentId)
-  const history = await loadHistory(args.service, threadId)
 
   const ctx: AgentContext = {
     firmId: args.firmId,
@@ -291,19 +287,20 @@ export async function runAgent(args: {
     today,
   }
 
-  await saveMessage(args.service, {
-    threadId,
-    firmId: args.firmId,
-    role: 'user',
-    content: [{ type: 'text', text: args.message }],
-  })
+  ctx.profile = profile
+  const caller = { client: args.user, firmId: args.firmId, userId: args.counselorId }
+  const [history, noticed] = await Promise.all([
+    loadHistory(args.service, threadId),
+    noticedFor(caller, args.noticed, ctx.profile),
+    saveMessage(args.service, {
+      threadId,
+      firmId: args.firmId,
+      role: 'user',
+      content: [{ type: 'text', text: args.message }],
+    }),
+  ])
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
-  // The profile of the counselor who is asking, read with their own client: never anyone else's.
-  ctx.profile = await profileFor({ client: args.user, firmId: args.firmId, userId: args.counselorId })
-  // What the app noticed for this counselor: their own rows, read as them, written into lines on the server.
-  const caller = { client: args.user, firmId: args.firmId, userId: args.counselorId }
-  const noticed = await noticedFor(caller, args.noticed, ctx.profile)
   const turn = { handles: noticed.handles, mentioned: new Set<string>(), proposed: false }
   const tools = noticed.text ? [...AGENT_TOOLS, MENTION_TOOL] : AGENT_TOOLS
   const system = agentSystemPrompt({
@@ -318,6 +315,7 @@ export async function runAgent(args: {
     observations: noticed.text,
   })
 
+  const startupMs = Date.now() - started
   const client = args.anthropic ?? anthropicClient()
   const model = modelName()
   const rounds = maxRounds()
@@ -502,7 +500,7 @@ export async function runAgent(args: {
 
   const modelMs = timing.models.reduce((sum, row) => sum + row.ms, 0)
   const toolMs = timing.tools.reduce((sum, row) => sum + row.ms, 0)
-  log.debug('agent timing', { round: timing.rounds, modelMs, toolMs, tools: timing.tools.map((row) => row.name) })
+  log.debug('agent timing', { round: timing.rounds, startupMs, modelMs, toolMs, tools: timing.tools.map((row) => row.name) })
 
   await args.service.from('agent_threads').update({ updated_at: new Date().toISOString() }).eq('id', threadId)
 
