@@ -321,6 +321,27 @@ const stillThere = () => fake.objects.has(`documents/${foreignPath}`)
   check('a file that is not a PDF or a picture is not shown in the page at all', refused.includes('Download it instead'))
 }
 
+{
+  // What an upload must be, through the same route the browser uses.
+  const big = await post({ action: 'start', filename: 'scan.pdf', size: 26_214_401, type: MIME.pdf, studentId: STUDENT })
+  check('an upload over 25 MB is refused before anything is made', big.status === 413, big)
+  for (const [name, type] of [['page.html', 'text/html'], ['drawing.svg', 'image/svg+xml'], ['run.exe', 'application/octet-stream']] as const) {
+    const odd = await post({ action: 'start', filename: name, size: 100, type, studentId: STUDENT })
+    check(`a ${name.split('.')[1].toUpperCase()} file is refused before anything is made`, odd.status === 415, odd)
+  }
+  const elsewhere = await post({ action: 'start', filename: 'a.pdf', size: 100, type: MIME.pdf, studentId: STUDENT, firmId: OTHER })
+  check('an upload cannot name a firm: the firm is always the caller’s', elsewhere.status === 400, elsewhere)
+  const started = await post({ action: 'start', filename: '../../Okafor, Nia: transcript (final)!.pdf', size: 100, type: MIME.pdf, studentId: STUDENT })
+  const made = started.body.data as { id: string; firm_id: string; storage_path: string } | undefined
+  check('an upload’s path is under the caller’s firm and its own row, with the name cleaned', started.status === 200 && Boolean(made) && isOwnStoragePath(made!) && made!.storage_path.startsWith(`${FIRM}/`) && /^[A-Za-z0-9.-]+$/.test(made!.storage_path.split('/')[3]), made?.storage_path)
+  // The browser puts something else at that path than it said: an HTML page named as a PDF.
+  fake.objects.set(`documents/${made!.storage_path}`, new TextEncoder().encode('<html><script>alert(1)</script></html>'))
+  const finished = await post({ action: 'finish', documentId: made!.id })
+  check('an upload whose first bytes are not the type it claimed is refused, and its row and object removed', finished.status === 415 && !fake.objects.has(`documents/${made!.storage_path}`) && !fake.table('documents').some((d) => d.id === made!.id), finished)
+  const empty = await post({ action: 'start', filename: 'blank.pdf', size: 0, type: MIME.pdf, studentId: STUDENT })
+  check('an empty file is refused', empty.status === 400, empty)
+}
+
 globalThis.fetch = realFetch
 console.log(failed === 0 ? `\nAll ${count} file access checks passed.` : `\n${failed} of ${count} file access checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
