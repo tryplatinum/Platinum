@@ -58,6 +58,7 @@ import { setProfileBackend, type ProfileBackend } from './src/services/profileBa
 import { setConsentBackend, type ConsentState } from './src/services/consent'
 import { setEssayBackend } from './src/services/essays'
 import { memoryEssays } from './src/services/essayMemory'
+import { previewStudentApi } from './preview.student'
 import { wordCount } from './shared/essays'
 import { setTimeZoneBackend } from './src/services/firmTimeZone'
 import { setFirmVideoBackend } from './src/services/firmVideo'
@@ -406,12 +407,15 @@ if (profileMode !== 'off') {
 // For a script driving the preview: `__notify('Saved.')` shows a notification.
 ;(window as unknown as { __notify: typeof notify }).__notify = notify
 
+const studentApi = previewStudentApi(studentPageNow, { empty: studentPage !== fullStudentPage })
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   if (net.offline && (url.includes('/api/') || url.includes('/rest/v1/') || url.includes('/storage/v1/') || url.includes('/functions/v1/'))) throw new TypeError('Failed to fetch')
   if (net.expired && url.includes('/rest/v1/')) return new Response(JSON.stringify({ code: 'PGRST301', message: 'JWT expired', details: null, hint: null }), { status: 401, headers: { 'content-type': 'application/json' } })
-  if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPageNow() }), { headers: { 'content-type': 'application/json' } })
+  // The page, and the student platform's essays, files and messages, kept in this page (preview.student.ts).
+  const studentAnswer = studentApi(url, init)
+  if (studentAnswer) return studentAnswer
   // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
   if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)

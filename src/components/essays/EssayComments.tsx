@@ -2,6 +2,10 @@
 // are in the text now ("text changed" when they are gone), its replies,
 // Resolve or Reopen, and a reply box. A student's comment shows the student's
 // first name. Picking a thread selects its words in the editor.
+//
+// `viewer: 'student'` is the same list on the student's own page: their own
+// comments say "You", and there is no Resolve (a student cannot resolve). The
+// student is never sent an AI comment, so none can show there.
 
 import { useState } from 'react'
 import type { EssayComment } from '../../../shared/essays'
@@ -15,12 +19,14 @@ export function EssayComments({
   studentFirstName,
   me,
   onPick,
+  viewer = 'counselor',
 }: {
   session: EssaySession
   members: Readonly<Record<string, string>> | undefined
   studentFirstName: string
   me: { userId: string; owner: boolean }
   onPick: (start: number, end: number) => void
+  viewer?: 'counselor' | 'student'
 }) {
   const [showResolved, setShowResolved] = useState(false)
   const threads = session.threads()
@@ -33,7 +39,7 @@ export function EssayComments({
       {shown.length === 0 && <p className="text-body text-muted">Every comment is resolved.</p>}
       <ul className="flex flex-col gap-4">
         {shown.map((t) => (
-          <Thread key={t.root.id} session={session} root={t.root} replies={t.replies} anchor={t.anchor} members={members} studentFirstName={studentFirstName} me={me} onPick={onPick} />
+          <Thread key={t.root.id} session={session} root={t.root} replies={t.replies} anchor={t.anchor} members={members} studentFirstName={studentFirstName} me={me} onPick={onPick} viewer={viewer} />
         ))}
       </ul>
       {resolved.length > 0 && (
@@ -54,6 +60,7 @@ function Thread({
   studentFirstName,
   me,
   onPick,
+  viewer,
 }: {
   session: EssaySession
   root: EssayComment
@@ -63,17 +70,19 @@ function Thread({
   studentFirstName: string
   me: { userId: string; owner: boolean }
   onPick: (start: number, end: number) => void
+  viewer: 'counselor' | 'student'
 }) {
   const toast = useToast()
   const [reply, setReply] = useState('')
   const [replying, setReplying] = useState(false)
   const [busy, setBusy] = useState(false)
   const changed = anchor === 'changed'
-  const canResolve = mayResolve(root, me)
+  const student = viewer === 'student'
+  const canResolve = !student && mayResolve(root, me)
   const line = (c: EssayComment) => (
     <div key={c.id} className="flex flex-col gap-0.5">
       <p className="text-caption text-muted">
-        {commentAuthor(c, members, studentFirstName)} · {whenSaved(c.createdAt)}
+        {student && c.kind === 'student' ? 'You' : commentAuthor(c, members, studentFirstName)} · {whenSaved(c.createdAt)}
       </p>
       <p className="text-body whitespace-pre-wrap">{c.body}</p>
     </div>
@@ -92,7 +101,7 @@ function Thread({
       <div className="flex flex-wrap gap-2">
         {changed && <Pill tone="warn">Text changed</Pill>}
         {root.resolvedAt && <Pill tone="good">Resolved</Pill>}
-        {root.kind === 'student' && <Pill tone="accent">From {studentFirstName}</Pill>}
+        {root.kind === 'student' && !student && <Pill tone="accent">From {studentFirstName}</Pill>}
       </div>
       {line(root)}
       {replies.map(line)}

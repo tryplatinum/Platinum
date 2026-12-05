@@ -11,7 +11,8 @@ import type { StudentErrorCode, StudentWrite } from '../../shared/student'
 import { supabase } from '../lib/supabase'
 import type { AppData } from '../types'
 import { withRef } from '../lib/requestRef'
-import { readReply } from '../lib/reply'
+import { bodyOf, checkReply } from '../lib/reply'
+import { homeCounts, readHome } from './studentHome'
 import { z } from 'zod'
 
 export type { StudentWrite }
@@ -63,8 +64,11 @@ async function call(linkToken: string | undefined, write?: StudentWrite): Promis
     throw new StudentPageError('There is no connection right now. Try again in a moment.')
   }
   if (!res.headers.get('content-type')?.includes('application/json')) throw new StudentPageError('This page is not available right now.')
-  const body = await readReply(res, pageData)
+  const raw = await bodyOf(res)
+  const body = checkReply(raw, pageData)
   if (!body.ok) throw new StudentPageError(withRef(body.message, res), body.code as StudentErrorCode, res.status)
+  // The page's GET also carries the Home counts. A write's answer does not, and leaves them as they were.
+  if (!write) homeCounts.set(readHome(raw))
   return body.data
 }
 

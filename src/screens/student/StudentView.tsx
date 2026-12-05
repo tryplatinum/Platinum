@@ -16,6 +16,8 @@ import type { Student, Task } from '../../types'
 import { AddFile } from './AddFile'
 import { ExternalLink } from '../../components/ExternalLink'
 import { safeHref } from '../../../shared/safeUrl'
+import { useHomeCounts, useStudentBase } from '../../components/student/StudentTabs'
+import { homeLines } from '../../lib/studentApp'
 
 /** The student this view belongs to, provided by StudentLayout. */
 const useStudent = () => useOutletContext<Student>()
@@ -73,6 +75,8 @@ export function StudentHome() {
 
       <Line entries={coming} label="Coming up" />
 
+      {onLink && <HomeLines />}
+
       <Section title="To do" count={open.length > 0 ? open.length : undefined}>
         {mine.length === 0 ? (
           <Empty title={`Tasks from ${counselor} will show here.`} />
@@ -96,7 +100,8 @@ export function StudentHome() {
         )}
       </Section>
 
-      <AddFile counselorName={data.firm.counselorFirstName} />
+      {/* The student adds files on their Files tab. The counselor's preview keeps the place, and says so. */}
+      {!onLink && <AddFile counselorName={data.firm.counselorFirstName} />}
 
       {!recap?.recap && (
         <Section title="Recap">
@@ -176,6 +181,26 @@ export function StudentHome() {
         </Link>
       )}
     </>
+  )
+}
+
+/** Essays with new comments, unread messages, files asked for: one line each, to its tab. Nothing when there is nothing new. */
+function HomeLines() {
+  const base = useStudentBase()
+  const lines = homeLines(base, useHomeCounts())
+  if (lines.length === 0) return null
+  return (
+    <Section title="New for you">
+      <ul>
+        {lines.map((l) => (
+          <li key={l.key} className="border-b border-line">
+            <Link to={l.to} className="text-row flex min-h-12 items-center text-heading hover:text-accent">
+              {l.text}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Section>
   )
 }
 

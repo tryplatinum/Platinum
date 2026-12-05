@@ -1,6 +1,8 @@
 // The History tab: every version, newest first, with who saved it, when, its
 // words and what it changed. Pick two to see the words added and removed.
 // Restore saves an older version's text as a new version; nothing is removed.
+// `viewer: 'student'` is the same list on the student's own page, where the
+// student's own versions say "You".
 
 import { useState } from 'react'
 import { Button, Empty, Pill, cx, useConfirm, useToast } from '../ui'
@@ -8,11 +10,11 @@ import { changeWords, historyRows, whenSaved } from './history'
 import type { EssaySession } from './session'
 import { WordDiffView } from './WordDiffView'
 
-export function EssayHistory({ session, members, studentFirstName }: { session: EssaySession; members: Readonly<Record<string, string>> | undefined; studentFirstName: string }) {
+export function EssayHistory({ session, members, studentFirstName, viewer = 'counselor' }: { session: EssaySession; members: Readonly<Record<string, string>> | undefined; studentFirstName: string; viewer?: 'counselor' | 'student' }) {
   const confirm = useConfirm()
   const toast = useToast()
   const snap = session.snapshot
-  const rows = historyRows(snap.versions, members, studentFirstName)
+  const rows = historyRows(snap.versions, members, studentFirstName).map((r) => (viewer === 'student' && r.version.source === 'student' ? { ...r, who: 'You' } : r))
   const [picked, setPicked] = useState<string[]>([])
   if (rows.length === 0) return <Empty title="No versions yet.">The first is saved a few seconds after typing stops.</Empty>
 

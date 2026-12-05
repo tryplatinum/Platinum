@@ -6,6 +6,8 @@
 // and no route under /me reaches a counselor screen.
 //
 //   /me           the student home (src/screens/student/StudentView.tsx, shared with the link)
+//   /me/essays, /me/essays/:id, /me/files, /me/messages
+//                 the same tabs as the link (StudentTabsScreens.tsx)
 //   /me/account   the email, change password, sign out, delete my sign-in,
 //                 and what counselors can see
 //
@@ -15,10 +17,11 @@
 // No analytics, trackers or third-party scripts run on this page.
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, NavLink, Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { COUNSELORS_CAN_SEE } from '../../../shared/account'
 import { Splash } from '../../components/RequireFirm'
 import { StudentColumn } from '../../components/StudentColumn'
+import { StudentTabs } from '../../components/student/StudentTabs'
 import { PageBoundary } from '../../components/ErrorBoundary'
 import { Button, Field, Note, Section, Skeleton, SkeletonRows, cx, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
@@ -117,20 +120,10 @@ export function StudentAccountLayout() {
   }
 
   return (
-    <Column>
-      {/* Names the firm and the student, and holds the only two places there are. No counselor navigation. */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <StudentColumn tabs={load === 'ready' && student ? <StudentTabs /> : undefined}>
+      {/* Names the firm and the student. The tab bar at the bottom holds the places; there is no counselor navigation. */}
+      <header>
         <p className="text-caption min-w-0 text-muted">{student ? fromLine(firmName, counselorName) : firmName}</p>
-        <nav aria-label="Your pages" className="flex gap-6">
-          {[
-            { to: '/me', label: 'Home', end: true },
-            { to: '/me/account', label: 'Account', end: false },
-          ].map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cx('text-label control inline-flex items-center', isActive ? 'text-heading underline decoration-primary decoration-2 underline-offset-8' : 'text-muted hover:text-heading')}>
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
       </header>
       {load === 'ready' && student ? (
         <PageBoundary>
@@ -142,7 +135,7 @@ export function StudentAccountLayout() {
           <SkeletonRows rows={4} portrait={false} />
         </div>
       )}
-    </Column>
+    </StudentColumn>
   )
 }
 

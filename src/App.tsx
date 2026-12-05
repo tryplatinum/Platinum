@@ -7,7 +7,8 @@
 //   /app/students/:studentId/essays/:essayId   the essay editor, opened from the student's Essays tab
 //   /app/styleguide   every shared component in each state; not in the navigation
 //   /student/:id      the counselor's preview of a student's page, also behind sign-in
-//   /s#<secret>       the student's own page, opened from their secret link, no login (/s/<secret> opens nothing)
+//   /s#<secret>       the student's own page, opened from their secret link, no login (/s/<secret> opens nothing);
+//                     its tabs are /s/essays, /s/essays/:id, /s/files, /s/messages, /s/account (also under /me)
 //   /phone-setup      opened on the counselor's own phone from the QR code in Settings, no login
 
 import { Suspense, lazy } from 'react'
@@ -37,6 +38,7 @@ import Students from './screens/counselor/Students'
 import Today from './screens/counselor/Today'
 import { OldStudentLink, StudentLinkLayout } from './screens/student/StudentLinkLayout'
 import { StudentHome, StudentProfile } from './screens/student/StudentView'
+import { StudentEssay, StudentEssays, StudentFiles, StudentLinkAccount, StudentMessages } from './screens/student/StudentTabsScreens'
 import ListDraft from './screens/counselor/ListDraft'
 import EssayEditor from './screens/counselor/essay/EssayEditor'
 import Styleguide from './screens/counselor/Styleguide'
@@ -99,6 +101,11 @@ export default function App() {
       {/* /s#<secret> is the address of a student link: the secret is after #, which a browser never sends to a server. */}
       <Route path="/s" element={<StudentLinkLayout />}>
         <Route index element={<StudentHome />} />
+        <Route path="essays" element={<StudentEssays />} />
+        <Route path="essays/:essayId" element={<StudentEssay />} />
+        <Route path="files" element={<StudentFiles />} />
+        <Route path="messages" element={<StudentMessages />} />
+        <Route path="account" element={<StudentLinkAccount />} />
       </Route>
       {/* Older links had the secret in the path (/s/<secret>), where it reaches server logs. They open
           nothing: the page asks for a new link, without saying whether the old one would have worked. */}
@@ -107,6 +114,10 @@ export default function App() {
       {/* A student's sign-in: the same screens as the link, fed by their session. */}
       <Route path="/me" element={<StudentAccountLayout />}>
         <Route index element={<StudentHome />} />
+        <Route path="essays" element={<StudentEssays />} />
+        <Route path="essays/:essayId" element={<StudentEssay />} />
+        <Route path="files" element={<StudentFiles />} />
+        <Route path="messages" element={<StudentMessages />} />
         <Route path="account" element={<StudentAccount />} />
       </Route>
 

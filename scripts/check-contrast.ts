@@ -74,6 +74,11 @@ pairs.push({ fore: 'accent-hover', back: 'accent-soft-2', min: 4.5, what: 'count
 for (let i = 1; i <= 6; i++) pairs.push({ fore: `portrait-ink-${i}`, back: `portrait-${i}`, min: 4.5, what: 'portrait' })
 // Edges that are the only way to see a control, and marks that carry a state.
 for (const back of ['surface', 'canvas']) pairs.push({ fore: 'line-strong', back, min: 3, what: 'input border, tick box' })
+// The student's own app: their message bubble and the counselor's, and the tab bar.
+pairs.push({ fore: 'ink', back: 'accent-soft-2', min: 4.5, what: 'the student’s own message' })
+pairs.push({ fore: 'ink', back: 'surface-2', min: 4.5, what: 'a counselor’s message on the student’s page' })
+for (const fore of ['heading', 'muted']) pairs.push({ fore, back: 'surface', min: 4.5, what: 'the student’s tab bar' })
+pairs.push({ fore: 'accent', back: 'paper', min: 4.5, what: 'the student’s “New comments” and links' })
 for (const fore of ['primary', 'bad', 'warn', 'good', 'accent']) pairs.push({ fore, back: 'surface', min: 3, what: 'dot, rule, focus ring' })
 pairs.push({ fore: 'primary', back: 'accent-soft', min: 3, what: 'selected row’s rule' })
 
