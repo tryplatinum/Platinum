@@ -39,3 +39,4 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - Checks: typecheck, lint, test:notes, test:outbox, build, check:bundle all pass.
 - For B: replace `src/components/essays/EssayAiPanel.tsx` contents (props: essay, student, versionId). AI comments: insert `essay_comments` with kind 'ai' from the server (service role), `author_user` = the asking counselor so the resolve rule applies.
 - For C: share via `set_document_shared` RPC only; add `student_reply` to `AGENT_PROPOSAL_KINDS` (shared/agent.ts); student versions/comments/messages are server-only inserts (source/kind 'student', author_student_id = student_id); student reads should also re-check the folder rule.
+- Commit: 69c9c70. A is complete. Private notes: ~/Documents/platinum-private/overnight-2026-12-05-A.md.
