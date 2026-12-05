@@ -239,6 +239,29 @@ export class EssaySession {
     return this.addComment({ versionId: version.id, startOffset: start, endOffset: end, quote: quoteOf(version.body, start, end), body: body.trim() })
   }
 
+  /** A comment on the whole essay, at no place in it (a brainstormed angle saved from the AI tab). Unsaved text is saved first. */
+  async note(body: string): Promise<EssayComment | 'not_saved' | undefined> {
+    if (!body.trim()) return undefined
+    if (this.dirty) {
+      const saved = await this.save()
+      if (!saved || saved.kind !== 'saved') return 'not_saved'
+    }
+    const version = this.snap.base
+    if (!version) return 'not_saved'
+    return this.addComment({ versionId: version.id, startOffset: 0, endOffset: 0, quote: '', body: body.trim() })
+  }
+
+  /** Comments the server saved (the AI tab's margin notes), added to the list. */
+  took(comments: readonly EssayComment[]): void {
+    const known = new Set(this.snap.comments.map((c) => c.id))
+    this.set({ comments: [...this.snap.comments, ...comments.filter((c) => !known.has(c.id))] })
+  }
+
+  /** A comment the server deleted (an AI comment), taken off the list. */
+  forget(commentId: string): void {
+    this.set({ comments: this.snap.comments.filter((c) => c.id !== commentId) })
+  }
+
   /** A reply: a new comment on the same stretch of the same version as the thread's first. */
   reply(root: EssayComment, body: string): Promise<EssayComment | undefined> {
     if (!body.trim()) return Promise.resolve(undefined)

@@ -259,7 +259,7 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
             <TabPanel tab={side} label={tabs.find((t) => t.key === side)?.label ?? ''}>
               {side === 'comments' && <EssayComments session={session} members={members} studentFirstName={student.firstName} me={me} onPick={pick} />}
               {side === 'history' && <EssayHistory session={session} members={members} studentFirstName={student.firstName} />}
-              {side === 'ai' && <EssayAiPanel essay={essay} student={student} versionId={snap.base?.id} />}
+              {side === 'ai' && <EssayAiPanel essay={essay} student={student} versionId={snap.base?.id} session={session} />}
             </TabPanel>
           )}
         </aside>

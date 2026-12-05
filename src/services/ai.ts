@@ -457,8 +457,10 @@ function placeholderReport(data: AppData, student: Student, parentId: ID): Pick<
  * GUARDRAIL: the result has observations, questions and locations, and no
  * field for replacement text (see OUTPUTS.essayFeedback in shared/contract.ts).
  */
-export function essayFeedback(doc: StudentDocument, student: Student): Promise<EssayFeedback> {
-  const draft = currentDraft(doc)
+export function essayFeedback(doc: StudentDocument, student: Student, version?: { text: string }): Promise<EssayFeedback> {
+  // The editor's current version when there is one (A's essay versions); the old pasted draft otherwise.
+  const old = currentDraft(doc)
+  const draft = version?.text.trim() ? { n: undefined, text: version.text } : old
   return withPlaceholder<EssayFeedback>(
     async () => {
       if (!draft?.text.trim()) throw new AiFailure('bad_request', 'Paste the text of the draft first. The AI reads only what is saved here.')

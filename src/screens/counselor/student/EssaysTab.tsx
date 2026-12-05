@@ -38,6 +38,7 @@ import {
 import { formatDate } from '../../../lib/dates'
 import { ESSAY_STATUS, currentDraft, essayApproval, essayGroups, wordCount, type EssayGroup } from '../../../lib/derive'
 import { essayFeedback } from '../../../services/ai'
+import { currentVersionText } from '../../../services/essays'
 import { useData, useStore } from '../../../store/store'
 import { notifyUndo } from '../../../lib/notify'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
@@ -231,6 +232,8 @@ function AddEssayForm({ student, onDone }: { student: Student; onDone: (id?: str
   )
 }
 
+const firmIdOf = (account: { status: string; firmId?: string }) => (account.status === 'ready' ? account.firmId : undefined)
+
 // ── The selected essay ──────────────────────────────────────────────────────
 
 function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; student: Student; /** Opened by a press just now, not by the address. */ pressed: boolean; onClose: () => void }) {
@@ -258,7 +261,8 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
   const dirty = text !== (draft?.text ?? '')
   const status = doc.status ?? 'not_started'
   const stale = feedback && draft && feedback.draftN !== undefined && feedback.draftN !== draft.n
-  const getFeedback = () => run(async () => setEssayFeedback(doc.id, await essayFeedback(doc, student)))
+  // Feedback reads the editor's current version when the essay has one, and the pasted draft otherwise.
+  const getFeedback = () => run(async () => setEssayFeedback(doc.id, await essayFeedback(doc, student, await currentVersionText(firmIdOf(useStore.getState().account), doc.id))))
 
   return (
     <aside ref={panel} tabIndex={-1} aria-label="Selected essay" className="motion-rise flex min-w-0 flex-col gap-4 focus:outline-none xl:sticky xl:top-6">

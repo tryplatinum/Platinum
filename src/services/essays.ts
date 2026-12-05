@@ -150,3 +150,16 @@ export const essayBackend = (): EssayBackend => backend
 export function setEssayBackend(next: EssayBackend): void {
   backend = next
 }
+
+/**
+ * The text of an essay's current version, for the Essays tab's feedback;
+ * undefined when it has none or the versions cannot be read (the tab then
+ * reads the old pasted draft).
+ */
+export async function currentVersionText(firmId: string | undefined, documentId: string): Promise<{ text: string } | undefined> {
+  if (!firmId) return undefined
+  const state = await backend.load(firmId, documentId)
+  if (state === 'missing' || state === 'failed') return undefined
+  const current = state.versions.find((v) => v.id === state.currentVersionId) ?? state.versions.at(-1)
+  return current?.body.trim() ? { text: current.body } : undefined
+}
