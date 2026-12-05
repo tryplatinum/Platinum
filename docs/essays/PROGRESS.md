@@ -120,3 +120,17 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - Docs: OVERVIEW §5 (row), §8 (paragraph), §9 (row), §11 (bullet); CLICK_THROUGH steps 47–55; BUILD_LOG top entry (no local types for D). Private notes: ~/Documents/platinum-private/overnight-2026-12-05-C.md ("For the platform chat").
 - Checks: typecheck, lint, test:notes, test:outbox, build, check:bundle all pass. C is complete.
 - For D: make essay_versions/essay_comments select folder-aware; consider a "Start a conversation in Platinum" box and a firm flag for student sign-ins on the link's GET; a student save bumps documents.updated_at, so a counselor's open whole-row save of that essay may be refused as stale.
+
+## D — feat/essays-integration
+
+Branch from feat/student-platform (b10b24f). origin/main still at 2573ddb on Dec 5: no merge phase (orchestrator).
+
+### Phase 2a — security and the thread's table (done)
+- `supabase/migrations/20261215000020_essay_thread.sql` (NOT pushed; remote ends at 18, local 19 also not pushed — checked with `npx supabase migration list --remote=<ref>`, read only).
+  - essay_versions / essay_comments select and insert policies now also require `document_is_readable(document_id)` (the documents_select rule). `add_essay_version` and `set_essay_comment_resolved` re-created with the same check.
+  - `essay_views` (firm_id, student_id, document_id, viewer_kind counselor|student, viewer_user, viewer_student_id, last_seen_version_id, last_seen_at); one row per member+essay and per student+essay (partial unique indexes). Members: select only (folder-aware). A member's row only through `mark_essay_seen(p_document, p_version)` (security definer, own row, readable essay). A student's row only by the server.
+  - Unanchored comments need nothing new (0..0, quote '' already allowed).
+- access.json (essay_versions/essay_comments counselor → firm-open, essay_views, mark_essay_seen, essay_view_written_) + ACCESS.md; test-access now tries a closed essay's version/comment/view; isolation sweep covers mark_essay_seen; database.types.ts by hand.
+- `scripts/test-essays-integration.ts` (new, in test:notes after test-essay-ai): 17 DB checks.
+- Decision: "members read and upsert their own" is done as select + a function (no insert/update grant), like mark_student_messages_read.
+- Commit: 70beb1a. Left: phase 2 connect (assistant tools, Inbox Students tab, marker, roles/export/delete), 2b thread UI + essay_seen, phases 3–5.
