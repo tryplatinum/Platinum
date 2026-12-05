@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
+import { safeHref } from '../../../shared/safeUrl'
 import type { StudentEssaySummary, StudentFile, StudentThreadMessage } from '../../../shared/studentApi'
 import { STUDENT_MESSAGE_MAX } from '../../../shared/essays'
 import { StudentEssayEditor } from '../../components/student/StudentEssayEditor'
@@ -169,16 +170,15 @@ function FileLine({ file, token }: { file: StudentFile; token: string | undefine
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const open = async () => {
-    // A tab opened now, while the press still counts, so a phone does not block it; the signed link is put in it when it comes.
-    const tab = file.opensInPage ? window.open('about:blank', '_blank') : null
-    if (tab) tab.opener = null
+    // In this tab: a phone blocks a new one opened after the wait, and Back comes back here (a link's token is kept for the tab).
+    // The signed address lives 60 seconds and passes the same rule as every other address before it is used.
     setBusy(true)
     try {
       const { url } = await openStudentFile(token, file.id)
-      if (tab) tab.location.href = url
-      else window.location.assign(url)
+      const safe = safeHref(url, { mailto: false })
+      if (!safe) throw new Error('That file could not be opened. Try again.')
+      window.location.assign(safe)
     } catch (e) {
-      tab?.close()
       toast(e instanceof Error ? e.message : 'That file could not be opened. Try again.')
     } finally {
       setBusy(false)

@@ -128,6 +128,8 @@ export interface RouteSpec {
   method: Method
   /** The largest body this route reads, in bytes. A GET reads none. */
   maxBytes?: number
+  /** When only some actions may use all of `maxBytes`: a body that does not parse is still refused with 413 above this. */
+  plainMaxBytes?: number
   /**
    * A POST body: `'json'` (the default) must say application/json and parse; `'lenient'` is parsed as JSON
    * whatever its content type says (a caller we do not control); `'ignore'` is counted against `maxBytes` and
@@ -248,6 +250,7 @@ export function route(spec: RouteSpec, handler: (ctx: Ctx) => Promise<Response>)
                 raw = JSON.parse(text)
                 if (raw && typeof raw === 'object' && !Array.isArray(raw)) setAction((raw as { action?: unknown }).action)
               } catch {
+                if (spec.plainMaxBytes !== undefined && Buffer.byteLength(text) > spec.plainMaxBytes) return refuse(messages.tooLarge, 413)
                 return refuse(messages.badJson, 400)
               }
             }

@@ -1,5 +1,21 @@
 # Build log
 
+## Student platform (branch `feat/student-platform`, from `620b8bb`)
+
+Brief C of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No migration: everything uses A's tables (`20261215000019_essay_core.sql`, still not pushed). No AI on the student side. Nothing sends outside Platinum. No real model, Google, Zoom or database call was made.
+
+**Server.** Ten `/api/student` POST actions (no new route file): `essays_list`, `essay_get`, `essay_save`, `essay_comment`, `essay_reply`, `files_list`, `file_open`, `messages_list`, `message_send`, `messages_read`; GET also answers `home` counts. `shared/studentApi.ts` (schemas, limits, answer types), `server/student/*`. Service role only, scoped by the link or sign-in; only essays and files a member shared, in open folders; never `ai` comments; member ids replaced by `p1`… keys. Save conflicts are a conditional move of `current_version_id` and a 409 `essay_conflict`. Limits are counted from the tables. Activity lines carry no text.
+
+**Student screens.** A bottom bar under `/s` and `/me`: Home ("New for you"), Essays, Files, Messages, Account. The editor is A's core (`EssaySession`, comments, history, compare) with `viewer: 'student'` and `studentEssayBackend`: no AI tab, no Resolve.
+
+**Counselor side.** "Share with <first name>" on file rows and in the essay editor (`set_document_shared`; refused with the reason in an owner-only folder). Messages shows the student's in-app conversation with channel "Platinum"; a typed reply is inserted into `student_messages` at once (no outbox, no transport); opening the thread marks it read; unread student messages count in the Inbox badge and the briefing (`src/services/inAppMessages.ts`).
+
+**Checks.** `scripts/test-student-platform.ts` (73, in `test:notes`), `test-screens.ts` (+31: in-app conversations, sharing, student helpers, no AI or HTML on the student side), `test-accounts.ts` (every counselor route and every essay AI feature refuses a student sign-in and a student link), `test-access.ts` (the new actions), `check-contrast` (+5). `docs/access.json`/ACCESS.md, `docs/student-api.md` §4b, OVERVIEW §5, 8, 9, 11, CLICK_THROUGH steps 47–55.
+
+**Local types for agent D to replace:** none. C used `shared/essays.ts`, `shared/studentApi.ts` and A's real tables directly.
+
+**Not run:** the linked database, the model, `test:ai`, `test:agent`, `test:isolation`. The new flows have run only in the preview and in offline checks.
+
 ## Essay AI (branch `feat/essay-ai`, from `feat/essay-core` at `619093d`)
 
 Brief B of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No migration. Nothing sends anything. No real model, Google, Zoom or database call was made.

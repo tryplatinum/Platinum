@@ -155,6 +155,28 @@ Needs migration `20261215000019_essay_core.sql` pushed. Without it the editor sa
 46. **Download.** Settings → Data → Download my data.
     *Afterwards:* the zip has `essay-versions.csv`, `essay-comments.csv` and `student-messages.csv`, with names, not ids.
 
+## The student platform
+
+Needs migration `20261215000019_essay_core` on the database. Kevin Zhang (invented) is the student. Use one of the founders' own phones; nothing in these steps sends anything outside Platinum.
+
+47. **Share an essay.** As the counselor, open Kevin's personal statement. Tick `Share with Kevin` in the header.
+    *Afterwards:* the box stays ticked after a reload. Open a file in an owner-only folder: the row says "In an owner-only folder, so it cannot be shared with the student." and has no box.
+48. **Share a file.** On Kevin's Documents, tick `Share with Kevin` on a transcript in an open folder.
+49. **Student by link.** Copy Kevin's student link and open it on the phone.
+    *Afterwards:* a bottom bar with Home, Essays, Files, Messages, Account. Essays lists only the shared essay. Files lists the shared transcript and anything Kevin uploaded, by folder. No AI tab and no AI comments anywhere.
+50. **Write.** Open the essay, type a sentence, wait.
+    *Afterwards:* "Saved" within a few seconds. On the laptop, the essay's history shows a new version by Kevin, and Activity says "Kevin saved a new version of “…”" with none of the text.
+51. **Comment.** Select a few words, add a comment. Reply to one of the counselor's comments.
+    *Afterwards:* both show in the counselor's editor. Kevin has no Resolve button.
+52. **Message.** On Messages, send "Is the order of my activities right?".
+    *Afterwards:* on the laptop the Inbox badge goes up by one, Today's briefing says "1 unread student message", and Messages lists Kevin with a dot. Opening his conversation shows the message under the channel "Platinum", and the badge goes back down.
+53. **Reply in Platinum.** Type a reply in the box under his thread and press `Post reply`.
+    *Afterwards:* it shows at once, with no Undo hold and nothing in the Inbox. On the phone, Messages shows it after a reload. Nothing arrived by text or email.
+54. **Student by sign-in.** Invite Kevin (Settings → People), accept on the phone, sign in.
+    *Afterwards:* `/me` has the same bar and the same essays, files and messages as the link.
+55. **Turn it off.** Untick `Share with Kevin` on the essay.
+    *Afterwards:* on the phone, after a reload, the essay is gone from Essays, and opening its old address says it is not there.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.

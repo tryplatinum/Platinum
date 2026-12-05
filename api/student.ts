@@ -43,7 +43,7 @@ import { log } from '../server/log.js'
 import { commentEssay, getEssay, listEssays, replyEssay, saveEssay } from '../server/student/essays.js'
 import { listFiles, openFile } from '../server/student/files.js'
 import { homeCounts } from '../server/student/home.js'
-import { listMessages, markRead, sendMessage } from '../server/student/messages.js'
+import { listMessages, markRead, postStudentMessage } from '../server/student/messages.js'
 import { StudentActionError } from '../server/student/scope.js'
 import { authConfigured, serviceConfigured, signedIn } from '../server/supabase.js'
 
@@ -109,6 +109,7 @@ const SPEC: Omit<RouteSpec, 'method'> = {
   name: 'student',
   // essay_save carries an essay's text. Every other body is held to STUDENT_BODY_MAX_BYTES below.
   maxBytes: STUDENT_ESSAY_BODY_MAX_BYTES,
+  plainMaxBytes: STUDENT_BODY_MAX_BYTES,
   messages: MESSAGES,
   errors: (error) =>
     error instanceof StudentLinkError ? failure(error.status, 'refused', error.message) : error instanceof StudentActionError ? failure(error.status, error.code, error.message, error.extra) : undefined,
@@ -127,7 +128,7 @@ const PLATFORM: Handlers = {
   files_list: (link) => listFiles(link),
   file_open: (link, b) => openFile(link, b.documentId),
   messages_list: (link) => listMessages(link),
-  message_send: (link, b) => sendMessage(link, b.body),
+  message_send: (link, b) => postStudentMessage(link, b.body),
   messages_read: (link) => markRead(link),
 }
 const isPlatform = (action: unknown): action is StudentPlatformAction['action'] => (STUDENT_PLATFORM_ACTIONS as readonly unknown[]).includes(action)

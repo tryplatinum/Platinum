@@ -18,7 +18,7 @@ export function ShareWithStudent({ doc, firstName }: { doc: StudentDocument; fir
   if (state.kind === 'refused') return <span className="text-caption text-muted">{state.reason}</span>
   const who = firstName ? `with ${firstName}` : 'with the student'
   return (
-    <label className="text-label inline-flex min-h-8 cursor-pointer items-center gap-2 text-heading pointer-coarse:min-h-11">
+    <label className="text-label inline-flex min-h-8 cursor-pointer items-center gap-2 text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11">
       <input
         type="checkbox"
         className="size-4"

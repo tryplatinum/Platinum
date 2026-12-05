@@ -32,6 +32,9 @@ import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
 import type { Conversation } from '../src/lib/conversations.js'
+import type { InAppMessage } from '../src/lib/conversations.js'
+import { OWNER_ONLY_REASON, shareState } from '../src/lib/sharing.js'
+import { essayLine, filesByFolderName, homeLines, studentEssayStatus, studentTabs, threadDays } from '../src/lib/studentApp.js'
 
 let failed = 0
 let count = 0
@@ -722,6 +725,69 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('Today shows the briefing, but not on an empty firm or while Getting started shows', todaySource.includes('{!none && !starting && <Briefing />}'))
   check('"Brief me" opens the assistant’s general thread with "Brief me on today"', briefSource.includes("export const BRIEF_ME = 'Brief me on today'") && briefSource.includes('openAssistant(BRIEF_ME)'))
   check('the briefing makes no AI call and reads no essay text', !/callAi|callEssayAi|services\/ai/.test(briefSource) && /\.changes\?\.\(/.test(briefSource))
+}
+
+// ── The student platform (brief C) ──────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const kevin = seed.students[0]
+  const other = seed.students[1]
+  const msg = (id: string, studentId: string, authorKind: 'student' | 'counselor', createdAt: string, read = false): InAppMessage => ({ id, studentId, authorKind, body: `Words ${id}`, createdAt, readByFirmAt: read ? createdAt : undefined })
+  const inApp = [msg('m1', kevin.id, 'student', '2026-12-04T10:00:00Z', true), msg('m2', kevin.id, 'counselor', '2026-12-04T11:00:00Z'), msg('m3', kevin.id, 'student', '2026-12-05T09:00:00Z'), msg('gone', 'no-such-student', 'student', '2026-12-05T09:00:00Z')]
+  const list = conversations(seed, '2026-12-05T12:00:00Z', inApp)
+  const c = list.find((x) => x.id === `student:${kevin.id}`)!
+  check('in-app messages sit in the student’s own conversation, oldest first', c.inApp?.map((m) => m.id).join() === 'm1,m2,m3', c.inApp?.map((m) => m.id).join())
+  check('…a student the firm does not have has no conversation', list.every((x) => !x.inApp?.some((m) => m.id === 'gone')))
+  check('…unread counts only the student’s own messages nobody in the firm has read', c.counts.inAppUnread === 1)
+  check('…an unread in-app message is the conversation’s line', newestLine({ ...c, replies: [] }) === 'Words m3')
+  check('…and puts the conversation first', list[0].counts.attention > 0 || list[0].counts.drafts > 0 || list[0].counts.unseen > 0 || (list[0].counts.inAppUnread ?? 0) > 0)
+  check('…the timeline holds them as in-app entries', timeline(c).filter((e) => e.type === 'inapp').length === 3)
+  check('…search finds their words', matchesSearch(c, 'words m2'))
+  check('without in-app messages, nothing changes', conversations(seed).every((x) => !x.inApp))
+  check('no other student gets them', !list.find((x) => x.id === `student:${other.id}`)?.inApp)
+
+  const folders = [{ id: 'open', sensitivity: 'standard' as const }, { id: 'closed', sensitivity: 'restricted' as const }]
+  const doc = { kind: 'other' as 'other' | 'essay', studentId: kevin.id, storagePath: 'x/y.pdf', uploadedByKind: undefined, fileStatus: undefined, typeId: 'open', sharedWithStudent: undefined }
+  check('a counselor’s stored file in an open folder can be shared', JSON.stringify(shareState(doc, folders)) === '{"kind":"toggle","on":false}')
+  check('…and shows as shared once it is', JSON.stringify(shareState({ ...doc, sharedWithStudent: true }, folders)) === '{"kind":"toggle","on":true}')
+  check('an owner-only folder refuses, with the reason', JSON.stringify(shareState({ ...doc, typeId: 'closed' }, folders)) === JSON.stringify({ kind: 'refused', reason: OWNER_ONLY_REASON }))
+  check('a folder the member cannot see counts as closed', shareState({ ...doc, typeId: 'unknown' }, folders).kind === 'refused')
+  check('the student’s own upload, one still arriving, a link, or one with no student: nothing to share', ['student_link', 'uploading', 'nopath', 'nostudent'].every((k) => shareState({ ...doc, ...(k === 'student_link' ? { uploadedByKind: 'student_link' as const } : k === 'uploading' ? { fileStatus: 'uploading' as const } : k === 'nopath' ? { storagePath: undefined } : { studentId: undefined as unknown as string }) }, folders).kind === 'none'))
+  check('an essay can be shared without a stored file', shareState({ ...doc, kind: 'essay' as const, storagePath: undefined }, folders).kind === 'toggle')
+
+  const tabs = studentTabs('/s', { essaysWithNewComments: 2, unreadMessages: 0, filesRequested: 1 })
+  check('the student’s five tabs, under the link', tabs.map((t) => t.to).join() === '/s,/s/essays,/s/files,/s/messages,/s/account')
+  check('…counts only where there is something', tabs[1].count === 2 && tabs[3].count === undefined)
+  check('…and the same under the sign-in', studentTabs('/me').every((t) => t.to.startsWith('/me')))
+  const lines = homeLines('/me', { essaysWithNewComments: 1, unreadMessages: 3, filesRequested: 0 })
+  check('Home says what is new, each line to its place', lines.map((l) => `${l.text}>${l.to}`).join('|') === '1 essay has new comments>/me/essays|3 new messages>/me/messages', lines.map((l) => l.text).join('|'))
+  check('…and nothing without counts', homeLines('/s', undefined).length === 0)
+  const grouped = filesByFolderName([
+    { id: 'a', name: 'a', folder: 'Not filed yet', addedOn: '2026-12-01', mine: true, opensInPage: true },
+    { id: 'b', name: 'b', folder: 'Transcripts', addedOn: '2026-11-01', mine: false, opensInPage: true },
+    { id: 'c', name: 'c', folder: 'Transcripts', addedOn: '2026-12-02', mine: false, opensInPage: false },
+    { id: 'd', name: 'd', folder: 'Awards', addedOn: '2026-12-02', mine: true, opensInPage: true },
+  ])
+  check('files by folder name, "Not filed yet" last, newest first', grouped.map((g) => `${g.folder}:${g.files.map((f) => f.id).join('')}`).join() === 'Awards:d,Transcripts:cb,Not filed yet:a')
+  check('essay status in the student’s words', studentEssayStatus('waiting_on_student') === 'Your turn' && studentEssayStatus('odd') === 'Drafting' && essayLine({ status: 'drafting', wordCount: 420, wordLimit: 650 }) === 'Drafting · 420 of 650 words')
+  const days = threadDays(
+    [
+      { id: '1', from: 'student', body: 'x', createdAt: '2026-12-04T10:00:00Z', seen: true },
+      { id: '2', from: 'counselor', body: 'y', createdAt: '2026-12-04T11:00:00Z', seen: true },
+      { id: '3', from: 'student', body: 'z', createdAt: '2026-12-05T10:00:00Z', seen: false },
+    ],
+    (iso) => iso.slice(0, 10),
+  )
+  check('the student’s thread has a day heading where the day changes', days.map((d) => `${d.day}:${d.messages.length}`).join() === '2026-12-04:2,2026-12-05:1')
+
+  // Source checks: the student side has no AI and puts nobody's words in as HTML; the counselor's reply stays inside Platinum.
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+  const studentSide = ['src/screens/student/StudentTabsScreens.tsx', 'src/components/student/StudentEssayEditor.tsx', 'src/components/student/StudentTabs.tsx', 'src/services/studentPlatform.ts', 'src/lib/studentApp.ts', 'src/screens/student/StudentView.tsx'].map((p) => [p, read(p)] as const)
+  for (const [p, src] of studentSide) check(`${p}: no AI and no HTML from text`, !/aiClient|callAi|callEssayAi|services\/ai|EssayAi|dangerouslySetInnerHTML|innerHTML/.test(src))
+  const code = (src: string) => src.split('\n').filter((l) => !/^\s*(\/\/|\/\*\*|\*)/.test(l)).join('\n')
+  const inAppSrc = code(read('src/services/inAppMessages.ts') + read('src/components/messages/InApp.tsx'))
+  check('the counselor’s in-app reply writes student_messages only: no outbox, no transport, no AI', inAppSrc.includes("from('student_messages')") && !/outbox|queue_message|transport|dispatch|aiClient|callAi|dangerouslySetInnerHTML/.test(inAppSrc))
+  check('the share toggle goes through set_document_shared only', read('src/services/sharing.ts').includes("rpc('set_document_shared'") && !/\.update\(/.test(read('src/services/sharing.ts')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

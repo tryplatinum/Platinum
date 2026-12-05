@@ -49,7 +49,7 @@ export async function listMessages(link: Link): Promise<StudentThreadMessage[]> 
   return rows.map((r) => shape(r, named))
 }
 
-export async function sendMessage(link: Link, body: string): Promise<StudentThreadMessage> {
+export async function postStudentMessage(link: Link, body: string): Promise<StudentThreadMessage> {
   const db = serviceClient()
   const sent = (hours: number) => mine(link, db.from('student_messages').select('id', { count: 'exact', head: true })).eq('author_kind', 'student').gte('created_at', hoursAgo(hours))
   const [hour, day] = await Promise.all([sent(1), sent(24)])

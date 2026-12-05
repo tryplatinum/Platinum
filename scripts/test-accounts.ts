@@ -25,6 +25,7 @@ import { POST as zoomPost } from '../api/zoom.js'
 import { POST as phonePost } from '../api/phone.js'
 import { GET as studentGet, POST as studentPost } from '../api/student.js'
 import { POST as translatePost } from '../api/translate.js'
+import { ESSAY_AI_FEATURES } from '../shared/essayAi.js'
 import { DEAD_INVITATION } from '../server/account.js'
 import { google } from '../server/google/config.js'
 import { addressOf, rateLimited } from '../server/rateLimit.js'
@@ -462,11 +463,15 @@ const LINK_TOKEN = 'L'.repeat(43)
 
 // ── Every counselor route refuses a student ─────────────────────────────────
 {
+  // A student's sign-in, then (below) a student link sent the same way: neither opens a counselor route.
+  let as: Record<string, string> = { authorization: 'Bearer maya-token' }
   const asStudent = (url: string, body?: unknown) =>
-    new Request(`http://localhost${url}`, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: 'Bearer maya-token', 'content-type': 'application/json', 'x-forwarded-for': `10.9.3.${from++ % 250}` }, body: body === undefined ? undefined : JSON.stringify(body) })
+    new Request(`http://localhost${url}`, { method: body === undefined ? 'GET' : 'POST', headers: { ...as, 'content-type': 'application/json', 'x-forwarded-for': `10.9.3.${from++ % 250}` }, body: body === undefined ? undefined : JSON.stringify(body) })
   process.env.ANTHROPIC_API_KEY = 'not-a-real-key'
   const routes: [string, () => Response | Promise<Response>][] = [
     ['POST /api/ai', () => aiPost(asStudent('/api/ai', { feature: 'readNotes', input: {} }))],
+    // The essay AI features: no AI on the student side, whatever the student sends.
+    ...ESSAY_AI_FEATURES.map((feature): [string, () => Promise<Response>] => [`POST /api/ai (${feature})`, () => aiPost(asStudent('/api/ai', { feature, input: { documentId: STUDENT } }))]),
     ['POST /api/agent', () => agentPost(asStudent('/api/agent', { message: 'What is overdue?' }))],
     ['GET /api/agent', () => agentGet(asStudent('/api/agent?studentId=' + STUDENT))],
     ['POST /api/translate', () => translatePost(asStudent('/api/translate', { proposalId: STUDENT }))],
@@ -483,14 +488,24 @@ const LINK_TOKEN = 'L'.repeat(43)
     ['POST /api/account (set_student_signin)', () => account(asStudent('/api/account', { action: 'set_student_signin', studentId: STUDENT, on: true }))],
     ['POST /api/account (remove_member)', () => account(asStudent('/api/account', { action: 'remove_member', userId: COUNSELOR }))],
   ]
-  delete process.env.ANTHROPIC_API_KEY
   const let_in: string[] = []
   for (const [name, run] of routes) {
     const response = await run()
     const text = await response.text()
     if (![401, 403].includes(response.status) || /"data"/.test(text)) let_in.push(`${name}: ${response.status}`)
   }
-  check(`every counselor route refuses a student sign-in (${routes.length} requests across 10 routes)`, let_in.length === 0, let_in.join('; '))
+  check(`every counselor route refuses a student sign-in (${routes.length} requests across 10 routes, every essay AI feature included)`, let_in.length === 0, let_in.join('; '))
+  const by_link: string[] = []
+  for (const headers of [{ [STUDENT_TOKEN_HEADER]: LINK_TOKEN }, { authorization: `Bearer ${LINK_TOKEN}` }] as Record<string, string>[]) {
+    as = headers
+    for (const [name, run] of routes) {
+      const response = await run()
+      const text = await response.text()
+      if (![401, 403].includes(response.status) || /"data"/.test(text)) by_link.push(`${name}: ${response.status}`)
+    }
+  }
+  check(`…and so does a student link, in its own header or as a bearer token (${routes.length * 2} requests)`, by_link.length === 0, by_link.join('; '))
+  delete process.env.ANTHROPIC_API_KEY
   const control = await account(new Request('http://localhost/api/account', { method: 'POST', headers: { authorization: 'Bearer owner-token', 'content-type': 'application/json', 'x-forwarded-for': '10.9.4.1' }, body: JSON.stringify({ action: 'firm' }) }))
   check('the same request from an owner is served, so the refusals above are about who is asking', control.status === 200)
 }
