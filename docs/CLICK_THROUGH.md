@@ -132,6 +132,29 @@ About 30 minutes more, after the main path. These are the parts of the security 
 37. **Activity names each member.** Open More → Activity after steps 19 to 36.
     *Afterwards:* each line reads as a sentence and names the member who did it, not you, for the counselor's actions; a removed member's lines read "A former member".
 
+## The essay editor
+
+Needs migration `20261215000019_essay_core.sql` pushed. Without it the editor says "Essay versions are not on the database yet." In the preview: `/preview.html?path=/app/students`, open a student, Essays, an essay, Open editor.
+
+38. **Open the editor.** On a student's Essays tab press an essay, then Open editor.
+    *Afterwards:* `/app/students/…/essays/…` with the prompt, the word limit, the status, the text box, a word count such as "0 of 650 words", and Comments, History and AI on the right (below the text on a phone). An essay with a draft pasted before offers "Start from draft N".
+39. **Autosave.** Type two sentences and stop.
+    *Afterwards:* "Not saved" while typing, "Saved" about 3 seconds after you stop. History shows Version 1 with your name, the time, its words and "+N / −0 words". Keep typing in short bursts for under a minute: no second version until a minute after the first.
+40. **Leave and come back.** Type a word, then at once press the student's name above the title.
+    *Afterwards:* back on the student. Open the editor again: the word is in Version 2 (it was saved on leaving).
+41. **Two people, one essay.** Open the same essay in two browsers as two members. Type in the first and wait for "Saved". Type in the second.
+    *Afterwards:* the second says "Someone saved a newer version." with Compare (their words struck through or underlined against yours), Keep mine as a new version, and Use theirs. Keep mine: History shows both versions; nothing was lost.
+42. **Comments.** Select a few words, press Comment, write a question, press Comment.
+    *Afterwards:* the thread shows the quoted words, your name and the time. Press the quote: the words are selected in the essay. Reply; Resolve; Show resolved; Reopen. Change the text before those words and wait for "Saved": the comment still selects the same words. Delete those words: it says "Text changed".
+43. **Someone else's comment.** As a counselor (not an owner), open a comment an owner wrote.
+    *Afterwards:* there is Reply but no Resolve. As the owner, Resolve is there on every comment.
+44. **Compare and restore.** In History tick two versions.
+    *Afterwards:* the words added are underlined and the words removed struck through, with "+N / −N words". Press Restore on an older one and confirm: it becomes the newest version, and every version is still listed.
+45. **Import.** Press Import text, paste a paragraph, press Import.
+    *Afterwards:* a new version marked "Imported". The AI tab says "AI tools arrive with the essay AI branch."
+46. **Download.** Settings → Data → Download my data.
+    *Afterwards:* the zip has `essay-versions.csv`, `essay-comments.csv` and `student-messages.csv`, with names, not ids.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.

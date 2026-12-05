@@ -1,5 +1,21 @@
 # Build log
 
+## Essay core (branch `feat/essay-core`, from `main` at `2573ddb`)
+
+Brief A of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No AI in this branch; nothing sends anything.
+
+**Migration `20261215000019_essay_core.sql`, written and NOT pushed.** Remote and local both ended at `20261215000018` on Dec 5. Tables `essay_versions`, `essay_comments`, `student_messages`; `documents.current_version_id`, `documents.shared_with_student`, `unique (firm_id, id)` on documents; functions `add_essay_version` (save + conflict check, PT409), `set_document_shared`, `set_essay_comment_resolved`, `mark_student_messages_read`; `agent_proposals.kind` accepts `student_reply`. RLS on every new table: members select and insert in their own name; no update or delete (only by cascade); a student session reaches no row. A trigger keeps `current_version_id` and `shared_with_student` as they are when a signed-in person saves a documents row, so the store's whole-row saves never undo them (`repo.ts` no longer sends them). Sharing is refused for any file in a folder that is not `standard`; a folder that becomes owner-only unshares.
+
+**Editor.** `/app/students/:studentId/essays/:essayId`, opened by "Open editor" in an essay's panel. `src/components/essays/session.ts` holds the rules (no React): autosave after 3 s idle, at most one version a minute, and on leaving; refuse-and-offer on conflict; device copy; restore and import as new versions; comments on saved text (unsaved text is saved first), replies (same anchor), resolve by author or owner, re-anchoring by quote. `src/services/essays.ts` is the database backend; `src/services/essayMemory.ts` the in-memory one (preview and checks). Preview: versions come from the sample's drafts; `&essays=off` is a database without the tables.
+
+**Export.** "Download my data" adds `essay-versions.csv`, `essay-comments.csv`, `student-messages.csv`. Deleting a student removes all three by cascade.
+
+**Checks.** `scripts/test-essay-core.ts` (in `test:notes`, 72 checks): diff, anchors, autosave timing on a fake clock, the session end to end, export columns, and in PGlite the conflict refusal, authorship, resolve rules, sharing and deletion. The isolation sweep, `test-access` (new rule `comment_resolved_by_author_or_owner`) and `test-accounts-db` cover the new tables. `scripts/seedAll.ts` gained `LATER_REFS`. `test-student-language` now checks its migration is in the chain, not last.
+
+**Not done here:** reading an uploaded .txt or .docx into the editor (paste only: `server/fileText.ts` keeps 4,000 characters for sorting and no route returns text); the old panel's feedback still reads `documents.drafts`.
+
+**Not run:** the linked database, `db:push`.
+
 ## Zoom meetings (branch `feat/zoom-meetings`, from `main` at `0be6e67`)
 
 When `ZOOM_LINKS` is `on`, the firm meets on Zoom, and this counselor is connected, scheduling a meeting creates one on that counselor's own Zoom account and saves the join link. A reschedule updates the same meeting. A cancel deletes it. The meeting in Platinum is saved either way. No migration: `video_provider` already accepts `zoom`.

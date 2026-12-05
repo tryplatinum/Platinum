@@ -31,3 +31,11 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
   - Comment on unsaved text saves first, so offsets always refer to a saved version.
   - Import is paste only: `server/fileText.ts` extracts at most 4,000 characters for sorting and no route returns text to the browser.
   - Legacy `documents.drafts`: if an essay has no versions, the editor offers "Start from draft N" (saved as an Imported version). Saving a version does not update `drafts`, so the old panel's AI feedback still reads the old drafts (B should switch it to versions).
+- Commit: 4d0675b. Left: phase 3 (tests, docs, private brief).
+
+### Phase 3 — tests and docs (done)
+- `scripts/test-essay-core.ts` in `test:notes` (72 checks). OVERVIEW §5, §10, §14 (migration 19 marked Not pushed; 17 and 18 are now on remote). BUILD_LOG entry. CLICK_THROUGH steps 38–46. `memoryEssays` moved to `src/services/essayMemory.ts` (loads without Supabase).
+- Also touched outside the brief's list, each minimal: `src/data/repo.ts` (documentRow type omits the two new columns), `src/lib/deviceData.ts` (inventory text), `scripts/test-device-data.ts` (known file), `scripts/test-student-language.ts` ("last migration" → "in the chain"), `preview.tsx` (memory backend), `src/App.tsx` (route), `src/lib/exportData.ts`, `src/services/exportDownload.ts`.
+- Checks: typecheck, lint, test:notes, test:outbox, build, check:bundle all pass.
+- For B: replace `src/components/essays/EssayAiPanel.tsx` contents (props: essay, student, versionId). AI comments: insert `essay_comments` with kind 'ai' from the server (service role), `author_user` = the asking counselor so the resolve rule applies.
+- For C: share via `set_document_shared` RPC only; add `student_reply` to `AGENT_PROPOSAL_KINDS` (shared/agent.ts); student versions/comments/messages are server-only inserts (source/kind 'student', author_student_id = student_id); student reads should also re-check the folder rule.
