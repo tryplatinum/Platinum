@@ -1,5 +1,11 @@
 # Build log
 
+## Meetings: next week, and a meeting opened in place (branch `feat/meetings-next-week`, from `main` at `848246d`)
+
+- By student: the list is grouped by calendar week, Monday to Sunday as on the Calendar: To review, This week (to Sunday), Next week (the Monday to Sunday after), Later, Not scheduled. "This week" was "the next 7 days" before, so a meeting next Wednesday read as this week. `weekStart` and `weekOf` are in `src/lib/dates.ts`.
+- Calendar: a meeting still to come opens a dialog in place (`src/components/meeting/MeetingPeek.tsx`) with the same card the student's page shows: when, what it is about, length and place, its join link (or "No link yet"), late tasks, deadlines, the brief, agenda and questions, Prepare brief, and More (Reschedule, Log this meeting). It used to be a link to the student's page. A held meeting still opens its record there. The link will be filled once Google Meet makes it (Z1); until then every meeting reads "No link yet".
+- Checks: `scripts/test-screens.ts` (+7). `typecheck`, `lint`, `test:notes`, `test:outbox` and `build` pass. Seen in `preview.html`: Next week holds Dec 7 to 13 on Friday Dec 4; Daniel's and Kevin's meetings open in place, Kevin's with its brief; Reschedule opens over it.
+
 ## No link field in the meeting dialog (branch `feat/no-link-input`, from `main` at `a0ee82e`)
 
 Decided by Aaron on Dec 4: a meeting's link is made automatically after the counselor schedules it, not typed while scheduling. So Z0's "Video link" field (No video link / Paste a link) is gone from Schedule and Reschedule (`MeetingFormModal` in `src/components/forms.tsx`), with `videoChoiceFor` and `providerFor` (`src/lib/meetingVideo.ts`). A new meeting starts with no link; a rescheduled one keeps whatever link it has. "Join link" on the meeting's card, the video columns, `validateVideoLink` in `scheduleMeeting`/`changeMeeting`, and the notice's "Join:" line are unchanged, for the link a provider will write.

@@ -19,7 +19,7 @@ import type { StudentSummary } from '../src/lib/derive.js'
 import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, inboxSize, lateBy, replyRows, searchInbox, tabCounts, tabOfApproval, visibleTabs } from '../src/lib/inbox.js'
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
-import { addDays } from '../src/lib/dates.js'
+import { addDays, weekOf, weekStart } from '../src/lib/dates.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT, SORTING_SHORT } from '../src/lib/sortingFacts.js'
@@ -634,6 +634,22 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('the assistant’s empty thread offers it once, as a link and not a request', panel.includes('{howOffer && <HowIWorkOffer') && how.includes('Tell me how you work') && how.includes('to={HOW_I_WORK_PATH}') && /saveStated\(\{ offered: true \}\)/.test(how) && /kept === true && \(!offered \|\| offeredHere\)/.test(how))
   check('…and not on a firm with no students', panel.indexOf('{howOffer && <HowIWorkOffer') > panel.indexOf('showSuggestions && !noStudents'))
   check('the Settings help names it and is still three lines', pageHelp('settings').length === 3 && pageHelp('settings')[0].includes('how you work'))
+}
+
+// ── Meetings: the weeks in the list, and a meeting opened from the Calendar ──
+{
+  // Friday Dec 4, 2026. Weeks run Monday to Sunday, as on the Calendar.
+  const friday = '2026-12-04'
+  check('a meeting by Sunday is this week, including today', weekOf('2026-12-04', friday) === 'this' && weekOf('2026-12-06', friday) === 'this')
+  check('Monday to Sunday of the week after is next week', weekOf('2026-12-07', friday) === 'next' && weekOf('2026-12-09', friday) === 'next' && weekOf('2026-12-13', friday) === 'next')
+  check('anything after that is later', weekOf('2026-12-14', friday) === 'later')
+  check('on a Sunday, the next day is already next week', weekOf('2026-12-07', '2026-12-06') === 'next' && weekStart('2026-12-06') === '2026-11-30')
+  const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+  const page = read('screens/counselor/Meetings.tsx')
+  check('the By student list has This week, Next week and Later', page.includes("const GROUPS: Group[] = ['To review', 'This week', 'Next week', 'Later', 'Not scheduled']") && page.includes('WEEK_GROUP[weekOf(s.nextMeeting.date)]'))
+  check('on the Calendar a meeting still to come opens in place, and a held one opens its record', page.includes('onClick={() => setPeek(m.id)}') && page.includes('return held ? (') && page.includes('<MeetingPeek meetingId={peek}'))
+  const peek = read('components/meeting/MeetingPeek.tsx')
+  check('…with what it is about, its brief and its join link, saying so when there is no link yet', peek.includes('linkRow="always"') && peek.includes('<BriefCard') && read('components/meeting/BriefCard.tsx').includes('No link yet'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

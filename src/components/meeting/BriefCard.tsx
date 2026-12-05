@@ -33,7 +33,7 @@ export function showTasks(): boolean {
   return true
 }
 
-export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meeting: Meeting; student: Student; heading?: string }) {
+export function BriefCard({ meeting, student, heading = 'Next meeting', linkRow = 'when_set' }: { meeting: Meeting; student: Student; heading?: string; /** 'always': the Join link row shows even before there is a link, and says so. */ linkRow?: 'when_set' | 'always' }) {
   const data = useData()
   const { busy, error, run } = useAi()
   const [modal, setModal] = useState<'reschedule' | 'log'>()
@@ -98,7 +98,7 @@ export function BriefCard({ meeting, student, heading = 'Next meeting' }: { meet
           },
           { label: 'About', value: meetingName(meeting) },
           { label: 'Length and place', value: `${meeting.durationMin} min${meeting.location ? ` · ${meeting.location}` : ''}` },
-          { label: 'Join link', value: meeting.videoLink ? <JoinLink link={meeting.videoLink} /> : null, hide: !meeting.videoLink },
+          { label: 'Join link', value: meeting.videoLink ? <JoinLink link={meeting.videoLink} /> : <span className="text-muted">No link yet</span>, hide: !meeting.videoLink && linkRow !== 'always' },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },

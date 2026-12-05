@@ -25,6 +25,20 @@ export function addDays(iso: ISODate, days: number): ISODate {
   return toISODate(d)
 }
 
+/** The Monday of the week containing `iso`. Weeks run Monday to Sunday. */
+export function weekStart(iso: ISODate): ISODate {
+  const d = parseISODate(iso)
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return toISODate(d)
+}
+
+/** Which week a day is in, counted from `today`'s: this one (to Sunday, or earlier), the next, or later. */
+export function weekOf(iso: ISODate, today: ISODate = todayISO()): 'this' | 'next' | 'later' {
+  const sunday = addDays(weekStart(today), 6)
+  if (iso <= sunday) return 'this'
+  return iso <= addDays(sunday, 7) ? 'next' : 'later'
+}
+
 /** Whole days from `from` to `to`. Positive when `to` is later. */
 export function daysBetween(from: ISODate, to: ISODate): number {
   const ms = parseISODate(to).getTime() - parseISODate(from).getTime()

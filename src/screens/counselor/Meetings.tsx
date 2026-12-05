@@ -1,7 +1,9 @@
 // Meetings. "By student": a list of every student on the left, grouped by what
-// needs doing, and that student's meeting work on the right: the review of new
+// needs doing and by the week of their next meeting (this week, next week,
+// later), and that student's meeting work on the right: the review of new
 // drafts as one document, or the next meeting, the last one's record and the
-// meetings before it as a line. "Calendar": the week at a glance, as dots.
+// meetings before it as a line. "Calendar": the week at a glance, as dots; a
+// meeting still to come opens in place, with its brief and link.
 
 import { GoogleChangeNote, GoogleEventRow, looseEvents } from '../../components/google/CalendarBits'
 import { useCalendarEvents } from '../../lib/calendarSync'
@@ -11,13 +13,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { LogMeetingModal, MeetingFormModal } from '../../components/forms'
 import { Dot, Line, type LineEntry } from '../../components/Line'
 import { BriefCard } from '../../components/meeting/BriefCard'
+import { MeetingPeek } from '../../components/meeting/MeetingPeek'
 import { MeetingReport } from '../../components/meeting/MeetingReport'
 import { MeetingReview, UndraftedMeeting } from '../../components/meeting/MeetingReview'
 import { useIsLaptop } from '../../components/motion'
 import { Portrait } from '../../components/Portrait'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Empty, Facts, LinkButton, PageHeader, Section, SectionLink, Status, TabPanel, Tabs, cx, searchClass, usePageTitle, useTab, type TabItem } from '../../components/ui'
-import { addDays, daysFromToday, formatDate, formatTime, parseISODate, toISODate, todayISO } from '../../lib/dates'
+import { addDays, formatDate, formatTime, parseISODate, todayISO, weekOf, weekStart } from '../../lib/dates'
 import { meetingName, untitled } from '../../lib/meetingName'
 import { fullName, meetingBuckets, pendingInMeeting, summarizeAll, type StudentSummary } from '../../lib/derive'
 import { reminderQueue } from '../../lib/reminders'
@@ -98,14 +101,15 @@ export default function Meetings() {
 
 // ── By student ──────────────────────────────────────────────────────────────
 
-const THIS_WEEK_DAYS = 7
-type Group = 'To review' | 'This week' | 'Later' | 'Not scheduled'
-const GROUPS: Group[] = ['To review', 'This week', 'Later', 'Not scheduled']
+type Group = 'To review' | 'This week' | 'Next week' | 'Later' | 'Not scheduled'
+const GROUPS: Group[] = ['To review', 'This week', 'Next week', 'Later', 'Not scheduled']
+
+const WEEK_GROUP = { this: 'This week', next: 'Next week', later: 'Later' } as const
 
 function groupOf(s: StudentSummary): Group {
   if (s.lastMeeting && pendingInMeeting(s.lastMeeting) > 0) return 'To review'
   if (!s.nextMeeting) return 'Not scheduled'
-  return daysFromToday(s.nextMeeting.date) <= THIS_WEEK_DAYS ? 'This week' : 'Later'
+  return WEEK_GROUP[weekOf(s.nextMeeting.date)]
 }
 
 /** The student whose meetings are on the right: the one asked for, or on a laptop the first in the list. */
@@ -338,13 +342,6 @@ const PAST_SHOWN = 3
 
 // ── Calendar ────────────────────────────────────────────────────────────────
 
-/** The Monday of the week containing `iso`. */
-function weekStart(iso: string): string {
-  const d = parseISODate(iso)
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
-  return toISODate(d)
-}
-
 function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSchedule: (studentId: ID) => void }) {
   const data = useData()
   const today = todayISO()
@@ -359,6 +356,7 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
   const google = useCalendarEvents(days[0], days[6])
   const loose = looseEvents(google.events, data.meetings)
   const unscheduled = summaries.filter((s) => !s.nextMeeting)
+  const [peek, setPeek] = useState<ID>()
 
   return (
     <div className="flex flex-col gap-12">
@@ -421,8 +419,8 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
                   {list.map((m) => {
                     const s = byStudent.get(m.studentId)!
                     const held = m.status === 'completed'
-                    return (
-                      <Link key={m.id} to={`/app/meetings?student=${m.studentId}`} title={`${meetingName(m)}${m.location ? ` · ${m.location}` : ''}`} className="group flex min-w-0 items-start gap-2 px-3">
+                    const inside = (
+                      <>
                         <span className="mt-[7px] shrink-0">
                           <Dot kind={held ? 'past' : s.status === 'behind' ? 'late' : 'next'} />
                         </span>
@@ -431,7 +429,18 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
                           <span className="text-row block break-words group-hover:underline">{fullName(s.student)}</span>
                           <span className="text-caption block break-words text-muted">{held ? (pendingInMeeting(m) > 0 ? 'Held · to review' : 'Held') : m.brief ? 'Brief ready' : meetingName(m)}</span>
                         </span>
+                      </>
+                    )
+                    const label = `${meetingName(m)}${m.location ? ` · ${m.location}` : ''}`
+                    // A meeting that was held opens its record on the student's page. One still to come opens here, in place.
+                    return held ? (
+                      <Link key={m.id} to={`/app/meetings?student=${m.studentId}`} title={label} className="group flex min-w-0 items-start gap-2 px-3">
+                        {inside}
                       </Link>
+                    ) : (
+                      <button key={m.id} type="button" data-calendar-meeting={m.id} title={label} aria-haspopup="dialog" onClick={() => setPeek(m.id)} className="group flex min-w-0 items-start gap-2 px-3 text-left">
+                        {inside}
+                      </button>
                     )
                   })}
                   {list.map((m) => (
@@ -476,6 +485,7 @@ function Calendar({ summaries, onSchedule }: { summaries: StudentSummary[]; onSc
           </ul>
         )}
       </Section>
+      {peek && <MeetingPeek meetingId={peek} onClose={() => setPeek(undefined)} />}
     </div>
   )
 }
