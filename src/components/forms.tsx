@@ -431,8 +431,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   )
 }
 
-/** Cancel this meeting, with "Also notify" in the cancelled wording and nobody ticked. */
-function CancelMeetingModal({ meeting, zone, offered, onBack, onDone }: { meeting: Meeting; zone: string | undefined; offered: boolean; onBack: () => void; onDone: () => void }) {
+/** Cancel this meeting, with "Also notify" in the cancelled wording and nobody ticked. Also opened from a meeting's dialog on the Calendar. */
+export function CancelMeetingModal({ meeting, zone, offered, onBack, onDone }: { meeting: Meeting; zone: string | undefined; offered: boolean; onBack: () => void; onDone: () => void }) {
   const data = useData()
   const student = findStudent(data, meeting.studentId)
   const rows = offered && student ? noticeRows(student, 'cancelled') : []

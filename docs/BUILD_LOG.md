@@ -1,5 +1,10 @@
 # Build log
 
+## Cancel a meeting from its Calendar dialog (branch `feat/meeting-peek-delete`, from `main` at `69d1254`)
+
+- The meeting dialog opened from the Calendar (`src/components/meeting/MeetingPeek.tsx`) has "Cancel this meeting" at its foot. It opens the same cancel step as Reschedule (`CancelMeetingModal`, now exported from `src/components/forms.tsx`): it asks first, offers "Also notify" in the cancelled wording with nobody ticked, removes the calendar event, and "Keep it" comes back to the dialog. A recap or parent update from the meeting still in its 10 seconds holds it, as everywhere else.
+- Checks: `scripts/test-screens.ts` (+1). Seen in `preview.html`: Grace's meeting cancelled from the dialog, nobody ticked, gone from the week.
+
 ## Meetings: every meeting in This week and Next week (branch `feat/meetings-week-lists`, from `main` at `354ea63`)
 
 - The By student list (`src/lib/meetingList.ts`): This week and Next week now list meetings, one row each (student, day and time, title), so a student with two meetings next week shows twice. Before, each student was listed once, under their next meeting. To review, Later (first meeting after next week) and Not scheduled still list students. A student under To review still has their meetings listed. A scheduled meeting from an earlier week that was never logged is in no week; a student with only such a meeting is Not scheduled.
