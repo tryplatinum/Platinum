@@ -48,3 +48,14 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - `scripts/test-essay-ai.ts` (22 checks) added to `test:notes` after test-essay-core.
 - Decision: Chinese is tokenised per character (weight 0.5), not in two-character pairs, so a copy shifted by one character is still found.
 - Commit: a89dc3d. Left: phases 2–5.
+
+### Phase 2 — the AI panel (done)
+- `shared/essayAi.ts`: inputs, model outputs and replies for four `/api/ai` features: `essayAngles`, `essayGuide`, `essayChanges`, `essayDismiss`. Caps (12/40/40/40/12/80 words) and `ESSAY_ECHO_MESSAGE`. Model output fields: angles {title, why, sourceIds}, guide {area, quote, observation, question}, changes {summary}. No field for text.
+- `server/essays/ai.ts` (`runEssayAi`, `askChecked` = ask → caps + essayEcho → retry once → refuse 422), `server/essays/read.ts` (reads as the counselor; `studentEssayTexts` = every essay's current/newest version + newest legacy draft, for the guard), `server/essays/prompts.ts`. `server/claude.ts` gained `runStructured` (one structured call with its own schema).
+- `api/ai.ts`: an essay feature is routed to `runEssayAi` before the normal features (same sign-in, rate limit, allowance; one unit per request, none for dismiss or "no change"). No new route file (Vercel's 12-function limit), so `docs/access.json` is unchanged (`POST /api/ai`).
+- Guide saves AI comments with the service role (members may only insert kind 'counselor'), `author_user` = the caller. Dismiss = server delete of a kind 'ai' comment by its author or an owner (no migration).
+- `src/components/essays/EssayAiPanel.tsx` (real panel, new `session` prop, passed by EssayEditor), `aiSources.ts` (activities, things to remember, approved recaps → sources s1…). `session.ts` gained `note()` (unanchored comment: 0..0, quote ''), `took()`, `forget()`. `aiClient.ts` gained `callEssayAi`.
+- Old Essays-tab feedback now reads the current version (`currentVersionText` in `src/services/essays.ts`) and falls back to the pasted draft.
+- Checks: `scripts/test-essay-ai.ts` now 59 (schema shape, caps, guard, retry, no text field, firm lock, dismiss rules, no essay words in logs).
+- Decisions: quotes are placed exactly or case/space-insensitively; an unplaceable note is dropped (reply says how many). Brainstorm sources come from the browser's store (counselor's own data, as other /api/ai facts); essay text never comes from the browser. In the static preview the panel says the AI is not available.
+- Commit: 385b292. Left: phases 3–5.
