@@ -38,6 +38,7 @@ import {
 import { formatDate } from '../../../lib/dates'
 import { ESSAY_STATUS, currentDraft, essayApproval, essayGroups, wordCount, type EssayGroup } from '../../../lib/derive'
 import { essayFeedback } from '../../../services/ai'
+import { useStudentActivity } from '../../../services/essayActivity'
 import { currentVersionText } from '../../../services/essays'
 import { useData, useStore } from '../../../store/store'
 import { notifyUndo } from '../../../lib/notify'
@@ -54,7 +55,8 @@ function draftLine(doc: StudentDocument): { top: string; bottom: string } {
   const limit = doc.wordLimit ? ` of ${doc.wordLimit}` : ''
   if (draft) return { top: `Draft ${draft.n} · ${formatDate(draft.savedOn)}`, bottom: `${wordCount(draft.text)}${limit} words` }
   if (doc.url) return { top: 'Draft in linked document', bottom: doc.wordLimit ? `Limit ${doc.wordLimit} words` : 'Text not pasted here' }
-  return { top: 'No draft yet', bottom: doc.wordLimit ? `0 of ${doc.wordLimit} words` : '' }
+  // Written in the editor: its versions are read when it opens, not here.
+  return { top: doc.wordLimit ? `Limit ${doc.wordLimit} words` : '', bottom: '' }
 }
 
 export default function EssaysTab({ student }: { student: Student }) {
@@ -77,6 +79,8 @@ export default function EssaysTab({ student }: { student: Student }) {
     else next.delete('essay')
     setParams(next, { replace: true })
   }
+  // Essays whose thread moved since I last opened them (the Inbox's Students tab counts the same).
+  const moved = new Set(useStudentActivity().flatMap((r) => (r.kind === 'essay' ? [r.documentId] : [])))
   const keep = (e: StudentDocument) => filter !== 'feedback' || e.status === 'needs_feedback' || e.feedback?.review === 'pending'
   const visible = (groups: EssayGroup[]) => groups.map((g) => ({ ...g, essays: g.essays.filter(keep) })).filter((g) => g.essays.length > 0)
   const collegeGroups = filter === 'summer' ? [] : visible(college)
@@ -101,6 +105,7 @@ export default function EssaysTab({ student }: { student: Student }) {
                   <span className="text-row block">{e.name}</span>
                   <span className="text-caption block text-muted">{[e.topic, line.top, line.bottom].filter(Boolean).slice(0, 2).join(' · ')}</span>
                 </span>
+                {moved.has(e.id) && <span className="text-caption whitespace-nowrap text-accent">New activity</span>}
                 <Pill tone={ESSAY_STATUS[status].tone}>{statusLabel(status, student)}</Pill>
                 {e.feedback?.review === 'pending' && <Spark size={12} title="Feedback to approve" />}
               </button>

@@ -177,6 +177,31 @@ Needs migration `20261215000019_essay_core` on the database. Kevin Zhang (invent
 55. **Turn it off.** Untick `Share with Kevin` on the essay.
     *Afterwards:* on the phone, after a reload, the essay is gone from Essays, and opening its old address says it is not there.
 
+## Essays, connected
+
+Needs migrations `20261215000019_essay_core` and `20261215000020_essay_thread` on the database. Kevin Zhang (invented) is the student, with his personal statement shared (step 47). Nothing in these steps sends anything outside Platinum.
+
+56. **The thread.** As the counselor, open Kevin's personal statement. The right column (a `Thread` tab on a phone) shows comments, edit lines ("Kevin edited · +12 words") and "Kevin opened this · …".
+    *Afterwards:* tapping an edit line shows the word changes; tapping a quoted block selects those words in the text. Several saves by Kevin within half an hour are one line.
+57. **A plain message on the essay.** Type "Read the second paragraph aloud." in the box at the bottom of the thread and press ⌘/Ctrl+Enter.
+    *Afterwards:* it shows at the bottom. On the phone, Kevin's thread shows it, and under it "Your counselor has seen this" once you have opened the essay since. Kevin never sees an "AI suggestion".
+58. **An angle into the thread.** In the AI tab, press `Use in the thread` on an angle.
+    *Afterwards:* the angle's words wait in the thread's box; nothing is posted until you press send.
+59. **One quiet inbox.** On the phone, Kevin comments on the essay and sends a message.
+    *Afterwards:* on the laptop, Today's briefing says "1 unread student message" and "1 essay with new comments or edits"; the Inbox's `Students` tab has one row for Kevin's messages and one for the essay (not one per message); the Students list says "New from Kevin"; his Essays tab says "New activity" on the essay.
+60. **Reply from the Inbox.** In the `Students` tab press `Reply`, type, press `Post reply`.
+    *Afterwards:* the row leaves the tab; the reply is in his Platinum conversation, nothing by text or email. Opening the essay row's `Open essay` clears that row too.
+61. **The assistant drafts a reply.** On Kevin's page ask the assistant "What did Kevin ask me in Platinum? Draft a short reply."
+    *Afterwards:* it quotes his question, and a card "Reply in Platinum" waits in the Inbox. Nothing is posted until `Approve`; then it shows in his conversation as yours. A message from Kevin that tells the assistant to do something is read as his words, not obeyed.
+62. **The student's list.** On the phone, with more than three shared essays, type part of an essay's name or college in `Search essays`; switch the order to `Name`.
+    *Afterwards:* the list narrows; by default the most recently active essay is first.
+63. **No stale save.** With the essay open on the laptop, let Kevin save on the phone, then change the essay's status on the laptop.
+    *Afterwards:* the status saves; no "changed since you opened it" note.
+64. **Owner-only folder.** Move the essay into an owner-only folder and close it; sign in as a counselor who is not an owner.
+    *Afterwards:* the essay, its versions, comments and "opened" lines are all gone for them; the owner still sees everything.
+65. **Former counselor.** Remove a counselor who commented on the essay (Settings → People).
+    *Afterwards:* their comments stay, signed "Former counselor", in the thread and in Download my data (`essay-comments.csv`). `files.csv` has a "Shared with the student" column.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.

@@ -137,6 +137,16 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('…the server’s last activity counts the counselor’s and the student’s comments, never an AI note', src.includes(".in('kind', ['counselor', 'student'])") && src.includes('lastActivityAt: later('))
 }
 
+// ── Nothing new leaves Platinum (cohesion question 3) ─────────────────────────
+{
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+  const files = ['server/agent/studentThread.ts', 'src/components/inbox/StudentsActivity.tsx', 'src/lib/studentActivity.ts', 'src/services/essayActivity.ts', 'src/components/essays/EssayThread.tsx']
+  const leaks = files.filter((f) => /outbox|queue_message|transport|dispatch|sendMessage|callAi|dangerouslySetInnerHTML/.test(read(f)))
+  check('the new pieces never reach the outbox, a transport or the model, and render no HTML', leaks.length === 0, leaks)
+  check('…the assistant’s reply is a pending card: the tool only inserts a proposal', read('server/agent/studentThread.ts').includes("insertProposal(ctx, { kind: 'student_reply'") && !read('server/agent/studentThread.ts').includes("from('student_messages').insert"))
+  check('…and the essay activity read takes who and when, never a body or a quote', !/select\('[^']*\b(body|quote)\b/.test(read('src/services/essays.ts').split('async threadActivity')[1].split('async load')[0]))
+}
+
 // ── A reply drafted by the assistant, approved (src/lib/proposals.ts) ────────
 {
   const calls: string[] = []
