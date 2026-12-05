@@ -14,7 +14,7 @@ import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
 import { AUTH_URL, DRIVE_API, REVOKE_URL, TOKEN_URL, clientId, clientSecret, fakeMode, google, googleConfigured, redirectUri, repliesEnabled, tokenKey } from './config.js'
 import { FAKE_ADDRESS } from './fakeDrive.js'
 import { STATE_SECONDS, decryptToken, encryptToken, newNonce, signState, verifyState } from './secrets.js'
-import { platform } from '../env.js'
+import { env, platform } from '../env.js'
 import { log } from '../log.js'
 
 type SignedIn = Extract<Caller, { ok: true }>
@@ -57,7 +57,7 @@ async function rowOf(userId: string) {
 // ── Status ──────────────────────────────────────────────────────────────────
 
 /** No connection, as the browser hears it. */
-const none = (available: boolean): GoogleStatus => ({ available, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, repliesAvailable: available && repliesEnabled(), replies: false, reconnect: false })
+const none = (available: boolean): GoogleStatus => ({ available, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, meetLinks: available && env.meetLinks(), repliesAvailable: available && repliesEnabled(), replies: false, reconnect: false })
 
 /** Replies are on for a row only when the server allows them, the row may read mail, and it may still send. */
 const repliesOn = (scopes: readonly string[]) => repliesEnabled() && scopes.includes(GMAIL_READ_SCOPE) && scopes.includes(GMAIL_SEND_SCOPE)
@@ -78,6 +78,7 @@ export async function connectionStatus(caller: SignedIn): Promise<GoogleStatus> 
     driveReconnect: !drive,
     gmail: row.scopes.includes(GMAIL_SEND_SCOPE),
     calendar: row.scopes.includes(CALENDAR_SCOPE),
+    meetLinks: env.meetLinks(),
     repliesAvailable: repliesEnabled(),
     replies,
     // Absent until the migration that adds the column has been pushed.

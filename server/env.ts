@@ -54,6 +54,7 @@ export const SETTINGS = {
   GOOGLE_FAKE: { secret: false, about: 'Local work only: 1 swaps Google for an invented Drive.' },
   GOOGLE_FAKE_STATE: { secret: false, about: 'Local work only: a JSON file that changes the invented Drive.' },
   GOOGLE_SYNC_BATCH: { secret: false, about: 'At most this many files per Drive sync call.' },
+  MEET_LINKS: { secret: false, about: 'on adds a Google Meet link to a meeting’s event on the counselor’s own Google Calendar.' },
 } as const
 
 export type SettingName = keyof typeof SETTINGS
@@ -192,4 +193,6 @@ export const env = {
     const n = Number.parseInt(setting('GOOGLE_SYNC_BATCH'), 10)
     return Number.isInteger(n) && n > 0 ? Math.min(n, 200) : 50
   },
+  /** Exactly on. Off by default, and then no Meet is ever asked for and the calendar event is written as before. */
+  meetLinks: () => setting('MEET_LINKS') === 'on',
 }

@@ -1,5 +1,7 @@
 // The shape a provider that makes meeting links will have. Nothing implements
-// it and nothing imports it yet: Z1 (Google Meet) and Z2 (Zoom) implement it.
+// it and nothing imports it yet: Z2 (Zoom) will. Google Meet (Z1) does not need
+// it: its link is made on the meeting's own Calendar event, in
+// server/google/calendar.ts, and follows that event.
 //
 // An implementation must never add an invitee and must never ask the provider
 // to send a notification or an invitation. It makes, moves or removes the link

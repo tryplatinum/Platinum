@@ -10,9 +10,10 @@
 // The order on a press:
 //   1. The meeting is saved as always (and its calendar event follows). A save
 //      that fails queues nothing.
-//   2. A link provider that makes the link itself (Google Meet, later) may need
-//      a moment: with someone ticked and no link yet, the notices wait up to
-//      8 seconds for it. Otherwise nothing waits.
+//   2. A link provider that makes the link itself (Google Meet) may need a
+//      moment: with someone ticked and no link yet, the notices wait up to
+//      8 seconds for it, and less when Google has already answered without
+//      one. Otherwise nothing waits.
 //   3. The text is written with the link, or with no link line.
 //   4. A notice still inside its hold for the same meeting and person is undone
 //      first, then one message per ticked person is queued, as one press.
@@ -100,13 +101,13 @@ export interface Clock {
 
 const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((done) => setTimeout(done, ms)) }
 
-/** Waits up to `limitMs` for `read` to give a link, looking every `everyMs`. Undefined when none came. */
-export async function waitForLink(read: () => string | undefined, limitMs = LINK_WAIT_MS, clock: Clock = realClock, everyMs = 250): Promise<string | undefined> {
+/** Waits up to `limitMs` for `read` to give a link, looking every `everyMs`, and no longer once `coming` says none will. Undefined when none came. */
+export async function waitForLink(read: () => string | undefined, limitMs = LINK_WAIT_MS, clock: Clock = realClock, everyMs = 250, coming: () => boolean = () => true): Promise<string | undefined> {
   const until = clock.now() + limitMs
   for (;;) {
     const link = read()
     if (link) return link
-    if (clock.now() >= until) return undefined
+    if (clock.now() >= until || !coming()) return read()
     await clock.sleep(Math.min(everyMs, Math.max(0, until - clock.now())))
   }
 }
@@ -126,6 +127,8 @@ export interface NotifyPress {
   zone: string | undefined
   /** A provider that adds the meeting's link by itself is on (Google Meet). Pasting a link is not one. */
   providerActive: boolean
+  /** False once the provider has answered without a link (meetLinkComing in src/lib/calendarSync.ts), so the notices stop waiting. */
+  linkComing?: () => boolean
   clock?: Clock
   limitMs?: number
 }
@@ -146,7 +149,7 @@ export async function notifyMeeting(press: NotifyPress): Promise<NotifyResult> {
 
   let link: 'with' | 'without' | undefined
   if (press.kind !== 'cancelled' && !first.videoLink && press.providerActive) {
-    const got = await waitForLink(() => meetingNow()?.videoLink, press.limitMs ?? LINK_WAIT_MS, press.clock ?? realClock)
+    const got = await waitForLink(() => meetingNow()?.videoLink, press.limitMs ?? LINK_WAIT_MS, press.clock ?? realClock, 250, press.linkComing)
     link = got ? 'with' : 'without'
   }
   const meeting = meetingNow() ?? first

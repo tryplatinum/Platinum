@@ -32,7 +32,7 @@ export function MeetingPeek({ meetingId, onClose }: { meetingId: ID; onClose: ()
   return (
     <Modal title={meetingName(meeting)} onClose={onClose} wide>
       <div data-meeting-peek={meeting.id}>
-        <BriefCard meeting={meeting} student={student} heading={`With ${fullName(student)}`} linkRow="always" cancel={false} />
+        <BriefCard meeting={meeting} student={student} heading={`With ${fullName(student)}`} linkRow="always" cancel={false} linkActions />
       </div>
       <ModalFooter
         className="mt-2"

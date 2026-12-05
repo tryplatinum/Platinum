@@ -19,6 +19,8 @@ import { useMeetingNoticesOffered } from '../../services/meetingNotices'
 import type { Meeting, Student } from '../../types'
 import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
+import { AddLinks, RemoveLink } from './MeetingLinkActions'
+import { meetingAhead } from '../../lib/meetingVideo'
 import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
 import { AiErrorNote, AiTag, Button, Facts, PlaceholderNote, Section, Thinking, textareaClass, useAi } from '../ui'
 
@@ -36,8 +38,26 @@ export function showTasks(): boolean {
   return true
 }
 
-export function BriefCard({ meeting, student, heading = 'Next meeting', linkRow = 'when_set', cancel = true }: { meeting: Meeting; student: Student; heading?: string; /** 'always': the Join link row shows even before there is a link, and says so. */ linkRow?: 'when_set' | 'always'; /** "Cancel this meeting" beside More. Off where the page has its own button for it (the Calendar's dialog). */ cancel?: boolean }) {
+export function BriefCard({
+  meeting,
+  student,
+  heading = 'Next meeting',
+  linkRow = 'when_set',
+  cancel = true,
+  linkActions = false,
+}: {
+  meeting: Meeting
+  student: Student
+  heading?: string
+  /** 'always': the Join link row shows even before there is a link, and says so. */
+  linkRow?: 'when_set' | 'always'
+  /** "Cancel this meeting" beside More. Off where the page has its own button for it (the Calendar's dialog). */
+  cancel?: boolean
+  /** Add link, Create Meet link and Remove link, on a meeting that has not ended. The Join link row then always shows. */
+  linkActions?: boolean
+}) {
   const data = useData()
+  const actions = linkActions && meetingAhead(meeting)
   const { busy, error, run } = useAi()
   const [modal, setModal] = useState<'reschedule' | 'log' | 'cancel'>()
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
@@ -118,7 +138,18 @@ export function BriefCard({ meeting, student, heading = 'Next meeting', linkRow 
           },
           { label: 'About', value: meetingName(meeting) },
           { label: 'Length and place', value: `${meeting.durationMin} min${meeting.location ? ` · ${meeting.location}` : ''}` },
-          { label: 'Join link', value: meeting.videoLink ? <JoinLink link={meeting.videoLink} /> : <span className="text-muted">No link yet</span>, hide: !meeting.videoLink && linkRow !== 'always' },
+          {
+            label: 'Join link',
+            value: meeting.videoLink ? (
+              <JoinLink link={meeting.videoLink}>{actions && <RemoveLink meeting={meeting} />}</JoinLink>
+            ) : (
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="text-muted">No link yet</span>
+                {actions && <AddLinks meeting={meeting} />}
+              </span>
+            ),
+            hide: !meeting.videoLink && !actions && linkRow !== 'always',
+          },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },

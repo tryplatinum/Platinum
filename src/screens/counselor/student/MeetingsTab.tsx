@@ -121,7 +121,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
   )
   const side = (
       <div className="flex min-w-0 flex-col gap-12">
-        {upcoming ? <BriefCard meeting={upcoming} student={student} /> : <NoMeeting onSchedule={() => setModal('schedule')} />}
+        {upcoming ? <BriefCard meeting={upcoming} student={student} linkActions /> : <NoMeeting onSchedule={() => setModal('schedule')} />}
         {later.length > 0 && (
           <Section title="Also scheduled">
             <Line label="Also scheduled" entries={later.map((m) => ({ key: m.id, kind: 'later' as const, title: meetingName(m), caption: `${formatDateLong(m.date)} · ${formatTime(m.time)}` }))} />

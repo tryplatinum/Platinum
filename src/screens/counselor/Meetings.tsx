@@ -336,7 +336,7 @@ function StudentMeetingPanel({ summary, change, meetingId, onShowAll }: { summar
               </button>
             </p>
           )}
-          {upcoming && <BriefCard key={upcoming.id} meeting={upcoming} student={student} heading={upcoming.id === next?.id ? 'Next meeting' : `Meeting on ${dayShort(upcoming.date)}`} linkRow={picked ? 'always' : 'when_set'} />}
+          {upcoming && <BriefCard key={upcoming.id} meeting={upcoming} student={student} heading={upcoming.id === next?.id ? 'Next meeting' : `Meeting on ${dayShort(upcoming.date)}`} linkRow={picked ? 'always' : 'when_set'} linkActions />}
           {recent ? (
             !recent.ai && !recent.recap ? (
               <UndraftedMeeting meeting={recent} title="Last meeting" count={untitled(recent) ? dayShort(recent.date) : `${dayShort(recent.date)} · ${recent.title}`} />

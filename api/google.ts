@@ -77,8 +77,11 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   sync: async (caller, ctx) => ({ data: await syncFolder(caller, checked(ctx, syncInput)) }),
   /** The counselor's own events in a range, read live for the screen. Not saved. */
   calendar_events: async (caller, ctx) => ({ data: await readCalendar(caller, checked(ctx, calendarEventsInput)) }),
-  /** Makes or updates the one event for a meeting. No guests, no notifications. */
-  calendar_put: async (caller, ctx) => ({ data: await putEvent(caller, ctx.request, checked(ctx, calendarPutInput).meetingId) }),
+  /** Makes or updates the one event for a meeting. No guests, no notifications. With MEET_LINKS=on it may answer the meeting's Meet link. */
+  calendar_put: async (caller, ctx) => {
+    const input = checked(ctx, calendarPutInput)
+    return { data: await putEvent(caller, ctx.request, input.meetingId, { meet: input.meet }) }
+  },
   /** Removes the event Platinum made for a meeting. An event it did not make is left alone. */
   calendar_remove: async (caller, ctx) => ({ data: await removeEvent(caller, checked(ctx, calendarRemoveInput)) }),
   /** Stops using the calendar. Meetings are untouched. */

@@ -9,12 +9,15 @@
 
 import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
-import { CALENDAR_SCOPE, MADE_BY_KEY, alreadyKept, assertQuiet, eventPayload, googleChange, suggestStudent, toCalendarEvent, wallEnd, wallFromGoogle } from '../shared/calendar.js'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { CALENDAR_SCOPE, MADE_BY_KEY, alreadyKept, assertQuiet, eventPayload, googleChange, isMeetLink, meetOf, meetRequest, suggestStudent, toCalendarEvent, wallEnd, wallFromGoogle } from '../shared/calendar.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE } from '../shared/google.js'
-import { putEvent, readCalendar, removeEvent } from '../server/google/calendar.js'
+import { meetPause, putEvent, readCalendar, removeEvent } from '../server/google/calendar.js'
 import { google } from '../server/google/config.js'
 import { GoogleError, calendarOff, connectionStatus, finishConnect, forgetAccessTokens, startConnect, STATE_COOKIE } from '../server/google/connection.js'
-import { FAKE_CALENDAR_ZONE, fakeCalendarEvents, fakeGoogle, resetFakeCalendar } from '../server/google/fakeDrive.js'
+import { FAKE_CALENDAR_ZONE, FAKE_MEET_LINK, fakeCalendarEvents, fakeGoogle, resetFakeCalendar } from '../server/google/fakeDrive.js'
 import { encryptToken } from '../server/google/secrets.js'
 import type { Caller } from '../server/supabase.js'
 import type { Database } from '../src/lib/database.types.js'
@@ -44,6 +47,8 @@ process.env.GOOGLE_TOKEN_KEY = Buffer.alloc(32, 7).toString('base64')
 process.env.PUBLIC_APP_URL = 'https://app.example'
 delete process.env.GOOGLE_FAKE
 delete process.env.GOOGLE_FAKE_STATE
+delete process.env.MEET_LINKS
+meetPause.ms = 0
 
 const db = fakeSupabase()
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -99,9 +104,37 @@ const connect = (scopes: string[]) => {
   check('a write with an attendee is refused', loud(ok, { ...payload, attendees: [{ email: 'parent@example.com' }] }))
   check('…however deep it is', loud(ok, { ...payload, extra: [{ nested: { attendees: [] } }] }))
   check('a write that lets guests be added is refused', loud(ok, { ...payload, guestsCanInviteOthers: true }) && loud(ok, { ...payload, anyoneCanAddSelf: true }))
-  check('a write that makes a meeting link is refused', loud(ok, { ...payload, conferenceData: {} }) && loud(`${ok}&conferenceDataVersion=1`, payload))
   check('a write without sendUpdates=none is refused', loud('https://www.googleapis.com/calendar/v3/calendars/primary/events', payload) && loud(ok.replace('none', 'all'), payload) && loud(ok.replace('none', 'externalOnly'), payload))
   check('…and so is the old sendNotifications flag', loud(`${ok}&sendNotifications=true`, payload))
+
+  // The one conference a write may carry: a request for a new Google Meet, exactly.
+  const v1 = `${ok}&conferenceDataVersion=1`
+  const meet = { ...payload, conferenceData: meetRequest(`${M1}-0a1b2c3d`) }
+  const quiet = (url: string, body: unknown) => !loud(url, body)
+  check('Meet: the one allowed shape passes, with conferenceDataVersion=1', quiet(v1, meet) && JSON.stringify(meetRequest('r')) === '{"createRequest":{"requestId":"r","conferenceSolutionKey":{"type":"hangoutsMeet"}}}')
+  check('Meet: conferenceDataVersion=1 with no conferenceData passes, which keeps the conference an event has', quiet(v1, payload) && quiet(v1, { start: payload.start, end: payload.end }))
+  check('Meet: the request without conferenceDataVersion=1 is refused', loud(ok, meet) && loud(ok.replace('?', '?conferenceDataVersion=0&'), meet))
+  check('Meet: any other conferenceDataVersion is refused, and so is passing it twice', loud(`${ok}&conferenceDataVersion=0`, payload) && loud(`${ok}&conferenceDataVersion=2`, payload) && loud(`${v1}&conferenceDataVersion=1`, payload))
+  const withConference = (conferenceData: unknown) => ({ ...payload, conferenceData })
+  const request = (extra: object = {}, key: object = { type: 'hangoutsMeet' }) => ({ createRequest: { requestId: 'r-1', conferenceSolutionKey: key, ...extra } })
+  check('Meet: an empty conferenceData is refused', loud(v1, withConference({})) && loud(v1, withConference(null)))
+  check('Meet: any other conference type is refused', loud(v1, withConference(request({}, { type: 'addOn' }))) && loud(v1, withConference(request({}, { type: 'eventHangout' }))) && loud(v1, withConference(request({}, {}))))
+  check('Meet: any other field of the conference is refused', loud(v1, withConference({ ...request(), conferenceId: 'aaa-bbbb-ccc' })) && loud(v1, withConference({ ...request(), conferenceSolution: { key: { type: 'hangoutsMeet' } } })) && loud(v1, withConference({ ...request(), notes: 'x' })) && loud(v1, withConference({ ...request(), parameters: {} })) && loud(v1, withConference({ conferenceId: 'aaa-bbbb-ccc' })))
+  check('Meet: any other field of the request is refused (a status, a key with more in it)', loud(v1, withConference(request({ status: { statusCode: 'success' } }))) && loud(v1, withConference(request({}, { type: 'hangoutsMeet', name: 'x' }))))
+  check('Meet: a request id that is not plain letters, digits and dashes is refused', loud(v1, withConference({ createRequest: { requestId: 'a b', conferenceSolutionKey: { type: 'hangoutsMeet' } } })) && loud(v1, withConference({ createRequest: { requestId: 7, conferenceSolutionKey: { type: 'hangoutsMeet' } } })))
+  check('Meet: entry points are refused, in the conference or anywhere else', loud(v1, withConference({ ...request(), entryPoints: [{ entryPointType: 'video', uri: 'https://meet.google.com/aaa-bbbb-ccc' }] })) && loud(ok, { ...payload, entryPoints: [] }) && loud(v1, { ...meet, extra: { entryPoints: [] } }))
+  check('Meet: a link of the event’s own (hangoutLink) is refused', loud(v1, { ...meet, hangoutLink: 'https://meet.google.com/aaa-bbbb-ccc' }) && loud(ok, { ...payload, hangoutLink: 'https://meet.google.com/aaa-bbbb-ccc' }))
+  check('Meet: a conferenceData anywhere but the top is refused', loud(v1, { ...payload, extendedProperties: { private: {}, conferenceData: request() } }) && loud(v1, { ...payload, extra: [{ conferenceData: request() }] }))
+  check('Meet: a guest beside the request is still refused, anywhere', loud(v1, { ...meet, attendees: [{ email: 'parent@example.com' }] }) && loud(v1, { ...meet, guestsCanInviteOthers: true }) && loud(v1, { ...meet, nested: { attendees: [] } }))
+  check('Meet: sendNotifications beside the request is still refused', loud(`${v1}&sendNotifications=false`, meet))
+  check('Meet: the request without sendUpdates=none is still refused', loud('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1', meet) && loud(v1.replace('sendUpdates=none', 'sendUpdates=all'), meet) && loud(`${v1}&sendUpdates=all`, meet))
+  check('Meet: a Meet link in the description or the place is refused', loud(ok, { ...payload, description: `${payload.description}\nhttps://meet.google.com/aaa-bbbb-ccc` }) && loud(v1, { ...meet, location: 'meet.google.com/aaa-bbbb-ccc' }) && loud(ok, { ...payload, location: 'HTTPS://MEET.GOOGLE.COM/x' }))
+  check('Meet: only https on meet.google.com, with a code, is taken as a Meet link', isMeetLink('https://meet.google.com/aaa-bbbb-ccc') && !isMeetLink('http://meet.google.com/aaa-bbbb-ccc') && !isMeetLink('https://meet.google.com/') && !isMeetLink('https://meet.google.com.evil.example/aaa') && !isMeetLink('https://evil.example/meet.google.com/aaa') && !isMeetLink('https://user@meet.google.com/aaa') && !isMeetLink('https://meet.google.com:8443/aaa') && !isMeetLink('https://meet.google.com/aaa bbb') && !isMeetLink('https://zoom.us/j/123') && !isMeetLink('javascript:alert(1)'))
+  const made = meetOf({ hangoutLink: 'https://meet.google.com/aaa-bbbb-ccc', conferenceData: { conferenceId: 'aaa-bbbb-ccc', conferenceSolution: { key: { type: 'hangoutsMeet' } }, createRequest: { status: { statusCode: 'success' } } } })
+  check('Meet: a made Meet is read with its link and conference id', made?.status === 'made' && made.link === 'https://meet.google.com/aaa-bbbb-ccc' && made.conferenceId === 'aaa-bbbb-ccc')
+  check('Meet: …also from the video entry point alone', meetOf({ conferenceData: { entryPoints: [{ entryPointType: 'phone', uri: 'tel:+1-555-0100' }, { entryPointType: 'video', uri: 'https://meet.google.com/xyz-abcd-efg' }] } })?.status === 'made')
+  check('Meet: a conference on any other host, or of another kind, is not taken', meetOf({ hangoutLink: 'https://zoom.us/j/123' })?.status === 'failed' && meetOf({ conferenceData: { conferenceSolution: { key: { type: 'addOn' } }, entryPoints: [{ entryPointType: 'video', uri: 'https://video.example/j/1' }] } })?.status === 'failed')
+  check('Meet: pending, failure and no conference read as such', meetOf({ conferenceData: { createRequest: { status: { statusCode: 'pending' } } } })?.status === 'pending' && JSON.stringify(meetOf({ conferenceData: { createRequest: { status: { statusCode: 'failure' } } } })) === '{"status":"failed","reason":"declined"}' && meetOf({}) === undefined)
 }
 
 // ── 2. Time: no zone on a meeting, the calendar's zone on the event ─────────
@@ -272,6 +305,126 @@ google.fetch = real
   calls.length = 0
   await putEvent(me, request, M4)
   check('a meeting with no event of its own still gets a new one', writes().length === 1 && writes()[0].method === 'POST' && eventsFor().length === 1 && fakeCalendarEvents().filter((e) => e.private?.[MADE_BY_KEY] === M4).length === 1)
+}
+
+// ── Google Meet on the counselor's own event (MEET_LINKS) ───────────────────
+{
+  const firm = db.table('firms').find((f) => f.id === FIRM)!
+  const meetingRow = (id: string, extra: Record<string, unknown> = {}) => {
+    db.table('meetings').push({ id, firm_id: FIRM, student_id: DANIEL, title: 'Meet check', date: iso(5), time: '15:00', duration_min: 30, location: 'Online', google_event_id: null, google_sync: null, video_link: null, video_provider: null, video_external_id: null, ...extra })
+    return db.table('meetings').find((m) => m.id === id)!
+  }
+  const sentWrites = () => writes()
+  const conferenceAsked = (c: { url: string; body?: unknown }) => new URL(c.url).searchParams.get('conferenceDataVersion') === '1' && Boolean(c.body && typeof c.body === 'object' && 'conferenceData' in c.body)
+  const noMeetText = (c: { body?: unknown }) => !/meet\.google\.com/i.test(JSON.stringify([(c.body as { description?: string } | undefined)?.description, (c.body as { location?: string } | undefined)?.location]))
+  firm.default_video_provider = 'google_meet'
+
+  // The switch off: nothing about a conference is ever sent, whatever the firm chose.
+  delete process.env.MEET_LINKS
+  check('Meet off: the status says so', (await connectionStatus(me)).meetLinks === false)
+  const offRow = meetingRow('77777777-7777-4777-8777-000000000010')
+  calls.length = 0
+  const off = await putEvent(me, request, offRow.id as string)
+  check('Meet off: a new meeting for a firm that meets on Meet sends no createRequest and no conferenceDataVersion', off.meet === undefined && sentWrites().length === 1 && sentWrites().every((c) => !c.url.includes('conferenceDataVersion') && !JSON.stringify(c.body).includes('conference')))
+  check('Meet off: …and reads nothing of a conference', calls.every((c) => !c.url.includes('conferenceData') && !c.url.includes('hangoutLink')))
+  check('Meet off: …even when the counselor asks', (await putEvent(me, request, offRow.id as string, { meet: true })).meet === undefined && sentWrites().every((c) => !c.url.includes('conferenceDataVersion')))
+
+  process.env.MEET_LINKS = 'on'
+  check('Meet on: the status says so, and only for exactly "on"', (await connectionStatus(me)).meetLinks === true && ((process.env.MEET_LINKS = 'ON'), !(await connectionStatus(me)).meetLinks) && ((process.env.MEET_LINKS = 'on'), true))
+
+  // Scheduling: pending in the insert's answer, success when read again.
+  const row = meetingRow('77777777-7777-4777-8777-000000000011')
+  calls.length = 0
+  const first = await putEvent(me, request, row.id as string)
+  const post = sentWrites()[0]
+  check('Meet: scheduling makes one event, asking for the Meet in the allowed shape', sentWrites().length === 1 && post.method === 'POST' && conferenceAsked(post) && (() => { try { assertQuiet(post.url, post.body); return true } catch { return false } })())
+  const requestId = (post.body as { conferenceData: { createRequest: { requestId: string } } }).conferenceData.createRequest.requestId
+  check('Meet: the request id is the meeting’s id and a short random part', new RegExp(`^${row.id}-[0-9a-f]{8}$`).test(requestId), requestId)
+  check('Meet: pending, then read once more: the link comes back with its conference id', first.meet?.status === 'made' && first.meet.link === FAKE_MEET_LINK && first.meet.conferenceId === 'aaa-bbbb-ccc' && calls.filter((c) => c.method === 'GET' && c.url.includes(`/events/${first.eventId}`)).length === 1, JSON.stringify(first.meet))
+  check('Meet: the link is not in the event’s description or place', noMeetText(post) && !/meet\.google\.com/.test(`${fakeCalendarEvents().find((e) => e.id === first.eventId)?.summary}${fakeCalendarEvents().find((e) => e.id === first.eventId)?.location}`))
+  check('Meet: the server stores nothing on the meeting; the browser keeps the link', row.video_link === null && row.google_event_id === null)
+
+  // Rescheduled with its link: the same conference, the same link, nothing new asked for.
+  Object.assign(row, { google_event_id: first.eventId, google_sync: 'synced', video_link: FAKE_MEET_LINK, video_provider: 'google_meet', video_external_id: 'aaa-bbbb-ccc', time: '16:15' })
+  calls.length = 0
+  const moved = await putEvent(me, request, row.id as string)
+  const patch = sentWrites()[0]
+  check('Meet: a reschedule sends conferenceDataVersion=1 and no conferenceData, so the same link is kept', sentWrites().length === 1 && patch.method === 'PATCH' && new URL(patch.url).searchParams.get('conferenceDataVersion') === '1' && !JSON.stringify(patch.body).includes('conference') && moved.meet === undefined && moved.eventId === first.eventId)
+  check('Meet: …the event still has its Meet, and the meeting keeps its link', fakeCalendarEvents().find((e) => e.id === first.eventId)?.conference?.state === 'success' && row.video_link === FAKE_MEET_LINK)
+  // A link taken off the meeting is not put back by a reschedule.
+  Object.assign(row, { video_link: null, video_provider: null, video_external_id: null, time: '16:45' })
+  calls.length = 0
+  const after = await putEvent(me, request, row.id as string)
+  check('Meet: a reschedule never asks for a new Meet, even with no link on the meeting', after.meet === undefined && sentWrites().every((c) => !conferenceAsked(c)))
+  calls.length = 0
+  const again = await putEvent(me, request, row.id as string, { meet: true })
+  check('Meet: "Create Meet link" on an event that has one reads it, and asks for no second one', again.meet?.status === 'made' && again.meet.link === FAKE_MEET_LINK && sentWrites().every((c) => !conferenceAsked(c)))
+  const gone = await removeEvent(me, { meetingId: row.id as string, eventId: first.eventId })
+  check('Meet: cancelling deletes the event as before', gone.removed && writes().at(-1)?.method === 'DELETE' && !writes().at(-1)!.url.includes('conferenceDataVersion'))
+
+  // A firm that meets with no link: nothing is asked for, unless the counselor presses "Create Meet link".
+  firm.default_video_provider = 'none'
+  const plain = meetingRow('77777777-7777-4777-8777-000000000012')
+  calls.length = 0
+  const none = await putEvent(me, request, plain.id as string)
+  check('Meet: a firm that meets with no link gets no Meet', none.meet === undefined && sentWrites().every((c) => !conferenceAsked(c)))
+  plain.google_event_id = none.eventId
+  calls.length = 0
+  const asked = await putEvent(me, request, plain.id as string, { meet: true })
+  check('Meet: "Create Meet link" asks for one on the existing event, and gets it', asked.meet?.status === 'made' && sentWrites().length === 1 && sentWrites()[0].method === 'PATCH' && conferenceAsked(sentWrites()[0]))
+  firm.default_video_provider = 'google_meet'
+  const linked = meetingRow('77777777-7777-4777-8777-000000000013', { video_link: 'https://video.example/j/1', video_provider: 'manual' })
+  calls.length = 0
+  check('Meet: a meeting that already has a link gets no Meet', (await putEvent(me, request, linked.id as string)).meet === undefined && sentWrites().every((c) => !conferenceAsked(c)))
+
+  // Meet turned off for the account: the meeting is on the calendar with no link.
+  const dir = mkdtempSync(join(tmpdir(), 'platinum-meet-'))
+  const stateFile = join(dir, 'state.json')
+  writeFileSync(stateFile, JSON.stringify({ meet: 'off' }))
+  process.env.GOOGLE_FAKE_STATE = stateFile
+  const declinedRow = meetingRow('77777777-7777-4777-8777-000000000014')
+  calls.length = 0
+  const declined = await putEvent(me, request, declinedRow.id as string)
+  check('Meet turned off: no link, with the reason, and the event is made all the same', JSON.stringify(declined.meet) === '{"status":"failed","reason":"declined"}' && Boolean(declined.eventId) && declined.sync === 'synced' && fakeCalendarEvents().some((e) => e.id === declined.eventId && e.status === 'confirmed'))
+  check('Meet turned off: the meeting itself is untouched', db.table('meetings').some((m) => m.id === declinedRow.id && m.video_link === null && m.time === '15:00'))
+  delete process.env.GOOGLE_FAKE_STATE
+  rmSync(dir, { recursive: true, force: true })
+
+  // Google refuses the request with the Meet in it: the event is written again without one.
+  const real = google.fetch
+  google.fetch = async (url, init) => {
+    calls.push({ method: (init?.method ?? 'GET').toUpperCase(), url, body: typeof init?.body === 'string' && init.body.startsWith('{') ? JSON.parse(init.body) : undefined })
+    if (url.includes('conferenceDataVersion=1') && typeof init?.body === 'string' && init.body.includes('createRequest')) return new Response(JSON.stringify({ error: { code: 400, message: 'Invalid conference type value.' } }), { status: 400 })
+    return fakeGoogle(url, init)
+  }
+  const refusedRow = meetingRow('77777777-7777-4777-8777-000000000015')
+  calls.length = 0
+  const refusedMeet = await putEvent(me, request, refusedRow.id as string)
+  check('Meet refused by Google: the event is made without it, and the reason says so', JSON.stringify(refusedMeet.meet) === '{"status":"failed","reason":"refused"}' && sentWrites().length === 2 && conferenceAsked(sentWrites()[0]) && !conferenceAsked(sentWrites()[1]) && sentWrites()[1].method === 'POST' && fakeCalendarEvents().filter((e) => e.private?.[MADE_BY_KEY] === refusedRow.id).length === 1)
+
+  // Google is slow: still pending when read again.
+  google.fetch = async (url, init) => {
+    calls.push({ method: (init?.method ?? 'GET').toUpperCase(), url, body: typeof init?.body === 'string' && init.body.startsWith('{') ? JSON.parse(init.body) : undefined })
+    const answer = await fakeGoogle(url, init)
+    if ((init?.method ?? 'GET') !== 'GET' || !url.includes('/events/')) return answer
+    const event = (await answer.json()) as Record<string, unknown>
+    return new Response(JSON.stringify({ ...event, hangoutLink: undefined, conferenceData: { createRequest: { status: { statusCode: 'pending' } } } }), { headers: { 'content-type': 'application/json' } })
+  }
+  const slowRow = meetingRow('77777777-7777-4777-8777-000000000016')
+  check('Meet still being made after the second look: answered as pending, for the browser to ask again', JSON.stringify((await putEvent(me, request, slowRow.id as string)).meet) === '{"status":"pending"}')
+
+  // A conference on another host is never taken for a Meet link.
+  google.fetch = async (url, init) => {
+    const answer = await fakeGoogle(url, init)
+    if ((init?.method ?? 'GET') === 'GET' && !url.includes('/events/')) return answer
+    const event = (await answer.json()) as Record<string, unknown>
+    return new Response(JSON.stringify({ ...event, hangoutLink: 'https://meet.google.com.evil.example/aaa-bbbb-ccc', conferenceData: { conferenceId: 'aaa-bbbb-ccc', conferenceSolution: { key: { type: 'hangoutsMeet' } }, createRequest: { status: { statusCode: 'success' } } } }), { headers: { 'content-type': 'application/json' } })
+  }
+  const hostRow = meetingRow('77777777-7777-4777-8777-000000000017')
+  check('Meet: a link that is not https://meet.google.com/… is not returned', JSON.stringify((await putEvent(me, request, hostRow.id as string)).meet) === '{"status":"failed","reason":"not_meet"}')
+  google.fetch = real
+  check('Meet: no write in this part put a Meet link in an event’s description or place', calls.filter((c) => c.method !== 'GET').every(noMeetText))
+  delete process.env.MEET_LINKS
 }
 
 // Every write in the whole run was quiet.

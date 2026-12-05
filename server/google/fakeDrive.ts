@@ -15,7 +15,9 @@
 //     "added": [{ "id": "kevin-new", "name": "New essay draft.pdf", "parent": "kevin-essays" }],
 //     "expired": true }
 // "expired" makes Google answer that the grant is revoked, as it does every
-// seven days in testing mode.
+// seven days in testing mode. { "meet": "off" } makes the invented calendar
+// answer every Meet request with "failure", as it does when Meet is turned off
+// for the account: the event is made, with no link.
 
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -116,6 +118,7 @@ interface FakeState {
   touched?: Record<string, string>
   added?: { id: string; name: string; parent: string; mimeType?: string }[]
   expired?: boolean
+  meet?: 'off'
 }
 
 function state(): FakeState {
@@ -291,8 +294,13 @@ export async function fakeGoogle(url: string, init?: RequestInit): Promise<Respo
 // there on the next request and gone when the server stops. Like Google, it
 // answers a write; unlike Google, it refuses one that has a guest in it or that
 // would notify anyone, so a slip in our code fails loudly here first.
+//
+// A Meet request (conferenceDataVersion=1 with exactly a hangoutsMeet
+// createRequest) is answered "pending" in the write's own answer and
+// "success" the next time the event is read, with one invented link.
 
 export const FAKE_CALENDAR_ZONE = 'America/Los_Angeles'
+export const FAKE_MEET_LINK = 'https://meet.google.com/aaa-bbbb-ccc'
 
 interface FakeEvent {
   id: string
@@ -305,6 +313,7 @@ interface FakeEvent {
   status: 'confirmed' | 'cancelled'
   private?: Record<string, string>
   updated: string
+  conference?: { requestId: string; state: 'pending' | 'success' | 'failure' }
 }
 
 const dayFromNow = (n: number) => {
@@ -342,6 +351,17 @@ export function resetFakeCalendar(): void {
 /** For tests: the invented calendar as it stands. */
 export const fakeCalendarEvents = () => [...(calendar ??= seedCalendar()).values()]
 
+/** An event's conference as Google shows it: the request with its status, and the link once it is made. */
+function conferenceOf(c: NonNullable<FakeEvent['conference']>) {
+  const request = { requestId: c.requestId, conferenceSolutionKey: { type: 'hangoutsMeet' }, status: { statusCode: c.state } }
+  if (c.state !== 'success') return { conferenceData: { createRequest: request } }
+  const code = FAKE_MEET_LINK.slice('https://meet.google.com/'.length)
+  return {
+    hangoutLink: FAKE_MEET_LINK,
+    conferenceData: { createRequest: request, conferenceId: code, conferenceSolution: { key: { type: 'hangoutsMeet' }, name: 'Google Meet' }, entryPoints: [{ entryPointType: 'video', uri: FAKE_MEET_LINK, label: `meet.google.com/${code}` }] },
+  }
+}
+
 const shown = (e: FakeEvent) => ({
   id: e.id,
   status: e.status,
@@ -351,7 +371,26 @@ const shown = (e: FakeEvent) => ({
   start: e.allDay ? { date: e.start } : { dateTime: `${e.start}-08:00`, timeZone: FAKE_CALENDAR_ZONE },
   end: e.allDay ? { date: e.end } : { dateTime: `${e.end}-08:00`, timeZone: FAKE_CALENDAR_ZONE },
   extendedProperties: e.private ? { private: e.private } : undefined,
+  ...(e.conference ? conferenceOf(e.conference) : {}),
 })
+
+/** Read again: a Meet still being made is made now. */
+function readAgain(e: FakeEvent): FakeEvent {
+  if (e.conference?.state !== 'pending') return e
+  const next = { ...e, conference: { ...e.conference, state: 'success' as const } }
+  calendar!.set(e.id, next)
+  return next
+}
+
+/** The one conference a write may ask for, as assertQuiet allows it. Anything else about a conference is refused. */
+function meetAsked(at: URL, body: Record<string, unknown>): string | undefined | false {
+  if (!('conferenceData' in body)) return undefined
+  const data = body.conferenceData as { createRequest?: { requestId?: unknown; conferenceSolutionKey?: { type?: unknown } } } | null
+  const request = data?.createRequest
+  const exact = data && Object.keys(data).join() === 'createRequest' && request && Object.keys(request).sort().join() === 'conferenceSolutionKey,requestId' && Object.keys(request.conferenceSolutionKey ?? {}).join() === 'type'
+  if (at.searchParams.get('conferenceDataVersion') !== '1' || !exact || request.conferenceSolutionKey?.type !== 'hangoutsMeet' || typeof request.requestId !== 'string') return false
+  return request.requestId
+}
 
 function fakeCalendar(at: URL, method: string, raw: string | undefined): Response {
   const events = (calendar ??= seedCalendar())
@@ -372,11 +411,11 @@ function fakeCalendar(at: URL, method: string, raw: string | undefined): Respons
     const mark = at.searchParams.get('privateExtendedProperty')?.split('=')
     const marked = (e: FakeEvent) => !mark || (mark.length === 2 && e.private?.[mark[0]!] === mark[1])
     const items = [...events.values()].filter((e) => marked(e) && (e.status === 'confirmed' || at.searchParams.get('showDeleted') === 'true') && e.start.slice(0, 10) >= from && e.start.slice(0, 10) <= to).sort((a, b) => a.start.localeCompare(b.start))
-    return json({ timeZone: FAKE_CALENDAR_ZONE, items: items.slice(0, Number(at.searchParams.get('maxResults') ?? 250)).map(shown) })
+    return json({ timeZone: FAKE_CALENDAR_ZONE, items: items.slice(0, Number(at.searchParams.get('maxResults') ?? 250)).map((e) => shown(readAgain(e))) })
   }
   if (method === 'GET' && id) {
     const found = events.get(id)
-    return found ? json(shown(found)) : json({ error: { code: 404, message: 'Not Found' } }, 404)
+    return found ? json(shown(readAgain(found))) : json({ error: { code: 404, message: 'Not Found' } }, 404)
   }
 
   // Writes. A guest, or anything but sendUpdates=none, is refused outright.
@@ -386,7 +425,9 @@ function fakeCalendar(at: URL, method: string, raw: string | undefined): Respons
   } catch {
     return json({ error: { code: 400, message: 'Parse Error' } }, 400)
   }
-  if (at.searchParams.get('sendUpdates') !== 'none' || 'attendees' in body || 'conferenceData' in body) return json({ error: { code: 400, message: 'The invented calendar takes no guests and sends nothing.' } }, 400)
+  const meet = meetAsked(at, body)
+  if (at.searchParams.get('sendUpdates') !== 'none' || 'attendees' in body || meet === false) return json({ error: { code: 400, message: 'The invented calendar takes no guests and sends nothing.' } }, 400)
+  const conference = meet ? { conference: { requestId: meet, state: state().meet === 'off' ? ('failure' as const) : ('pending' as const) } } : {}
   const wall = (value: unknown) => (typeof value === 'object' && value && typeof (value as { dateTime?: unknown }).dateTime === 'string' ? (value as { dateTime: string }).dateTime.slice(0, 19) : undefined)
   const fields = (): Partial<FakeEvent> => ({
     ...(typeof body.summary === 'string' ? { summary: body.summary } : {}),
@@ -398,14 +439,15 @@ function fakeCalendar(at: URL, method: string, raw: string | undefined): Respons
   if (method === 'POST' && !id) {
     const f = fields()
     if (!f.start || !f.end) return json({ error: { code: 400, message: 'Missing start or end.' } }, 400)
-    const event: FakeEvent = { id: `fakemade${++made}`, summary: f.summary ?? '', location: f.location, start: f.start, end: f.end, status: 'confirmed', private: f.private, updated: stampNow() }
+    const event: FakeEvent = { id: `fakemade${++made}`, summary: f.summary ?? '', location: f.location, start: f.start, end: f.end, status: 'confirmed', private: f.private, updated: stampNow(), ...conference }
     events.set(event.id, event)
     return json(shown(event))
   }
   const existing = id ? events.get(id) : undefined
   if (!existing || existing.status === 'cancelled') return json({ error: { code: id && existing ? 410 : 404, message: 'Not Found' } }, id && existing ? 410 : 404)
   if (method === 'PATCH') {
-    const next = { ...existing, ...fields(), updated: stampNow() }
+    // A change that asks for no new Meet keeps the one the event has, as Google does.
+    const next = { ...(meet ? existing : readAgain(existing)), ...fields(), ...conference, updated: stampNow() }
     events.set(next.id, next)
     return json(shown(next))
   }

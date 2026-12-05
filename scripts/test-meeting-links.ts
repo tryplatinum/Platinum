@@ -10,9 +10,9 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { FIRM_VIDEO_DEFAULTS, VIDEO_LINK_MAX, availableProviders, providerLabel, validateVideoLink, withoutVideo } from '../shared/meetingLinks.js'
+import { FIRM_VIDEO_DEFAULTS, VIDEO_LINK_MAX, availableProviders, firmMeets, providerLabel, validateVideoLink, withoutVideo } from '../shared/meetingLinks.js'
 import { meetingFrom } from '../shared/caseload.js'
-import { meetingSettingView } from '../src/lib/meetingVideo.js'
+import { MEET_NOTE, meetActive, meetOffered, meetingAhead, meetingSettingView } from '../src/lib/meetingVideo.js'
 import { asService, asUser, chain, refusal } from './pgliteChain.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
@@ -29,7 +29,9 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
 
 // An invented link with a passcode in it. None of its parts may reach anywhere but the firm's own screens.
 const LINK = 'https://video.example/j/8551234567?pwd=Q1w2e3r4Passcode'
-const PARTS = [LINK, 'video.example', '8551234567', 'Q1w2e3r4Passcode']
+// The invented calendar's Meet link: the link and its code. Its host alone may be named, like any host.
+const MEET_LINK = 'https://meet.google.com/aaa-bbbb-ccc'
+const PARTS = [LINK, 'video.example', '8551234567', 'Q1w2e3r4Passcode', MEET_LINK, 'aaa-bbbb-ccc']
 const leaked = (text: string) => PARTS.filter((part) => text.includes(part))
 // A log may name the host, to say which service failed. What opens the meeting (its path, its passcode) never.
 const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].filter((part) => text.includes(part))
@@ -52,7 +54,8 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
 
 // ── Providers ───────────────────────────────────────────────────────────────
 {
-  check('no provider can be chosen yet: pasting a link is not one, and Meet and Zoom come later', JSON.stringify(availableProviders()) === '[]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '[]')
+  check('Google Meet can be chosen only when the server has it; pasting a link is not a firm’s choice, and Zoom comes later', JSON.stringify(availableProviders()) === '[]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '["google_meet"]' && JSON.stringify(availableProviders({ zoom: true })) === '[]')
+  check('a stored "Paste a link" reads as None', firmMeets('manual') === 'none' && firmMeets('google_meet') === 'google_meet' && firmMeets('none') === 'none')
   check('a firm’s default is none, manual, google_meet or zoom', JSON.stringify(FIRM_VIDEO_DEFAULTS) === '["none","manual","google_meet","zoom"]')
   check('each has a name a counselor reads', providerLabel('none') === 'None' && providerLabel('manual') === 'Paste a link' && providerLabel('google_meet') === 'Google Meet' && providerLabel('zoom') === 'Zoom')
   const meeting = meetingFrom({ id: 'm', firm_id: 'f', student_id: 's', seq: 1, title: 't', date: '2026-12-10', time: '16:00', duration_min: 45, location: null, status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, created_at: '', updated_at: '', video_link: LINK, video_provider: 'manual', video_external_id: null })
@@ -81,6 +84,27 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   check('the meeting shows "Join link", or nothing when there is none', brief.includes("label: 'Join link'") && brief.includes('hide: !meeting.videoLink'))
   check('…with Open, through ExternalLink and https only, and Copy', join.includes('<ExternalLink href={link} http={false} mailto={false}') && join.includes('Open') && join.includes('copyText(link)') && join.includes('Copy'))
   check('the Meetings screen and the student’s Meetings tab both show the meeting through that card', src('src/screens/counselor/Meetings.tsx').includes('<BriefCard') && src('src/screens/counselor/student/MeetingsTab.tsx').includes('<BriefCard'))
+
+  // Add link, Create Meet link, Remove link: on the card of a meeting that has not ended.
+  const actions = src('src/components/meeting/MeetingLinkActions.tsx')
+  check('the Meetings screen, its Calendar dialog and the student’s Meetings tab offer the link actions; the Overview does not', src('src/screens/counselor/Meetings.tsx').includes('linkActions />') && src('src/components/meeting/MeetingPeek.tsx').includes('linkActions />') && src('src/screens/counselor/student/MeetingsTab.tsx').includes('linkActions />') && !src('src/screens/counselor/student/Overview.tsx').includes('linkActions'))
+  check('…only on a meeting that has not ended: no link shows "Add link", a link shows "Remove link" after Open and Copy', brief.includes('const actions = linkActions && meetingAhead(meeting)') && brief.includes('{actions && <AddLinks meeting={meeting} />}') && brief.includes('<JoinLink link={meeting.videoLink}>{actions && <RemoveLink meeting={meeting} />}</JoinLink>') && join.indexOf('Copy') < join.indexOf('{children}'))
+  const hour = 3_600_000
+  const at = (offset: number) => {
+    const d = new Date(Date.now() + offset)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }
+  }
+  check('a meeting is "ahead" until it ends, and a held one never is', meetingAhead({ status: 'scheduled', ...at(2 * hour), durationMin: 30 }) && meetingAhead({ status: 'scheduled', ...at(-0.25 * hour), durationMin: 45 }) && !meetingAhead({ status: 'scheduled', ...at(-2 * hour), durationMin: 30 }) && !meetingAhead({ status: 'completed', ...at(2 * hour), durationMin: 30 }))
+  const form = src('src/components/forms.tsx')
+  const addLink = form.slice(form.indexOf('export function AddLinkModal'))
+  check('"Add link" checks the link with the https rule and saves it as one the counselor added, through changeMeeting', addLink.includes('validateVideoLink(link)') && addLink.includes("changeMeeting(meeting.id, { videoLink: checked.link, videoProvider: 'manual', videoExternalId: undefined })") && addLink.includes('<NotSaved>{wrong ?? problem}</NotSaved>'))
+  check('"Remove link" asks first, then clears all three fields through changeMeeting', actions.includes("title: 'Remove link'") && actions.includes('changeMeeting(meeting.id, { videoLink: undefined, videoProvider: undefined, videoExternalId: undefined })'))
+  check('"Create Meet link" is offered only where Meet can be added, and runs the calendar request with meet: true', actions.includes('const offered = meetOffered(useGoogleStatus(), meeting)') && actions.includes('createMeetLink(meeting.id)') && src('src/lib/calendarSync.ts').includes("callGoogle<PutAnswer>('calendar_put', { meetingId, meet: true })"))
+  const status = { available: true, connected: true, drive: true, gmail: false, calendar: true, meetLinks: true, repliesAvailable: false, replies: false, driveReconnect: false, reconnect: false }
+  check('Meet is offered on a meeting only with the server’s switch on and this counselor’s Calendar connected, and never on one linked from Google', meetOffered(status, {}) && meetOffered(status, { googleSync: 'synced' }) && !meetOffered(status, { googleSync: 'linked' }) && !meetOffered({ ...status, meetLinks: false }, {}) && !meetOffered({ ...status, calendar: false }, {}) && !meetOffered({ ...status, reconnect: true }, {}) && !meetOffered(undefined, {}))
+  check('a new meeting’s notices wait for Meet only when the switch is on, the Calendar is connected and the firm meets on Google Meet', meetActive(status, 'google_meet') && !meetActive(status, 'none') && !meetActive(status, 'manual') && !meetActive(status, 'missing') && !meetActive(status, undefined) && !meetActive({ ...status, meetLinks: false }, 'google_meet') && !meetActive({ ...status, calendar: false }, 'google_meet'))
+  check('…and the dialog waits only for a new meeting', form.includes('const providerActive = !meeting && meetActive(googleStatus, firmVideo)'))
 }
 
 // ── Settings, Meetings ──────────────────────────────────────────────────────
@@ -89,13 +113,19 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   const counselor = meetingSettingView('counselor', 'manual')
   check('an owner is offered None and nothing else until a provider exists', owner.editable && JSON.stringify(owner.options) === JSON.stringify([{ value: 'none', label: 'None' }]))
   const page = src('src/screens/counselor/Settings.tsx')
-  check('…so Settings lists no Meetings section until then', page.includes('const providers = availableProviders().length > 0') && page.includes('const videoKept = !providers ? false') && page.includes("s.key === 'meetings' ? videoKept === true"))
-  check('Google Meet and Zoom are not in the list, not even turned off', owner.options.every((o) => o.value !== 'google_meet' && o.value !== 'zoom'))
-  check('a counselor sees the setting, read only, with the reason', !counselor.editable && counselor.current === 'Paste a link' && counselor.caption === 'Only the firm’s owner can change this.')
+  check('…so Settings lists no Meetings section until the server has Meet (MEET_LINKS=on)', page.includes('const providerStatus = { googleMeet: googleStatus?.meetLinks === true }') && page.includes('const providers = availableProviders(providerStatus).length > 0') && page.includes('const videoKept = !providers ? false') && page.includes("s.key === 'meetings' ? videoKept === true"))
+  check('Google Meet and Zoom are not in the list without it, not even turned off', owner.options.every((o) => o.value !== 'google_meet' && o.value !== 'zoom'))
+  check('a counselor sees the setting, read only, with the reason; a stored "Paste a link" reads as None', !counselor.editable && counselor.current === 'None' && counselor.caption === 'Only the firm’s owner can change this.')
+  const meetOwner = meetingSettingView('owner', 'google_meet', { googleMeet: true })
+  check('with Meet on the server: None or Google Meet, nothing else', JSON.stringify(meetOwner.options) === JSON.stringify([{ value: 'none', label: 'None' }, { value: 'google_meet', label: 'Google Meet' }]))
+  check('…under Google Meet it says what a counselor needs and what happens when Meet can’t be added', meetOwner.caption === MEET_NOTE && MEET_NOTE === 'Each counselor needs Google Calendar connected. If Meet can’t be added, the meeting is saved without a link.' && meetingSettingView('counselor', 'google_meet', { googleMeet: true }).caption.endsWith(MEET_NOTE))
+  const stored = meetingSettingView('owner', 'manual', { googleMeet: true })
+  check('…a stored "Paste a link" is shown as None, and the owner’s next choice is saved over it', stored.value === 'none' && stored.current === 'None')
   const settings = src('src/screens/counselor/Settings.tsx')
   const section = settings.slice(settings.indexOf('function MeetingSettings'), settings.indexOf('// ── Appearance'))
   check('the section is "Meetings" with the row "How your firm meets"', settings.includes("{ key: 'meetings', label: 'Meetings' }") && section.includes('title="Meetings"') && section.includes('label="How your firm meets"'))
   check('only an editable view has a control; everyone else reads the value', /view\.editable \? \(\s*<SegmentedControl/.test(section) && /\) : \(\s*<span className="text-body">\{view\.current\}<\/span>/.test(section))
+  check('…the control shows the value as read, and saves any choice that differs from what is stored, so a stored "Paste a link" is replaced', section.includes('value={view.value}') && section.includes('if (next === stored) return'))
   check('the section names no provider and disables nothing', !/Zoom|Google Meet|disabled/.test(section))
 }
 
@@ -194,7 +224,7 @@ const written: string[] = []
 const realConsole = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug }
 for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) console[method] = (...args: unknown[]) => void written.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
 
-const F = { firm: 'cccccccc-0000-4000-8000-000000000001', owner: 'cccccccc-0000-4000-8000-0000000000a1', student: 'cccccccc-0000-4000-8000-0000000000a3', meeting: 'cccccccc-0000-4000-8000-0000000000a5', thread: 'cccccccc-0000-4000-8000-0000000000a6' }
+const F = { firm: 'cccccccc-0000-4000-8000-000000000001', owner: 'cccccccc-0000-4000-8000-0000000000a1', student: 'cccccccc-0000-4000-8000-0000000000a3', meeting: 'cccccccc-0000-4000-8000-0000000000a5', thread: 'cccccccc-0000-4000-8000-0000000000a6', meet: 'cccccccc-0000-4000-8000-0000000000a7', newMeeting: 'cccccccc-0000-4000-8000-0000000000a8' }
 const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
 const LINK_TOKEN = 'MeetingLinksTokenForTheStudentPage_01234567'
 for (const [table, row] of [
@@ -203,6 +233,8 @@ for (const [table, row] of [
   ['students', { id: F.student, firm_id: F.firm, first_name: 'Tessa', last_name: 'Wren', grad_year: 2027, archived: false, onboarded_on: '2026-09-01', activities: [] }],
   // Every row holds all three video fields, as a read of `*` would. What the code chooses to pass on is what is checked.
   ['meetings', { id: F.meeting, firm_id: F.firm, student_id: F.student, title: 'Princeton essay review', date: soon, time: '16:00', duration_min: 45, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, video_link: LINK, video_provider: 'manual', video_external_id: '8551234567' }],
+  // One whose link Google Meet made on the counselor's own event.
+  ['meetings', { id: F.meet, firm_id: F.firm, student_id: F.student, title: 'Activities list review', date: soon, time: '17:00', duration_min: 30, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: 'fakemade1', google_sync: 'synced', video_link: MEET_LINK, video_provider: 'google_meet', video_external_id: 'aaa-bbbb-ccc' }],
   ['student_links', { id: 'cccccccc-0000-4000-8000-0000000000a9', firm_id: F.firm, student_id: F.student, token_hash: createHash('sha256').update(LINK_TOKEN).digest('hex'), expires_at: '2099-01-01T00:00:00.000Z', revoked_at: null }],
   // The notice the counselor approved, which is the one message that carries the link.
   ['outbox', { id: 'cccccccc-0000-4000-8000-0000000000b1', firm_id: F.firm, student_id: F.student, to_kind: 'student', to_name: 'Tessa Wren', parent_id: null, channel: 'text', language: 'en', kind: 'meeting_notice', body: `Hi Tessa, you have a meeting with Rowan Ashby on Thursday, December 10 at 4:00 PM Pacific Time. It runs 45 minutes.\nJoin: ${LINK}\n\nRowan Ashby`, body_en: null, trigger: 'approved', task_id: null, note: null, dedupe_key: null, status: 'sent', sent_at: '2026-12-04T20:00:00.000Z', send_after: '2026-12-04T20:00:10.000Z', approved_by: F.owner, approved_at: '2026-12-04T20:00:00.000Z', approval: { by: 'Rowan Ashby', byId: F.owner, at: '2026-12-04T20:00:00.000Z' }, provider_message_id: null, error: null, delivery_detail: null, meeting_id: F.meeting }],
@@ -225,7 +257,7 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
 {
   const student = await import('../api/student.js')
   const page = await send(student.GET, { method: 'GET', headers: { 'x-student-token': LINK_TOKEN } })
-  check('the student page shows the meeting', page.status === 200 && page.text.includes('Princeton essay review'), String(page.status))
+  check('the student page shows the meeting, and the one whose link Meet made', page.status === 200 && page.text.includes('Princeton essay review') && page.text.includes('Activities list review'), String(page.status))
   check('…and not its link, though the meeting’s sent notice holds it', leaked(page.text).length === 0 && !/video/i.test(page.text) && !page.text.includes('meeting_notice'), leaked(page.text).join(', '))
   check('server/studentLink.ts reads meetings by named columns and names no video column', !/video/i.test(src('server/studentLink.ts')) && !/from\('meetings'\)\.select\('\*'\)/.test(src('server/studentLink.ts')))
   check('the student’s screens never read a video link', !/videoLink|video_link/.test(src('src/screens/student/StudentView.tsx')))
@@ -258,7 +290,7 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
     check(`${tool}: its result holds nothing of the link`, leaked(text).length === 0 && !/video/i.test(text), `${leaked(text).join(', ')} ${text.slice(0, 160)}`)
   }
   const listed = await runTool(ctx, 'list_meetings', { studentId: F.student })
-  check('…and list_meetings did find the meeting', JSON.stringify(listed).includes('Princeton essay review'))
+  check('…and list_meetings did find the meeting, and the one with a Meet link', JSON.stringify(listed).includes('Princeton essay review') && JSON.stringify(listed).includes('Activities list review'))
   toModel.length = 0
   const brief = await runTool(ctx, 'prepare_meeting_brief', { meetingId: F.meeting })
   check('prepare_meeting_brief: nothing of the link in what it asked the model or what it answered', toModel.every((body) => leaked(body).length === 0) && leaked(JSON.stringify(brief)).length === 0, toModel.flatMap(leaked).join(', '))
@@ -293,7 +325,30 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
   check('…and nothing of the link is in what was sent to Google', leaked(body).length === 0, leaked(body).join(', '))
   const payload = eventPayload({ id: F.meeting, title: 'Essay review', date: soon, time: '16:00', durationMin: 45, location: 'Online', videoLink: LINK } as never, 'Tessa', 'https://app.example/app/meetings', 'America/Los_Angeles')
   check('the event body is built field by field: a link on the meeting is not in it', leaked(JSON.stringify(payload)).length === 0)
-  check('server/google/calendar.ts reads no video column', !/video/i.test(src('server/google/calendar.ts')))
+  const calendarCode = src('server/google/calendar.ts')
+  const videoLines = calendarCode.split('\n').filter((l) => /video/i.test(l))
+  check('server/google/calendar.ts reads a meeting’s video_link only to know whether it has one, and the firm’s default; it builds the event field by field', videoLines.length === 4 && videoLines.every((l) => /select\('video_link'\)|own\.data\.video_link\) return false|select\('default_video_provider'\)|default_video_provider === 'google_meet'/.test(l)) && calendarCode.includes('eventPayload({ id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time, durationMin: meeting.duration_min, location: meeting.location }'), videoLines.join(' | '))
+
+  // With MEET_LINKS=on a new meeting's event asks Google for a Meet. The link comes back to the counselor only.
+  const { meetPause } = await import('../server/google/calendar.js')
+  const { FAKE_MEET_LINK } = await import('../server/google/fakeDrive.js')
+  process.env.MEET_LINKS = 'on'
+  meetPause.ms = 0
+  const firmRow = store.table('firms').find((f) => f.id === F.firm)!
+  firmRow.default_video_provider = 'google_meet'
+  store.table('meetings').push({ id: F.newMeeting, firm_id: F.firm, student_id: F.student, title: 'Supplement planning', date: soon, time: '18:00', duration_min: 30, location: 'Online', status: 'scheduled', google_event_id: null, google_sync: null, video_link: null, video_provider: null, video_external_id: null })
+  sent.length = 0
+  const meet = await putEvent(me, new Request('https://app.example/api/google', { method: 'POST' }), F.newMeeting)
+  check('a new meeting for a firm that meets on Meet gets its Meet link back from the invented calendar', meet.meet?.status === 'made' && meet.meet.link === MEET_LINK && FAKE_MEET_LINK === MEET_LINK, JSON.stringify(meet.meet))
+  const bodies = sent.filter((s): s is string => typeof s === 'string' && s.startsWith('{')).map((s) => JSON.parse(s) as { description?: string; location?: string; conferenceData?: unknown })
+  check('…the Meet link is not in the event’s description or place, in any write', bodies.length > 0 && bodies.every((b) => !/meet\.google\.com/i.test(`${b.description ?? ''} ${b.location ?? ''}`)))
+  check('…what was sent about it is the request for one and nothing more', bodies.filter((b) => b.conferenceData).length === 1 && bodies.every((b) => !b.conferenceData || JSON.stringify(Object.keys(b.conferenceData as object)) === '["createRequest"]'))
+  const { fakeCalendarEvents } = await import('../server/google/fakeDrive.js')
+  const kept = fakeCalendarEvents().find((e) => e.id === meet.eventId)
+  check('…and the event on the calendar carries it only as its conference, as Google keeps it', Boolean(kept?.conference) && !/meet\.google\.com/i.test(`${kept?.summary} ${kept?.location}`))
+  check('…nothing is written on the meeting by the server: the browser keeps the link', store.table('meetings').find((m) => m.id === F.newMeeting)?.video_link === null)
+  delete process.env.MEET_LINKS
+  firmRow.default_video_provider = 'manual'
 }
 
 // 4. The logs.

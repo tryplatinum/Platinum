@@ -43,7 +43,7 @@ import { ToastProvider } from './src/components/ui'
 import { stableId, withFreshIds } from './src/data/ids'
 import { buildSeed } from './src/data/seed'
 import { previewBackend } from './preview.backend'
-import { installPreviewFiles, previewFiles } from './preview.files'
+import { installPreviewFiles, previewFiles, previewFirmMeets } from './preview.files'
 import { addPreviewSample } from './preview.sample'
 import { addPreviewHistory } from './preview.history'
 import { supabase } from './src/lib/supabase'
@@ -239,9 +239,11 @@ let draftRequests = 0
 const net = { offline: Boolean(params.get('offline')), expired: false, expire: () => undefined as void }
 
 // How the firm meets, kept in the page. `&video=off` is a server without the column (Settings lists no Meetings).
+// `&video=manual` is a firm that stored "Paste a link" before, which now reads as None.
 {
-  let video: FirmVideoDefault = 'none'
+  let video: FirmVideoDefault = params.get('video') === 'manual' ? 'manual' : 'none'
   setFirmVideoBackend(params.get('video') === 'off' ? { load: async () => 'missing', save: async () => false } : { load: async () => video, save: async (_f, v) => ((video = v), true) })
+  previewFirmMeets(() => video)
 }
 
 // ── The counselor's own profile (How I work) ────────────────────────────────

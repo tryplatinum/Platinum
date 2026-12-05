@@ -7,6 +7,10 @@
 // a guest and never lets Google send an email. A calendar invitation is an
 // outbound message, and every outbound message goes through approval and the
 // outbox. `assertQuiet` is called on every write and is checked offline.
+//
+// With MEET_LINKS=on a write may also ask Google for a Meet on the counselor's
+// own event, and only in one exact shape (`meetRequest`). The link Google
+// makes is kept on the meeting; it never goes in the event's text.
 
 import { z } from 'zod'
 
@@ -34,7 +38,8 @@ export const eventId = z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/)
 // ── What the browser sends ──────────────────────────────────────────────────
 
 export const calendarEventsInput = z.object({ from: day, to: day })
-export const calendarPutInput = z.object({ meetingId: uuid })
+/** `meet`: the counselor asked for a Meet link on this meeting ("Create Meet link"), whatever the firm's default. */
+export const calendarPutInput = z.object({ meetingId: uuid, meet: z.literal(true).optional() })
 export const calendarRemoveInput = z.object({ meetingId: uuid, eventId })
 
 // ── A meeting as an event ───────────────────────────────────────────────────
@@ -101,29 +106,114 @@ export function eventPayload(meeting: MeetingForEvent, studentFirstName: string,
   return payload
 }
 
-/** Fields that would make Google contact someone, or let someone else in. None may ever be in a write. */
-const LOUD_FIELDS = ['attendees', 'attendeesOmitted', 'guestsCanInviteOthers', 'guestsCanModify', 'guestsCanSeeOtherGuests', 'conferenceData', 'organizer', 'creator', 'anyoneCanAddSelf', 'source']
+/** Fields that would make Google contact someone, let someone else in, or set a conference's own address. None may ever be in a write. */
+const LOUD_FIELDS = ['attendees', 'attendeesOmitted', 'guestsCanInviteOthers', 'guestsCanModify', 'guestsCanSeeOtherGuests', 'organizer', 'creator', 'anyoneCanAddSelf', 'source', 'hangoutLink', 'entryPoints']
+
+/** The one kind of conference Platinum may ask for: Google Meet. */
+export const MEET_SOLUTION = 'hangoutsMeet'
+
+/** A Meet request's id: the meeting's id and a short random part, so asking again is a new request. */
+const REQUEST_ID = /^[A-Za-z0-9_-]{1,100}$/
+
+/** The whole of a Meet request: a new Meet, asked for by id, and nothing else about the conference. */
+export const meetRequest = (requestId: string) => ({ createRequest: { requestId, conferenceSolutionKey: { type: MEET_SOLUTION } } })
+
+const exactly = (value: unknown, keys: string[]): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).sort().join() === [...keys].sort().join()
+
+/** True only for `meetRequest`'s shape: no entry point, no conference id, no other solution, no other field. */
+function onlyMeetRequest(value: unknown): boolean {
+  if (!exactly(value, ['createRequest'])) return false
+  const request = value.createRequest
+  if (!exactly(request, ['requestId', 'conferenceSolutionKey'])) return false
+  return typeof request.requestId === 'string' && REQUEST_ID.test(request.requestId) && exactly(request.conferenceSolutionKey, ['type']) && request.conferenceSolutionKey.type === MEET_SOLUTION
+}
+
+/** A Meet address anywhere in a piece of the event's text. */
+const holdsMeetAddress = (text: unknown) => typeof text === 'string' && /meet\.google\.com/i.test(text)
 
 /**
  * Throws unless this write is silent: no guest anywhere in the body, and the
  * address says `sendUpdates=none` and nothing else about notifications. Called
  * on every request the calendar code makes that is not a read.
+ *
+ * One conference is allowed: a top-level `conferenceData` that is exactly
+ * `meetRequest(id)`, on an address with `conferenceDataVersion=1`. That
+ * version may also be passed with no `conferenceData`, which keeps the
+ * conference an event already has. The description and the place never hold
+ * a Meet address: the link is the meeting's, not the event's text.
  */
 export function assertQuiet(url: string, body: unknown): void {
   const params = new URL(url).searchParams
-  if (params.get('sendUpdates') !== SEND_UPDATES) throw new Error('A calendar write must pass sendUpdates=none.')
+  if (params.getAll('sendUpdates').length !== 1 || params.get('sendUpdates') !== SEND_UPDATES) throw new Error('A calendar write must pass sendUpdates=none.')
   if (params.has('sendNotifications')) throw new Error('A calendar write must not pass sendNotifications.')
-  if (params.has('conferenceDataVersion')) throw new Error('A calendar write must not make a meeting link.')
+  const version = params.getAll('conferenceDataVersion')
+  if (version.length > 1 || (version.length === 1 && version[0] !== '1')) throw new Error('A calendar write may pass conferenceDataVersion=1 and no other.')
+  const top = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : undefined
+  if (top && 'conferenceData' in top) {
+    if (version[0] !== '1') throw new Error('A Meet request must pass conferenceDataVersion=1.')
+    if (!onlyMeetRequest(top.conferenceData)) throw new Error('A calendar write may only ask for a new Google Meet, and say nothing else about the conference.')
+  }
+  if (top && (holdsMeetAddress(top.description) || holdsMeetAddress(top.location))) throw new Error('A meeting link must not be in the event’s description or place.')
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) return value.forEach(walk)
     if (!value || typeof value !== 'object') return
     for (const [key, inner] of Object.entries(value)) {
       if (LOUD_FIELDS.includes(key)) throw new Error(`A calendar write must not contain “${key}”.`)
+      if (key === 'conferenceData') {
+        // Checked whole above, and only allowed at the top.
+        if (value !== top) throw new Error('A calendar write must not contain “conferenceData” there.')
+        continue
+      }
       walk(inner)
     }
   }
   walk(body)
 }
+
+// ── A Meet on the counselor's own event ─────────────────────────────────────
+
+/** The only links taken as a Meet link: https on meet.google.com, with a code. */
+export function isMeetLink(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length > 2048 || /[\s\p{Cc}]/u.test(raw) || !raw.startsWith('https://meet.google.com/')) return false
+  try {
+    const url = new URL(raw)
+    return url.protocol === 'https:' && url.host === 'meet.google.com' && !url.username && !url.password && url.pathname.length > 1
+  } catch {
+    return false
+  }
+}
+
+/** Why no Meet link came. `declined`: Google answered that it could not make one (Meet turned off). `refused`: Google refused the request. `not_meet`: what came back was not a Meet link. `unreadable`: nothing usable came back. */
+export type MeetFailure = 'declined' | 'refused' | 'not_meet' | 'unreadable'
+
+/** What a put answers about the meeting's Meet, when one was wanted. The link is for the firm's own screens only. */
+export type MeetAnswer = { status: 'made'; link: string; conferenceId: string } | { status: 'pending' } | { status: 'failed'; reason: MeetFailure }
+
+const CONFERENCE_ID = /^[A-Za-z0-9_-]{1,255}$/
+
+/**
+ * The Meet on an event as Google returned it, or undefined when the event has
+ * no conference at all. The link is read from `hangoutLink`, or from the video
+ * entry point, and kept only when it is a Meet link.
+ */
+export function meetOf(event: Pick<GoogleEvent, 'hangoutLink' | 'conferenceData'>): MeetAnswer | undefined {
+  const conference = event.conferenceData
+  const raw = event.hangoutLink ?? conference?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri
+  if (!conference && raw === undefined) return undefined
+  const status = conference?.createRequest?.status?.statusCode
+  if (status === 'pending') return { status: 'pending' }
+  if (status === 'failure') return { status: 'failed', reason: 'declined' }
+  const type = conference?.conferenceSolution?.key?.type
+  if ((type !== undefined && type !== MEET_SOLUTION) || (raw !== undefined && !isMeetLink(raw))) return { status: 'failed', reason: 'not_meet' }
+  if (raw === undefined) return { status: 'failed', reason: 'unreadable' }
+  const code = new URL(raw).pathname.slice(1)
+  const conferenceId = conference?.conferenceId && CONFERENCE_ID.test(conference.conferenceId) ? conference.conferenceId : CONFERENCE_ID.test(code) ? code : undefined
+  return conferenceId ? { status: 'made', link: raw, conferenceId } : { status: 'failed', reason: 'unreadable' }
+}
+
+/** True when the event carries a conference Google is keeping (made or being made): a later write passes conferenceDataVersion=1 so it stays. */
+export const hasConference = (event: Pick<GoogleEvent, 'hangoutLink' | 'conferenceData'>) => Boolean(event.conferenceData || event.hangoutLink)
 
 // ── An event as Platinum shows it ───────────────────────────────────────────
 
@@ -151,6 +241,17 @@ export interface CalendarRead {
   readAt: string
 }
 
+/** An event's conference, as far as Platinum reads it. Asked for only with MEET_LINKS=on; anything that does not fit is dropped, never the event. */
+const googleConference = z
+  .object({
+    conferenceId: z.string().max(255).optional(),
+    createRequest: z.object({ status: z.object({ statusCode: z.string().max(40) }).optional() }).optional(),
+    entryPoints: z.array(z.object({ entryPointType: z.string().max(40).optional(), uri: z.string().max(2048).optional() })).max(20).optional(),
+    conferenceSolution: z.object({ key: z.object({ type: z.string().max(60).optional() }).optional() }).optional(),
+  })
+  .optional()
+  .catch(undefined)
+
 /** What Google sends for one event. Only what is used is kept; everything else is dropped unread. */
 export const googleEvent = z.object({
   id: eventId,
@@ -161,6 +262,8 @@ export const googleEvent = z.object({
   start: z.object({ dateTime: z.string().max(60).optional(), date: z.string().max(20).optional() }).optional(),
   end: z.object({ dateTime: z.string().max(60).optional(), date: z.string().max(20).optional() }).optional(),
   extendedProperties: z.object({ private: z.record(z.string(), z.string()).optional() }).optional(),
+  hangoutLink: z.string().max(2048).optional().catch(undefined),
+  conferenceData: googleConference,
 })
 export type GoogleEvent = z.infer<typeof googleEvent>
 
