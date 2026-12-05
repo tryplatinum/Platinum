@@ -1,7 +1,8 @@
 // Settings: a list of sections at the left and the chosen one at the right.
-// Which section is open is in the address (?section=you|folders|google|phone|
+// Which section is open is in the address (?section=you|folders|connectors|phone|
 // reminders|meetings|how|appearance|data). Older links that point at a section by its id
 // (/app/settings#reminder-rules, #google, #appearance …) open that section.
+// ?section=google opens Connectors, where Google and Zoom each have a heading.
 // Each setting is a row: its name, at most one caption line, its control at
 // the right. What explains how the product works is behind the page's "?".
 
@@ -10,8 +11,10 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FolderSettings } from '../../components/files/FolderSettings'
 import { GoogleAccount } from '../../components/google/GoogleAccount'
+import { YourZoom } from '../../components/zoom/YourZoom'
 import { YourPhone } from '../../components/phone/YourPhone'
 import { useGoogleStatus } from '../../services/google'
+import { useZoomStatus } from '../../services/zoom'
 import { usePhoneOffered } from '../../services/phone'
 import { ReminderSettings } from '../../components/ReminderSettings'
 import { HowIWork } from '../../components/HowIWork'
@@ -35,7 +38,7 @@ import { reenter, signOut } from '../../store/session'
 const SECTIONS = [
   { key: 'you', label: 'You' },
   { key: 'folders', label: 'Folders' },
-  { key: 'google', label: 'Google' },
+  { key: 'connectors', label: 'Connectors' },
   { key: 'phone', label: 'Phone' },
   { key: 'reminders', label: 'Reminders' },
   { key: 'meetings', label: 'Meetings' },
@@ -46,7 +49,7 @@ const SECTIONS = [
 type SectionKey = (typeof SECTIONS)[number]['key']
 
 /** The ids links used before the sections had their own address. */
-const FROM_HASH: Record<string, SectionKey> = { firm: 'you', folders: 'folders', google: 'google', phone: 'phone', 'reminder-rules': 'reminders', appearance: 'appearance', 'demo-data': 'data' }
+const FROM_HASH: Record<string, SectionKey> = { firm: 'you', folders: 'folders', google: 'connectors', phone: 'phone', 'reminder-rules': 'reminders', appearance: 'appearance', 'demo-data': 'data' }
 
 export default function Settings() {
   const { hash } = useLocation()
@@ -56,8 +59,11 @@ export default function Settings() {
   // A section the server has off is not listed, and its address opens "You".
   // Until the server has answered, neither is listed.
   const googleStatus = useGoogleStatus()
+  const zoomStatus = useZoomStatus()
   const phoneOffered = usePhoneOffered()
   const google = googleStatus?.available === true
+  const zoom = zoomStatus?.zoomLinks === true
+  const connectors = google || zoom
   const phone = phoneOffered === true
   // "How I work" is listed only where a profile can be kept: not before its tables exist.
   const profileKept = useProfileKept()
@@ -68,13 +74,22 @@ export default function Settings() {
   const providerStatus = { googleMeet: googleStatus?.meetLinks === true }
   const providers = availableProviders(providerStatus).length > 0
   const videoKept = !providers ? false : firmVideo.value === undefined ? undefined : firmVideo.value !== 'missing'
-  const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : s.key === 'meetings' ? videoKept === true : true))
-  const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined) || (asked === 'meetings' && videoKept === undefined)
-  const section: SectionKey = sections.some((s) => s.key === asked) || waiting ? (asked as SectionKey) : 'you'
-  // An older link's #id becomes the address of the section it meant.
+  const sections = SECTIONS.filter((s) => (s.key === 'connectors' ? connectors : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : s.key === 'meetings' ? videoKept === true : true))
+  const askedConnectors = asked === 'connectors' || asked === 'google'
+  const connectorsKnown = googleStatus !== undefined && zoomStatus !== undefined
+  const waiting = (askedConnectors && !connectorsKnown) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined) || (asked === 'meetings' && videoKept === undefined)
+  const resolved = asked === 'google' ? 'connectors' : asked
+  const section: SectionKey = sections.some((s) => s.key === resolved) || waiting ? (resolved as SectionKey) : 'you'
+  // An older link's #id becomes the address of the section it meant. ?section=google is Connectors.
   useEffect(() => {
     if (!params.get('section') && FROM_HASH[hash.slice(1)]) setParams({ section: FROM_HASH[hash.slice(1)] }, { replace: true })
   }, [hash]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (params.get('section') !== 'google') return
+    const next = new URLSearchParams(params)
+    next.set('section', 'connectors')
+    setParams(next, { replace: true })
+  }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -105,7 +120,12 @@ export default function Settings() {
             </>
           )}
           {section === 'folders' && <FolderSettings />}
-          {section === 'google' && <GoogleAccount />}
+          {section === 'connectors' && (
+            <div className="flex flex-col gap-10">
+              <GoogleAccount />
+              <YourZoom />
+            </div>
+          )}
           {section === 'phone' && <YourPhone />}
           {section === 'reminders' && <ReminderSettings />}
           {section === 'meetings' && firmVideo.value !== undefined && firmVideo.value !== 'missing' && <MeetingSettings stored={firmVideo.value} status={providerStatus} save={firmVideo.save} />}
@@ -329,7 +349,7 @@ function DemoData() {
           onClick={async () => {
             const yes = await confirm({
               title: 'Delete my account',
-              body: `This leaves ${firmName} and deletes your sign-in for good. Your Google connection and phone are disconnected, messages of yours still queued are cancelled, and your assistant conversations and profile are deleted. What you approved keeps your name. It cannot be undone.`,
+              body: `This leaves ${firmName} and deletes your sign-in for good. Your Google connection, Zoom connection and phone are disconnected, messages of yours still queued are cancelled, and your assistant conversations and profile are deleted. What you approved keeps your name. It cannot be undone.`,
               action: 'Delete my account',
               word: myName,
               wrongWord: `Nothing was changed. Type your name, ${myName}, exactly to confirm.`,
@@ -363,7 +383,7 @@ function DemoData() {
           onClick={async () => {
             const yes = await confirm({
               title: `Delete ${firmName}`,
-              body: `This permanently deletes ${firmName}: every student, parent, task, meeting, file, message, consent and Activity line, and your Google connection. Your sign-in stays, so you can make a new firm or delete your account. Download your data first if you want a copy. It cannot be undone.`,
+              body: `This permanently deletes ${firmName}: every student, parent, task, meeting, file, message, consent and Activity line, and your Google and Zoom connections. Your sign-in stays, so you can make a new firm or delete your account. Download your data first if you want a copy. It cannot be undone.`,
               action: 'Delete the firm',
               word: firmName,
               wrongWord: `Nothing was changed. Type the firm’s name, ${firmName}, exactly to confirm.`,

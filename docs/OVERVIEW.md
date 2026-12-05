@@ -250,6 +250,7 @@ For phone texts, `outbox.delivery_detail` adds the case: `phone_waiting` (handed
 | Student | A link token: 32 random bytes, only its SHA-256 hash stored. Expires 30 days after it is made or rotated. Created from the student page, or minted by the dispatcher when a message needs one. Sent in the `x-student-token` header | `server/studentLink.ts`, `src/data/repo.ts`, `server/dispatch.ts` |
 | Phone | An 8-character setup code (hash stored, single use, 10 minutes) typed on `/phone-setup`, exchanged for a device key (hash stored, shown once, 90 days). Pairing revokes any earlier phone. The counselor can revoke it | `server/phoneGateway/counselor.ts`, `server/phoneGateway/device.ts`, `server/phoneGateway/keys.ts` |
 | Google | OAuth web flow with an HMAC-signed `state` tied to an HttpOnly cookie, ten-minute expiry. Refresh tokens encrypted with AES-256-GCM under `GOOGLE_TOKEN_KEY` | `server/google/connection.ts`, `server/google/secrets.ts` |
+| Zoom | The same shape, behind `ZOOM_LINKS` (off unless exactly `on`). One connection per counselor. The consent asks only for `meeting:write:meeting`, `meeting:update:meeting` and `meeting:delete:meeting` (user-level; never `:admin`). The row stores the encrypted refresh token and those scopes, and nothing else about the Zoom account. No meeting is created in this step | `server/zoom/connection.ts`, `server/zoom/secrets.ts` |
 
 **Google scopes:**
 
@@ -263,7 +264,17 @@ Consent uses `include_granted_scopes=false`, so an older, broader Drive grant is
 
 **Google Meet links need no new scope.** With `MEET_LINKS=on`, the Meet is asked for on the counselor's own event through `events.insert` and `events.patch` with `conferenceDataVersion=1`, which `calendar.events.owned` already allows. No other scope is asked for, and none is added to the consent.
 
-**How API routes identify the caller.** Every counselor route calls `identify()`, which verifies the Bearer token with Supabase (`auth.getUser`), then reads the caller's `firm_members` row through row level security. The firm id and user id always come from there, never from the request body. `/api/student` identifies by link token hash. `/api/phone` identifies the phone by device key hash on `claim` and `report`, and the counselor by `identify()` on everything else. The Google redirect (`GET /api/google`) is identified by its signed `state`, and membership is checked again before the code is exchanged.
+**Zoom scopes.** A user-managed General app. The consent URL sends only these three, space-separated, with no `optional_scope` and no `include_granted_scopes`:
+
+| Scope | For, later |
+| --- | --- |
+| `meeting:write:meeting` | Create a meeting on the counselor's own Zoom account |
+| `meeting:update:meeting` | Change that meeting |
+| `meeting:delete:meeting` | Delete that meeting |
+
+Nothing here calls those APIs yet. `meeting:read:meeting` is not asked for. Aaron adds these three names on the Zoom app.
+
+**How API routes identify the caller.** Every counselor route calls `identify()`, which verifies the Bearer token with Supabase (`auth.getUser`), then reads the caller's `firm_members` row through row level security. The firm id and user id always come from there, never from the request body. `/api/student` identifies by link token hash. `/api/phone` identifies the phone by device key hash on `claim` and `report`, and the counselor by `identify()` on everything else. The Google redirect (`GET /api/google`) and the Zoom redirect (`GET /api/zoom`) are identified by their signed `state`, and membership is checked again before the code is exchanged.
 
 **Where the service role is used, and why:**
 
@@ -274,6 +285,7 @@ Consent uses `include_granted_scopes=false`, so an older, broader Drive grant is
 | `server/agent/run.ts`, `proposals.ts` | Assistant threads, messages, proposals and the budget are not writable by signed-in people |
 | `server/documentSorting.ts` | Background sorting after a student upload; deleting a student's or the firm's files after the owner-only check |
 | `server/google/*` | `google_connections` and `student_drive_folders` hold server-only columns |
+| `server/zoom/*` | `zoom_connections` holds the encrypted refresh token. The server is the only reader |
 | `server/phoneGateway/*` | Phone tables have no grants for signed-in people |
 | Scripts | The college import and the test scripts that make throwaway accounts |
 
@@ -295,11 +307,13 @@ Consent uses `include_granted_scopes=false`, so an older, broader Drive grant is
 | `/api/colleges` | POST | `search`, `get`, `band`, `draft` (list draft) | Firm member | `identify()`; user client only; 10 drafts per person per 5 min | `api/colleges.ts` |
 | `/api/google` | POST | `status`, `picker`, `connect`, `disconnect`, `browse`, `import`, `folders`, `link`, `unlink`, `sync`, `import_removed` | Firm member | `identify()`; Zod per action | `api/google.ts` |
 | `/api/google` | GET | OAuth redirect back from Google | Browser that started connect | Signed `state` plus cookie | `api/google.ts` |
+| `/api/zoom` | POST | `status`, `connect`, `disconnect` | Firm member | `identify()`. Refused with one error while `ZOOM_LINKS` is not `on` | `api/zoom.ts` |
+| `/api/zoom` | GET | OAuth redirect back from Zoom | Browser that started connect | Signed `state` plus cookie; membership checked again before the code is exchanged | `api/zoom.ts` |
 | `/api/health` | GET | Whether the database answers, which parts are set up (true or false), and the commit | Anyone | None; 60 per address per 5 min | `api/health.ts` |
 | `/api/account` | POST | Nobody: `preview` (what an invitation is for, address masked; one 404 for unknown, expired, revoked and used). Signed in: `accept`. Owner: `firm`, `invite_counselor`, `new_link`, `revoke_invitation`, `set_role`, `removal_summary`, `remove_member`. Member: `leave`, `invite_student`, `student_signin`, `set_student_signin`, `delete_account`. Owner who is the last member: `delete_firm`. Student: `delete_my_signin`, `delete_account` | Anyone, a signed-in person, or a firm member | None for `preview` (30 per address per 5 min); verified sign-in for `accept`; `identify()` for the rest. Zod per action; 4 KB cap | `api/account.ts` |
 | `/api/phone` | POST | Phone: `pair`, `claim`, `report`. Counselor: `status`, `connect`, `number`, `test`, `wake`, `disconnect`, `resolve`, `cancel` | Phone or firm member | Setup code (`pair`), device key (`claim`, `report`), `identify()` (the rest) | `api/phone.ts` |
 
-Every route goes through `server/http.ts`: allowed methods (405 otherwise), a body size cap counted as it arrives, JSON only on JSON routes, a strict Zod schema per action, `cache-control: no-store`, one error shape, an `x-request-id` header, and a rate limit counted in the database. Server failures return a fixed sentence and a short reference; the real error is logged on the server only, through `server/log.ts`. In `npm run dev`, `vite.config.ts` mounts all eleven routes. `docs/ACCESS.md` lists who may call each action.
+Every route goes through `server/http.ts`: allowed methods (405 otherwise), a body size cap counted as it arrives, JSON only on JSON routes, a strict Zod schema per action, `cache-control: no-store`, one error shape, an `x-request-id` header, and a rate limit counted in the database. Server failures return a fixed sentence and a short reference; the real error is logged on the server only, through `server/log.ts`. In `npm run dev`, `vite.config.ts` mounts all twelve routes. `docs/ACCESS.md` lists who may call each action.
 
 ### External services
 
@@ -315,6 +329,7 @@ Every route goes through `server/http.ts`: allowed methods (405 otherwise), a bo
 | Vercel | Hosting the site and functions; `waitUntil` for background sorting | Project settings; the platform sets `VERCEL` |
 | Apple Shortcut | Claims and sends texts from the counselor's iPhone | `TRANSPORT_TEXT`, `VITE_PHONE_SHORTCUT_URL`, `PHONE_WAKE_FAKE` (local only) |
 | College Scorecard | One-off import of the college directory | `SCORECARD_API_KEY` (import script only) |
+| Zoom OAuth | Connecting a counselor's own Zoom account. No meeting is created yet | `ZOOM_LINKS`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET`, `ZOOM_TOKEN_KEY`, `ZOOM_REDIRECT_URI`. `ZOOM_FAKE` is local only |
 
 ## 10. Data model
 
@@ -345,6 +360,7 @@ Row level security is enabled on every table below. "Members" means policies lim
 | `college_directory`, `college_programs` | Shared Scorecard data | Signed-in read only |
 | `college_list_drafts`, `college_list_draft_items` | List drafts and their items | Members |
 | `google_connections` | Encrypted refresh token, scopes, address, when replies were last checked | Server only |
+| `zoom_connections` | One row per member: encrypted refresh token, the granted scopes, when it was connected. No Zoom address. `last_error` is `reconnect` when a refresh fails | Server only |
 | `inbound_messages` | Replies to emails Platinum sent: sender, plain text, time, how many attachments | Members read; the server writes; `mark_reply_seen` marks one seen |
 | `student_drive_folders` | Drive folders linked to a student | Members read public columns; server writes |
 | `reminder_skips` | Skipped reminder keys | Members read, insert, delete |
@@ -447,6 +463,13 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 | `GOOGLE_FAKE_STATE` | No | No | Local only: file that changes the invented Drive; `{ "meet": "off" }` makes the invented calendar decline every Meet |
 | `GOOGLE_SYNC_BATCH` | No | No | Cap on files per sync call |
 | `MEET_LINKS` | No | No | Exactly `on`: a new meeting's Calendar event gets a Google Meet link when the firm meets on Google Meet, "Create Meet link" is offered on cards, and Settings lists Meetings. Anything else: no Meet is asked for and the screens are as before. No new Google scope. Off by default |
+| `ZOOM_LINKS` | No | No | Exactly `on`: Settings → You offers the counselor's own Zoom connection. Anything else: `/api/zoom` refuses every action and the screen shows nothing. Off by default. No meeting is created |
+| `ZOOM_CLIENT_ID` | For Zoom | No | OAuth client of the General app |
+| `ZOOM_CLIENT_SECRET` | For Zoom | No | OAuth client secret |
+| `ZOOM_TOKEN_KEY` | For Zoom | No | Encrypts refresh tokens and signs OAuth state. Separate from `GOOGLE_TOKEN_KEY` |
+| `ZOOM_REDIRECT_URI` | No | No | Redirect address when it is not `/api/zoom` on the request's host |
+| `ZOOM_FAKE` | No | No | Local only: an invented Zoom account. Refused in a build and on Vercel |
+| `ZOOM_FAKE_STATE` | No | No | Local only, with `ZOOM_FAKE=1`: `refused` (the code is refused), `expired` (a refresh has ended) or `500` |
 | `SCORECARD_API_KEY` | For `import:colleges` | No | College Scorecard API key |
 | `VITE_CONTACT_EMAIL` | For "Report a problem" | Yes | Contact address on `/privacy`, `/terms` and "Report a problem" |
 | `VERCEL`, `VERCEL_ENV`, `NODE_ENV` | Set by the platform | No | Used to refuse local-only modes |
@@ -459,7 +482,7 @@ Set in `.env` (or `.env.local`, which overrides) locally and in Vercel project s
 
 | Script | What it does | Outside service or live database |
 | --- | --- | --- |
-| `dev` | Vite dev server with all eleven `/api` routes | Live Supabase; Anthropic and Google when used |
+| `dev` | Vite dev server with all twelve `/api` routes | Live Supabase; Anthropic, Google and Zoom when used |
 | `build` | Typecheck, then build to `dist/` | No |
 | `preview` | Serve `dist/` (no functions) | No |
 | `typecheck` | TypeScript only | No |
@@ -553,9 +576,11 @@ Before reporting work done: `typecheck`, `lint`, `test:notes`, `test:outbox`, `b
 | `20261215000014_meeting_links.sql` | A meeting's video link (`meetings.video_link`, https only, at most 2,048 characters), who made it (`video_provider`: `manual`, `google_meet`, `zoom`) and the provider's id for it (`video_external_id`); how the firm meets (`firms.default_video_provider`, `none` by default). Columns only |
 
 | `20261215000015_meeting_notices.sql` | `outbox.meeting_id` (a meeting of the same firm, by `(firm_id, meeting_id)`, and in the cross-firm trigger; `meetings` gains `unique (firm_id, id)` as its target); the `meeting_notice` kind; `queue_message(payload, p_meeting_id default null)` restated from `20261205000001` with only those two changes, the one-parameter version dropped |
+| `20261215000016_agent_meeting_actions.sql` | `agent_proposals.kind` also accepts `change_meeting` and `cancel_meeting`. Already on the linked project |
+| `20261215000017_zoom_connections.sql` | **Not pushed.** `zoom_connections`: one row per member (`firm_id`, `user_id` referencing `firm_members`, cascade on removal), the encrypted refresh token, the granted scopes, `connected_at`, `updated_at`, and `last_error` (`reconnect` when a refresh fails). Row level security on, no grants for `anon` or `authenticated` |
 | `20261215000018_student_language.sql` | **Not pushed.** `students.language`: `en`, `zh-Hans` or `zh-Hant`, not null, default `en`. Messages to the student follow it. A parent keeps `parents.language` |
 
-Remote on Dec 4, 2026 (`npx supabase migration list --remote`, project Platinum) ends at `20261215000017`. This checkout's files end at `20261215000015`, then `20261215000018`. `feat/zoom-connection` may take `20261215000018` as well; whichever merges second renames. `20261215000018` is not pushed.
+The `20261215000001`–`…000016` rows are on the linked project. `20261215000017` and `20261215000018` are not pushed. Read Dec 4, 2026 (`npx supabase migration list --remote`).
 
 ## 15. Known limitations and roadmap
 

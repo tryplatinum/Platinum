@@ -16,7 +16,8 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import { GUARDIAN_CONSENT, STUDENT_AGE, maskEmail, maySignIn, type AccountErrorCode, type FirmMember, type FirmOverview, type InvitationKind, type InvitationPreview, type NewInvitation, type PendingInvitation, type RemovalSummary, type StudentSignIn } from '../shared/account.js'
-import { disconnectMember } from './google/connection.js'
+import { disconnectMember as disconnectGoogle } from './google/connection.js'
+import { disconnectMember as disconnectZoom } from './zoom/connection.js'
 import { serviceClient, serviceConfigured, type Caller, type Person } from './supabase.js'
 import { deleteStoredFiles, removeLeftBehind } from './documentSorting.js'
 import { personMessage } from './http.js'
@@ -235,8 +236,8 @@ export async function removalSummary(caller: Member, userId: string): Promise<Re
 /**
  * Removes a counselor from the firm. The database function does the four
  * things in one transaction: the membership, the Google connection, the phone,
- * the queued messages, and one activity line. Before it, the grant is revoked
- * at Google when it can be, which only this server can do.
+ * the queued messages, and one activity line. Before it, the Google grant and
+ * the Zoom grant are revoked when they can be, which only this server can do.
  */
 export async function removeMember(caller: Member, userId: string): Promise<{ google: boolean; phone: boolean; cancelled: number }> {
   ownersOnly(caller, 'remove a member')
@@ -246,7 +247,8 @@ export async function removeMember(caller: Member, userId: string): Promise<{ go
   if (target.error) throw new Error(`reading the member failed: ${target.error.message}`)
   if (!target.data) throw new AccountError('forbidden', 'That person is not a member of your firm.', 403)
   if (target.data.role === 'owner') throw new AccountError('forbidden', 'An owner cannot be removed. They step down first.', 403)
-  await disconnectMember({ userId, firmId: caller.firmId })
+  await disconnectGoogle({ userId, firmId: caller.firmId })
+  await disconnectZoom({ userId, firmId: caller.firmId })
   const { data, error } = await caller.client.rpc('remove_member', { member: userId })
   refuse(error, 'removing the member')
   const done = data as unknown as { google: boolean; phone: boolean; cancelled: number }
@@ -260,7 +262,8 @@ export async function leaveFirm(caller: Member): Promise<void> {
     if (owners.error) throw new Error(`reading owners failed: ${owners.error.message}`)
     if (owners.data.length < 2) throw new AccountError('last_owner', 'You are the only owner. Make someone else an owner first.', 409)
   }
-  await disconnectMember({ userId: caller.userId, firmId: caller.firmId })
+  await disconnectGoogle({ userId: caller.userId, firmId: caller.firmId })
+  await disconnectZoom({ userId: caller.userId, firmId: caller.firmId })
   const { error } = await caller.client.rpc('leave_firm')
   refuse(error, 'leaving the firm')
 }
@@ -379,7 +382,7 @@ export const typedName = (typed: string, name: string) => typed.trim().toLocaleL
 /**
  * The firm and everything it holds. Only an owner who is the firm's last
  * member, after typing the firm's name. In this order, so nothing is left that
- * only this server could have reached: the owner's Google grant is revoked,
+ * only this server could have reached: the owner's Google and Zoom grants are revoked,
  * every stored file is removed (objects, then their rows), any object noted as
  * left behind goes too, and then the database deletes the firm in one
  * statement: every table refers to it with on delete cascade (consents, phone
@@ -396,7 +399,8 @@ export async function deleteFirm(caller: Member, confirm: string): Promise<void>
   if (members.error) throw new Error(`reading the members failed: ${members.error.message}`)
   if (members.data.length > 1) throw new AccountError('members_remain', 'Remove the other members first. Then the firm can be deleted.', 409)
 
-  await disconnectMember({ userId: caller.userId, firmId: caller.firmId })
+  await disconnectGoogle({ userId: caller.userId, firmId: caller.firmId })
+  await disconnectZoom({ userId: caller.userId, firmId: caller.firmId })
   await deleteStoredFiles(caller, { firm: true })
   if (serviceConfigured()) await removeLeftBehind(serviceClient(), caller.firmId).catch(() => [])
   const { error } = await caller.client.rpc('delete_firm', { confirm_name: firm.data.name })
@@ -408,7 +412,7 @@ export async function deleteFirm(caller: Member, confirm: string): Promise<void>
  * student or someone in no firm, their email address). A member leaves their
  * firm first, under the same rules as Leave: the only owner of a firm with
  * other members makes someone else an owner first, and the firm's last member
- * deletes the firm first. Leaving revokes their Google grant and their phone,
+ * deletes the firm first. Leaving revokes their Google grant, their Zoom grant and their phone,
  * cancels what they queued and empties their assistant conversations; the
  * sign-in itself is then deleted, which takes what is left that is theirs
  * alone (their profile, their conversations).

@@ -57,7 +57,7 @@ export function NewButton({ context, student, onLinked, primary }: { context: Ne
   const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
   // No Picker in this build: nothing that would open it is offered.
   const ready = PICKER_READY && driveReady(google)
-  const toSettings = () => navigate('/app/settings?section=google')
+  const toSettings = () => navigate('/app/settings?section=connectors')
 
   const drive: MenuItem[] = !google?.available || !PICKER_READY
     ? []

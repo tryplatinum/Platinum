@@ -468,7 +468,7 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
           {reconnect && (
             <p role="status" className="text-caption text-warn">
               Reconnect Google in{' '}
-              <Link to="/app/settings?section=google" className="underline">
+              <Link to="/app/settings?section=connectors" className="underline">
                 Settings
               </Link>{' '}
               to add from Drive.
