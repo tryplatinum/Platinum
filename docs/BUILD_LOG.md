@@ -1,5 +1,19 @@
 # Build log
 
+## Essays integration (branch `feat/essays-integration`, from `b10b24f`)
+
+Brief D, the last of four (A essay core → B essay AI → C student platform → D integration). Progress, decisions and hand-off: `docs/essays/PROGRESS.md` (section D). origin/main had not moved (2573ddb), so there was no merge phase. Nothing was pushed; no real model, Google, Zoom or database call was made.
+
+**Migration `20261215000020_essay_thread.sql` (not pushed; remote ends at 18, 19 is not pushed either).** Essay versions and comments follow the essay's folder (`document_is_readable`) in their policies and in `add_essay_version` / `set_essay_comment_resolved`. `essay_views` with `mark_essay_seen`. Trigger `version_move_keeps_updated_at`: moving only `current_version_id` keeps `documents.updated_at`, so a student's save no longer makes a counselor's open essay stale. access.json/ACCESS.md, the isolation sweep and test-access cover all of it; `database.types.ts` edited by hand.
+
+**Thread.** `src/components/essays/thread.ts` (pure) + `EssayThread.tsx`, one component for both sides: comments, plain messages, edit lines, "opened" and "Seen by"; AI suggestions for counselors only. The AI panel's "Use in the thread" fills the box and posts nothing; "Save as thing to remember" is gone. `/api/student essay_seen`; `essay_get` capped at 30 versions and 300,000 characters.
+
+**Connect.** Assistant tools `list_student_messages` (data-wrapped) and `propose_student_reply` (pending card `student_reply`, ≤ 200 words; approving posts inside Platinum only). Inbox `Students` tab, briefing lines, "New from …" in the Students list, "New activity" on the Essays tab (`src/lib/studentActivity.ts`, `src/services/essayActivity.ts`). The student's essay list is searchable and sorted by last activity. Download my data: "Shared with the student", "Former counselor" (only when the member list was read). The Essays tab panel no longer takes pasted drafts.
+
+**Checks.** `scripts/test-essays-integration.ts` (59, in `test:notes`), test-agent-adversarial (an injected student message makes no proposal), test-part-d golden updated for the reworded essay line, test-student-platform, test-access, test-screens. CLICK_THROUGH steps 56–65. Screens: `docs/student-platform/screens/d-*.png`.
+
+**Next.** Push migrations 19 and 20 together (one person), then run CLICK_THROUGH 47–65 against the database. Open questions are in PROGRESS.md.
+
 ## Student platform (branch `feat/student-platform`, from `620b8bb`)
 
 Brief C of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No migration: everything uses A's tables (`20261215000019_essay_core.sql`, still not pushed). No AI on the student side. Nothing sends outside Platinum. No real model, Google, Zoom or database call was made.

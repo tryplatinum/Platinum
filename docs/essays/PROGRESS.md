@@ -167,3 +167,14 @@ Branch from feat/student-platform (b10b24f). origin/main still at 2573ddb on Dec
 - Screens looked at in the preview (headless Chrome; it will not make a window narrower than about 500 px, so "phone" shots are 500 wide; 390 px is held by source checks in test-essays-integration and test-a11y): counselor editor + thread, student editor + thread, student essay list, Inbox Students tab, Today briefing, Students list, Essays tab. Shots in `docs/student-platform/screens/d-*.png`.
 - Found and fixed: every counselor showed as "Former counselor" whenever the firm's member list was not loaded (the editor always made a members map). Now "Former counselor" only when the list was read and they are not on it; "A counselor" otherwise (`memberName` in `components/essays/history.ts`; thread, history, export). Before/after: `d-before-thread-names-desktop.png`, `d-after-thread-names-desktop.png`. Commit 0477a78.
 - Held: one filled button per view (the Students tab has none; the editor's is Save now); 44 px under a finger (test-a11y, `pointer-coarse:min-h-11` on the new search and order controls); contrast (check-contrast, 124 pairs); empty states (Students tab "Nothing new from students.", student list "No essay matches …" with Clear search); loading/failed (student list's existing Loading/Failed; activity reads keep the last good value); keyboard: the thread box sends with ⌘/Ctrl+Enter, every action is a native button or link.
+
+### Phase 5 — close-out (done)
+- The full run found two things, both fixed: approving "Reply in Platinum" loaded a part on demand (test-faults: approval loads nothing new). Now `services/inAppMessages` hands its reply to the store as it loads (`provideInAppReply`, like `provideScheduleMeeting`); a missing one is `AppUpdated` and the card stays pending. The student list's search and order controls are 44 px wide as well as tall under a finger (test-a11y).
+- typecheck, lint, test:notes, test:outbox, build, check:bundle: all pass.
+- OVERVIEW §5 (row), §6 (two tools), §9 (`essay_seen`), §10 (`essay_views`, `mark_essay_seen`), §14 (migration 20); BUILD_LOG top entry.
+- Open questions (recommended answer first):
+  1. Push 19 and 20 together? Yes, one person, then CLICK_THROUGH 47–65 on the database.
+  2. Search/sort on the counselor's per-student Essays tab? Not now: a student has a handful of essays; revisit with a firm-wide essay list.
+  3. Remove `saveEssayDraft` and `documents.drafts`? After the migration is live and legacy drafts have been imported as versions; leave read-only until then.
+  4. Should a counselor's own thread message count as news for teammates? Yes (as built): a teammate's comment or edit shows in your Students tab; your own never does.
+  5. Should "Reply" in the Students tab also mark read? Yes (as built): replying marks the student's messages read.

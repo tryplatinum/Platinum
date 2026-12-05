@@ -99,9 +99,9 @@ export function StudentEssays() {
             <div className="flex flex-wrap items-center gap-2">
               <label className="relative block min-w-0 flex-1">
                 <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                <input className={cx(searchClass, 'pointer-coarse:min-h-11')} type="search" placeholder="Search essays" aria-label="Search essays" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input className={cx(searchClass, 'pointer-coarse:min-h-11 pointer-coarse:min-w-11')} type="search" placeholder="Search essays" aria-label="Search essays" value={query} onChange={(e) => setQuery(e.target.value)} />
               </label>
-              <select className={cx(textSelectClass, 'pointer-coarse:min-h-11')} aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as EssaySort)}>
+              <select className={cx(textSelectClass, 'pointer-coarse:min-h-11 pointer-coarse:min-w-11')} aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as EssaySort)}>
                 {ESSAY_SORTS.map((o) => (
                   <option key={o.key} value={o.key}>
                     {o.label}

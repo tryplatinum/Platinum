@@ -9,7 +9,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { supabase } from '../lib/supabase'
-import { useStore } from '../store/store'
+import { provideInAppReply, useStore } from '../store/store'
 import type { InAppMessage } from '../lib/conversations'
 
 /** The most rows read at once, newest first. */
@@ -108,3 +108,6 @@ export async function markInAppRead(studentId: string): Promise<void> {
     // The next read puts back what the database holds.
   }
 }
+
+// The store posts an approved "Reply in Platinum" through this (see provideInAppReply).
+provideInAppReply(replyInApp)
