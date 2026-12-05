@@ -59,3 +59,10 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - Checks: `scripts/test-essay-ai.ts` now 59 (schema shape, caps, guard, retry, no text field, firm lock, dismiss rules, no essay words in logs).
 - Decisions: quotes are placed exactly or case/space-insensitively; an unplaceable note is dropped (reply says how many). Brainstorm sources come from the browser's store (counselor's own data, as other /api/ai facts); essay text never comes from the browser. In the static preview the panel says the AI is not available.
 - Commit: 385b292. Left: phases 3–5.
+
+### Phase 3 — assistant tools (done)
+- `server/agent/essayTools.ts`: `get_essay` (prompt, limit, status, text of current or chosen version, capped at 12,000 characters, with a "context only" rule in the result), `essay_history` (n, date, author counselor/student/imported, words, added, cut; no text), `essay_activity` (general thread only; essays changed in N days by student/counselor; essays not changed in N days with a deadline ≤ 30 days: the linked college's (`documents.college_id`) when linked, else the student's next; final/submitted skipped; no text). Definitions in `server/agent/essayToolDefinitions.ts`, spread into AGENT_TOOLS.
+- `tools.ts`: three cases + one line each in propose_message and propose_parent_update (`essayTextRefusal` → `refuseEssayText` against `studentEssayTexts`), after the length check. `brief.ts`: one line, `changes.push(...(await essayChangesSince(...)))` → "Essays changed since the last meeting: <name> (N new versions, by the student and the counselor)".
+- `server/prompts.ts`: appended `ESSAY_READING` section to the assistant prompt (weeklyText untouched). The older line "Essays: brainstorm only" is unchanged (see questions).
+- Checks: 20 new in `test-assistant.ts` (185 total); `test-agent-adversarial.ts` tool-name rule now allows essay_history/essay_activity.
+- Commit: 37ec180. Left: phases 4–5.
