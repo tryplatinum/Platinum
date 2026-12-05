@@ -134,3 +134,13 @@ Branch from feat/student-platform (b10b24f). origin/main still at 2573ddb on Dec
 - `scripts/test-essays-integration.ts` (new, in test:notes after test-essay-ai): 17 DB checks.
 - Decision: "members read and upsert their own" is done as select + a function (no insert/update grant), like mark_student_messages_read.
 - Commit: 70beb1a. Left: phase 2 connect (assistant tools, Inbox Students tab, marker, roles/export/delete), 2b thread UI + essay_seen, phases 3–5.
+
+### Phase 2b — the essay thread (done)
+- `src/components/essays/thread.ts` (pure: `essayThread` merges comments, edit lines from versions, "opened" lines; collapses one person's edits ≤ 30 min apart with nothing between; restore/import lines of their own; `seenBy`; student never gets kind 'ai' or members' views) and `EssayThread.tsx` (one component, `viewer` prop; quote block selects the words; edit line opens the word diff; Reply/Resolve on anchored roots; box at the bottom, ⌘/Ctrl+Enter sends; AI notes shown as "AI suggestion" to counselors only).
+- Both editors: the "Comments" tab is now "Thread" (first tab; right column from lg, a tab under the text on a phone). `EssayComments.tsx` removed (unused).
+- Views: `EssayBackend.seen()` (database: RPC `mark_essay_seen`; memory; student: `essay_seen`); `EssaySession` loads `views` and marks seen on open (not awaited; failure loses only the line). Without migration 20 the views read fails alone and the essay still opens.
+- Student server: `essay_seen {essayId, versionId}` (same 404 rules, version must be the essay's, written at most every 30 s, one row per student+essay); `essay_get` answers counselors' views (name keys only); `essay_comment` takes 0..0 with quote '' as a plain thread message; versions sent: ≤ 30 and ≤ 300,000 characters (newest always) — orchestrator item 6. access.json row + test-access body.
+- AI panel: "Save as comment" → "Use in the thread" (puts the angle in the thread box, not sent); "Save as thing to remember" removed — orchestrator item 4 (an angle title is not a personal detail and things to remember can surface in texts to the student and parent drafts).
+- Names: a member not in the firm's list is "Former counselor" (history.ts, thread); the signed-in member is named "You" when the list lacks them.
+- Checks: test-essays-integration 36 (thread order, collapsing, seen rules both sides, no AI for the student, 390 px source checks); test-student-platform +11 (84).
+- Commit: 5697698. Left: phase 2 connect (assistant tools, Inbox Students tab, Students marker, briefing per essay, roles/export/delete), phases 3–5.
