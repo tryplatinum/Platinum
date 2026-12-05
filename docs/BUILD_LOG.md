@@ -1,5 +1,11 @@
 # Build log
 
+## Meetings: next week, and a meeting opened in place (branch `feat/meetings-next-week`, from `main` at `848246d`)
+
+- By student: the list is grouped by calendar week, Monday to Sunday as on the Calendar: To review, This week (to Sunday), Next week (the Monday to Sunday after), Later, Not scheduled. "This week" was "the next 7 days" before, so a meeting next Wednesday read as this week. `weekStart` and `weekOf` are in `src/lib/dates.ts`.
+- Calendar: a meeting still to come opens a dialog in place (`src/components/meeting/MeetingPeek.tsx`) with the same card the student's page shows: when, what it is about, length and place, its join link (or "No link yet"), late tasks, deadlines, the brief, agenda and questions, Prepare brief, and More (Reschedule, Log this meeting). It used to be a link to the student's page. A held meeting still opens its record there. The link will be filled once Google Meet makes it (Z1); until then every meeting reads "No link yet".
+- Checks: `scripts/test-screens.ts` (+7). `typecheck`, `lint`, `test:notes`, `test:outbox` and `build` pass. Seen in `preview.html`: Next week holds Dec 7 to 13 on Friday Dec 4; Daniel's and Kevin's meetings open in place, Kevin's with its brief; Reschedule opens over it.
+
 ## Deleting a meeting with notices (branch `fix/meeting-notice-fk`, from `main` at `a0ee82e`)
 
 The question: does deleting a meeting that has a meeting notice fail, because a plain `on delete set null` on the composite key `(firm_id, meeting_id)` would also null `outbox.firm_id`, which is not null? **The bug did not exist.** `20261215000015_meeting_notices.sql` already says `on delete set null (meeting_id)`, which clears `meeting_id` alone. Only checks were added; no migration, no code.
