@@ -161,6 +161,7 @@ async function getStudent(ctx: AgentContext, studentId: string | undefined): Pro
       activities: activityRows(student.activities),
       counselorNotes: student.counselor_notes,
       onboardedOn: student.onboarded_on,
+      language: knownLanguage(student.language) ?? 'en',
       parents: (parents ?? []).map((p) => ({
         id: p.id,
         name: p.name,
@@ -409,6 +410,24 @@ function sourcesOf(input: Record<string, unknown>): SourceIn[] {
   return Array.isArray(input.sources) ? (input.sources as SourceIn[]) : []
 }
 
+const MESSAGE_LANGUAGES = ['en', 'zh-Hans', 'zh-Hant'] as const
+type MessageLanguage = (typeof MESSAGE_LANGUAGES)[number]
+
+function knownLanguage(value: unknown): MessageLanguage | undefined {
+  return MESSAGE_LANGUAGES.includes(value as MessageLanguage) ? (value as MessageLanguage) : undefined
+}
+
+/**
+ * The language of a drafted message to a student. The student's own, unless
+ * the counselor named another one (the model then passes that language).
+ */
+export function studentDraftLanguage(stored: unknown, requested: unknown): MessageLanguage {
+  const own = knownLanguage(stored) ?? 'en'
+  const asked = knownLanguage(requested)
+  if (!asked || asked === own) return own
+  return asked
+}
+
 async function proposeMessage(ctx: AgentContext, input: Record<string, unknown>): Promise<ToolResult> {
   const studentId = await resolveStudentId(ctx, input)
   if (typeof studentId !== 'string') return studentId
@@ -416,19 +435,20 @@ async function proposeMessage(ctx: AgentContext, input: Record<string, unknown>)
   if (!recipient?.kind) return { ok: false, error: 'recipient.kind is required.' }
   if (recipient.kind === 'parent' && !recipient.parentId) return { ok: false, error: 'parentId is required for a parent recipient.' }
 
-  let language = String(input.language)
+  let language: MessageLanguage
   let toName: string
   let person: { email: string | null; phone: string | null; lineId: string | null }
   let preferred: string | undefined
   if (recipient.kind === 'parent' && recipient.parentId) {
     const { data: parent } = await ctx.user.from('parents').select('*').eq('id', recipient.parentId).maybeSingle()
     if (!parent || parent.student_id !== studentId) return { ok: false, error: 'Parent not found for this student.' }
-    language = parent.language
+    language = knownLanguage(parent.language) ?? 'en'
     toName = parent.name
     preferred = parent.channel
     person = { email: parent.email, phone: parent.phone, lineId: parent.line_id }
   } else {
-    const { data: student } = await ctx.user.from('students').select('email, phone, preferred_channel').eq('id', studentId).maybeSingle()
+    const { data: student } = await ctx.user.from('students').select('email, phone, preferred_channel, language').eq('id', studentId).maybeSingle()
+    language = studentDraftLanguage(student?.language, input.language)
     person = { email: student?.email ?? null, phone: student?.phone ?? null, lineId: null }
     preferred = student?.preferred_channel ?? undefined
     toName = ctx.studentName ?? 'Student'

@@ -28,7 +28,7 @@ import {
   tasksFor,
   type Deadline,
 } from './derive'
-import { zhGiven, zhGreeting } from './language'
+import { studentLanguage, zhGiven, zhGreeting } from './language'
 import type { ReminderKind } from './reminders'
 
 const RECENT_DAYS = 21
@@ -267,7 +267,7 @@ export function reminderRequest(data: AppData, student: Student, task: Task, to:
   const aboutStudentsTask = to.kind === 'parent' && task.owner !== 'parent'
   const purpose: ReminderKind = aboutStudentsTask && late > 0 ? 'escalation' : late > 0 ? 'late' : 'upcoming'
   const channel: Channel = to.kind === 'parent' ? to.parent.channel : (student.preferredChannel ?? 'text')
-  const language: Language = to.kind === 'parent' ? to.parent.language : 'en'
+  const language: Language = to.kind === 'parent' ? to.parent.language : studentLanguage(student)
   const notes = useNotes ? notesForDraft(data, student, to.kind) : []
   const owner = ownerLabel(task, student)
   return {

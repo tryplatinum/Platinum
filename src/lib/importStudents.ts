@@ -11,7 +11,7 @@ export const MAX_BYTES = 2 * 1024 * 1024
 
 // ── Fields ──────────────────────────────────────────────────────────────────
 
-export type StudentField = 'firstName' | 'lastName' | 'fullName' | 'localName' | 'gradYear' | 'school' | 'city' | 'email' | 'phone' | 'gpa' | 'gpaWeighted' | 'sat' | 'act' | 'majors' | 'notes'
+export type StudentField = 'firstName' | 'lastName' | 'fullName' | 'localName' | 'gradYear' | 'school' | 'city' | 'email' | 'phone' | 'language' | 'gpa' | 'gpaWeighted' | 'sat' | 'act' | 'majors' | 'notes'
 export type ParentField = 'name' | 'relationship' | 'email' | 'phone' | 'language' | 'wechatId' | 'lineId'
 export type ParentSlot = 1 | 2
 export type ParentKey = `p${ParentSlot}.${ParentField}`
@@ -30,6 +30,7 @@ const STUDENT_LABELS: Record<StudentField, string> = {
   city: 'City',
   email: 'Email',
   phone: 'Phone',
+  language: 'Language',
   gpa: 'GPA',
   gpaWeighted: 'Weighted GPA',
   sat: 'SAT',
@@ -108,6 +109,7 @@ const STUDENT_NAMES: Record<StudentField, string[]> = {
   city: ['city', 'town', 'home city'],
   email: ['email', 'e mail', 'email address', 'e mail address'],
   phone: ['phone', 'phone number', 'cell', 'cell phone', 'cell number', 'mobile', 'mobile phone', 'mobile number', 'telephone'],
+  language: ['language', 'student language', 'message language'],
   gpa: ['gpa', 'unweighted gpa', 'uw gpa', 'gpa unweighted', 'gpa uw', 'cumulative gpa'],
   gpaWeighted: ['weighted gpa', 'w gpa', 'wgpa', 'gpa weighted', 'gpa w'],
   sat: ['sat', 'sat score', 'sat total', 'sat composite', 'best sat', 'sat superscore'],
@@ -323,6 +325,8 @@ export function buildRows(sheet: Sheet, matching: Matching): ReviewRow[] {
       const language = languageFrom(values[`p${slot}.language`])
       if (language) values[`p${slot}.language`] = language
     }
+    const studentLanguage = languageFrom(values.language)
+    if (studentLanguage) values.language = studentLanguage
     return { id: index + 1, values }
   })
 }
@@ -356,6 +360,7 @@ export function rowProblems(values: Record<ReviewKey, string>, today: Date): Pro
   }
   if (has('email') && !isEmail(values.email)) problems.email = 'Not an email address'
   if (has('phone') && !isPhone(values.phone)) problems.phone = 'Not a phone number'
+  if (has('language') && !languageFrom(values.language)) problems.language = 'Choose a language'
   for (const key of ['gpa', 'gpaWeighted'] as const) {
     const n = numberFrom(values[key])
     if (has(key) && (n === undefined || n <= 0 || n > 100)) problems[key] = 'Not a GPA'
@@ -419,7 +424,7 @@ export type ImportParent = Omit<Parent, 'id'>
 
 /** One student as the store's own actions take them: what Add student saves, the profile fields, and the parents. */
 export interface ImportStudent {
-  student: Pick<Student, 'firstName' | 'lastName' | 'gradYear' | 'school' | 'city'> & Partial<Pick<Student, 'localName' | 'email' | 'phone'>>
+  student: Pick<Student, 'firstName' | 'lastName' | 'gradYear' | 'school' | 'city' | 'language'> & Partial<Pick<Student, 'localName' | 'email' | 'phone'>>
   profile: Partial<Pick<Student, 'gpa' | 'gpaWeighted' | 'tests' | 'majors' | 'counselorNotes'>>
   parents: ImportParent[]
 }
@@ -468,6 +473,7 @@ export function toImportStudent(values: Record<ReviewKey, string>, today: Date):
       localName: optional(values.localName),
       email: optional(values.email),
       phone: optional(values.phone),
+      language: languageFrom(values.language) ?? 'en',
     },
     profile,
     parents,

@@ -115,6 +115,7 @@ const studentRow = (s: Student): Out<'students'> => ({
   email: n(s.email),
   phone: n(s.phone),
   preferred_channel: n(s.preferredChannel),
+  language: s.language ?? 'en',
   gpa: n(s.gpa),
   gpa_weighted: n(s.gpaWeighted),
   tests: json(s.tests),

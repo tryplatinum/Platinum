@@ -19,7 +19,7 @@ import { UPDATED_MESSAGE, reloadPage } from '../lib/updated'
 import { messageStatusLabel, sentByHand } from '../lib/delivery'
 import { APPROVAL_TYPE_LABEL, findStudent, fullName, type ApprovalItem } from '../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
-import { WEEKLY_TEXT_MAX, reminderQueue } from '../lib/reminders'
+import { reminderQueue } from '../lib/reminders'
 import { setReminderEdit } from '../lib/reminderEdits'
 import { copyText, textWithStudentLink } from '../lib/studentLinks'
 import { translateProposal } from '../services/agentClient'
@@ -30,7 +30,7 @@ import type { AgentProposal, DraftParentUpdate, DraftTask, ID, OwnerType, Profil
 import { SidesNote } from './Bilingual'
 import { approvalKind } from './InboxLine'
 import { HoldRing, MOD_KEY, focusPage, useLeaving } from './motion'
-import { WeeklyTextSend, WeeklyTextSendNote, weeklyNote, weeklyTextLength, weeklyTextTooLong } from './WeeklyTextSend'
+import { WeeklyTextSend, WeeklyTextSendNote, weeklyNote, weeklyTextLength, weeklyTextLimit, weeklyTextTooLong } from './WeeklyTextSend'
 import { Button, DecisionBar, TypedInput, TypedTextarea, Field, KindIcon, Modal, ModalFooter, Paper, SendLabel, cx, inputBase, inputClass, paperEditClass, textareaClass, useToast } from './ui'
 
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback)
@@ -203,7 +203,7 @@ export function ApprovalCard({
   const keys = printKeys ? { approve: primary ? `${MOD_KEY}↵` : undefined, edit: 'E' } : undefined
 
   /** One line each, in amber or red, kept beside the buttons so they are read before anything is approved. */
-  const tooLong = Boolean(weekly && weeklyTextTooLong(weekly.body))
+  const tooLong = Boolean(weekly && weeklyTextTooLong(weekly.body, item.language ?? 'en'))
   const warned = !leaving && Boolean((byHand && item.channel) || item.problem || item.caution || tooLong || error)
   const warnings = warned && (
     <>
@@ -982,7 +982,7 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     if (!text) return null
     return (
       <EditBox onClose={onClose}>
-        <Field label={`Text to ${student?.firstName ?? 'the student'}`} hint={`${weeklyTextLength(text.body)} of ${WEEKLY_TEXT_MAX} characters.`}>
+        <Field label={`Text to ${student?.firstName ?? 'the student'}`} hint={`${weeklyTextLength(text.body, item.language ?? 'en')} of ${weeklyTextLimit(item.language ?? 'en')}${item.language && item.language !== 'en' ? '' : ' characters'}.`}>
           <TypedTextarea
             className={paperEditClass}
             rows={4}

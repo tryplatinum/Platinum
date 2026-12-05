@@ -91,6 +91,7 @@ export const studentFrom = (r: Row<'students'>, parents: Parent[]): Student => (
   email: u(r.email),
   phone: u(r.phone),
   preferredChannel: u(r.preferred_channel) as Student['preferredChannel'],
+  language: r.language === 'zh-Hans' || r.language === 'zh-Hant' ? r.language : 'en',
   gpa: u(r.gpa),
   gpaWeighted: u(r.gpa_weighted),
   tests: from<Student['tests']>(r.tests) ?? { aps: [] },

@@ -76,6 +76,9 @@ const student = await account.client.from('students').insert([
     grad_year: 2028,
     school: 'Invented High',
     city: 'Sample City',
+    email: 'sophia.lin@example.com',
+    preferred_channel: 'email',
+    language: 'zh-Hant',
     gpa: 3.5,
     majors: ['Biology'],
     interests: [],
@@ -657,6 +660,17 @@ try {
     kevinId,
     'parent_update',
   )
+  {
+    const drafted = await directed(
+      'propose_message to a zh-Hant student',
+      'Draft a reminder to this student about finishing the essay. Call only propose_message. recipient.kind is student. Do not pass language and do not name a language: the student’s language is the one to use. A short text, under 40 words. Rationale: a reminder. Do not send it.',
+      'propose_message',
+      sophiaId,
+      'message',
+    )
+    const lang = (drafted.proposals ?? []).find((p) => p.kind === 'message')?.payload?.language
+    check('propose_message to a zh-Hant student defaults to zh-Hant', lang === 'zh-Hant', String(lang))
+  }
   await directed(
     'propose_task',
     `Call only propose_task. Title "Send the recommendation request". Owner student. dueDate ${taskDue}. Rationale: a next step. Do not add the task yourself.`,

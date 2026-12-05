@@ -4,6 +4,7 @@
 import { parentCopyTask, primaryParent, weeklyTextItems, weeklyTextWeek } from '../lib/derive'
 import { notesForDraft } from '../lib/facts'
 import { STUDENT_LINK_PLACEHOLDER } from '../../shared/dispatch'
+import { studentLanguage } from '../lib/language'
 import { WEEKLY_NOTE_ROOM, weeklyTextFacts } from '../lib/reminders'
 import { useStore } from '../store/store'
 import type { ID } from '../types'
@@ -41,9 +42,9 @@ export async function draftWeeklyText(studentId: ID, { useNotes = true, tellPare
   const notes = useNotes ? notesForDraft(data, student, 'student') : []
   // With something personal to say, the task list gives up room for it.
   // The real /s#... URL is minted at send time. The draft carries a placeholder.
-  const facts = weeklyTextFacts(student, data.firm.counselorFirstName, items, STUDENT_LINK_PLACEHOLDER, undefined, notes.length ? WEEKLY_NOTE_ROOM : 0)
-  // Students have no language setting yet, so the text is in English.
-  const draft = await weeklyText(facts, 'en', notes)
+  const language = studentLanguage(student)
+  const facts = weeklyTextFacts(student, data.firm.counselorFirstName, items, STUDENT_LINK_PLACEHOLDER, undefined, notes.length ? WEEKLY_NOTE_ROOM : 0, language)
+  const draft = await weeklyText(facts, language, notes)
   const weekStart = weeklyTextWeek(data.firm.weeklyTextDay)
   useStore.getState().setWeeklyDraft(student.id, weekStart, draft)
 

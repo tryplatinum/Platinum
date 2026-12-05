@@ -292,7 +292,7 @@ function MakeDrafts({ template, students, onClose }: { template: Template; stude
                   <p lang={m.draft.language} className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
                     {m.draft.body}
                   </p>
-                  {m.draft.untranslated && <p className="mt-1 text-caption font-medium text-warn">No {LANGUAGE_LABEL[m.student.parents.find((p) => p.id === m.draft?.parentId)?.language ?? 'en']} version in this template: this is the English text.</p>}
+                  {m.draft.untranslated && <p className="mt-1 text-caption font-medium text-warn">No {LANGUAGE_LABEL[m.draft.toKind === 'student' ? (m.student.language ?? 'en') : (m.student.parents.find((p) => p.id === m.draft?.parentId)?.language ?? 'en')]} version in this template: this is the English text.</p>}
                   {m.problems.map((p) => (
                     <p key={p} role="alert" className="mt-1 text-caption font-semibold text-bad">
                       {p} The draft cannot be approved until it is filled in.

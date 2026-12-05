@@ -1,5 +1,51 @@
 # Build log
 
+## Student language (branch `feat/student-language`, from `main` at `f8c0ae1`)
+
+Decided by Aaron on Dec 4 (C41): each student has a message language, `en`, `zh-Hans` or `zh-Hant`. Everything Platinum writes to the student follows it. Parents keep `Parent.language`. The counselor's screens stay in English. Emily Chen in the sample caseload is `zh-Hant` (her family is the Taipei one). Everyone else stays English, and those English texts are unchanged.
+
+**Migration `20261215000018_student_language.sql`, written and NOT pushed.** Remote on Dec 4 (`npx supabase migration list --remote`, project Platinum `mjdugsmodpgyvejmqlpv`) ends at `20261215000017`. Local files in this checkout ended at `20261215000015`. This file is the next number after the later of those. `feat/zoom-connection` may take `20261215000018` as well; whichever merges second renames. Column only: `students.language text not null default 'en'`, check `en`, `zh-Hans`, `zh-Hant`. The whole chain runs clean in PGlite and ends with it.
+
+**Where a student's language is used.** Profile ("Messages to this student in": English, 简体中文, 繁體中文) and Add student, saved on the normal path. Import has an optional Language column (`en`, `zh-Hans`, `zh-Hant`, English, Simplified Chinese, Traditional Chinese, 简体, 繁體, and the spellings `languageFrom` already took). `students.csv` includes it and still round-trips. Weekly texts pass the language to `weeklyText`; the English prompt is byte for byte the old one. Rule reminders greet by first name and, in Chinese, name the kind of task and put an English title in brackets. Meeting notices for a student use the student's language (the dialog preview too). A template uses the student's version, or English with the existing amber line. `get_student` and the student summary include the language. `propose_message` to a student uses it unless the counselor names another. "Show in English" already applies to any non-English assistant message, including one to a student. Email subjects follow the outbox language, which is now the student's for messages to them. Chinese weekly texts are measured with `draftWords` (two characters count as one word), and `linkRoom` is too.
+
+**Chinese strings added, for a native speaker to review.** None of these have been read by a native speaker. `{name}` is the student's given name in Chinese when they have one, otherwise their English first name. `{title}` is the task title as written. `{date}` is the due date as `12月5日`. `{when}` is 今天, 明天, or `N天后` / `N天後`. `{cat}` is the kind of task, the same words parent reminders already use (文书 / 文書, 申请 / 申請, 考试 / 考試, 推荐信 / 推薦信, 学费与助学金 / 學費與助學金, 升学规划 / 升學規劃). `{counselor}` is the counselor's name. `{clock}` is the day, the time and the time zone as the parent notices already write them. `{n}` is the length in minutes.
+
+Rule reminders, Simplified:
+
+- `{name}你好，提醒一下：「{title}」{when}到期（{date}）。如果卡住了，直接回我。` — title already in Chinese
+- `{name}你好，提醒一下：有一项{cat}方面的事项{when}到期（{title}，{date}）。如果卡住了，直接回我。`
+- `{name}你好，「{title}」原定{date}完成，目前已逾期{late}天。今天可以把你已经做的发给我吗？` — title already in Chinese
+- `{name}你好，有一项{cat}方面的事项（{title}）原定{date}完成，目前已逾期{late}天。今天可以把你已经做的发给我吗？`
+
+Rule reminders, Traditional:
+
+- `{name}你好，提醒一下：「{title}」{when}到期（{date}）。如果卡住了，直接回我。`
+- `{name}你好，提醒一下：有一項{cat}方面的事項{when}到期（{title}，{date}）。如果卡住了，直接回我。`
+- `{name}你好，「{title}」原訂{date}完成，目前已逾期{late}天。今天可以把你已經做的發給我嗎？`
+- `{name}你好，有一項{cat}方面的事項（{title}）原訂{date}完成，目前已逾期{late}天。今天可以把你已經做的發給我嗎？`
+
+Meeting notices to a student, Simplified (a parent still gets the older 您好 sentences):
+
+- `{name}你好，你和{counselor}的会面定在{clock}，时长{n}分钟。`
+- `{name}你好，你和{counselor}的会面改到了{clock}，时长{n}分钟。`
+- `{name}你好，你原定{clock}和{counselor}的会面取消了，新的时间我会再跟你约。`
+
+Meeting notices to a student, Traditional:
+
+- `{name}你好，你和{counselor}的會面訂在{clock}，時長{n}分鐘。`
+- `{name}你好，你和{counselor}的會面改到了{clock}，時長{n}分鐘。`
+- `{name}你好，你原訂{clock}和{counselor}的會面取消了，新的時間我會再跟你約。`
+
+The fixed weekly text, used when the model is unavailable. The task titles, dates, "N days late", "And N more" and the link stay in English, because the screen checks for them character for character.
+
+Simplified: `{name}你好，这是你这周的安排。` `我们{meeting}见面。` `逾期：` `即将到期：` `你的任务：`
+
+Traditional: `{name}你好，這是你這週的安排。` `我們{meeting}見面。` `逾期：` `即將到期：` `你的任務：`
+
+The weekly-text prompt, only when the language is not English, also asks for natural Chinese rather than a word-for-word translation, and to keep titles as written. The English prompt is unchanged.
+
+**Not run:** `test:ai`, `test:agent` (a case was added: "Draft a reminder to this student" for Sophia Lin, `zh-Hant`, and it checks the proposal language). The migration was not pushed. Real sends were not made.
+
 ## `MEET_LINKS` under `npm run dev` (branch `fix/dev-meet-links`, from `main` at `0d081a1`)
 
 `vite.config.ts` copies only the names in `SERVER_ENV` from `.env` and `.env.local` into the server code, and `MEET_LINKS` was not among them. Under `npm run dev` the server never saw it, so the dialog said "Google Meet links aren’t turned on for Platinum yet." with `MEET_LINKS=on` in `.env`. Vercel was not affected: it gives the functions every variable. Added to the list; `scripts/test-meeting-links.ts` checks it (104), and goes red without it. Not changed here: `GMAIL_REPLIES`, `TEXT_CONSENT`, `AI_DAILY_LIMIT` and `AI_MEMBER_SHARE` are not in that list either, so under `npm run dev` they are read only when set in the shell, not from `.env`.

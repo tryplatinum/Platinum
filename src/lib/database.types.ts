@@ -2482,6 +2482,7 @@ export type Database = {
           grad_year: number
           id: string
           interests: Json
+          language: string
           last_name: string
           local_name: string | null
           majors: Json
@@ -2510,6 +2511,7 @@ export type Database = {
           grad_year: number
           id?: string
           interests?: Json
+          language?: string
           last_name: string
           local_name?: string | null
           majors?: Json
@@ -2538,6 +2540,7 @@ export type Database = {
           grad_year?: number
           id?: string
           interests?: Json
+          language?: string
           last_name?: string
           local_name?: string | null
           majors?: Json
