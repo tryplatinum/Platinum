@@ -1072,9 +1072,10 @@ export function TabPanel({ tab, label, children }: { tab: string; label: string;
 }
 
 /** A small set of exclusive choices. Arrow keys move between them. */
-export function SegmentedControl<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; label: string }) {
+/** `disabled`: an option shown but not choosable (greyed out, skipped by the arrow keys). Say why beside the control. */
+export function SegmentedControl<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; disabled?: boolean }[]; value: T; onChange: (value: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-control bg-surface-2 p-1" onKeyDown={(e) => arrowNav(e, options.map((o) => o.value), value, onChange)}>
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-control bg-surface-2 p-1" onKeyDown={(e) => arrowNav(e, options.filter((o) => !o.disabled).map((o) => o.value), value, onChange)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -1083,8 +1084,9 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
           data-key={o.value}
           aria-checked={value === o.value}
           tabIndex={value === o.value ? 0 : -1}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
-          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted hover:text-heading')}
+          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11', 'disabled:cursor-not-allowed disabled:opacity-45', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted enabled:hover:text-heading')}
         >
           {o.label}
         </button>

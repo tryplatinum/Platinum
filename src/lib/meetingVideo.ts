@@ -45,9 +45,23 @@ export function placeOptions(saved?: string): string[] {
 /** A new Online meeting's link in the Schedule dialog: made by Google Meet, pasted, or none. */
 export type LinkChoice = 'meet' | 'paste' | 'none'
 
-/** The link choices offered: Google Meet only where Meet can be added for this counselor. */
-export function linkChoices(s: GoogleStatus | undefined): { value: LinkChoice; label: string }[] {
-  return [...(meetReady(s) ? [{ value: 'meet' as const, label: 'Google Meet' }] : []), { value: 'paste', label: 'Paste a link' }, { value: 'none', label: 'No link' }]
+/** Why Google Meet cannot be added for this counselor right now, in a sentence; undefined when it can, or while Google's status is still being read. */
+export function meetUnavailable(s: GoogleStatus | undefined): string | undefined {
+  if (!s || meetReady(s)) return undefined
+  if (!s.available) return 'Google isn’t set up on this server, so Meet can’t be added.'
+  if (!s.meetLinks) return 'Google Meet links aren’t turned on for Platinum yet.'
+  if (!s.connected) return 'Connect Google in Settings → Google to use Meet.'
+  if (s.reconnect) return 'Reconnect Google in Settings → Google to use Meet.'
+  return 'Turn on Google Calendar in Settings → Google to use Meet.'
+}
+
+/** The link choices: Google Meet always listed, and greyed out where Meet cannot be added for this counselor; Paste a link; No link. */
+export function linkChoices(s: GoogleStatus | undefined): { value: LinkChoice; label: string; disabled: boolean }[] {
+  return [
+    { value: 'meet', label: 'Google Meet', disabled: !meetReady(s) },
+    { value: 'paste', label: 'Paste a link', disabled: false },
+    { value: 'none', label: 'No link', disabled: false },
+  ]
 }
 
 /** The choice the dialog starts with: Google Meet when the firm meets on it and Meet can be added here, otherwise no link. */

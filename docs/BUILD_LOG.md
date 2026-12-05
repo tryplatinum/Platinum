@@ -1,5 +1,11 @@
 # Build log
 
+## Google Meet always listed in the Schedule dialog (branch `feat/meet-option-always`, from `main` at `7da7267`)
+
+Asked for by Aaron on Dec 4: "Google Meet" is always in the dialog's Link row, beside Paste a link and No link. Where Meet can't be added for the counselor it is greyed out, cannot be chosen (by click or arrow keys), and one sentence under the row says why (`meetUnavailable` in `src/lib/meetingVideo.ts`): Google not set up on the server; "Google Meet links aren’t turned on for Platinum yet." (`MEET_LINKS` not `on`); connect, or reconnect, Google; or "Turn on Google Calendar in Settings → Google to use Meet." A choice that becomes unavailable is never the one used. `SegmentedControl` (`src/components/ui.tsx`) gained a `disabled` option, used only here. No server or Calendar change.
+- Checks: `scripts/test-meeting-links.ts` (now 103): always listed; choosable only where Meet can be added; each reason. `typecheck`, `lint`, `test:notes`, `test:outbox` and `build` pass with `MEET_LINKS` unset and `on`. Seen in `preview.html` (no Meet on the server): Google Meet greyed out, a click leaves No link chosen, the sentence under the row.
+- Another session made the same change in this checkout at the same time; Aaron chose this one to finish it. The two sets of edits were the same in substance and were merged by hand (one duplicate line removed).
+
 ## Schedule from the student's page, and the link while scheduling (branch `feat/schedule-from-student`, from `main` at `a7b7588`)
 
 Asked for by Aaron on Dec 4. It reverses PR 67's "no link field in the dialog" for new meetings; the link actions on the card stay as they were.
