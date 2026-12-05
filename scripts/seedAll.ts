@@ -17,6 +17,14 @@ export const SOFT_REFS: Array<{ table: string; col: string; refTable: string }> 
   { table: 'document_events', col: 'document_id', refTable: 'documents' },
 ]
 
+/**
+ * Foreign keys that point forward in time: the row they name is made after this
+ * one (an essay's current version is saved after the essay). They are left empty
+ * when seeding and do not order the tables.
+ */
+export const LATER_REFS: Array<{ table: string; col: string }> = [{ table: 'documents', col: 'current_version_id' }]
+const later = (f: Fk) => LATER_REFS.some((l) => l.table === f.table && f.cols.includes(l.col))
+
 const hex64 = () => randomBytes(32).toString('hex')
 
 /**
@@ -68,7 +76,7 @@ export function insertRow(table: string, values: Record<string, unknown>, column
 /** The tables in an order where each comes after every table it points at. */
 export function seedOrder(tables: readonly string[], fks: readonly Fk[]): string[] {
   const order: string[] = []
-  const deps = (t: string) => [...new Set([...fks.filter((f) => f.table === t && f.refSchema === 'public' && f.refTable !== t).map((f) => f.refTable), ...SOFT_REFS.filter((s) => s.table === t).map((s) => s.refTable)])]
+  const deps = (t: string) => [...new Set([...fks.filter((f) => f.table === t && f.refSchema === 'public' && f.refTable !== t && !later(f)).map((f) => f.refTable), ...SOFT_REFS.filter((s) => s.table === t).map((s) => s.refTable)])]
   const visit = (t: string, path: string[] = []) => {
     if (order.includes(t) || path.includes(t)) return
     for (const d of deps(t)) visit(d, [...path, t])

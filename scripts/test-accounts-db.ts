@@ -539,6 +539,11 @@ const acceptStudent = (secretValue: string, who: string, age: string | null = 'a
   await service(`insert into public.tasks (firm_id, student_id, title, category, owner, due_date, status, source) values ($1, $2, 'Revise the personal statement', 'essay', 'student', current_date, 'todo', 'counselor')`, [firm, student])
   await service(`insert into public.meetings (firm_id, student_id, title, date, time, status) values ($1, $2, 'Check-in', current_date, '16:00', 'scheduled')`, [firm, student])
   await service(`insert into public.google_connections (user_id, firm_id, google_address, refresh_token_encrypted) values ($1, $2, 'kai@gmail.example', 'sealed')`, [kai, firm])
+  // The student's own essay, a version, a comment and a message: still nothing a student session reads directly.
+  const essay = (await service(`insert into public.documents (firm_id, student_id, name, kind, category, added_by, shared_with_student) values ($1, $2, 'Personal statement', 'essay', 'application', 'counselor', true) returning id`, [firm, student])).rows[0] as { id: string }
+  const version = (await service(`insert into public.essay_versions (firm_id, student_id, document_id, body, word_count, source, author_student_id) values ($1, $2, $3, 'The first draft.', 3, 'student', $2) returning id`, [firm, student, essay.id])).rows[0] as { id: string }
+  await service(`insert into public.essay_comments (firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user) values ($1, $2, $3, $4, 4, 9, 'first', 'Which one came first?', 'counselor', $5)`, [firm, student, essay.id, version.id, kai])
+  await service(`insert into public.student_messages (firm_id, student_id, author_kind, body) values ($1, $2, 'student', 'I sent the new draft.')`, [firm, student])
 
   // The first check on this column was a regular expression Postgres could not read, so no event id could ever be saved.
   const eventId = await serviceRefused(`update public.meetings set google_event_id = 'rfd63lh5t4jocjdjdlb697vlr4', google_sync = 'synced' where firm_id = $1 and student_id = $2`, [firm, student])
@@ -549,7 +554,7 @@ const acceptStudent = (secretValue: string, who: string, age: string | null = 'a
   const tables = (await db.query<{ tablename: string }>(`select tablename from pg_tables where schemaname = 'public' order by 1`)).rows.map((r) => r.tablename)
   const filled = new Set<string>()
   for (const t of tables) if ((await one<{ n: number }>(db, `select count(*)::int as n from public."${t}"`)).n > 0) filled.add(t)
-  check('the tables a student must not read hold rows in this run', ['students', 'parents', 'tasks', 'meetings', 'firms', 'firm_members', 'outbox', 'activity', 'invitations', 'student_account_consents', 'google_connections', 'phone_devices', 'document_types'].every((t) => filled.has(t)), [...filled].join(' '))
+  check('the tables a student must not read hold rows in this run', ['students', 'parents', 'tasks', 'meetings', 'firms', 'firm_members', 'outbox', 'activity', 'invitations', 'student_account_consents', 'google_connections', 'phone_devices', 'document_types', 'essay_versions', 'essay_comments', 'student_messages'].every((t) => filled.has(t)), [...filled].join(' '))
 
   const OPEN = ['college_directory', 'college_programs']
   const seen: string[] = []

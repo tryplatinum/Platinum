@@ -197,6 +197,16 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `pin_list_draft_approver_` | database | database | database | database | — | Records who approved a draft list as the person signed in (a trigger). |
 | `pin_skipper_` | database | database | database | database | — | Records who skipped a reminder as the person signed in (a trigger). |
 | `student_upload_limits_` | database | database | database | database | — | Holds a student’s daily file count and total room under a lock on the student, for uploads through a student link (a trigger). |
+| `add_essay_version` | yes | yes | — | — | — | Saves a new version of an essay of the caller’s firm and makes it current, unless someone saved one since the caller read it. |
+| `set_document_shared` | yes | yes | — | — | — | Shares a document of the caller’s firm with its student, or stops. Never a file in an owner-only folder. |
+| `set_essay_comment_resolved` | yes | see note | — | — | — | Resolves or reopens a comment. A member’s comment only by its author or an owner; a student’s by any member. |
+| `mark_student_messages_read` | yes | yes | — | — | — | Marks a student’s messages to the caller’s firm as read by the firm. |
+| `essay_version_written_` | database | database | database | database | — | Checks a version belongs to an essay of the same student, and names the signed-in member as its author (a trigger). |
+| `essay_comment_written_` | database | database | database | database | — | Checks a comment lies inside a version of the same essay, and names the signed-in member as its author (a trigger). |
+| `student_message_written_` | database | database | database | database | — | Names the signed-in member as the author of their message, made now and unread (a trigger). |
+| `documents_keep_essay_columns_` | database | database | database | database | — | Keeps an essay’s current version and its sharing as they are when a signed-in person saves the row (a trigger). |
+| `documents_share_not_owner_only_` | database | database | database | database | — | Refuses sharing a document in an owner-only folder with the student (a trigger). |
+| `document_type_unshares_` | database | database | database | database | — | Stops sharing the documents of a folder that becomes owner-only (a trigger). |
 
 ## Tables
 
@@ -252,3 +262,6 @@ Each cell is select / insert / update / delete.
 | `templates` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `weekly_texts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `ai_usage` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. How many AI requests a firm and each member made today, kept so one daily allowance holds across server instances. |
+| `essay_versions` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Every saved text of an essay. Never changed; goes only with its essay, student or firm. A member’s version is always in their own name, typed or imported; a student’s comes through the server. |
+| `essay_comments` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. |
+| `student_messages` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The conversation between a student and the firm inside Platinum. A member writes only as a counselor, in their own name. Read marks only through mark_student_messages_read (members) and the server (the student). |

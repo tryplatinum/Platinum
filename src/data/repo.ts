@@ -203,7 +203,10 @@ const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
   fit_set_by: n(c.fitSetBy),
 })
 
-const documentRow = (d: StudentDocument): Out<'documents'> => ({
+// An essay's current version and its sharing are never sent: they change only
+// through add_essay_version and set_document_shared, and the database keeps
+// them on every other save (migration 20261215000019).
+const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student'> => ({
   id: d.id,
   student_id: d.studentId || null,
   name: d.name,

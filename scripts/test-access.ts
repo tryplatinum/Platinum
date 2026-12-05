@@ -187,6 +187,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // The path must begin with the row's own firm.
   // A consent to a parent's texts names that parent, and a parent agrees for themselves.
   contact_consents: () => ({ contact_kind: 'parent', agreed_by: 'self' }),
+  // A member writes only as a counselor.
+  student_messages: () => ({ author_kind: 'counselor' }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
@@ -372,6 +374,7 @@ const q1 = <T>(who: Who, sql: string, params: unknown[] = [], prep?: (tx: Db) =>
 
 /** A call that does what the function is for, on the firm's own rows, as `who`. */
 const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
+  add_essay_version: (w) => q1(w, `select public.add_essay_version(null, $1, 'A new text.', 3, 'counselor', $2) v`, [seeded.documents.id, seeded.documents.current_version_id ?? null]),
   add_draft_to_college_list: (w) => q1(w, `select public.add_draft_to_college_list($1)`, [seeded.college_list_drafts.id]),
   apply_changes: (w) => q1(w, `select public.apply_changes($1, '{}'::jsonb)`, [firm]),
   cancel_message: (w) => q1(w, `select public.cancel_message($1)`, [seeded.outbox.id]),
@@ -404,6 +407,9 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),
   revoke_invitation: (w) => q1(w, `select public.revoke_invitation($1)`, [seeded.invitations.id]),
   save_changes: (w) => q1(w, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb) v`, [firm]),
+  mark_student_messages_read: (w) => q1(w, `select public.mark_student_messages_read($1) v`, [seeded.students.id]),
+  set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
+  set_essay_comment_resolved: (w) => q1(w, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id]),
   set_member_role: (w) => q1(w, `select public.set_member_role($1, 'owner')`, [counselor]),
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
@@ -458,6 +464,17 @@ const RULES: Record<string, () => Promise<{ name: string; pass: boolean; detail?
     return [
       { name: 'leave_firm: the only owner cannot leave', pass: !alone.ok },
       { name: 'leave_firm: an owner may leave while another owner remains', pass: withAnother.ok, detail: withAnother.ok ? '' : withAnother.message },
+    ]
+  },
+  comment_resolved_by_author_or_owner: async () => {
+    // The seeded comment is the owner's.
+    const others = await q1(W.counselor, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id])
+    const own = await q1(W.counselor, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id], (tx) => tx.query(`update public.essay_comments set author_user = $1 where id = $2`, [counselor, seeded.essay_comments.id]))
+    const students = await q1(W.counselor, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id], (tx) => tx.query(`update public.essay_comments set author_user = null, kind = 'student', author_student_id = student_id where id = $1`, [seeded.essay_comments.id]))
+    return [
+      { name: 'set_essay_comment_resolved: a counselor may not resolve another member’s comment', pass: !others.ok },
+      { name: 'set_essay_comment_resolved: a counselor may resolve their own', pass: own.ok, detail: own.ok ? '' : own.message },
+      { name: 'set_essay_comment_resolved: a counselor may resolve a student’s', pass: students.ok, detail: students.ok ? '' : students.message },
     ]
   },
   counselor_revokes_student_invitations_only: async () => {
