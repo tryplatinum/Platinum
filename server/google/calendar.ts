@@ -158,12 +158,13 @@ export const meetPause = { ms: 2000 }
 
 /**
  * Whether this put should give the meeting a Meet: MEET_LINKS=on, the meeting
- * has no link yet, and either the counselor asked for one or a new event is
- * being made for a firm that meets on Google Meet. A meeting that is only
+ * has no link yet, and either the counselor asked for one (`asked` true) or a
+ * new event is being made for a firm that meets on Google Meet and the
+ * counselor did not choose no Meet (`asked` false). A meeting that is only
  * being moved is never given a new one. Read as the caller, like the meeting.
  */
-async function meetWanted(caller: SignedIn, meetingId: string, asked: boolean, making: boolean): Promise<boolean> {
-  if (!env.meetLinks() || (!asked && !making)) return false
+async function meetWanted(caller: SignedIn, meetingId: string, asked: boolean | undefined, making: boolean): Promise<boolean> {
+  if (!env.meetLinks() || asked === false || (!asked && !making)) return false
   const own = await caller.client.from('meetings').select('video_link').eq('id', meetingId).eq('firm_id', caller.firmId).maybeSingle()
   if (own.error || !own.data || own.data.video_link) return false
   if (asked) return true
@@ -190,7 +191,7 @@ async function settleMeet(caller: SignedIn, event: GoogleEvent): Promise<MeetAns
 
 /**
  * Makes the event for a meeting, or brings it up to date. The meeting and the
- * student's first name are read with the caller's own sign-in, so a meeting in
+ * student's name are read with the caller's own sign-in, so a meeting in
  * another firm is simply not found. For an event that was made in Google and
  * tied to a meeting, only the time is changed: its title and text are the
  * counselor's.
@@ -206,11 +207,11 @@ export async function putEvent(caller: SignedIn, request: Request, meetingId: st
   if (found.error) throw new Error(`reading the meeting failed: ${found.error.message}`)
   const meeting = found.data
   if (!meeting) throw new GoogleError('refused', 'That meeting was not found.', 404)
-  const student = await caller.client.from('students').select('first_name').eq('id', meeting.student_id).eq('firm_id', caller.firmId).maybeSingle()
+  const student = await caller.client.from('students').select('first_name, last_name').eq('id', meeting.student_id).eq('firm_id', caller.firmId).maybeSingle()
   if (student.error || !student.data) throw new GoogleError('refused', 'That meeting was not found.', 404)
 
   const zone = await calendarZone(caller)
-  const payload = eventPayload({ id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time, durationMin: meeting.duration_min, location: meeting.location }, student.data.first_name, meetingLink(request, meeting.student_id), zone)
+  const payload = eventPayload({ id: meeting.id, title: meeting.title, date: meeting.date, time: meeting.time, durationMin: meeting.duration_min, location: meeting.location }, `${student.data.first_name} ${student.data.last_name}`.trim(), meetingLink(request, meeting.student_id), zone)
 
   const existing = (meeting.google_event_id ? await eventNow(caller, meeting.google_event_id) : undefined) ?? (await eventMadeFor(caller, meeting.id))
   // An event with a conference keeps it through every change (MEET_LINKS=on only; off, nothing here changes).
@@ -222,7 +223,7 @@ export async function putEvent(caller: SignedIn, request: Request, meetingId: st
     if (!res.ok) throw unreachable()
     return { eventId: existing.id, sync: 'linked' }
   }
-  const wanted = await meetWanted(caller, meeting.id, options.meet === true, !existing)
+  const wanted = await meetWanted(caller, meeting.id, options.meet, !existing)
   const already = existing ? meetOf(existing) : undefined
   // A Meet already made, or being made, for this event is read, never asked for twice.
   const ask = wanted && (!already || already.status === 'failed')

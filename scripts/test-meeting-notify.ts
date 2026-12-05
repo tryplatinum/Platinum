@@ -499,6 +499,30 @@ const meeting = () => store().data.meetings.find((m) => m.id === meetingId)!
   check('Meet still pending: …with no second Meet asked for', madeFor(later.id).length === 1, madeFor(later.id).length)
   for (const x of store().data.outbox.filter((o) => o.status === 'queued')) await store().cancelQueued(x.id)
   await saved()
+
+  // 5. The Schedule dialog's own choice, over the firm's default either way.
+  google.fetch = (target, init) => {
+    googleCalls.push({ method: (init?.method ?? 'GET').toUpperCase(), url: target, body: typeof init?.body === 'string' ? init.body : '' })
+    return fakeGoogle(target, init)
+  }
+  const firm = serverDb.table('firms').find((x) => x.id === 'f')!
+  firm.default_video_provider = 'none'
+  const chosen = scheduleMeeting({ studentId: family.id, title: 'Chosen in the dialog', date: day(10), time: '15:30', durationMin: 30, location: 'Online' }, { meet: true })
+  await syncMeetingToCalendar(chosen)
+  await saved()
+  check('Schedule dialog: "Google Meet" chosen gets a Meet link though the firm meets with none', store().data.meetings.find((x) => x.id === chosen)?.videoLink === FAKE_MEET_LINK && madeFor(chosen).length === 1)
+  firm.default_video_provider = 'google_meet'
+  const declined = scheduleMeeting({ studentId: family.id, title: 'No link chosen', date: day(10), time: '17:30', durationMin: 30, location: 'In-person' }, { meet: false })
+  await syncMeetingToCalendar(declined)
+  await saved()
+  check('Schedule dialog: "No link" (or In-person) gets none though the firm meets on Google Meet', !store().data.meetings.find((x) => x.id === declined)?.videoLink && madeFor(declined).length === 0 && Boolean(store().data.meetings.find((x) => x.id === declined)?.googleEventId))
+  const pastedId = scheduleMeeting({ studentId: family.id, title: 'Pasted link', date: day(10), time: '18:30', durationMin: 30, location: 'Online', videoLink: 'https://video.example/j/7788', videoProvider: 'manual' }, { meet: false })
+  await syncMeetingToCalendar(pastedId)
+  await saved()
+  const pastedMeeting = store().data.meetings.find((x) => x.id === pastedId)
+  check('Schedule dialog: a pasted link is kept as the counselor’s, and no Meet is asked for', pastedMeeting?.videoLink === 'https://video.example/j/7788' && pastedMeeting.videoProvider === 'manual' && madeFor(pastedId).length === 0)
+  const titled = googleCalls.find((c) => c.method === 'POST' && c.body.includes(chosen))
+  check('the event is titled "<student’s full name>: <about>"', Boolean(titled) && (JSON.parse(titled!.body) as { summary: string }).summary === `${family.firstName} ${family.lastName}: Chosen in the dialog`, titled?.body.slice(0, 120))
   delete process.env.MEET_LINKS
 }
 

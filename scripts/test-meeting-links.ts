@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { FIRM_VIDEO_DEFAULTS, VIDEO_LINK_MAX, availableProviders, firmMeets, providerLabel, validateVideoLink, withoutVideo } from '../shared/meetingLinks.js'
 import { meetingFrom } from '../shared/caseload.js'
-import { MEET_NOTE, meetActive, meetOffered, meetingAhead, meetingSettingView } from '../src/lib/meetingVideo.js'
+import { MEET_NOTE, defaultLinkChoice, linkChoices, meetActive, meetOffered, meetingAhead, meetingSettingView, placeOptions } from '../src/lib/meetingVideo.js'
 import { asService, asUser, chain, refusal } from './pgliteChain.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
@@ -65,13 +65,23 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   check('withoutVideo takes off all three fields', JSON.stringify(withoutVideo({ id: 'm', videoLink: LINK, videoProvider: 'manual', videoExternalId: 'x' })) === '{"id":"m"}')
 }
 
-// ── The form takes no link: it is made after the meeting is scheduled ──────
+// ── The Schedule dialog: Who, Where, and a new Online meeting's link ────────
+// Decided by Aaron on Dec 4 (after PR 67): a new meeting's link can be chosen while scheduling it.
 {
   const form = src('src/components/forms.tsx')
-  const modal = form.slice(form.indexOf('export function MeetingFormModal'), form.indexOf('// ── Log a meeting that happened'))
-  check('the Schedule and Reschedule form has no field for a video link', !/Video link|Paste a link|No video link|validateVideoLink|setLink\(/.test(modal))
-  check('…so a reschedule leaves the meeting’s own link as it is, and a new meeting starts with none', modal.includes('changeMeeting(meeting.id, fields)') && modal.includes('scheduleMeeting({ studentId: f.studentId, ...fields })') && !/videoProvider|videoExternalId/.test(modal))
+  const modal = form.slice(form.indexOf('export function MeetingFormModal'), form.indexOf('/** Cancel this meeting, with "Also notify"'))
+  check('Who: a new meeting chooses its student; a reschedule names the student and cannot change it', modal.includes('<Field label="Who">') && /\{meeting \? \(\s*<p className="text-body py-2">\{student \? fullName\(student\) : ''\}<\/p>\s*\) : \(\s*<select/.test(modal))
+  check('Where: a list of Online and In-person, Online first; a place saved before stays offered, so a reschedule keeps it', JSON.stringify(placeOptions()) === '["Online","In-person"]' && JSON.stringify(placeOptions('Zoom')) === '["Online","In-person","Zoom"]' && JSON.stringify(placeOptions('In-person')) === '["Online","In-person"]' && modal.includes("location: meeting?.location ?? 'Online'") && modal.includes('placeOptions(meeting?.location)'))
+  check('the link is offered only for a new Online meeting; a reschedule keeps its own', modal.includes("const offersLink = !meeting && f.location === 'Online'") && modal.includes("const link: LinkChoice = !offersLink ? 'none'") && modal.includes('changeMeeting(meeting.id, fields)') && !/changeMeeting\(meeting\.id, \{[^}]*video/.test(modal))
+  const status = { available: true, connected: true, drive: true, gmail: false, calendar: true, meetLinks: true, repliesAvailable: false, replies: false, driveReconnect: false, reconnect: false }
+  check('the choices: Google Meet where Meet can be added, Paste a link, No link', JSON.stringify(linkChoices(status).map((c) => c.label)) === '["Google Meet","Paste a link","No link"]' && JSON.stringify(linkChoices({ ...status, meetLinks: false }).map((c) => c.label)) === '["Paste a link","No link"]' && JSON.stringify(linkChoices({ ...status, calendar: false }).map((c) => c.value)) === '["paste","none"]')
+  check('…starting on Google Meet when the firm meets on it and Meet can be added here, otherwise on No link', defaultLinkChoice(status, 'google_meet') === 'meet' && defaultLinkChoice(status, 'none') === 'none' && defaultLinkChoice({ ...status, meetLinks: false }, 'google_meet') === 'none' && defaultLinkChoice(undefined, undefined) === 'none')
+  check('a pasted link passes the https rule before anything is saved, and is kept as one the counselor added', modal.includes('validateVideoLink(pasted)') && modal.includes('if (checkedLink && !checkedLink.ok) return setWrongLink(checkedLink.reason)') && modal.includes("{ videoLink: checkedLink.link, videoProvider: 'manual' as const }"))
+  check('the choice goes to the calendar request: Google Meet asks for one, anything else asks for none, whatever the firm’s default', modal.includes("scheduleMeeting({ studentId: f.studentId, ...fields, ...video }, { meet: link === 'meet' })") && src('src/lib/meetings.ts').includes('if (options.meet !== undefined) chooseMeet(id, options.meet)') && src('src/lib/calendarSync.ts').includes("callGoogle<PutAnswer>('calendar_put', { meetingId, ...(chosen === undefined ? {} : { meet: chosen }) })"))
+  check('…and the notices wait for a link only when Google Meet was chosen', modal.includes("const providerActive = link === 'meet'"))
   check('…and it saves only through scheduleMeeting and changeMeeting', !/addMeeting|updateMeeting/.test(modal))
+  check('the student’s page has "Schedule a meeting" beside "Log a meeting", opening this dialog for that student', src('src/screens/counselor/StudentPage.tsx').includes("<Button onClick={() => setModal('schedule')}>Schedule a meeting</Button>") && src('src/screens/counselor/StudentPage.tsx').includes("{modal === 'schedule' && <MeetingFormModal studentId={student.id} onClose={() => setModal(undefined)} />}"))
+  check('the meeting’s dialog from the Calendar is titled "<student’s full name>: <about>"', src('src/components/meeting/MeetingPeek.tsx').includes('title={`${fullName(student)}: ${meetingName(meeting)}`}'))
   const meetings = src('src/lib/meetings.ts')
   check('scheduleMeeting and changeMeeting still refuse a link that fails the rule, for one a provider writes later', meetings.includes('addMeeting(checkedLink(meeting))') && meetings.includes('updateMeeting(id, checkedLink(patch))') && meetings.includes('validateVideoLink(fields.videoLink)'))
   check('a link alone does not touch the calendar event', /const ON_THE_CALENDAR = \['title', 'date', 'time', 'durationMin', 'location'\] as const/.test(meetings))
@@ -104,7 +114,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   const status = { available: true, connected: true, drive: true, gmail: false, calendar: true, meetLinks: true, repliesAvailable: false, replies: false, driveReconnect: false, reconnect: false }
   check('Meet is offered on a meeting only with the server’s switch on and this counselor’s Calendar connected, and never on one linked from Google', meetOffered(status, {}) && meetOffered(status, { googleSync: 'synced' }) && !meetOffered(status, { googleSync: 'linked' }) && !meetOffered({ ...status, meetLinks: false }, {}) && !meetOffered({ ...status, calendar: false }, {}) && !meetOffered({ ...status, reconnect: true }, {}) && !meetOffered(undefined, {}))
   check('a new meeting’s notices wait for Meet only when the switch is on, the Calendar is connected and the firm meets on Google Meet', meetActive(status, 'google_meet') && !meetActive(status, 'none') && !meetActive(status, 'manual') && !meetActive(status, 'missing') && !meetActive(status, undefined) && !meetActive({ ...status, meetLinks: false }, 'google_meet') && !meetActive({ ...status, calendar: false }, 'google_meet'))
-  check('…and the dialog waits only for a new meeting', form.includes('const providerActive = !meeting && meetActive(googleStatus, firmVideo)'))
+  check('…and the dialog starts from that, for a new meeting only', form.includes('defaultLinkChoice(googleStatus, firmVideo)') && src('src/lib/meetingVideo.ts').includes("(meetActive(s, firm) ? 'meet' : 'none')"))
 }
 
 // ── Settings, Meetings ──────────────────────────────────────────────────────

@@ -51,6 +51,11 @@ async function calendarOn(): Promise<boolean> {
  */
 export const syncMeetingToCalendar: (meetingId: ID) => Promise<void> = oneAtATime(putMeetingOnCalendar)
 
+/** What the Schedule dialog chose about a Meet for a new meeting, kept until its event has been put on the calendar. */
+const meetChosen = new Map<ID, boolean>()
+/** Called before the meeting's first sync: true asks for a Meet whatever the firm's default, false asks for none. */
+export const chooseMeet = (meetingId: ID, meet: boolean) => void meetChosen.set(meetingId, meet)
+
 async function putMeetingOnCalendar(meetingId: ID): Promise<void> {
   // Until this request has answered, a Meet link may still come.
   meetSettled.delete(meetingId)
@@ -60,7 +65,9 @@ async function putMeetingOnCalendar(meetingId: ID): Promise<void> {
   await store.whenSaved()
   if (!useStore.getState().data.meetings.some((m) => m.id === meetingId)) return void meetSettled.add(meetingId)
   try {
-    const { eventId, sync, meet } = await callGoogle<PutAnswer>('calendar_put', { meetingId })
+    const chosen = meetChosen.get(meetingId)
+    const { eventId, sync, meet } = await callGoogle<PutAnswer>('calendar_put', { meetingId, ...(chosen === undefined ? {} : { meet: chosen }) })
+    meetChosen.delete(meetingId)
     await recordEvent(meetingId, eventId, sync)
     await takeMeet(meetingId, meet)
     // Still being made: asked about once more, later, without holding up the next change to this meeting.

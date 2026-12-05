@@ -300,7 +300,7 @@ async function putPreviewEvent(body: Row): Promise<Response> {
   const event = known ?? { looks: 0 }
   previewEvents.set(meetingId, event)
   if (meeting.googleSync === 'linked') return ok({ eventId, sync: 'linked' })
-  const wanted = Boolean(MEET) && !meeting.videoLink && (body.meet === true || (!known && firmMeets() === 'google_meet'))
+  const wanted = Boolean(MEET) && !meeting.videoLink && body.meet !== false && (body.meet === true || (!known && firmMeets() === 'google_meet'))
   if (!wanted) return ok({ eventId, sync: 'synced' })
   if (!event.conference || event.conference === 'failure') event.conference = MEET === 'fail' ? 'failure' : 'pending'
   // The server's own second look, two seconds later.

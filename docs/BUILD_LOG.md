@@ -1,5 +1,24 @@
 # Build log
 
+## Schedule from the student's page, and the link while scheduling (branch `feat/schedule-from-student`, from `main` at `a7b7588`)
+
+Asked for by Aaron on Dec 4. It reverses PR 67's "no link field in the dialog" for new meetings; the link actions on the card stay as they were.
+
+- **Student page:** "Schedule a meeting" beside "Log a meeting" in the header (`src/screens/counselor/StudentPage.tsx`). It opens the Schedule dialog with that student chosen.
+- **The dialog** (`MeetingFormModal` in `src/components/forms.tsx`):
+  - **Who** is always shown: a list of students for a new meeting, the student's name (not changeable) for a reschedule. It replaces the "Student" field, which only showed off a student's page.
+  - **About** is unchanged.
+  - **Where** is a list: Online (the default) or In-person. A place saved before (such as "Zoom") is offered as a third choice on a reschedule, so saving does not change it (`placeOptions`).
+  - **Link**, for a new Online meeting only: Google Meet (only where Meet can be added for this counselor: `MEET_LINKS=on` and the Calendar connected), Paste a link (checked with the https rule before anything is saved, kept as `manual`), or No link. It starts on Google Meet when the firm meets on it, otherwise on No link (`linkChoices`, `defaultLinkChoice` in `src/lib/meetingVideo.ts`). The notices wait for a link only when Google Meet is chosen. The choice is sent with the first calendar request (`scheduleMeeting(..., { meet })`, `chooseMeet` in `src/lib/calendarSync.ts`): Google Meet asks for one whatever the firm's default; No link, a pasted link or In-person asks for none, also whatever the default.
+- **Titles:** the Google Calendar event is titled "<student's full name>: <about>" (Aaron chose the full name over the first name; the event stays private). The meeting's dialog on the Calendar is titled the same way (`MeetingPeek.tsx`).
+- **Preview:** `preview.files.ts` honours `meet: false`.
+
+**For William.**
+- `shared/calendar.ts`: `calendarPutInput.meet` is now `boolean` (was `true` only), so the dialog can also say "no Meet". `eventPayload`'s second parameter is `studentName` (was `studentFirstName`); its comment says the title is the full name, by Aaron's choice. `test:calendar`'s "no last name" check now allows the last name in the title only.
+- `server/google/calendar.ts`: `meetWanted` takes `asked: boolean | undefined`; `false` means no Meet even for a new event of a firm on Google Meet. `putEvent` passes `options.meet` through, and reads `first_name, last_name` for the title. A comment says "name" for "first name".
+
+**Checks:** `test:calendar` (the full-name title; `meet: false` asks for none), `scripts/test-meeting-links.ts` (now 100: Who, Where, the link choices and their start, the pasted link's check, the choice reaching the calendar request, the button, the dialog title), `scripts/test-meeting-notify.ts` (now 78: through the real store, server and invented calendar, Google Meet chosen with the firm on None gets a link; No link with the firm on Google Meet gets none; a pasted link is kept as `manual`; the event's title). `typecheck`, `lint`, `test:notes`, `test:outbox` and `build` pass with `MEET_LINKS` unset and `on`. Seen in `preview.html?meet=on` on Daniel's page: the button; the dialog with Who preset to Daniel, Where as Online or In-person, Link as Google Meet, Paste a link or No link; Google Meet giving the link with "Sending in 10s, with the Meet link" while the firm meets with None; In-person showing no Link; `http://` refused with its sentence and the dialog left open.
+
 ## Google Meet links, Z1 (branch `feat/meet-links`, from `main` at `06508ba`)
 
 Decided by Aaron on Dec 4: built tonight behind a server switch that is off by default, while William (who owns the Calendar code) is away. Every change to his files is listed under **For William** below. No migration, no new Google scope, no change to Drive, Gmail, the dispatcher, transports or the allowlist. Nothing was run against real Google or the linked database.
