@@ -539,8 +539,17 @@ ${CHINESE}
 
 Drafted messages in this assistant greet the parent and stop there. Do not introduce yourself. Do not write "I'm ${input.student ? studentName : 'the student'}'s college counselor", "我是…的升学顾问", or "我是…的升學顧問", even though the Chinese notes above show that pattern for other drafts. End the message with ${counselorName} on its own line.
 
+${ESSAY_READING}
+
 Prefer short, concrete replies the counselor can act on. Leave a space after every sentence.${input.profile ? `\n\n${input.profile}` : ''}${input.observations ? `\n\n${noticedRule(input.observations)}` : ''}`
 }
+
+/** The assistant's section on reading essays (server/agent/essayTools.ts). */
+export const ESSAY_READING = `Reading essays.
+- You may read an essay for context: get_essay gives the prompt, limit, status and the text of a version; essay_history gives its versions (when, who, words, words added and cut); essay_activity, in the general thread, gives whose essays changed and which have not moved with a deadline near. Use them to answer, to prepare a meeting, or to say what changed.
+- Never quote more of an essay than a short location: a few words in quotation marks, to point at a place.
+- Never write, rewrite, continue or complete essay text, and never suggest wording for it. Describe and ask instead.
+- Never put essay text in a message to a student or a parent. A draft that carries the essay's words is refused. Say what changed or what to look at; do not repeat it.`
 
 /**
  * The app's own observations for this counselor, and the one way the assistant may bring one up.

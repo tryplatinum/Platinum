@@ -22,6 +22,7 @@ import { googleAvailable, scopesOf } from '../google/connection.js'
 import { channelsFor, pickSendable, transportCaps } from './channels.js'
 import { prepareMeetingBrief } from './brief.js'
 import { essayBrainstorm } from './essay.js'
+import { essayActivity, essayHistory, essayTextRefusal, getEssay } from './essayTools.js'
 import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
@@ -107,6 +108,12 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
         return await proposeTaskChange(ctx, input)
       case 'propose_add_college':
         return await proposeAddCollege(ctx, input)
+      case 'get_essay':
+        return await getEssay(ctx, input)
+      case 'essay_history':
+        return await essayHistory(ctx, input)
+      case 'essay_activity':
+        return await essayActivity(ctx, input)
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {
@@ -464,6 +471,7 @@ async function proposeMessage(ctx: AgentContext, input: Record<string, unknown>)
   const channel = picked.channel
   const tooLong = draftTooLong(String(input.body ?? ''), channel)
   if (tooLong) return { ok: false, error: tooLong }
+  const essayText = await essayTextRefusal(ctx, studentId, String(input.body ?? '')); if (essayText) return { ok: false, error: essayText }
 
   const { confirmation } = await insertProposal(ctx, {
     kind: 'message',
@@ -509,6 +517,7 @@ async function proposeParentUpdate(ctx: AgentContext, input: Record<string, unkn
   const channel = picked.channel
   const tooLong = draftTooLong(String(input.body ?? ''), channel)
   if (tooLong) return { ok: false, error: tooLong }
+  const essayText = await essayTextRefusal(ctx, studentId, String(input.body ?? '')); if (essayText) return { ok: false, error: essayText }
   const { confirmation } = await insertProposal(ctx, {
     kind: 'parent_update',
     studentId,

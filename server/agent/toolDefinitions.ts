@@ -4,6 +4,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk'
 import { DRAFT_WORD_LIMIT } from './text.js'
+import { ESSAY_TOOLS } from './essayToolDefinitions.js'
 
 export const SOURCES = {
   type: 'array',
@@ -338,4 +339,5 @@ export const AGENT_TOOLS = [
       additionalProperties: false,
     },
   },
+  ...ESSAY_TOOLS,
 ] as unknown as Anthropic.Tool[]

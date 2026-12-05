@@ -1,6 +1,7 @@
 // Pre-meeting brief for the assistant tool. Reuses the same Claude feature as
 // the meeting screen; facts are assembled here from live firm rows.
 
+import { essayChangesSince } from './essayTools.js'
 import type { StudentFacts } from '../../shared/contract.js'
 import { fastModelName, runFeature } from '../claude.js'
 import { takeAi } from '../aiBudget.js'
@@ -124,6 +125,7 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
     if (t.status === 'done' && t.completed_on && t.completed_on >= since) changes.push(`Completed: ${t.title}`)
     if ((t.status === 'todo' || t.status === 'in_progress') && t.created_on >= since) changes.push(`New task for ${t.owner}: ${t.title}`)
   }
+  changes.push(...(await essayChangesSince(ctx, studentId, since)))
 
   const lastRecap = previous?.recap as { summary?: string; nextSteps?: string[] } | null
   const lastRecapText = lastRecap?.summary
