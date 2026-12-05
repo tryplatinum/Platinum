@@ -73,3 +73,12 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - Today: one line after SeasonLine, `{!none && !starting && <Briefing />}`.
 - Checks: 14 in `test-screens.ts` (259 total); test-a11y passes.
 - Commit: 7755ce1. Left: phase 5.
+
+### Phase 5 — docs and brief (done)
+- OVERVIEW §5 (Today row, essay editor row, new "Essay AI tab" row), §6 (get_essay, essay_history, essay_activity; propose_* refusal; brief line), §9 (/api/ai), §10 (essay_comments). access.json notes (essay_comments, POST /api/ai) + ACCESS.md regenerated. BUILD_LOG entry at the top.
+- test:agent cases 12–15 written in scripts/test-agent.ts (not run; they SKIP without migration 19 on the linked project).
+- test-part-d.ts: the golden prompt check allows the appended essay section once.
+- Private notes: ~/Documents/platinum-private/overnight-2026-12-05-B.md (security notes and open questions).
+- Final checks: typecheck, lint, test:notes, test:outbox, build, check:bundle all pass.
+- Commits: 1b8e8bf (docs), 632ea94 (part-d + fail-open comment). B is complete.
+- For C/D: no local types to replace. Fill `<Briefing unreadStudentMessages={n} />` in Today. Consider making essay_versions/essay_comments select folder-aware (see private notes). The assistant prompt's older "Essays: brainstorm only" line could be reworded to mention reading tools.
