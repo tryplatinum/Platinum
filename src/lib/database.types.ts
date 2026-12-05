@@ -1161,6 +1161,42 @@ export type Database = {
           },
         ]
       }
+      essay_views: {
+        Row: {
+          document_id: string
+          firm_id: string
+          id: string
+          last_seen_at: string
+          last_seen_version_id: string | null
+          student_id: string
+          viewer_kind: string
+          viewer_student_id: string | null
+          viewer_user: string | null
+        }
+        Insert: {
+          document_id: string
+          firm_id: string
+          id?: string
+          last_seen_at?: string
+          last_seen_version_id?: string | null
+          student_id: string
+          viewer_kind: string
+          viewer_student_id?: string | null
+          viewer_user?: string | null
+        }
+        Update: {
+          document_id?: string
+          firm_id?: string
+          id?: string
+          last_seen_at?: string
+          last_seen_version_id?: string | null
+          student_id?: string
+          viewer_kind?: string
+          viewer_student_id?: string | null
+          viewer_user?: string | null
+        }
+        Relationships: []
+      }
       essay_versions: {
         Row: {
           author_student_id: string | null
@@ -3114,6 +3150,7 @@ export type Database = {
       log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }
       mark_reply_seen: { Args: { reply: string }; Returns: undefined }
       mark_student_messages_read: { Args: { p_student: string }; Returns: number }
+      mark_essay_seen: { Args: { p_document: string; p_version: string | null }; Returns: string }
       set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
       set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }
       owner_only_file_count: {

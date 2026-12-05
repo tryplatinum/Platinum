@@ -1513,14 +1513,14 @@
     "essay_versions": {
       "select": {
         "owner": "firm",
-        "counselor": "firm",
+        "counselor": "firm-open",
         "student_account": "none",
         "student_link": "none",
         "anonymous": "none"
       },
       "insert": {
         "owner": "firm",
-        "counselor": "firm",
+        "counselor": "firm-open",
         "student_account": "none",
         "student_link": "none",
         "anonymous": "none"
@@ -1539,19 +1539,19 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Every saved text of an essay. Never changed; goes only with its essay, student or firm. A member’s version is always in their own name, typed or imported; a student’s comes through the server."
+      "note": "Every saved text of an essay. Never changed; goes only with its essay, student or firm. A member’s version is always in their own name, typed or imported; a student’s comes through the server. Read and written as the essay itself may be read: not an essay that only the owner may open (migration 20261215000020)."
     },
     "essay_comments": {
       "select": {
         "owner": "firm",
-        "counselor": "firm",
+        "counselor": "firm-open",
         "student_account": "none",
         "student_link": "none",
         "anonymous": "none"
       },
       "insert": {
         "owner": "firm",
-        "counselor": "firm",
+        "counselor": "firm-open",
         "student_account": "none",
         "student_link": "none",
         "anonymous": "none"
@@ -1570,7 +1570,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner."
+      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner. Read and written as the essay itself may be read (migration 20261215000020)."
     },
     "student_messages": {
       "select": {
@@ -1602,6 +1602,37 @@
         "anonymous": "none"
       },
       "note": "The conversation between a student and the firm inside Platinum. A member writes only as a counselor, in their own name. Read marks only through mark_student_messages_read (members) and the server (the student)."
+    },
+    "essay_views": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm-open",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Who has looked at an essay and the version they saw last, for the essay thread's “seen” lines. A member's own row only through mark_essay_seen; a student's only by the server (POST /api/student essay_seen). Read as the essay itself may be read."
     }
   },
   "functions": {
@@ -2272,6 +2303,22 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Stops sharing the documents of a folder that becomes owner-only (a trigger)."
+    },
+    "mark_essay_seen": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Marks that the caller has seen an essay, at a version. Writes only the caller's own row, and only for an essay they can read."
+    },
+    "essay_view_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Checks a view belongs to an essay of the same student and names one of its versions (a trigger)."
     }
   },
   "routes": {

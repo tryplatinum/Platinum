@@ -502,6 +502,7 @@ const CALLS: Record<string, Call> = {
   add_essay_version: async ({ other }) => [fails('add_essay_version refuses another firm’s essay', await one(asOwner(A), `select public.add_essay_version(null, $1, 'Text', 1, 'counselor', $2)`, [other.rows.documents.id, other.rows.documents.current_version_id ?? null]))],
   set_document_shared: async ({ other }) => [fails('set_document_shared refuses another firm’s document', await one(asOwner(A), `select public.set_document_shared($1, true)`, [other.rows.documents.id]))],
   set_essay_comment_resolved: async ({ other }) => [fails('set_essay_comment_resolved refuses another firm’s comment', await one(asOwner(A), `select public.set_essay_comment_resolved($1, true)`, [other.rows.essay_comments.id]))],
+  mark_essay_seen: async ({ other }) => [fails('mark_essay_seen refuses another firm’s essay', await one(asOwner(A), `select public.mark_essay_seen($1, null)`, [other.rows.documents.id]))],
   mark_student_messages_read: async ({ other }) => {
     const r = await one<{ v: number }>(asOwner(A), `select public.mark_student_messages_read($1) v`, [other.rows.students.id])
     return [{ name: 'mark_student_messages_read marks nothing of another firm’s', pass: !r.ok || r.value?.v === 0 }]

@@ -267,6 +267,20 @@ const closedEvent = await (async () => {
   return (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
 })()
 
+// An essay in that folder, with a version, a comment and a view: read as the essay may be read (20261215000020).
+const closedEssayRows: Record<string, Record<string, unknown>> = {}
+{
+  const version = { ...copyOf('essay_versions', seeded.essay_versions), document_id: closedFile.id }
+  const v = insertSql('essay_versions', version)
+  closedEssayRows.essay_versions = (await service(v.sql, v.params)).rows[0] as Record<string, unknown>
+  for (const t of ['essay_comments', 'essay_views'] as const) {
+    if (!seeded[t]) continue
+    const row = { ...copyOf(t, seeded[t]), document_id: closedFile.id, ...(t === 'essay_comments' ? { version_id: closedEssayRows.essay_versions.id, start_offset: 0, end_offset: 0, quote: '' } : { last_seen_version_id: closedEssayRows.essay_versions.id, viewer_user: owner }) }
+    const ins = insertSql(t, row)
+    closedEssayRows[t] = (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
+  }
+}
+
 const ident = (t: string, row: Record<string, unknown>) => ({ where: pk[t].map((c, i) => `"${c}" = $${i + 1}`).join(' and '), params: pk[t].map((c) => row[c]) })
 const firstCol = (t: string) => columns[t].find((c) => !pk[t].includes(c.name) && !['seq', 'created_at', 'updated_at'].includes(c.name))!.name
 
@@ -337,7 +351,7 @@ for (const t of tables) {
       } else if (want === 'firm-open') {
         const o = await tryCell(t, cmd, who, row)
         check(label, went(o), why(o))
-        const closed = t === 'documents' ? closedFile : t === 'document_events' ? closedEvent : undefined
+        const closed = t === 'documents' ? closedFile : t === 'document_events' ? closedEvent : closedEssayRows[t]
         if (closed && cmd !== 'insert') {
           const o2 = await tryCell(t, cmd, who, closed)
           check(`${label}, and not in a folder only the owner may open`, !went(o2), why(o2))
@@ -407,6 +421,7 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),
   revoke_invitation: (w) => q1(w, `select public.revoke_invitation($1)`, [seeded.invitations.id]),
   save_changes: (w) => q1(w, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb) v`, [firm]),
+  mark_essay_seen: (w) => q1(w, `select public.mark_essay_seen($1, null) v`, [seeded.documents.id]),
   mark_student_messages_read: (w) => q1(w, `select public.mark_student_messages_read($1) v`, [seeded.students.id]),
   set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
   set_essay_comment_resolved: (w) => q1(w, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id]),
