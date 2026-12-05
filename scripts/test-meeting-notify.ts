@@ -69,6 +69,7 @@ const { scheduleMeeting, changeMeeting, cancelMeeting } = await load<typeof impo
 const notifyLib = await load<typeof import('../src/lib/meetingNotify')>('/src/lib/meetingNotify.ts')
 const { noticeRows, chosenRows, timeChanged, notifyMeeting, noticeBody, heldNotices, LINK_WAIT_MS } = notifyLib
 const { onNotify } = await load<typeof import('../src/lib/notify')>('/src/lib/notify.ts')
+const { heldSentence } = await load<typeof import('../src/lib/held')>('/src/lib/held.ts')
 const { countdownLine } = await load<typeof import('../src/lib/notices')>('/src/lib/notices.ts')
 const { kindLabelOf } = await load<typeof import('../src/lib/conversations')>('/src/lib/conversations.ts')
 const { activityLine } = await load<typeof import('../src/lib/activityLine')>('/src/lib/activityLine.ts')
@@ -279,9 +280,68 @@ const meeting = () => store().data.meetings.find((m) => m.id === meetingId)!
   const calls = queuedCalls.slice(-2)
   check('cancelling with two ticked: the meeting is gone', done.ok && !store().data.meetings.some((m) => m.id === meetingId), done)
   check('…their notices were queued while it still existed, then it was deleted', order.indexOf('queue_message') >= 0 && order.lastIndexOf('queue_message') < order.indexOf('apply_changes:delete_meeting'), order)
+  const told = store().data.outbox.filter((m) => calls.some((c) => c.payload.id === m.id))
+  check('…and the delete was not refused for those notices, though they are still in their hold', told.length === 2 && told.every((m) => m.status === 'queued' && Date.parse(m.sendAfter) > Date.now()), told.map((m) => m.status))
   const english = calls.find((c) => c.payload.language === 'en')
   const chinese = calls.find((c) => c.payload.language === 'zh-Hant')
   check('…worded "cancelled", with no link line', calls.every((c) => c.meetingId === meetingId) && String(english?.payload.body).includes('is cancelled') && String(chinese?.payload.body).includes('取消了') && calls.every((c) => !String(c.payload.body).includes('Join') && !String(c.payload.body).includes('會議連結')), calls.map((c) => c.payload.body))
+}
+
+// ── A meeting's own recap or update on its way still holds it ───────────────
+// src/lib/held.ts: only a meeting notice is left out of the hold. A recap or a
+// parent update from the meeting, inside its 10 seconds, refuses the delete.
+{
+  const held = heldSentence('this meeting')
+  const newMeeting = (patch: Record<string, unknown>) => {
+    const id = scheduleMeeting({ studentId: family.id, title: 'Activities list', date: day(7), time: '15:00', durationMin: 30 })
+    useStore.setState((s) => ({ data: { ...s.data, meetings: s.data.meetings.map((m) => (m.id === id ? ({ ...m, ...patch } as typeof m) : m)) } }))
+    return id
+  }
+  const meetingOf = (id: string) => store().data.meetings.find((m) => m.id === id)
+  const statusOf = (id: string) => store().data.outbox.find((m) => m.id === id)?.status
+  const waiting = [
+    {
+      label: 'its recap',
+      patch: { recap: { summary: 'We talked about the list.', nextSteps: [], review: 'approved' } },
+      message: { studentId: family.id, toKind: 'student' as const, toName: 'Nora', channel: 'text' as const, language: 'en' as const, kind: 'meeting_recap' as const, body: 'Thanks for today, Nora.', trigger: 'approved' as const },
+    },
+    {
+      label: 'a parent update from it',
+      patch: { ai: { decided: [], progress: [], watch: [], notes: [], notesReview: 'approved', draftTasks: [], profileChanges: [], parentUpdates: [{ id: crypto.randomUUID(), parentId: P.en, bodyEn: 'An update about Nora.', review: 'approved' }], source: 'ai' } },
+      message: { studentId: family.id, toKind: 'parent' as const, parentId: P.en, toName: 'Helen Vale', channel: 'email' as const, language: 'en' as const, kind: 'parent_report' as const, body: 'An update about Nora.', trigger: 'approved' as const },
+    },
+  ]
+  for (const { label, patch, message } of waiting) {
+    const id = newMeeting(patch)
+    await saved()
+    const other = store().sendMessage(message)
+    await saved()
+    notices.length = 0
+    order.length = 0
+    const before = queuedCalls.length
+    const done = await cancelMeeting(meetingOf(id)!, { rows: noticeRows(family, 'cancelled'), ticked: new Set(['student']), zone: ZONE, providerActive: false })
+    await saved()
+    const own = queuedCalls.slice(before).map((c) => String(c.payload.id))
+    check(`cancelling a meeting while ${label} is in its hold is refused, and the meeting stays`, !done.ok && meetingOf(id) !== undefined && !order.includes('apply_changes:delete_meeting'), done)
+    check('…with the existing sentence', notices.some((n) => n.kind === 'text' && n.message === held), notices.map((n) => ('message' in n ? n.message : n.kind)))
+    check('…the cancellation notice from this press is undone, and the other message is left to go', own.length === 1 && statusOf(own[0]) === 'cancelled' && statusOf(other) === 'queued', { own: own.map(statusOf), other: statusOf(other) })
+    notices.length = 0
+    store().deleteMeeting(id)
+    await saved()
+    check('…and the store’s own delete is refused with the same sentence', meetingOf(id) !== undefined && notices.some((n) => n.kind === 'text' && n.message === held))
+    await store().cancelQueued(other)
+    await saved()
+  }
+
+  // A notice from an earlier press is not this press's, and does not hold the meeting: the cancel undoes it, so it never announces a meeting that is gone.
+  const id = newMeeting({})
+  await saved()
+  const earlier = await notifyMeeting({ meetingId: id, kind: 'scheduled', rows: noticeRows(family, 'scheduled'), ticked: new Set(['student']), zone: ZONE, providerActive: false })
+  await saved()
+  const earlierId = earlier.ok ? earlier.queued[0] : ''
+  const done = await cancelMeeting(meetingOf(id)!, { rows: noticeRows(family, 'cancelled'), ticked: new Set(['student']), zone: ZONE, providerActive: false })
+  await saved()
+  check('a notice about the meeting from an earlier press, still in its hold, is undone by the cancel rather than holding the meeting', done.ok && meetingOf(id) === undefined && statusOf(earlierId) === 'cancelled', { done, earlier: statusOf(earlierId) })
 }
 
 // ── A save that fails queues nothing ────────────────────────────────────────
