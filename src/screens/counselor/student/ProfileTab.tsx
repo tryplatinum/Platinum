@@ -18,9 +18,9 @@ import {
 import { heldReason } from "../../../lib/held";
 import { fullName } from "../../../lib/derive";
 import { notifyUndo } from "../../../lib/notify";
-import { CHANNEL_LABEL } from "../../../lib/language";
+import { CHANNEL_LABEL, LANGUAGE_NATIVE } from "../../../lib/language";
 import { useData, useStore } from "../../../store/store";
-import type { Channel, Student } from "../../../types";
+import type { Channel, Language, Student } from "../../../types";
 import { ContactConsent } from '../../../components/ContactConsent';
 import { downloadExport, sizeWords, storedBytes } from "../../../services/exportDownload";
 import { forStudent } from "../../../lib/exportData";
@@ -69,6 +69,7 @@ export default function ProfileTab({ student }: { student: Student }) {
     email: student.email ?? "",
     phone: student.phone ?? "",
     preferredChannel: student.preferredChannel ?? ("text" as Channel),
+    language: student.language ?? ("en" as Language),
     weeklyText: student.weeklyText !== false,
     gpa: student.gpa?.toString() ?? "",
     gpaWeighted: student.gpaWeighted?.toString() ?? "",
@@ -84,7 +85,7 @@ export default function ProfileTab({ student }: { student: Student }) {
   const changed = (keys: (keyof typeof f)[]) =>
     keys.some((k) => f[k] !== initial[k]);
   // Each section shows its Save only once one of its own fields changed.
-  const studentDirty = changed(["firstName", "lastName", "localName", "gradYear", "school", "city", "email", "phone", "preferredChannel", "weeklyText"]);
+  const studentDirty = changed(["firstName", "lastName", "localName", "gradYear", "school", "city", "email", "phone", "preferredChannel", "language", "weeklyText"]);
   const academicDirty = changed(["gpa", "gpaWeighted", "sat", "act", "toefl", "aps", "majors", "interests"]);
   const saveRow = (
     <>
@@ -124,6 +125,7 @@ export default function ProfileTab({ student }: { student: Student }) {
       email: f.email.trim() || undefined,
       phone: f.phone.trim() || undefined,
       preferredChannel: f.preferredChannel,
+      language: f.language,
       weeklyText: f.weeklyText ? undefined : false,
       gpa: toNumber(f.gpa),
       gpaWeighted: toNumber(f.gpaWeighted),
@@ -177,6 +179,15 @@ export default function ProfileTab({ student }: { student: Student }) {
             </Field>
             <Field label="Phone">
               <input className={inputClass} type="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} />
+            </Field>
+            <Field label="Messages to this student in">
+              <select className={inputClass} value={f.language} onChange={(e) => set({ language: e.target.value as Language })}>
+                {(Object.entries(LANGUAGE_NATIVE) as [Language, string][]).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field label="Preferred channel">
               <select className={inputClass} value={f.preferredChannel} onChange={(e) => set({ preferredChannel: e.target.value as Channel })}>

@@ -8,7 +8,9 @@
 // is on the clipboard or Messages has been opened.
 
 import { useState, type ReactNode } from 'react'
-import { WEEKLY_TEXT_MAX, linkRoom } from '../lib/reminders'
+import { draftWords } from '../../shared/draftLength'
+import { studentLanguage } from '../lib/language'
+import { WEEKLY_TEXT_MAX, WEEKLY_TEXT_WORDS, linkRoom } from '../lib/reminders'
 import { copyText, textWithStudentLink } from '../lib/studentLinks'
 import { useStore } from '../store/store'
 import type { Student, WeeklyText } from '../types'
@@ -18,9 +20,11 @@ import { UNDO_SECONDS } from '../../shared/outbox'
 
 const SENT_FROM_PHONE = `You can undo the queued message for ${UNDO_SECONDS} seconds.`
 
-/** The text is measured as the student receives it, with their address in place of the placeholder. */
-export const weeklyTextLength = (text: string) => text.length + linkRoom(text)
-export const weeklyTextTooLong = (text: string) => weeklyTextLength(text) > WEEKLY_TEXT_MAX
+/** The text is measured as the student receives it, with their address in place of the placeholder. English is characters. Chinese is draft-words. */
+export const weeklyTextLength = (text: string, language: 'en' | 'zh-Hans' | 'zh-Hant' = 'en') =>
+  language === 'en' ? text.length + linkRoom(text) : draftWords(text) + linkRoom(text, language)
+export const weeklyTextLimit = (language: 'en' | 'zh-Hans' | 'zh-Hant' = 'en') => (language === 'en' ? WEEKLY_TEXT_MAX : WEEKLY_TEXT_WORDS)
+export const weeklyTextTooLong = (text: string, language: 'en' | 'zh-Hans' | 'zh-Hant' = 'en') => weeklyTextLength(text, language) > weeklyTextLimit(language)
 
 /** `text` is what is on screen, which may not be saved yet. `children` follow the two buttons. */
 export function WeeklyTextSend({ draft, student, text, children, primary, keys }: { draft: WeeklyText; student: Student; text: string; children?: ReactNode; /** The one filled button of its view. */ primary?: boolean; /** The key printed on Copy, where a key presses it. */ keys?: string }) {
@@ -31,7 +35,8 @@ export function WeeklyTextSend({ draft, student, text, children, primary, keys }
   const phone = student.phone?.trim()
   if (!phone) return <LinkButton to={`/app/students/${student.id}?tab=profile`}>Add phone</LinkButton>
 
-  const disabled = busy || !text.trim() || weeklyTextTooLong(text)
+  const language = studentLanguage(student)
+  const disabled = busy || !text.trim() || weeklyTextTooLong(text, language)
   const approve = (via: 'copy' | 'sms') => {
     updateWeeklyText(draft.id, text)
     sendWeeklyText(draft.id, via)

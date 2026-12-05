@@ -85,7 +85,7 @@ export class ProposalNotDecided extends Error {
 }
 
 export type NewStudent = Pick<Student, 'firstName' | 'lastName' | 'gradYear' | 'school' | 'city'> &
-  Partial<Pick<Student, 'localName' | 'email' | 'phone' | 'preferredChannel'>>
+  Partial<Pick<Student, 'localName' | 'email' | 'phone' | 'preferredChannel' | 'language'>>
 
 /** What `restoreParent` needs: taken from the data just before the parent was removed (see `removedParent`). */
 export interface RemovedParent {
@@ -1041,6 +1041,7 @@ export const useStore = create<State & Actions>()((set, get) => {
             parents: [],
             reportSettings: { schedule: 'after_meetings', recipientIds: [] },
             preferredChannel: 'text',
+            language: 'en' as const,
             ...student,
             id,
             onboardedOn: todayISO(),
@@ -1850,7 +1851,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         if (!text || !student || text.status !== 'draft' || !text.body.trim()) return data
         let next: AppData = { ...data, weeklyTexts: patchById(data.weeklyTexts, id, (w) => ({ ...w, status: 'sent', approval: approvalBy(data), sentVia: via })) }
         const messageId = newId()
-        next = deliver(next, { ...toStudent(student), channel: 'text', kind: 'weekly_text', body: text.body, trigger: 'approved', note: 'Sent from your own phone' }, messageId)
+        next = deliver(next, { ...toStudent(student), channel: 'text', language: student.language ?? 'en', kind: 'weekly_text', body: text.body, trigger: 'approved', note: 'Sent from your own phone' }, messageId)
         return markNoteUsed(next, text.usedNote, 'weekly_text', messageId)
       }),
 

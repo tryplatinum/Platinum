@@ -18,7 +18,7 @@ export const SOURCES = {
 export const AGENT_TOOLS = [
   {
     name: 'get_student',
-    description: 'Load one student’s profile and parents (language and channel).',
+    description: 'Load one student’s profile, including the language messages to the student are written in, and parents (language and channel).',
     input_schema: {
       type: 'object',
       properties: { studentId: { type: 'string', description: 'Student uuid. Defaults to this thread’s student.' } },
@@ -154,13 +154,13 @@ export const AGENT_TOOLS = [
           required: ['kind'],
         },
         channel: { type: 'string', enum: ['email', 'wechat', 'line', 'text'] },
-        language: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'] },
+        language: { type: 'string', enum: ['en', 'zh-Hans', 'zh-Hant'], description: 'Omit this for a student: the server uses the student’s language. Pass a language only when the counselor named one. For a parent it is ignored; the parent’s language is used.' },
         body: { type: 'string' },
         taskId: { type: 'string', description: 'The task this message is about, when it is about one. The server refuses a second draft to the same person about the same task while one is waiting.' },
         rationale: { type: 'string' },
         sources: SOURCES,
       },
-      required: ['recipient', 'language', 'body', 'rationale'],
+      required: ['recipient', 'body', 'rationale'],
       additionalProperties: false,
     },
   },

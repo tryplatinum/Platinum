@@ -90,7 +90,7 @@ export const DEFAULT_REMINDER_RULES: ReminderRule[] = [
 
 /** Seed parents are written with one free-text contact; finishStudent() sorts it into fields. */
 type SeedParent = Omit<Parent, 'isPrimary' | 'phone' | 'email' | 'wechatId' | 'lineId'> & { contact: string }
-type SeedStudent = Omit<Student, 'parents' | 'reportSettings' | 'preferredChannel' | 'phone'> & { parents: SeedParent[] }
+type SeedStudent = Omit<Student, 'parents' | 'reportSettings' | 'preferredChannel' | 'phone' | 'language'> & { parents: SeedParent[]; language?: Language }
 
 export function buildSeed(): AppData {
   const today = todayISO()
@@ -501,6 +501,7 @@ export function buildSeed(): AppData {
     firstName: 'Emily',
     lastName: 'Chen',
     localName: '陳怡安',
+    language: 'zh-Hant',
     gradYear: senior,
     school: 'Ridgewater Academy',
     city: 'Irvine, CA',
@@ -531,6 +532,7 @@ export function buildSeed(): AppData {
     ],
   }
   task(emily.id, 'Submit UC application', 'application', 'student', 6, { status: 'in_progress', progressNote: 'Final proofread done. Submitting Friday.' })
+  task(emily.id, 'Send the activities list', 'application', 'student', 1)
   task(emily.id, 'Johns Hopkins supplement: second draft', 'essay', 'student', 9, { attachments: [link('JHU supplement (Google Doc)', gdoc('emily-jhu'), -3)] })
   task(emily.id, 'Rice short answers and “The Box”', 'essay', 'student', 15)
   task(emily.id, 'Ask school counselor to send the mid-year report', 'recommendation', 'counselor', 10)
@@ -1079,6 +1081,7 @@ export function buildSeed(): AppData {
     return {
       ...s,
       phone: phone(area),
+      language: s.language ?? 'en',
       // One student on email, so a student reminder and the weekly message can be tried on that channel.
       preferredChannel: s.id === ethan.id ? 'email' : 'text',
       parents,
