@@ -1,5 +1,12 @@
 # Build log
 
+## Meetings: every meeting in This week and Next week (branch `feat/meetings-week-lists`, from `main` at `354ea63`)
+
+- The By student list (`src/lib/meetingList.ts`): This week and Next week now list meetings, one row each (student, day and time, title), so a student with two meetings next week shows twice. Before, each student was listed once, under their next meeting. To review, Later (first meeting after next week) and Not scheduled still list students. A student under To review still has their meetings listed. A scheduled meeting from an earlier week that was never logged is in no week; a student with only such a meeting is Not scheduled.
+- This week and Next week are always shown; an empty one reads "No meetings this week." / "No meetings next week." (or "No match." while searching).
+- A meeting row opens that meeting on the right (`?meeting=`), titled "Next meeting" or "Meeting on Thu, Dec 10", with "No link yet" when it has none. A student with drafts waiting gets "Drafts from the last meeting are waiting. Review them" above it; the student's own row still opens the review. The header's "Next" fact stays the real next meeting.
+- Checks: `scripts/test-screens.ts` (now 243). Seen in `preview.html`: This week empty with its line; Next week with every meeting; a second meeting for one student listed and opened; Kevin's meeting with the link back to his review.
+
 ## Meetings: next week, and a meeting opened in place (branch `feat/meetings-next-week`, from `main` at `848246d`)
 
 - By student: the list is grouped by calendar week, Monday to Sunday as on the Calendar: To review, This week (to Sunday), Next week (the Monday to Sunday after), Later, Not scheduled. "This week" was "the next 7 days" before, so a meeting next Wednesday read as this week. `weekStart` and `weekOf` are in `src/lib/dates.ts`.
