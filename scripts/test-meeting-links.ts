@@ -118,6 +118,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   const status = { available: true, connected: true, drive: true, gmail: false, calendar: true, meetLinks: true, repliesAvailable: false, replies: false, driveReconnect: false, reconnect: false }
   check('Meet is offered on a meeting only with the server’s switch on and this counselor’s Calendar connected, and never on one linked from Google', meetOffered(status, {}) && meetOffered(status, { googleSync: 'synced' }) && !meetOffered(status, { googleSync: 'linked' }) && !meetOffered({ ...status, meetLinks: false }, {}) && !meetOffered({ ...status, calendar: false }, {}) && !meetOffered({ ...status, reconnect: true }, {}) && !meetOffered(undefined, {}))
   check('a new meeting’s notices wait for Meet only when the switch is on, the Calendar is connected and the firm meets on Google Meet', meetActive(status, 'google_meet') && !meetActive(status, 'none') && !meetActive(status, 'manual') && !meetActive(status, 'missing') && !meetActive(status, undefined) && !meetActive({ ...status, meetLinks: false }, 'google_meet') && !meetActive({ ...status, calendar: false }, 'google_meet'))
+  check('npm run dev passes MEET_LINKS from .env and .env.local to the server code', /const SERVER_ENV = \[[^\]]*'MEET_LINKS'/.test(src('vite.config.ts')))
   check('…and the dialog starts from that, for a new meeting only', form.includes('defaultLinkChoice(googleStatus, firmVideo)') && src('src/lib/meetingVideo.ts').includes("(meetActive(s, firm) ? 'meet' : 'none')"))
 }
 
