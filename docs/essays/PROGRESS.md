@@ -40,3 +40,11 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - For B: replace `src/components/essays/EssayAiPanel.tsx` contents (props: essay, student, versionId). AI comments: insert `essay_comments` with kind 'ai' from the server (service role), `author_user` = the asking counselor so the resolve rule applies.
 - For C: share via `set_document_shared` RPC only; add `student_reply` to `AGENT_PROPOSAL_KINDS` (shared/agent.ts); student versions/comments/messages are server-only inserts (source/kind 'student', author_student_id = student_id); student reads should also re-check the folder rule.
 - Commit: 69c9c70. A is complete. Private notes: ~/Documents/platinum-private/overnight-2026-12-05-A.md.
+
+## B — feat/essay-ai
+
+### Phase 1 — the guard (done)
+- `shared/essayGuard.ts`: `essayEcho(output, essays)` returns the first run of 8+ words in a row shared with any essay (case, punctuation, white space and in-word apostrophes ignored), except a quotation of 12 words or fewer in "…", “…”, 「…」 or 『…』. `refuseEssayText(body, essays)` returns `ESSAY_TEXT_REFUSAL` for a message with such a run; for messages a quote is NOT exempt. `guardWords` counts a Chinese character as half a word (draftWords' rule), so 8 words = 16 characters in a row.
+- `scripts/test-essay-ai.ts` (22 checks) added to `test:notes` after test-essay-core.
+- Decision: Chinese is tokenised per character (weight 0.5), not in two-character pairs, so a copy shifted by one character is still found.
+- Commit: a89dc3d. Left: phases 2–5.
