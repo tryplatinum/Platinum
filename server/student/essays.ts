@@ -23,7 +23,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { essayCommentFrom, essayCommentRow, essayVersionFrom, essayVersionRow, fittingRows, quoteOf, wordCount, type EssayComment, type EssayVersion } from '../../shared/essays.js'
-import { ESSAY_COMMENTS_PER_DAY, ESSAY_CONFLICT_CODE, ESSAY_SAVE_GAP_SECONDS, ESSAY_SAVES_PER_DAY, ESSAY_VERSIONS_SENT, type StudentEssay, type StudentEssaySummary } from '../../shared/studentApi.js'
+import { ESSAY_COMMENTS_PER_DAY, ESSAY_CONFLICT_CODE, ESSAY_SAVE_GAP_SECONDS, ESSAY_SAVES_PER_DAY, ESSAY_SEEN_GAP_SECONDS, ESSAY_VERSION_CHARS_SENT, ESSAY_VERSIONS_SENT, type StudentEssay, type StudentEssaySummary } from '../../shared/studentApi.js'
 import { serviceClient } from '../supabase.js'
 import type { Link } from '../studentLink.js'
 import { StudentActionError, countOf, failed, firstName, foldersOf, hoursAgo, inOpenFolder, mine, secondsAgo, studentActivity, type Db } from './scope.js'
@@ -149,18 +149,28 @@ const clean = <T extends { authorStudentId?: string }>(row: T): T => {
 export async function getEssay(link: Link, essayId: string): Promise<StudentEssay> {
   const db = serviceClient()
   const essay = await sharedEssay(db, link, essayId)
-  const [versions, total, comments, fresh] = await Promise.all([
+  const [versions, total, comments, fresh, views] = await Promise.all([
     mine(link, db.from('essay_versions').select(VERSION_COLUMNS)).eq('document_id', essay.id).order('created_at', { ascending: false }).limit(ESSAY_VERSIONS_SENT),
     mine(link, db.from('essay_versions').select('id', { count: 'exact', head: true })).eq('document_id', essay.id),
     mine(link, db.from('essay_comments').select(COMMENT_COLUMNS)).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).order('created_at', { ascending: true }).limit(COMMENTS_MAX),
     withNewComments(db, link, [essay.id]),
+    // Counselors' openings only. Without migration 20261215000020 there are none, and the essay still opens.
+    mine(link, db.from('essay_views').select('viewer_user, last_seen_version_id, last_seen_at')).eq('document_id', essay.id).eq('viewer_kind', 'counselor').limit(COMMENTS_MAX),
   ])
   if (versions.error) throw failed('student essay versions read', versions.error)
   if (comments.error) throw failed('student essay comments read', comments.error)
-  const versionList = fittingRows(essayVersionRow, versions.data ?? [], essayVersionFrom).reverse()
+  // Newest first: keep versions while their text fits the answer's budget; the newest always goes.
+  let chars = 0
+  const fitting = fittingRows(essayVersionRow, versions.data ?? [], essayVersionFrom).filter((v, i) => {
+    chars += v.body.length
+    return i === 0 || chars <= ESSAY_VERSION_CHARS_SENT
+  })
+  const versionList = fitting.reverse()
   // The query asked for two kinds; the filter here makes sure, whatever the query did.
   const commentList = fittingRows(essayCommentRow, comments.data ?? [], essayCommentFrom).filter((c) => (SHOWN_KINDS as readonly string[]).includes(c.kind))
-  const who = await people(db, link, [...versionList.map((v) => v.authorUser), ...commentList.map((c) => c.authorUser)].filter((id): id is string => Boolean(id)))
+  type ViewRow = { viewer_user: string | null; last_seen_version_id: string | null; last_seen_at: string }
+  const viewRows = views.error ? [] : ((views.data ?? []) as ViewRow[])
+  const who = await people(db, link, [...versionList.map((v) => v.authorUser), ...commentList.map((c) => c.authorUser), ...viewRows.map((v) => v.viewer_user)].filter((id): id is string => Boolean(id)))
   const current = versionList.find((v) => v.id === essay.current_version_id)
   return {
     ...summary(essay, current ? { word_count: current.wordCount, created_at: current.createdAt } : undefined, fresh),
@@ -169,7 +179,32 @@ export async function getEssay(link: Link, essayId: string): Promise<StudentEssa
     olderVersions: Math.max(0, countOf(total, 'student essay version count') - versionList.length),
     comments: commentList.map((c) => clean({ ...c, authorUser: who.key(c.authorUser) })),
     people: who.names,
+    views: viewRows.map((v) => ({ viewerKind: 'counselor' as const, viewerUser: who.key(v.viewer_user), lastSeenVersionId: v.last_seen_version_id ?? undefined, lastSeenAt: v.last_seen_at })),
   }
+}
+
+/**
+ * The student opened a shared essay at `versionId`. One row per student and
+ * essay, written at most every ESSAY_SEEN_GAP_SECONDS; a sooner call is
+ * answered with the time already there. A version of another essay is refused.
+ */
+export async function seeEssay(link: Link, input: { essayId: string; versionId: string | null }): Promise<{ seenAt: string }> {
+  const db = serviceClient()
+  const essay = await sharedEssay(db, link, input.essayId)
+  if (input.versionId) {
+    const version = await mine(link, db.from('essay_versions').select('id')).eq('id', input.versionId).eq('document_id', essay.id).maybeSingle()
+    if (version.error) throw failed('student essay version read', version.error)
+    if (!version.data) throw new StudentActionError(404, 'not_found', 'That version is not on this essay. Refresh the page.')
+  }
+  const had = await mine(link, db.from('essay_views').select('id, last_seen_version_id, last_seen_at')).eq('document_id', essay.id).eq('viewer_kind', 'student').maybeSingle()
+  if (had.error) throw failed('student essay view read', had.error)
+  const now = new Date().toISOString()
+  if (had.data && had.data.last_seen_at > secondsAgo(ESSAY_SEEN_GAP_SECONDS) && had.data.last_seen_version_id === input.versionId) return { seenAt: had.data.last_seen_at }
+  const write = had.data
+    ? await db.from('essay_views').update({ last_seen_version_id: input.versionId, last_seen_at: now }).eq('id', had.data.id).eq('firm_id', link.firmId).eq('student_id', link.studentId)
+    : await db.from('essay_views').insert({ firm_id: link.firmId, student_id: link.studentId, document_id: essay.id, viewer_kind: 'student', viewer_user: null, viewer_student_id: link.studentId, last_seen_version_id: input.versionId, last_seen_at: now })
+  if (write.error) throw failed('student essay view write', write.error)
+  return { seenAt: now }
 }
 
 /** A new version from the student. Refused with ESSAY_CONFLICT_CODE when the essay's current version is not `baseVersionId`. */
@@ -222,7 +257,9 @@ export async function commentEssay(link: Link, input: { essayId: string; version
   if (version.error) throw failed('student essay version read', version.error)
   if (!version.data) throw new StudentActionError(404, 'not_found', 'That version is not on this essay. Refresh the page.')
   const text = version.data.body
-  if (input.start >= input.end || input.end > text.length) throw new StudentActionError(400, 'bad_request', 'Select some words in the essay first.')
+  // 0..0 with no quote is a message on the essay's thread, about no words in particular.
+  const message = input.start === 0 && input.end === 0 && input.quote === ''
+  if (!message && (input.start >= input.end || input.end > text.length)) throw new StudentActionError(400, 'bad_request', 'Select some words in the essay first.')
   if (quoteOf(text, input.start, input.end) !== input.quote) throw new StudentActionError(409, 'changed', 'The essay changed. Select the words again.')
   return addComment(db, link, essay.id, { versionId: version.data.id, start: input.start, end: input.end, quote: input.quote, body: input.body })
 }

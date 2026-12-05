@@ -90,7 +90,7 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
       case 'essay_get': {
         if (!shared(body.essayId)) return notFound()
         const id = String(body.essayId)
-        const data: StudentEssay = { ...summary(id), currentVersionId: current.get(id), versions: versions.filter((v) => v.documentId === id), olderVersions: 0, comments: comments.filter((c) => c.documentId === id), people: { p1: counselor() } }
+        const data: StudentEssay = { ...summary(id), currentVersionId: current.get(id), versions: versions.filter((v) => v.documentId === id), olderVersions: 0, comments: comments.filter((c) => c.documentId === id), people: { p1: counselor() }, views: current.get(id) ? [{ viewerKind: 'counselor', viewerUser: 'p1', lastSeenVersionId: current.get(id), lastSeenAt: new Date(Date.now() - 1_800_000).toISOString() }] : [] }
         return json({ ok: true, data })
       }
       case 'essay_save': {
@@ -114,6 +114,8 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
         comments.push(comment)
         return json({ ok: true, data: comment })
       }
+      case 'essay_seen':
+        return shared(body.essayId) ? json({ ok: true, data: { seenAt: now() } }) : notFound()
       case 'files_list':
         return json({ ok: true, data: files })
       case 'file_open':

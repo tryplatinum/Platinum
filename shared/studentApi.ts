@@ -33,6 +33,8 @@ export const STUDENT_PLATFORM = z.discriminatedUnion('action', [
   }),
   /** A reply in the thread whose first comment is `commentId`. */
   z.object({ action: z.literal('essay_reply'), essayId: z.uuid(), commentId: z.uuid(), body: typed(COMMENT_BODY_MAX) }),
+  /** The student opened this essay, at this version (null: it has none yet). For the counselor's "seen" line. */
+  z.object({ action: z.literal('essay_seen'), essayId: z.uuid(), versionId: z.uuid().nullable() }),
   z.object({ action: z.literal('files_list') }),
   z.object({ action: z.literal('file_open'), documentId: z.uuid() }),
   z.object({ action: z.literal('messages_list') }),
@@ -41,7 +43,7 @@ export const STUDENT_PLATFORM = z.discriminatedUnion('action', [
 ])
 
 export type StudentPlatformAction = z.infer<typeof STUDENT_PLATFORM>
-export const STUDENT_PLATFORM_ACTIONS = ['essays_list', 'essay_get', 'essay_save', 'essay_comment', 'essay_reply', 'files_list', 'file_open', 'messages_list', 'message_send', 'messages_read'] as const satisfies readonly StudentPlatformAction['action'][]
+export const STUDENT_PLATFORM_ACTIONS = ['essays_list', 'essay_get', 'essay_save', 'essay_comment', 'essay_reply', 'essay_seen', 'files_list', 'file_open', 'messages_list', 'message_send', 'messages_read'] as const satisfies readonly StudentPlatformAction['action'][]
 
 /** The body of every action except essay_save is held to the page's older cap; an essay's text needs more room. */
 export const STUDENT_BODY_MAX_BYTES = 8_000
@@ -59,7 +61,11 @@ export const ESSAY_COMMENTS_PER_DAY = 100
 export const MESSAGES_PER_HOUR = 20
 export const MESSAGES_PER_DAY = 100
 /** The most versions an essay_get answers with, newest kept. Older ones are counted, not sent. */
-export const ESSAY_VERSIONS_SENT = 60
+export const ESSAY_VERSIONS_SENT = 30
+/** …and at most this many characters of their text together (the newest is always sent), so one answer stays small on a phone. */
+export const ESSAY_VERSION_CHARS_SENT = 300_000
+/** A student's opening of one essay is written at most this often; a sooner one is answered and not written. */
+export const ESSAY_SEEN_GAP_SECONDS = 30
 /** The most messages messages_list answers with, newest kept. */
 export const MESSAGES_SENT = 200
 
@@ -99,6 +105,8 @@ export interface StudentEssay extends StudentEssaySummary {
   comments: EssayComment[]
   /** Key in authorUser → the counselor's name. */
   people: Record<string, string>
+  /** When counselors last opened this essay, and at which version: "Your counselor has seen this". `viewerUser` is a key into `people`. */
+  views: { viewerKind: 'counselor'; viewerUser?: string; lastSeenVersionId?: string; lastSeenAt: string }[]
 }
 
 export interface StudentFile {
@@ -137,6 +145,7 @@ export type StudentPlatformReply =
   | { action: 'essay_get'; data: StudentEssay }
   | { action: 'essay_save'; data: EssayVersion }
   | { action: 'essay_comment' | 'essay_reply'; data: EssayComment }
+  | { action: 'essay_seen'; data: { seenAt: string } }
   | { action: 'files_list'; data: StudentFile[] }
   | { action: 'file_open'; data: { url: string; download: boolean; name: string } }
   | { action: 'messages_list'; data: StudentThreadMessage[] }

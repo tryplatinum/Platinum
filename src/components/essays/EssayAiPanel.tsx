@@ -7,7 +7,9 @@
 // AI allowance (server/essays/ai.ts).
 //
 //   Brainstorm     angles for the prompt from the student's record, each with
-//                  its sources. Save one as a comment or a thing to remember.
+//                  its sources. "Use in the thread" puts one in the thread's
+//                  box for the counselor to edit and send, or not: the AI
+//                  never posts to the thread itself.
 //   Guide          margin notes on the current version, saved as AI comments,
 //                  placed by their quote. Resolve or delete each.
 //   What changed   the words added and cut between two versions, counted by
@@ -32,16 +34,15 @@ function said(error: unknown): string {
   return ESSAY_ECHO_MESSAGE
 }
 
-export function EssayAiPanel({ essay, student, versionId, session }: { essay: StudentDocument; student: Student; versionId?: string; session?: EssaySession }) {
+export function EssayAiPanel({ essay, student, versionId, session, onUseInThread }: { essay: StudentDocument; student: Student; versionId?: string; session?: EssaySession; /** Puts text in the thread's box and shows the thread. */ onUseInThread?: (text: string) => void }) {
   const data = useData()
   const account = useStore((s) => s.account)
-  const addPersonalNote = useStore((s) => s.addPersonalNote)
   const toast = useToast()
   const [busy, setBusy] = useState<Busy>()
   const [error, setError] = useState<{ part: Busy; text: string }>()
   const [prompt, setPrompt] = useState(essay.essayPrompt ?? '')
   const [angles, setAngles] = useState<EssayAiReply<'essayAngles'>['angles']>()
-  const [saved, setSaved] = useState<Record<number, 'comment' | 'note'>>({})
+  const [saved, setSaved] = useState<Record<number, true>>({})
   const versions = session?.snapshot.versions ?? []
   const [from, setFrom] = useState<string>()
   const [to, setTo] = useState<string>()
@@ -70,17 +71,12 @@ export function EssayAiPanel({ essay, student, versionId, session }: { essay: St
       setSaved({})
     })
 
-  const saveAngle = async (i: number, as: 'comment' | 'note') => {
+  // Not posted: the counselor reads it in the thread's box, changes it or not, and sends it themselves.
+  const angleToThread = (i: number) => {
     const angle = angles?.[i]
-    if (!angle) return
-    if (as === 'note') {
-      addPersonalNote(student.id, angle.title)
-      setSaved((s) => ({ ...s, [i]: 'note' }))
-      return
-    }
-    const made = await session?.note(`Angle to explore: ${angle.title}. ${angle.why}`)
-    if (made && made !== 'not_saved') setSaved((s) => ({ ...s, [i]: 'comment' }))
-    else toast(made === 'not_saved' ? 'Save a version first: a comment belongs to a version.' : 'Not saved. Try again.')
+    if (!angle || !onUseInThread) return
+    onUseInThread(`Angle to explore: ${angle.title}. ${angle.why}`)
+    setSaved((s) => ({ ...s, [i]: true }))
   }
 
   const guide = () =>
@@ -149,16 +145,11 @@ export function EssayAiPanel({ essay, student, versionId, session }: { essay: St
                 )}
                 <span className="flex flex-wrap gap-2">
                   {saved[i] ? (
-                    <span className="text-caption text-muted">{saved[i] === 'comment' ? 'Saved as a comment.' : 'Saved as a thing to remember.'}</span>
+                    <span className="text-caption text-muted">In the thread’s box, not sent.</span>
                   ) : (
-                    <>
-                      <Button variant="text" onClick={() => void saveAngle(i, 'comment')} disabled={!session}>
-                        Save as comment
-                      </Button>
-                      <Button variant="text" onClick={() => void saveAngle(i, 'note')}>
-                        Save as thing to remember
-                      </Button>
-                    </>
+                    <Button variant="text" onClick={() => angleToThread(i)} disabled={!onUseInThread}>
+                      Use in the thread
+                    </Button>
                   )}
                 </span>
               </li>

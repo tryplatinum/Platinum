@@ -369,6 +369,53 @@ const age = (doc: string, seconds = 60) => {
   check('every body but an essay’s is still held to 8,000 bytes', big.status === 413)
 }
 
+// ── The essay thread: essay_seen, views and plain messages (brief D) ────────
+{
+  limiter.forget()
+  const views = () => db.table('essay_views').filter((v) => v.document_id === ESSAY && v.viewer_kind === 'student')
+  const first = await post({ action: 'essay_seen', essayId: ESSAY, versionId: V1 })
+  const row = views()[0]
+  check('essay_seen: writes the student’s own view of a shared essay', first.status === 200 && views().length === 1 && row?.viewer_student_id === KEVIN && row?.viewer_user === null && row?.last_seen_version_id === V1 && row?.firm_id === FIRM, first.text)
+  const again = await post({ action: 'essay_seen', essayId: ESSAY, versionId: V1 }, signedIn)
+  check('essay_seen: …once per student and essay, by link or sign-in', again.status === 200 && views().length === 1)
+  for (const [name, id] of [
+    ['unshared', UNSHARED_ESSAY],
+    ['owner-only folder', CLOSED_ESSAY],
+    ['another student’s', LILY_ESSAY],
+  ] as const) {
+    const tried = await post({ action: 'essay_seen', essayId: id, versionId: null })
+    check(`essay_seen: an ${name} essay is the same 404 and writes nothing`, tried.status === 404 && !db.table('essay_views').some((v) => v.document_id === id))
+  }
+  const wrong = await post({ action: 'essay_seen', essayId: ESSAY, versionId: LILY_V })
+  check('essay_seen: a version of another essay is refused', wrong.status === 404 && views()[0]?.last_seen_version_id === V1)
+  const big = await post({ action: 'essay_seen', essayId: ESSAY, versionId: V1, pad: 'x' })
+  check('essay_seen: an unknown key is refused', big.status === 400)
+
+  db.table('essay_views').push(
+    { id: U(95), firm_id: FIRM, student_id: KEVIN, document_id: ESSAY, viewer_kind: 'counselor', viewer_user: COUNSELOR, viewer_student_id: null, last_seen_version_id: V1, last_seen_at: '2026-12-04T10:00:00.000Z' },
+    { id: U(96), firm_id: FIRM, student_id: LILY, document_id: LILY_ESSAY, viewer_kind: 'counselor', viewer_user: OWNER, viewer_student_id: null, last_seen_version_id: LILY_V, last_seen_at: '2026-12-04T10:00:00.000Z' },
+  )
+  const opened = await post({ action: 'essay_get', essayId: ESSAY })
+  const e = opened.body.data as StudentEssay
+  check('essay_get: counselors’ views only, by name key, never a member’s id', e.views.length === 1 && e.views[0].viewerKind === 'counselor' && e.people[e.views[0].viewerUser!] === 'Dana Whitlock' && !opened.text.includes(COUNSELOR), JSON.stringify(e.views))
+
+  const message = await post({ action: 'essay_comment', essayId: ESSAY, versionId: V1, start: 0, end: 0, quote: '', body: 'Can we talk about the ending?' })
+  const made = message.body.data as { kind?: string; startOffset?: number; quote?: string }
+  check('essay_comment: 0..0 with no quote is a plain message on the thread', message.status === 200 && made.kind === 'student' && made.startOffset === 0 && made.quote === '', message.text)
+  const noWords = await post({ action: 'essay_comment', essayId: ESSAY, versionId: V1, start: 3, end: 3, quote: '', body: 'Here?' })
+  check('essay_comment: an empty stretch anywhere else is still refused', noWords.status === 400)
+
+  // Many long versions: the answer stays small.
+  const LONG = U(44)
+  essay(LONG, KEVIN, 'Long essay')
+  for (let i = 0; i < 40; i++) db.table('essay_versions').push({ id: U(1000 + i), firm_id: FIRM, student_id: KEVIN, document_id: LONG, body: `${i} ${'w'.repeat(19_990)}`, word_count: 2, source: 'counselor', author_user: OWNER, author_student_id: null, created_at: new Date(Date.parse('2026-11-01T00:00:00Z') + i * 60_000).toISOString() })
+  docOf(LONG).current_version_id = U(1039)
+  const long = await post({ action: 'essay_get', essayId: LONG })
+  const l = long.body.data as StudentEssay
+  const chars = l.versions.reduce((n, v) => n + v.body.length, 0)
+  check('essay_get: at most 300,000 characters of versions, newest kept, the rest counted', long.status === 200 && chars <= 300_000 && l.versions.at(-1)?.id === U(1039) && l.versions.length + l.olderVersions === 40, `${l.versions.length} versions, ${chars} chars, ${l.olderVersions} older`)
+}
+
 // ── The page and the logs ───────────────────────────────────────────────────
 {
   limiter.forget()

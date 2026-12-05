@@ -9,6 +9,9 @@
 //   node --import tsx scripts/test-essays-integration.ts      (part of npm run test:notes)
 
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { EssayComment, EssayVersion } from '../shared/essays'
+import { EDIT_GAP_MS, editLine, essayThread, type EssayView } from '../src/components/essays/thread'
 import { asService, asUser, chain, refusal } from './pgliteChain'
 
 let failed = 0
@@ -17,6 +20,63 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   count++
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail !== undefined ? `  (${JSON.stringify(detail)})` : ''}`)
+}
+
+// ── The essay thread (src/components/essays/thread.ts) ───────────────────────
+{
+  const t0 = Date.parse('2026-12-05T20:00:00Z')
+  const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
+  let n = 0
+  const v = (min: number, body: string, who: Partial<EssayVersion> = { source: 'student', authorStudentId: 's1' }): EssayVersion => ({ id: `v${++n}`, studentId: 's1', documentId: 'd1', body, wordCount: body.split(/\s+/).filter(Boolean).length, createdAt: at(min), source: 'student', ...who })
+  const c = (min: number, body: string, extra: Partial<EssayComment> = {}): EssayComment => ({ id: `c${++n}`, studentId: 's1', documentId: 'd1', versionId: 'v1', startOffset: 0, endOffset: 0, quote: '', body, kind: 'counselor', authorUser: 'u1', createdAt: at(min), ...extra })
+  const counselorEdit = { source: 'counselor' as const, authorUser: 'u1' }
+  const versions = [
+    v(0, 'One two three'),
+    v(10, 'One two three four'),
+    v(35, 'One two three four five six'), // 25 minutes after the last: same line
+    v(80, 'One two three four five six seven'), // 45 minutes after: a new line
+    v(81, 'One two three four five six seven eight', counselorEdit), // another person: a new line
+  ]
+  const comments = [c(90, 'Read the ending aloud.'), c(91, 'What did it sound like?', { kind: 'student', authorUser: undefined, authorStudentId: 's1', versionId: versions[4].id, startOffset: 0, endOffset: 3, quote: 'One' }), c(92, 'AI-NOTE', { kind: 'ai', startOffset: 4, endOffset: 7, quote: 'two' })]
+  const views: EssayView[] = [
+    { viewerKind: 'student', lastSeenVersionId: versions[4].id, lastSeenAt: at(95) },
+    { viewerKind: 'counselor', viewerUser: 'u1', lastSeenVersionId: versions[4].id, lastSeenAt: at(96) },
+    { viewerKind: 'counselor', viewerUser: 'u2', lastSeenVersionId: versions[3].id, lastSeenAt: at(50) },
+  ]
+  const counselor = essayThread({ versions, comments, views, viewer: 'counselor', me: 'u1' })
+  const kinds = counselor.items.map((i) => i.kind).join(',')
+  check('thread: edits, comments and openings merge in time order', kinds === 'edit,opened,edit,edit,comment,comment,comment,opened', kinds)
+  const edits = counselor.items.filter((i) => i.kind === 'edit')
+  check('thread: one person’s edits within 30 minutes of each other are one line', edits[0].kind === 'edit' && edits[0].versions === 3 && edits[0].fromVersionId === undefined && edits[0].toVersionId === versions[2].id && edits[0].added === 6, JSON.stringify(edits[0]))
+  check('thread: …a gap of more than 30 minutes starts a new line, and so does another person', edits.length === 3 && edits[1].kind === 'edit' && edits[1].versions === 1 && edits[2].kind === 'edit' && edits[2].author.source === 'counselor' && EDIT_GAP_MS === 1_800_000)
+  check('thread: an edit line says who and how many words', edits[1].kind === 'edit' && editLine(edits[1], 'Kevin') === 'Kevin edited · +1 word')
+  const between = essayThread({ versions: [versions[0], versions[1]], comments: [c(5, 'Hm.')], views: [], viewer: 'counselor' })
+  check('thread: a comment between two edits keeps them apart', between.items.filter((i) => i.kind === 'edit').length === 2)
+  check('thread: the counselor sees the AI note, marked as AI', counselor.items.some((i) => i.kind === 'comment' && i.ai))
+  check('thread: a comment about words is anchored; one without is a plain message', counselor.items.filter((i) => i.kind === 'comment').map((i) => (i.kind === 'comment' ? i.anchored : null)).join() === 'false,true,true')
+  check('thread: the counselor sees the student’s and another counselor’s opening, never their own', counselor.items.filter((i) => i.kind === 'opened').every((i) => i.kind === 'opened' && i.view.viewerUser !== 'u1') && counselor.items.filter((i) => i.kind === 'opened').length === 2)
+  check('thread: “Seen by” is whoever opened it after the newest item', counselor.seenBy.length === 1 && counselor.seenBy[0].viewerKind === 'student')
+
+  const student = essayThread({ versions, comments, views, viewer: 'student' })
+  check('thread: the student never gets an AI comment, even if one were sent', !student.items.some((i) => i.kind === 'comment' && (i.ai || i.comment.body === 'AI-NOTE')))
+  check('thread: the student sees only counselors’ openings', student.items.filter((i) => i.kind === 'opened').every((i) => i.kind === 'opened' && i.view.viewerKind === 'counselor'))
+  check('thread: the student sees “Your counselor has seen this” when a counselor opened it after the newest item', student.seenBy.length === 1 && student.seenBy[0].viewerUser === 'u1')
+  const unseen = essayThread({ versions, comments: [...comments, c(100, 'Later.')], views, viewer: 'student' })
+  check('thread: …and not once something newer came', unseen.seenBy.length === 0)
+
+  const restore = essayThread({ versions: [v(0, 'A b c.'), v(40, 'A b c d.'), v(90, 'A b c.', counselorEdit), v(91, 'Pasted.', { source: 'import', authorUser: 'u1' })], comments: [], views: [], viewer: 'counselor' })
+  const how = restore.items.map((i) => (i.kind === 'edit' ? i.how : i.kind)).join()
+  check('thread: a restore and an import are lines of their own', how === 'started,edited,restored,imported', how)
+  check('thread: “restored an earlier version”', restore.items[2].kind === 'edit' && editLine(restore.items[2], 'Ms. Chen') === 'Ms. Chen restored an earlier version')
+
+  // At 390 px: no fixed width in the thread, and both editors put it in a tab under the text on a phone.
+  const threadSource = readFileSync(new URL('../src/components/essays/EssayThread.tsx', import.meta.url), 'utf8')
+  const counselorEditor = readFileSync(new URL('../src/screens/counselor/essay/EssayEditor.tsx', import.meta.url), 'utf8')
+  const studentEditor = readFileSync(new URL('../src/components/student/StudentEssayEditor.tsx', import.meta.url), 'utf8')
+  check('thread at 390 px: no fixed pixel width in the thread', !/\b(min-)?w-\[\d+px\]/.test(threadSource))
+  check('thread at 390 px: one column on a phone, the thread beside the text from lg up', counselorEditor.includes("grid-cols-1") && counselorEditor.includes('lg:grid-cols-[minmax(0,1fr)_360px]') && counselorEditor.includes("key: 'thread', label: 'Thread'") && studentEditor.includes("key: 'thread', label: 'Thread'"))
+  check('thread: plain text only, no attachment, no HTML', !/dangerouslySetInnerHTML|innerHTML|type="file"/.test(threadSource))
+  check('thread: the AI never posts to it (the AI tab only fills the box)', !/note\(/.test(readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')) && !/addPersonalNote/.test(readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')))
 }
 
 // ── What the database enforces (migration 20261215000020) ────────────────────

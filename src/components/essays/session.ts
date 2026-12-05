@@ -18,6 +18,7 @@ import type { DraftStorage } from '../../lib/unsaved'
 import type { EssayBackend, SaveAnswer, Writer } from '../../services/essays'
 import { autosaveDue, type AutosaveClock } from './autosave'
 import { clearEssayDraft, readEssayDraft, writeEssayDraft } from './essayDraft'
+import type { EssayView } from './thread'
 
 export type SaveState = 'saved' | 'saving' | 'unsaved' | 'failed' | 'too_long' | 'conflict'
 
@@ -25,6 +26,8 @@ export interface EssaySnapshot {
   load: 'loading' | 'ready' | 'missing' | 'failed'
   versions: EssayVersion[]
   comments: EssayComment[]
+  /** Who else opened the essay, and when (the thread's "seen" lines). */
+  views: EssayView[]
   /** The version the text was typed over. */
   base?: EssayVersion
   text: string
@@ -48,7 +51,7 @@ export interface SessionOptions {
 }
 
 export class EssaySession {
-  private snap: EssaySnapshot = { load: 'loading', versions: [], comments: [], text: '', save: 'saved' }
+  private snap: EssaySnapshot = { load: 'loading', versions: [], comments: [], views: [], text: '', save: 'saved' }
   private clock: AutosaveClock = {}
   private listeners = new Set<() => void>()
   private inFlight?: Promise<SaveAnswer | undefined>
@@ -91,7 +94,9 @@ export class EssaySession {
     if (state === 'missing' || state === 'failed') return this.set({ load: state })
     const base = state.versions.find((v) => v.id === state.currentVersionId) ?? state.versions.at(-1)
     const draft = this.o.draftKey ? readEssayDraft(this.o.draftKey, this.now(), this.o.storage) : undefined
-    this.set({ load: 'ready', versions: state.versions, comments: state.comments, base, text: base?.body ?? '', save: 'saved', conflict: undefined, restored: false })
+    this.set({ load: 'ready', versions: state.versions, comments: state.comments, views: state.views ?? [], base, text: base?.body ?? '', save: 'saved', conflict: undefined, restored: false })
+    // Opened: the others see "opened this" and "Seen by". Not awaited; a failure loses only that line.
+    void this.o.backend.seen?.(this.o.writer, this.o.documentId, base?.id)
     if (draft && draft.text !== (base?.body ?? '')) {
       // Typed here and never saved. Over the version that is still current: carry on. Over an older one: someone saved since.
       this.clock = { dirtySince: this.now(), lastEditAt: this.now() }

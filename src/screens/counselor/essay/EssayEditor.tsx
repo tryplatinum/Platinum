@@ -1,8 +1,9 @@
 // One essay, opened from the student's Essays tab
 // (/app/students/:studentId/essays/:essayId): the prompt, word limit and
 // status; the text, plain with paragraphs; a live word count against the
-// limit; and a column with Comments, History and AI (below the text on a
-// phone).
+// limit; and a column with the Thread, History and AI (below the text on a
+// phone). The thread (components/essays/EssayThread.tsx) is the essay's one
+// conversation: comments, messages, edits and who opened it.
 //
 // Saving is automatic (components/essays/session.ts): a version after 3
 // seconds without typing, at most once a minute while typing, and on leaving.
@@ -13,13 +14,13 @@
 // what a person typed or pasted.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { EssayAiPanel } from '../../../components/essays/EssayAiPanel'
 import { ShareWithStudent } from '../../../components/files/ShareWithStudent'
-import { EssayComments } from '../../../components/essays/EssayComments'
 import { EssayHistory } from '../../../components/essays/EssayHistory'
 import { essayDraftKey } from '../../../components/essays/essayDraft'
 import { EssaySession, type SaveState } from '../../../components/essays/session'
+import { EssayThread } from '../../../components/essays/EssayThread'
 import { WordDiffView } from '../../../components/essays/WordDiffView'
 import { Button, Facts, Modal, ModalFooter, Note, PageHeader, TabPanel, Tabs, cx, inputBase, textareaClass, usePageTitle, useTab, useToast, type TabItem } from '../../../components/ui'
 import { ESSAY_STATUS, currentDraft, findStudent, fullName } from '../../../lib/derive'
@@ -29,7 +30,7 @@ import { useData, useStore } from '../../../store/store'
 import { COMMENT_BODY_MAX, ESSAY_BODY_MAX, wordCount } from '../../../../shared/essays'
 import type { EssayStatus, Student, StudentDocument } from '../../../types'
 
-type Side = 'comments' | 'history' | 'ai'
+type Side = 'thread' | 'history' | 'ai'
 
 const SAVE_WORDS: Record<SaveState, string> = {
   saved: 'Saved',
@@ -57,7 +58,9 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
   const data = useData()
   const updateDocument = useStore((s) => s.updateDocument)
   const toast = useToast()
-  const members = data.firm.members
+  // The signed-in member is named even where the firm's list lacks them (the preview).
+  const firmMembers = data.firm.members
+  const members = useMemo(() => ({ ...firmMembers, [me.userId]: firmMembers?.[me.userId] ?? 'You' }), [firmMembers, me.userId])
   const session = useMemo(
     () =>
       new EssaySession({
@@ -75,6 +78,9 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
   const [commenting, setCommenting] = useState<{ start: number; end: number; body: string }>()
   const [comparing, setComparing] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [threadDraft, setThreadDraft] = useState('')
+  const [params, setParams] = useSearchParams()
+  const names = useMemo(() => ({ members, studentFirstName: student.firstName }), [members, student.firstName])
 
   // Load, save when due, and save on leaving: the route, the tab, or the window.
   useEffect(() => {
@@ -92,7 +98,7 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
   }, [session])
 
   const tabs: TabItem<Side>[] = [
-    { key: 'comments', label: 'Comments', count: session.threads().filter((t) => !t.root.resolvedAt).length },
+    { key: 'thread', label: 'Thread', count: session.threads().filter((t) => !t.root.resolvedAt && t.root.endOffset > t.root.startOffset).length },
     { key: 'history', label: 'History', count: snap.versions.length },
     { key: 'ai', label: 'AI' },
   ]
@@ -256,13 +262,36 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
           )}
         </section>
 
-        <aside aria-label="Comments, history and AI" className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6">
+        <aside aria-label="Thread, history and AI" className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6">
           <Tabs tabs={tabs} param="side" label="Essay tools" />
           {snap.load === 'ready' && (
             <TabPanel tab={side} label={tabs.find((t) => t.key === side)?.label ?? ''}>
-              {side === 'comments' && <EssayComments session={session} members={members} studentFirstName={student.firstName} me={me} onPick={pick} />}
+              {side === 'thread' && (
+                <EssayThread
+                  session={session}
+                  names={names}
+                  me={me}
+                  onPick={pick}
+                  draft={threadDraft}
+                  onDraft={setThreadDraft}
+                  audience={essay.sharedWithStudent ? `${student.firstName} reads this thread, except AI suggestions.` : `Only your firm reads this thread. Share the essay and ${student.firstName} reads it too, except AI suggestions.`}
+                />
+              )}
               {side === 'history' && <EssayHistory session={session} members={members} studentFirstName={student.firstName} />}
-              {side === 'ai' && <EssayAiPanel essay={essay} student={student} versionId={snap.base?.id} session={session} />}
+              {side === 'ai' && (
+                <EssayAiPanel
+                  essay={essay}
+                  student={student}
+                  versionId={snap.base?.id}
+                  session={session}
+                  onUseInThread={(text) => {
+                    setThreadDraft(text)
+                    const next = new URLSearchParams(params)
+                    next.delete('side')
+                    setParams(next, { replace: true })
+                  }}
+                />
+              )}
             </TabPanel>
           )}
         </aside>

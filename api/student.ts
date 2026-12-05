@@ -40,7 +40,7 @@ import { HttpError, failure, limit, ok, route, type Ctx, type Messages, type Rou
 import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentPage, studentWrite, type Link } from '../server/studentLink.js'
 import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
-import { commentEssay, getEssay, listEssays, replyEssay, saveEssay } from '../server/student/essays.js'
+import { commentEssay, getEssay, listEssays, replyEssay, seeEssay, saveEssay } from '../server/student/essays.js'
 import { listFiles, openFile } from '../server/student/files.js'
 import { homeCounts } from '../server/student/home.js'
 import { listMessages, markRead, postStudentMessage } from '../server/student/messages.js'
@@ -125,6 +125,7 @@ const PLATFORM: Handlers = {
   essay_save: (link, b) => saveEssay(link, b),
   essay_comment: (link, b) => commentEssay(link, b),
   essay_reply: (link, b) => replyEssay(link, b),
+  essay_seen: (link, b) => seeEssay(link, b),
   files_list: (link) => listFiles(link),
   file_open: (link, b) => openFile(link, b.documentId),
   messages_list: (link) => listMessages(link),

@@ -8,14 +8,14 @@ import { diffCounts, wordDiff, type EssayComment, type EssayVersion } from '../.
 export function versionAuthor(v: Pick<EssayVersion, 'source' | 'authorUser'>, members: Readonly<Record<string, string>> | undefined, studentFirstName?: string): string {
   if (v.source === 'import') return 'Imported'
   if (v.source === 'student') return studentFirstName ? `${studentFirstName} (student)` : 'Student'
-  return (v.authorUser && members?.[v.authorUser]) || 'A counselor'
+  return (v.authorUser && members?.[v.authorUser]) || 'Former counselor'
 }
 
 /** Who wrote a comment: the member, the student's first name, or "AI". */
 export function commentAuthor(c: Pick<EssayComment, 'kind' | 'authorUser'>, members: Readonly<Record<string, string>> | undefined, studentFirstName: string): string {
   if (c.kind === 'student') return studentFirstName
   if (c.kind === 'ai') return 'AI'
-  return (c.authorUser && members?.[c.authorUser]) || 'A counselor'
+  return (c.authorUser && members?.[c.authorUser]) || 'Former counselor'
 }
 
 export interface HistoryRow {

@@ -60,7 +60,7 @@ export const markStudentMessagesRead = (token: string | undefined) => studentAct
 // ── The essay editor, for a student ─────────────────────────────────────────
 
 /** What the editor shows around the text: the essay's prompt, limit and status, and the counselors' names. Filled by `load`. */
-export type StudentEssayMeta = Omit<StudentEssay, 'versions' | 'comments'>
+export type StudentEssayMeta = Omit<StudentEssay, 'versions' | 'comments' | 'views'>
 
 export interface StudentEssayBackend extends EssayBackend {
   meta(documentId: string): StudentEssayMeta | undefined
@@ -81,10 +81,10 @@ export function studentEssayBackend(token: string | undefined, call: typeof stud
     async load(_firmId, documentId) {
       try {
         const essay = await call(token, { action: 'essay_get', essayId: documentId })
-        const { versions, comments, ...meta } = essay
+        const { versions, comments, views, ...meta } = essay
         metas.set(documentId, meta)
         seen.set(documentId, comments)
-        return { versions, comments, currentVersionId: essay.currentVersionId }
+        return { versions, comments, currentVersionId: essay.currentVersionId, views: views ?? [] }
       } catch (e) {
         return e instanceof StudentPageError && e.status === 404 ? 'missing' : 'failed'
       }
@@ -104,7 +104,9 @@ export function studentEssayBackend(token: string | undefined, call: typeof stud
     async addComment(_who, c) {
       try {
         const known = seen.get(c.documentId) ?? []
-        const root = [...known].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).find((k) => anchor(k) === anchor(c))
+        // A message on the thread (no words chosen) is always a new comment, never a reply.
+        const message = c.startOffset === 0 && c.endOffset === 0 && c.quote === ''
+        const root = message ? undefined : [...known].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).find((k) => anchor(k) === anchor(c))
         const made = root
           ? await call(token, { action: 'essay_reply', essayId: c.documentId, commentId: root.id, body: c.body })
           : await call(token, { action: 'essay_comment', essayId: c.documentId, versionId: c.versionId, start: c.startOffset, end: c.endOffset, quote: c.quote, body: c.body })
@@ -112,6 +114,13 @@ export function studentEssayBackend(token: string | undefined, call: typeof stud
         return made
       } catch {
         return undefined
+      }
+    },
+    async seen(_who, documentId, versionId) {
+      try {
+        await call(token, { action: 'essay_seen', essayId: documentId, versionId: versionId ?? null })
+      } catch {
+        // Only the counselor's "seen" line is lost.
       }
     },
     // A student cannot resolve a comment.

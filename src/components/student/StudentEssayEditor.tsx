@@ -1,14 +1,14 @@
 // One essay on the student's own page: the prompt, the word limit and the
-// status, the text, and Comments and History. It runs A's essay editor core
-// (components/essays/session.ts, EssayComments, EssayHistory, WordDiffView)
+// status, the text, and the Thread and History. It runs A's essay editor core
+// (components/essays/session.ts, EssayThread, EssayHistory, WordDiffView)
 // with a student backend (services/studentPlatform.ts), so the rules are the
 // counselor editor's: a version 3 seconds after typing stops (at most one a
 // minute) and on leaving, a save over a newer version refused with Compare,
 // Keep mine and Use theirs, typed text kept on this device until it is saved.
 //
 // For a student: there is no AI tab and nothing here calls a model; an AI
-// comment is never sent to the student, so none can show; comments cannot be
-// resolved; status is read only. Everything is plain text: the essay is a
+// comment is never sent to the student, so none can show (EssayThread leaves
+// them out again); comments cannot be resolved; status is read only. Everything is plain text: the essay is a
 // textarea and every comment a text node.
 //
 // Under a link, typed text waits in this tab's sessionStorage, so it is gone
@@ -18,17 +18,17 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { COMMENT_BODY_MAX, ESSAY_BODY_MAX, wordCount } from '../../../shared/essays'
-import { EssayComments } from '../essays/EssayComments'
 import { EssayHistory } from '../essays/EssayHistory'
 import { essayDraftKey } from '../essays/essayDraft'
 import { EssaySession, type SaveState } from '../essays/session'
+import { EssayThread } from '../essays/EssayThread'
 import { WordDiffView } from '../essays/WordDiffView'
 import { Button, Facts, Note, TabPanel, Tabs, cx, textareaClass, usePageTitle, useTab, useToast, type TabItem } from '../ui'
 import type { DraftStorage } from '../../lib/unsaved'
 import { studentEssayStatus } from '../../lib/studentApp'
 import { studentEssayBackend } from '../../services/studentPlatform'
 
-type Side = 'comments' | 'history'
+type Side = 'thread' | 'history'
 
 const SAVE_WORDS: Record<SaveState, string> = {
   saved: 'Saved',
@@ -88,7 +88,7 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
   }, [session])
 
   const tabs: TabItem<Side>[] = [
-    { key: 'comments', label: 'Comments', count: session.threads().filter((t) => !t.root.resolvedAt).length },
+    { key: 'thread', label: 'Thread', count: session.threads().filter((t) => !t.root.resolvedAt && t.root.endOffset > t.root.startOffset).length },
     { key: 'history', label: 'History', count: snap.versions.length },
   ]
   const side = useTab(tabs, 'side')
@@ -225,10 +225,10 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
             <p className="text-caption text-muted">The writing is always yours. Platinum never writes or changes your essay.</p>
           </section>
 
-          <section aria-label="Comments and history" className="flex min-w-0 flex-col gap-4">
+          <section aria-label="Thread and history" className="flex min-w-0 flex-col gap-4">
             <Tabs tabs={tabs} param="side" label="Essay tools" />
             <TabPanel tab={side} label={tabs.find((t) => t.key === side)?.label ?? ''}>
-              {side === 'comments' && <EssayComments session={session} members={meta.people} studentFirstName={firstName} me={{ userId: '', owner: false }} onPick={pick} viewer="student" />}
+              {side === 'thread' && <EssayThread session={session} names={{ members: meta.people, studentFirstName: firstName }} me={{ userId: '', owner: false }} onPick={pick} viewer="student" audience="Your counselor reads this thread." />}
               {side === 'history' && <EssayHistory session={session} members={meta.people} studentFirstName={firstName} viewer="student" />}
             </TabPanel>
           </section>

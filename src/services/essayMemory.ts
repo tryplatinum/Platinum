@@ -2,6 +2,7 @@
 // apart from services/essays.ts so it loads without the Supabase client.
 
 import type { EssayComment, EssayVersion, StudentMessage } from '../../shared/essays'
+import type { EssayView } from '../components/essays/thread'
 import type { EssayBackend } from './essays'
 
 /**
@@ -9,19 +10,21 @@ import type { EssayBackend } from './essays'
  * is saved only over the version the caller read, a comment is the caller's,
  * and only its author or an owner resolves a member's comment.
  */
-export function memoryEssays(options: { ownerIds?: readonly string[]; now?: () => Date } = {}): EssayBackend & { versions: EssayVersion[]; comments: EssayComment[]; messages: StudentMessage[]; current: Map<string, string> } {
+export function memoryEssays(options: { ownerIds?: readonly string[]; now?: () => Date } = {}): EssayBackend & { versions: EssayVersion[]; comments: EssayComment[]; messages: StudentMessage[]; current: Map<string, string>; views: (EssayView & { documentId: string })[] } {
   const now = () => (options.now?.() ?? new Date()).toISOString()
   const versions: EssayVersion[] = []
   const comments: EssayComment[] = []
   const messages: StudentMessage[] = []
   const current = new Map<string, string>()
+  const views: (EssayView & { documentId: string })[] = []
   return {
+    views,
     versions,
     comments,
     messages,
     current,
     async load(_firmId, documentId) {
-      return { versions: versions.filter((v) => v.documentId === documentId), comments: comments.filter((c) => c.documentId === documentId), currentVersionId: current.get(documentId) }
+      return { versions: versions.filter((v) => v.documentId === documentId), comments: comments.filter((c) => c.documentId === documentId), currentVersionId: current.get(documentId), views: views.filter((v) => v.documentId === documentId).map(({ documentId: _d, ...v }) => v) }
     },
     async addVersion(who, v) {
       if (current.get(v.documentId) !== v.expected) return { kind: 'conflict', currentId: current.get(v.documentId) }
@@ -36,6 +39,11 @@ export function memoryEssays(options: { ownerIds?: readonly string[]; now?: () =
       const comment: EssayComment = { ...c, kind: 'counselor', authorUser: who.userId, createdAt: now() }
       comments.push(comment)
       return comment
+    },
+    async seen(who, documentId, versionId) {
+      const mine = views.find((v) => v.documentId === documentId && v.viewerKind === 'counselor' && v.viewerUser === who.userId)
+      if (mine) Object.assign(mine, { lastSeenVersionId: versionId, lastSeenAt: now() })
+      else views.push({ documentId, viewerKind: 'counselor', viewerUser: who.userId, lastSeenVersionId: versionId, lastSeenAt: now() })
     },
     async setResolved(who, commentId, resolved) {
       const comment = comments.find((c) => c.id === commentId)

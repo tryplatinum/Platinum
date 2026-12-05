@@ -6,6 +6,7 @@
 // load answers 'missing' and the editor says so. Nothing here throws, and
 // nothing here sends anything outside Platinum.
 
+import type { EssayView } from '../components/essays/thread'
 import { sawSaved } from '../data/versions'
 import { supabase } from '../lib/supabase'
 import {
@@ -21,7 +22,7 @@ import {
   type StudentMessage,
 } from '../../shared/essays'
 
-export type EssayState = { versions: EssayVersion[]; comments: EssayComment[]; currentVersionId?: string }
+export type EssayState = { versions: EssayVersion[]; comments: EssayComment[]; currentVersionId?: string; /** Who opened the essay last, and when (the thread's "seen" lines). Empty when they cannot be read. */ views?: EssayView[] }
 export type NewVersion = { id: string; studentId: string; documentId: string; body: string; wordCount: number; source: 'counselor' | 'import'; expected?: string }
 export type SaveAnswer = { kind: 'saved'; version: EssayVersion } | { kind: 'conflict'; currentId?: string } | { kind: 'failed' }
 export type NewComment = { id: string; studentId: string; documentId: string; versionId: string; startOffset: number; endOffset: number; quote: string; body: string }
@@ -37,6 +38,8 @@ export interface EssayBackend {
   setResolved(who: Writer, commentId: string, resolved: boolean): Promise<boolean>
   /** Everything for "Download my data": the firm's, or one student's. Undefined when it cannot be read. */
   exportRows(firmId: string, studentId?: string): Promise<EssayExport | undefined>
+  /** The signed-in person has opened the essay at this version (essay_views). Never throws; a failure only loses the "seen" line. */
+  seen?(who: Writer, documentId: string, versionId: string | undefined): Promise<void>
   /** When the firm's essays were saved since `since`, and by whom: dates only, never text (Today's briefing). Undefined when it cannot be read. */
   changes?(firmId: string, since: string): Promise<EssayChange[] | undefined>
 }
@@ -45,6 +48,9 @@ export type EssayChange = { documentId: string; studentId: string; source: 'coun
 
 const VERSION_COLUMNS = 'id, firm_id, student_id, document_id, body, word_count, source, author_user, author_student_id, created_at'
 const COMMENT_COLUMNS = 'id, firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user, author_student_id, resolved_at, created_at'
+const VIEW_COLUMNS = 'viewer_kind, viewer_user, last_seen_version_id, last_seen_at'
+type ViewRow = { viewer_kind: 'counselor' | 'student'; viewer_user: string | null; last_seen_version_id: string | null; last_seen_at: string }
+const viewFrom = (r: ViewRow): EssayView => ({ viewerKind: r.viewer_kind, viewerUser: r.viewer_user ?? undefined, lastSeenVersionId: r.last_seen_version_id ?? undefined, lastSeenAt: r.last_seen_at })
 const MESSAGE_COLUMNS = 'id, firm_id, student_id, author_kind, author_user, body, created_at, read_by_student_at, read_by_firm_at'
 /** The most versions and comments of one essay the editor reads. */
 const PER_ESSAY = 1000
@@ -68,10 +74,12 @@ export const databaseEssays: EssayBackend = {
   },
   async load(firmId, documentId) {
     try {
-      const [doc, v, c] = await Promise.all([
+      const [doc, v, c, seen] = await Promise.all([
         supabase.from('documents').select('current_version_id').eq('firm_id', firmId).eq('id', documentId).maybeSingle(),
         supabase.from('essay_versions').select(VERSION_COLUMNS).eq('firm_id', firmId).eq('document_id', documentId).order('created_at', { ascending: true }).limit(PER_ESSAY),
         supabase.from('essay_comments').select(COMMENT_COLUMNS).eq('firm_id', firmId).eq('document_id', documentId).order('created_at', { ascending: true }).limit(PER_ESSAY),
+        // Without migration 20261215000020 this fails alone: the essay still opens, with no "seen" lines.
+        supabase.from('essay_views').select(VIEW_COLUMNS).eq('firm_id', firmId).eq('document_id', documentId).limit(PER_ESSAY),
       ])
       const error = doc.error ?? v.error ?? c.error
       if (error) return tableMissing(error, doc.error ? doc.status : v.error ? v.status : c.status) ? 'missing' : 'failed'
@@ -79,6 +87,7 @@ export const databaseEssays: EssayBackend = {
         versions: fittingRows(essayVersionRow, v.data ?? [], essayVersionFrom),
         comments: fittingRows(essayCommentRow, c.data ?? [], essayCommentFrom),
         currentVersionId: (doc.data as { current_version_id?: string | null } | null)?.current_version_id ?? undefined,
+        views: seen.error ? [] : ((seen.data ?? []) as ViewRow[]).map(viewFrom),
       }
     } catch {
       return 'failed'
@@ -128,6 +137,13 @@ export const databaseEssays: EssayBackend = {
       return fittingRows(essayCommentRow, [data], essayCommentFrom)[0]
     } catch {
       return undefined
+    }
+  },
+  async seen(_who, documentId, versionId) {
+    try {
+      await supabase.rpc('mark_essay_seen', { p_document: documentId, p_version: versionId ?? null })
+    } catch {
+      // Only the "seen" line is lost.
     }
   },
   async setResolved(_who, commentId, resolved) {

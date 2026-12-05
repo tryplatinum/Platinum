@@ -720,6 +720,7 @@ const BODY: Record<string, Record<string, unknown>> = {
   'POST /api/student essay_save': { action: 'essay_save', essayId: F.doc, body: 'The first line, again.', baseVersionId: P.version },
   'POST /api/student essay_comment': { action: 'essay_comment', essayId: F.doc, versionId: P.version, start: 0, end: 3, quote: 'The', body: 'Because.' },
   'POST /api/student essay_reply': { action: 'essay_reply', essayId: F.doc, commentId: P.comment, body: 'Because.' },
+  'POST /api/student essay_seen': { action: 'essay_seen', essayId: F.doc, versionId: null },
   'POST /api/student file_open': { action: 'file_open', documentId: P.file },
   'POST /api/student message_send': { action: 'message_send', body: 'Hello.' },
 }

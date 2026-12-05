@@ -117,6 +117,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/student essay_save` | — | — | yes | yes | — | A new version, source student, made current only over the version it was typed on (else 409 naming the newer one). 30,000 characters; one save per essay every 20 seconds; 200 a day. |
 | `POST /api/student essay_comment` | — | — | yes | yes | — | A comment of kind student on a stretch of one version of a shared essay; the quote must match. 100 comments and replies a day. |
 | `POST /api/student essay_reply` | — | — | yes | yes | — | A reply of kind student in a thread whose first comment is a counselor’s or the student’s. An AI comment is not found. |
+| `POST /api/student essay_seen` | — | — | yes | yes | — | The student opened one of those essays, at a version of it: one row per student and essay in essay_views, written at most every 30 seconds. Counselors see “opened this” and “Seen by”. |
 | `POST /api/student files_list` | — | — | yes | yes | — | The student’s own uploads and files a counselor shared, by folder. Never a file in a restricted or owner-only folder, never one still uploading. |
 | `POST /api/student file_open` | — | — | yes | yes | — | A 60-second signed link to one file from that list; recorded as the student’s. |
 | `POST /api/student messages_list` | — | — | yes | yes | — | The student’s conversation with the firm inside Platinum, counselors by name. |

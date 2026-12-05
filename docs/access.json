@@ -2902,6 +2902,14 @@
       "anonymous": "refused",
       "note": "A reply of kind student in a thread whose first comment is a counselor’s or the student’s. An AI comment is not found."
     },
+    "POST /api/student essay_seen": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The student opened one of those essays, at a version of it: one row per student and essay in essay_views, written at most every 30 seconds. Counselors see “opened this” and “Seen by”."
+    },
     "POST /api/student files_list": {
       "owner": "refused",
       "counselor": "refused",
