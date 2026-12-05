@@ -12,6 +12,9 @@
 // Switches (in the preview's address):
 //   google=none|off|connected|reconnect   no Google on the server, not connected, connected (the default), needs reconnecting
 //   picker=fail                           Google's Picker fails to load
+//   meet=on|pending|fail                  the server has MEET_LINKS=on and the Calendar is connected: a Meet link is made
+//                                         about two seconds after the event (on), only on the browser's second look (pending),
+//                                         or never, as with Meet turned off (fail). The link is the invented calendar's own.
 // The Picker also needs VITE_GOOGLE_PICKER_KEY, as the real one does: start the
 // preview with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive an import.
 // Without it nothing that opens the Picker is offered.
@@ -235,13 +238,15 @@ class PreviewUpload {
 
 /** `replies=off`: the server allows replies and the counselor has not turned them on. `replies=on`: they are on. Anything else: no such feature, as before. */
 const REPLIES = GOOGLE === 'connected' ? params.get('replies') : null
+const MEET = GOOGLE === 'connected' ? params.get('meet') : null
 const STATUS: GoogleStatus = {
   available: GOOGLE !== 'none',
   connected: GOOGLE === 'connected' || GOOGLE === 'reconnect',
   address: GOOGLE === 'connected' || GOOGLE === 'reconnect' ? 'sarah@alderandvine.example' : undefined,
   drive: GOOGLE === 'connected' || GOOGLE === 'reconnect',
   gmail: REPLIES === 'on' || REPLIES === 'off',
-  calendar: false,
+  calendar: Boolean(MEET),
+  meetLinks: Boolean(MEET),
   repliesAvailable: REPLIES === 'on' || REPLIES === 'off',
   replies: REPLIES === 'on',
   ...(REPLIES === 'on' ? { repliesCheckedAt: new Date(Date.now() - 40_000).toISOString() } : {}),
@@ -273,9 +278,45 @@ function seedFolders(): void {
 }
 const folderById = (id: unknown) => [...linked.values()].find((f) => f.id === id)
 
+// ── The calendar, with `meet=` ──────────────────────────────────────────────
+// Answers calendar_put as server/google/calendar.ts does against the invented
+// calendar: a new event for a firm that meets on Google Meet (or "Create Meet
+// link") gets the invented Meet link. Nothing is stored past the page.
+
+let firmMeets: () => string = () => 'none'
+/** preview.tsx says how the firm meets, which the server would read from the firm. */
+export function previewFirmMeets(read: () => string): void {
+  firmMeets = read
+}
+const PREVIEW_MEET = 'https://meet.google.com/aaa-bbbb-ccc'
+const previewEvents = new Map<string, { conference?: 'pending' | 'success' | 'failure'; looks: number }>()
+
+async function putPreviewEvent(body: Row): Promise<Response> {
+  const meetingId = String(body.meetingId)
+  const meeting = data().meetings.find((m) => m.id === meetingId)
+  if (!meeting) return refuse('That meeting was not found.', 404, 'refused')
+  const eventId = `preview${meetingId.replaceAll('-', '').slice(0, 16)}`
+  const known = previewEvents.get(meetingId)
+  const event = known ?? { looks: 0 }
+  previewEvents.set(meetingId, event)
+  if (meeting.googleSync === 'linked') return ok({ eventId, sync: 'linked' })
+  const wanted = Boolean(MEET) && !meeting.videoLink && (body.meet === true || (!known && firmMeets() === 'google_meet'))
+  if (!wanted) return ok({ eventId, sync: 'synced' })
+  if (!event.conference || event.conference === 'failure') event.conference = MEET === 'fail' ? 'failure' : 'pending'
+  // The server's own second look, two seconds later.
+  await wait(2000)
+  event.looks++
+  if (event.conference === 'pending' && (MEET === 'on' || event.looks > 1)) event.conference = 'success'
+  const meet = event.conference === 'success' ? { status: 'made', link: PREVIEW_MEET, conferenceId: 'aaa-bbbb-ccc' } : event.conference === 'pending' ? { status: 'pending' } : { status: 'failed', reason: 'declined' }
+  return ok({ eventId, sync: 'synced', meet })
+}
+
 async function google(body: Row): Promise<Response> {
   if (!STATUS.available) return new Response('Not found', { status: 404 })
   seedFolders()
+  if (MEET && body.action === 'calendar_events') return ok({ events: [], timeZone: 'America/Los_Angeles', readAt: now() })
+  if (MEET && body.action === 'calendar_put') return putPreviewEvent(body)
+  if (MEET && body.action === 'calendar_remove') return ok({ removed: true })
   switch (body.action) {
     case 'status':
       return ok(STATUS)

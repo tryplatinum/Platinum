@@ -1,11 +1,13 @@
 // A meeting's video link, for the counselor: the address, Open and Copy.
 // Opened only through ExternalLink, and only when it is https.
 
+import type { ReactNode } from 'react'
 import { ExternalLink } from '../ExternalLink'
 import { copyText } from '../../lib/studentLinks'
 import { useToast } from '../ui'
 
-export function JoinLink({ link }: { link: string }) {
+/** `children`: more actions after Copy (Remove link, on an upcoming meeting). */
+export function JoinLink({ link, children }: { link: string; children?: ReactNode }) {
   const toast = useToast()
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
@@ -28,6 +30,7 @@ export function JoinLink({ link }: { link: string }) {
         >
           Copy
         </button>
+        {children}
       </span>
     </span>
   )

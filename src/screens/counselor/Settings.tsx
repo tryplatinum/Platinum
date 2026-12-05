@@ -27,7 +27,7 @@ import { FIRM_TIME_ZONES } from '../../../shared/consent'
 import { useFirmTimeZone } from '../../services/firmTimeZone'
 import { useFirmVideo } from '../../services/firmVideo'
 import { meetingSettingView } from '../../lib/meetingVideo'
-import { availableProviders, type FirmVideoDefault } from '../../../shared/meetingLinks'
+import { availableProviders, type FirmVideoDefault, type ProviderStatus } from '../../../shared/meetingLinks'
 import { downloadExport, sizeWords, storedBytes } from '../../services/exportDownload'
 import { deleteAccount, deleteFirm } from '../../services/account'
 import { reenter, signOut } from '../../store/session'
@@ -61,10 +61,12 @@ export default function Settings() {
   const phone = phoneOffered === true
   // "How I work" is listed only where a profile can be kept: not before its tables exist.
   const profileKept = useProfileKept()
-  // "Meetings" likewise: not before the firm has a default way of meeting, nor while no provider can make a link.
+  // "Meetings" likewise: not before the firm has a default way of meeting, nor while no provider can make a link
+  // (Google Meet needs the server's MEET_LINKS=on).
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
   const firmVideo = useFirmVideo(firmId)
-  const providers = availableProviders().length > 0
+  const providerStatus = { googleMeet: googleStatus?.meetLinks === true }
+  const providers = availableProviders(providerStatus).length > 0
   const videoKept = !providers ? false : firmVideo.value === undefined ? undefined : firmVideo.value !== 'missing'
   const sections = SECTIONS.filter((s) => (s.key === 'google' ? google : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : s.key === 'meetings' ? videoKept === true : true))
   const waiting = (asked === 'google' && googleStatus === undefined) || (asked === 'phone' && phoneOffered === undefined) || (asked === 'how' && profileKept === undefined) || (asked === 'meetings' && videoKept === undefined)
@@ -106,7 +108,7 @@ export default function Settings() {
           {section === 'google' && <GoogleAccount />}
           {section === 'phone' && <YourPhone />}
           {section === 'reminders' && <ReminderSettings />}
-          {section === 'meetings' && firmVideo.value !== undefined && firmVideo.value !== 'missing' && <MeetingSettings current={firmVideo.value} save={firmVideo.save} />}
+          {section === 'meetings' && firmVideo.value !== undefined && firmVideo.value !== 'missing' && <MeetingSettings stored={firmVideo.value} status={providerStatus} save={firmVideo.save} />}
           {section === 'how' && <HowIWork />}
           {section === 'appearance' && <AppearanceSetting />}
           {section === 'data' && <DemoData />}
@@ -217,11 +219,12 @@ function FirmTimeZone() {
 
 // ── Meetings ────────────────────────────────────────────────────────────────
 
-/** How a new meeting starts: with no video link, or with a box to paste one. Only an owner changes it. */
-function MeetingSettings({ current, save }: { current: FirmVideoDefault; save: (next: FirmVideoDefault) => Promise<boolean> }) {
+/** How a new meeting gets its link: none, or one a provider makes once it is scheduled. Only an owner changes it. */
+function MeetingSettings({ stored, status, save }: { stored: FirmVideoDefault; status: ProviderStatus; save: (next: FirmVideoDefault) => Promise<boolean> }) {
   const role = useStore((s) => (s.account.status === 'ready' ? s.account.role : 'counselor'))
   const toast = useToast()
-  const view = meetingSettingView(role, current)
+  // A stored "Paste a link" reads as None, and the owner's next choice replaces it.
+  const view = meetingSettingView(role, stored, status)
   return (
     <Section title="Meetings">
       <div>
@@ -229,9 +232,9 @@ function MeetingSettings({ current, save }: { current: FirmVideoDefault; save: (
           {view.editable ? (
             <SegmentedControl<FirmVideoDefault>
               label="How your firm meets"
-              value={current}
+              value={view.value}
               onChange={async (next) => {
-                if (next === current) return
+                if (next === stored) return
                 const ok = await save(next)
                 toast(ok ? 'Saved.' : 'This was not saved. Try again.')
               }}

@@ -141,6 +141,8 @@ export interface GoogleStatus {
   gmail: boolean
   /** The calendar is turned on for this connection. Off by default; the connection works without it. */
   calendar: boolean
+  /** The server can add Google Meet links to calendar events (MEET_LINKS=on). When false, nothing about Meet is shown. */
+  meetLinks: boolean
   /** The server can show replies at all (GMAIL_REPLIES=on). When false, nothing about replies is shown. */
   repliesAvailable: boolean
   /** "Show replies" is on for this connection: the server may open the conversations Platinum started. */

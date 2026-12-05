@@ -52,7 +52,7 @@ export async function callGoogle<T>(action: string, body: Record<string, unknown
 
 // ── Status ──────────────────────────────────────────────────────────────────
 
-const HIDDEN: GoogleStatus = { available: false, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, repliesAvailable: false, replies: false, reconnect: false }
+const HIDDEN: GoogleStatus = { available: false, connected: false, drive: false, driveReconnect: false, gmail: false, calendar: false, meetLinks: false, repliesAvailable: false, replies: false, reconnect: false }
 
 let status: GoogleStatus | undefined
 let loading: Promise<void> | undefined

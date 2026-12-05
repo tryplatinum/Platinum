@@ -13,7 +13,7 @@
 import { provideScheduleMeeting, useStore, type NewMeeting } from '../store/store'
 import type { ID, Meeting } from '../types'
 import { validateVideoLink } from '../../shared/meetingLinks'
-import { removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
+import { meetLinkComing, removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
 import { cancelAndNotify, notifyAfterSave, type NotifyPress } from './meetingNotify'
 
 /** What about a meeting is on the calendar. An agenda is not, and neither is its video link. */
@@ -51,10 +51,11 @@ export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'da
 /**
  * After scheduleMeeting or changeMeeting has saved: the notices the counselor
  * ticked in the same dialog, queued as one press (src/lib/meetingNotify.ts).
- * Nothing ticked sends nothing.
+ * Nothing ticked sends nothing. A wait for a Meet link ends as soon as the
+ * calendar request that would bring it has answered without one.
  */
 export function notifyAboutMeeting(press: NotifyPress): void {
-  void notifyAfterSave(press)
+  void notifyAfterSave({ linkComing: () => meetLinkComing(press.meetingId), ...press })
 }
 
 /** Cancels a meeting from its dialog, telling those ticked, and removes its event. */

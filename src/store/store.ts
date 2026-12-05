@@ -252,8 +252,8 @@ interface Actions {
   addMeeting: (meeting: NewMeeting) => ID
   /** Reschedule, rename, or edit the agenda. */
   updateMeeting: (id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda' | 'videoLink' | 'videoProvider' | 'videoExternalId'>>) => void
-  /** What a meeting remembers about its Google Calendar event. Set after Google has answered; `undefined` clears a field. */
-  setMeetingCalendar: (id: ID, patch: Pick<Meeting, 'googleEventId' | 'googleSync'> | Pick<Meeting, 'googleSync'>) => void
+  /** What a meeting remembers about its Google Calendar event, and the Meet link Google made on it. Set after Google has answered; `undefined` clears a field. */
+  setMeetingCalendar: (id: ID, patch: Pick<Meeting, 'googleEventId' | 'googleSync'> | Pick<Meeting, 'googleSync'> | Required<Pick<Meeting, 'videoLink' | 'videoProvider' | 'videoExternalId'>>) => void
   /** Resolves once every change made so far has been written, or has failed and been undone. */
   whenSaved: () => Promise<void>
   /** Marks a meeting as held and stores the notes or transcript the AI will read. */

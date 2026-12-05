@@ -4,10 +4,12 @@
 // rule as the check on meetings.video_link). It is for the firm's members: the
 // student page, the assistant, the logs and the calendar event never carry it.
 //
-// Google Meet and Zoom will make links themselves, after a meeting is scheduled
-// (Z1 and Z2). Until one can, availableProviders offers nothing and Settings
-// lists no Meetings section. 'manual' stays a stored value for a link a meeting
-// already has.
+// Google Meet makes the link itself, on the counselor's own Calendar event,
+// after a meeting is scheduled, when the server has MEET_LINKS=on (Z1). Zoom
+// comes later (Z2). With no provider available, availableProviders offers
+// nothing and Settings lists no Meetings section. 'manual' is a link a
+// counselor pasted on one meeting ("Add link"); as a firm's default it is read
+// as None.
 
 import { safeHref } from './safeUrl.js'
 
@@ -51,7 +53,7 @@ export function providerLabel(provider: FirmVideoDefault): string {
   }
 }
 
-/** What the firm has connected that could make a link. Nothing reads it yet. */
+/** What the server can do that could make a link. `googleMeet`: MEET_LINKS=on. */
 export interface ProviderStatus {
   googleMeet?: boolean
   zoom?: boolean
@@ -59,12 +61,15 @@ export interface ProviderStatus {
 
 /**
  * The providers a firm may choose: ones that make a meeting's link after it is
- * scheduled. None yet; Z1 (Meet) and Z2 (Zoom) add theirs. Pasting a link is
- * not a choice: the meeting form takes no link.
+ * scheduled. Google Meet when the server allows it; Zoom is not built yet.
+ * Pasting a link is not a choice: it is done on one meeting, with "Add link".
  */
-export function availableProviders(_status?: ProviderStatus): VideoProvider[] {
-  return []
+export function availableProviders(status?: ProviderStatus): VideoProvider[] {
+  return status?.googleMeet ? ['google_meet'] : []
 }
+
+/** How the firm meets, as Platinum reads it now: a stored "Paste a link" is None. */
+export const firmMeets = (value: FirmVideoDefault): FirmVideoDefault => (value === 'manual' ? 'none' : value)
 
 /** A meeting with its video fields taken off, for anything that is not the firm's own screens. */
 export function withoutVideo<T extends { videoLink?: unknown; videoProvider?: unknown; videoExternalId?: unknown }>(meeting: T): Omit<T, 'videoLink' | 'videoProvider' | 'videoExternalId'> {

@@ -6,6 +6,9 @@ import { refusedWhileHeld } from '../lib/heldGuard'
 import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
 import { useFirmVideo } from '../services/firmVideo'
+import { useGoogleStatus } from '../services/google'
+import { meetActive } from '../lib/meetingVideo'
+import { validateVideoLink } from '../../shared/meetingLinks'
 import { useFirmTimeZone } from '../services/firmTimeZone'
 import { useMeetingNoticesOffered } from '../services/meetingNotices'
 import { AlsoNotify } from './meeting/AlsoNotify'
@@ -313,6 +316,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   // There is no link to type here: the meeting's link is made after it is scheduled, and a rescheduled meeting keeps its own.
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
   const firmVideo = useFirmVideo(firmId).value
+  const googleStatus = useGoogleStatus()
 
   // Also notify: shown once the database takes meeting notices; on a reschedule, only when the day, time or length changed.
   const noticesOffered = useMeetingNoticesOffered(firmId)
@@ -324,8 +328,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const rows = noticesOffered === true && student && (!meeting || timeChanged(meeting, when)) ? noticeRows(student, noticeKind) : []
   const [tickedFor, setTickedFor] = useState<{ studentId: ID; keys: Set<string> }>()
   const ticked = tickedFor && tickedFor.studentId === student?.id ? tickedFor.keys : new Set(rows.filter((r) => r.ticked).map((r) => r.key))
-  // A link a provider makes itself (Google Meet, later) is not there yet when the dialog shows: the preview says it will be.
-  const providerActive = firmVideo === 'google_meet'
+  // A link Google Meet makes is not there yet when the dialog shows: the preview says it will be. Only a new meeting gets one.
+  const providerActive = !meeting && meetActive(googleStatus, firmVideo)
   const previewMeeting = { ...when, videoLink: meeting?.videoLink }
   const [cancelling, setCancelling] = useState(false)
 
@@ -804,6 +808,41 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
           <FormActions note={student ? undefined : <span data-choose-student>{CHOOSE_STUDENT}</span>} onClose={close} submit={logged ? 'Try again' : notes.trim() || !student ? 'Draft follow-ups' : 'Log'} disabled={tooLong || !student} busy={busy} />
         </form>
       )}
+    </Modal>
+  )
+}
+
+// ── A meeting's link, added by hand ─────────────────────────────────────────
+
+/**
+ * "Add link" on an upcoming meeting's card: one pasted link, https only, kept
+ * on this meeting as one the counselor added. Nothing is sent and the calendar
+ * event is not touched: the link is the meeting's, never the event's text.
+ */
+export function AddLinkModal({ meeting, onClose }: { meeting: Meeting; onClose: () => void }) {
+  const [link, setLink] = useState('')
+  const [wrong, setWrong] = useState<string>()
+  const { busy, problem, save } = useSave()
+  return (
+    <Modal title="Add link" onClose={onClose}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const checked = link.trim() ? validateVideoLink(link) : { ok: false as const, reason: 'Paste the meeting’s link.' }
+          if (!checked.ok) return setWrong(checked.reason)
+          setWrong(undefined)
+          void save('The link was not saved.', () => changeMeeting(meeting.id, { videoLink: checked.link, videoProvider: 'manual', videoExternalId: undefined })).then((saved) => {
+            if (saved.ok) onClose()
+          })
+        }}
+      >
+        <Field label="Link" hint="The address that opens the meeting, starting with https://.">
+          <input className={inputClass} data-autofocus inputMode="url" autoComplete="off" spellCheck={false} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" aria-invalid={Boolean(wrong) || undefined} />
+        </Field>
+        <NotSaved>{wrong ?? problem}</NotSaved>
+        <FormActions note="Nothing is sent." busy={busy} onClose={onClose} submit="Save" />
+      </form>
     </Modal>
   )
 }

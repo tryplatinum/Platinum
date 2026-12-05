@@ -7,7 +7,10 @@
 //
 //   node --import tsx scripts/test-meeting-notify.ts      (also run by npm run test:notes)
 
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
 type Row = Record<string, unknown>
 const outbox = new Map<string, Row>()
@@ -19,8 +22,18 @@ const order: string[] = []
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const line = (studentId: unknown, text: string): Row => ({ id: crypto.randomUUID(), firm_id: 'f', student_id: studentId, at: new Date().toISOString(), actor: 'counselor', actor_user: 'u', text })
 
+// The Google Meet part at the end: /api/google is the real handler, the server's database is the in-memory
+// stand-in, and Google is the invented calendar. Until then /api/google answers nothing, as before.
+const serverDb = fakeSupabase()
+const serverSide: { google?: (request: Request) => Promise<Response>; mirror?: () => void } = {}
+
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  if (url === '/api/google' && serverSide.google) {
+    serverSide.mirror?.()
+    return serverSide.google(new Request('http://localhost/api/google', { method: 'POST', headers: { ...(init?.headers as Record<string, string>), 'x-forwarded-for': '10.77.0.1' }, body: init?.body as string }))
+  }
+  if (url.startsWith(FAKE_SUPABASE_URL)) return (await serverDb.fetch(input, init)) ?? json({ code: 'PGRST116', message: 'Not answered here.', details: null, hint: null }, 404)
   const raw = init?.body ?? (input instanceof Request ? await input.clone().text() : undefined)
   const args = (typeof raw === 'string' && raw ? JSON.parse(raw) : {}) as Row
   const name = /\/rpc\/([a-z_]+)/.exec(url)?.[1]
@@ -367,6 +380,126 @@ const meeting = () => store().data.meetings.find((m) => m.id === meetingId)!
             worst = Math.max(worst, draftWords(text) - wordLimitFor(channel))
           }
   check(`every text is within its channel’s word limit (${all} checked, 120 for a text and 200 for an email)`, worst <= 0, `${worst} over`)
+}
+
+// ── Google Meet makes the link: the real calendar request, the invented calendar ──
+// Schedule through the store; calendarSync asks /api/google (the real handler) to put the meeting on the
+// counselor's own calendar; the server asks the invented calendar for a Meet; the browser keeps the link;
+// the notice waits for it. Every person and address here is invented.
+{
+  const { DRIVE_SCOPE } = await import('../shared/google.js')
+  const { CALENDAR_SCOPE } = await import('../shared/calendar.js')
+  const { encryptToken } = await import('../server/google/secrets.js')
+  const { google } = await import('../server/google/config.js')
+  const { fakeGoogle, FAKE_MEET_LINK } = await import('../server/google/fakeDrive.js')
+  const { meetPause } = await import('../server/google/calendar.js')
+  Object.assign(process.env, {
+    SUPABASE_URL: FAKE_SUPABASE_URL,
+    SUPABASE_ANON_KEY: 'anon',
+    SUPABASE_SERVICE_ROLE_KEY: 'service',
+    GOOGLE_CLIENT_ID: 'notify-client.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'notify-secret',
+    GOOGLE_TOKEN_KEY: Buffer.alloc(32, 5).toString('base64'),
+    PUBLIC_APP_URL: 'https://app.example',
+    MEET_LINKS: 'on',
+  })
+  for (const name of ['GOOGLE_FAKE', 'GOOGLE_FAKE_STATE', 'VERCEL', 'NODE_ENV']) delete process.env[name]
+  meetPause.ms = 0
+  const googleCalls: { method: string; url: string; body: string }[] = []
+  google.fetch = (target, init) => {
+    googleCalls.push({ method: (init?.method ?? 'GET').toUpperCase(), url: target, body: typeof init?.body === 'string' ? init.body : '' })
+    return fakeGoogle(target, init)
+  }
+  serverSide.google = (await import('../api/google.js')).POST
+  const { loadGoogleStatus, googleStatusNow } = await load<typeof import('../src/services/google')>('/src/services/google.ts')
+  const { meetLinkComing, meetRecheck, syncMeetingToCalendar } = await load<typeof import('../src/lib/calendarSync')>('/src/lib/calendarSync.ts')
+  const { meetActive } = await load<typeof import('../src/lib/meetingVideo')>('/src/lib/meetingVideo.ts')
+
+  // The counselor, as the server knows them: a member of the firm, with Drive and the Calendar connected.
+  serverDb.users.set('owner-token', 'u')
+  serverDb.table('firms').push({ id: 'f', name: 'Alder & Vine (invented)', default_video_provider: 'google_meet' })
+  serverDb.table('firm_members').push({ firm_id: 'f', user_id: 'u', role: 'owner' })
+  serverDb.table('google_connections').push({ user_id: 'u', firm_id: 'f', google_address: 'sarah@alderandvine.example', scopes: [DRIVE_SCOPE, CALENDAR_SCOPE], refresh_token_encrypted: encryptToken('fake-refresh-token', 'u', process.env.GOOGLE_TOKEN_KEY!), connected_at: new Date().toISOString(), last_error: null })
+  // What the server reads is what the store has saved: the meetings and students, as rows.
+  serverSide.mirror = () => {
+    const { meetings, students } = store().data
+    serverDb.table('meetings').splice(0, Infinity, ...meetings.map((m) => ({ id: m.id, firm_id: 'f', student_id: m.studentId, title: m.title, date: m.date, time: m.time, duration_min: m.durationMin, location: m.location ?? null, status: m.status, google_event_id: m.googleEventId ?? null, google_sync: m.googleSync ?? null, video_link: m.videoLink ?? null, video_provider: m.videoProvider ?? null, video_external_id: m.videoExternalId ?? null })))
+    serverDb.table('students').splice(0, Infinity, ...students.map((s) => ({ id: s.id, firm_id: 'f', first_name: s.firstName, last_name: s.lastName, archived: false })))
+  }
+  auth.getSession = async () => ({ data: { session: { access_token: 'owner-token', user: { id: 'u' } } }, error: null })
+  await loadGoogleStatus(true)
+  const status = googleStatusNow()
+  check('Meet: the server says MEET_LINKS is on and the Calendar is connected', status?.meetLinks === true && status.calendar === true, status)
+  check('Meet: so a new meeting’s notices wait for the link (the firm meets on Google Meet)', meetActive(status, 'google_meet') && !meetActive(status, 'none'))
+  check('Meet: the dialog’s press passes the calendar request’s own end to the wait', src('src/lib/meetings.ts').includes('notifyAfterSave({ linkComing: () => meetLinkComing(press.meetingId), ...press })'))
+
+  /** Schedules as the dialog does (save, then notify) and returns what happened. */
+  const scheduleAndNotify = async (title: string, time: string) => {
+    notices.length = 0
+    const id = scheduleMeeting({ studentId: family.id, title, date: day(9), time, durationMin: 45 })
+    await saved()
+    const started = Date.now()
+    const result = await notifyMeeting({ meetingId: id, kind: 'scheduled', rows: noticeRows(family, 'scheduled'), ticked: new Set(['student']), zone: ZONE, providerActive: true, linkComing: () => meetLinkComing(id) })
+    await syncMeetingToCalendar(id)
+    await saved()
+    return { id, result, waited: Date.now() - started, body: String(queuedCalls.at(-1)!.payload.body), countdown: countdowns().at(-1) }
+  }
+  const madeFor = (id: string) => googleCalls.filter((c) => c.method !== 'GET' && c.body.includes(id) && c.body.includes('createRequest'))
+
+  // 1. Meet makes the link: pending in Google's first answer, made when the server reads the event again.
+  googleCalls.length = 0
+  const ok = await scheduleAndNotify('Common App activities', '16:00')
+  const m = store().data.meetings.find((x) => x.id === ok.id)!
+  check('Meet: the meeting has the link, kept as Google Meet’s with its conference id, and its event', m.videoLink === FAKE_MEET_LINK && m.videoProvider === 'google_meet' && m.videoExternalId === 'aaa-bbbb-ccc' && Boolean(m.googleEventId) && m.googleSync === 'synced', { link: m.videoLink, provider: m.videoProvider, id: m.videoExternalId, sync: m.googleSync })
+  check('Meet: the queued notice carries it on its "Join:" line', ok.result.ok && ok.result.link === 'with' && ok.body.includes(`\nJoin: ${FAKE_MEET_LINK}\n`), ok.body)
+  check('Meet: …and the countdown says "with the Meet link"', ok.countdown?.link === 'with' && countdownLine(1, 9, undefined, 'with') === 'Sending in 9s, with the Meet link')
+  check('Meet: one Meet was asked for, quietly (sendUpdates=none, conferenceDataVersion=1, no guest)', madeFor(ok.id).length === 1 && madeFor(ok.id).every((c) => c.url.includes('sendUpdates=none') && c.url.includes('conferenceDataVersion=1') && !c.body.includes('attendees')))
+  check('Meet: the link is in no event description or place sent to Google', googleCalls.filter((c) => c.method !== 'GET' && c.body).every((c) => { const b = JSON.parse(c.body) as { description?: string; location?: string }; return !/meet\.google\.com/.test(`${b.description ?? ''} ${b.location ?? ''}`) }))
+  for (const x of store().data.outbox.filter((o) => o.status === 'queued')) await store().cancelQueued(x.id)
+
+  // 2. Rescheduled: the same link, conferenceDataVersion=1 and no new request.
+  googleCalls.length = 0
+  changeMeeting(ok.id, { time: '17:15' })
+  await syncMeetingToCalendar(ok.id)
+  await saved()
+  const patch = googleCalls.filter((c) => c.method === 'PATCH')
+  check('Meet: a reschedule keeps the meeting’s link', store().data.meetings.find((x) => x.id === ok.id)?.videoLink === FAKE_MEET_LINK)
+  check('Meet: …and the event’s change sends conferenceDataVersion=1 with no conferenceData', patch.length === 1 && patch[0].url.includes('conferenceDataVersion=1') && !patch[0].body.includes('conferenceData'), patch.map((c) => c.url))
+
+  // 3. Meet turned off for the account: the meeting is saved, with no link, and the notice says so at once.
+  const dir = mkdtempSync(join(tmpdir(), 'platinum-notify-meet-'))
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ meet: 'off' }))
+  process.env.GOOGLE_FAKE_STATE = join(dir, 'state.json')
+  const off = await scheduleAndNotify('Scholarship essays', '15:00')
+  const offMeeting = store().data.meetings.find((x) => x.id === off.id)
+  check('Meet turned off: the meeting is saved and on the calendar, with no link', Boolean(offMeeting) && !offMeeting?.videoLink && !offMeeting?.videoProvider && offMeeting?.googleSync === 'synced')
+  check('Meet turned off: the notice goes without a link line', off.result.ok && off.result.link === 'without' && !off.body.includes('Join:') && !off.body.includes('http'), off.body)
+  check('Meet turned off: …the countdown says "without a link"', off.countdown?.link === 'without' && countdownLine(1, 9, undefined, 'without') === 'Sending in 9s, without a link')
+  check('Meet turned off: …and nothing waited the full 8 seconds once Google had answered', off.waited < LINK_WAIT_MS, `${off.waited}ms`)
+  delete process.env.GOOGLE_FAKE_STATE
+  rmSync(dir, { recursive: true, force: true })
+  for (const x of store().data.outbox.filter((o) => o.status === 'queued')) await store().cancelQueued(x.id)
+
+  // 4. Still being made when the server looked again: the browser asks once more, 5 seconds later (shortened here).
+  meetRecheck.ms = 40
+  let slow = true
+  google.fetch = async (target, init) => {
+    googleCalls.push({ method: (init?.method ?? 'GET').toUpperCase(), url: target, body: typeof init?.body === 'string' ? init.body : '' })
+    const answer = await fakeGoogle(target, init)
+    if (!slow || (init?.method ?? 'GET') !== 'GET' || !/\/events\/[^/?]+\?/.test(target)) return answer
+    slow = false
+    const event = (await answer.json()) as Row
+    return json({ ...event, hangoutLink: undefined, conferenceData: { createRequest: { status: { statusCode: 'pending' } } } })
+  }
+  googleCalls.length = 0
+  const later = await scheduleAndNotify('Interview practice', '14:00')
+  await new Promise((done) => setTimeout(done, 200))
+  await saved()
+  check('Meet still pending: the browser’s second look brings the link, and the notice waited for it', later.result.ok && later.result.link === 'with' && later.body.includes(FAKE_MEET_LINK) && store().data.meetings.find((x) => x.id === later.id)?.videoLink === FAKE_MEET_LINK, later.body)
+  check('Meet still pending: …with no second Meet asked for', madeFor(later.id).length === 1, madeFor(later.id).length)
+  for (const x of store().data.outbox.filter((o) => o.status === 'queued')) await store().cancelQueued(x.id)
+  await saved()
+  delete process.env.MEET_LINKS
 }
 
 await vite.close()
