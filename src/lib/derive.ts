@@ -324,6 +324,7 @@ export type ApprovalKind =
   | 'agent_apply_template'
   | 'agent_task_change'
   | 'agent_add_college'
+  | 'agent_student_reply'
   | 'template_message'
 
 export const APPROVAL_TYPE_LABEL: Record<ApprovalKind, string> = {
@@ -347,6 +348,7 @@ export const APPROVAL_TYPE_LABEL: Record<ApprovalKind, string> = {
   agent_apply_template: 'Template',
   agent_task_change: 'Task change',
   agent_add_college: 'College',
+  agent_student_reply: 'Reply in Platinum',
   template_message: 'Message',
 }
 
@@ -441,6 +443,7 @@ const PROPOSAL_KIND = {
   apply_template: 'agent_apply_template',
   task_change: 'agent_task_change',
   add_college: 'agent_add_college',
+  student_reply: 'agent_student_reply',
 } as const
 
 /** The proposal kinds whose card is drawn from the payload itself, in src/components/ApprovalCard.tsx. */

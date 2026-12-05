@@ -6,7 +6,9 @@
 // The lines, in order, each only when there is something to say:
 //   meetings today, and how many are prepped (a brief saved);
 //   drafts waiting in the Inbox;
-//   unread student messages (a slot: filled by the student-platform work);
+//   unread student messages, and essays whose thread moved since you last
+//   opened them (one count per essay, not per message): both to the Inbox's
+//   Students tab;
 //   essays changed since yesterday, by the counselor or the student;
 //   essays with no change in 7 days and a deadline within 30;
 //   students needing attention;
@@ -27,7 +29,7 @@ export const DEADLINE_DAYS = 30
 /** When an essay was saved and by whom: a version's date, never its text. */
 export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student'; createdAt: string }
 
-export type BriefingKey = 'meetings' | 'drafts' | 'messages' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
+export type BriefingKey = 'meetings' | 'drafts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
 export interface BriefingLine {
   key: BriefingKey
   text: string
@@ -41,8 +43,10 @@ export interface BriefingInput {
   /** Today's meetings that are still to be held or logged. */
   meetingsToday: { meeting: Pick<Meeting, 'id' | 'brief'>; student: Pick<Student, 'id'> }[]
   draftsWaiting: number
-  /** Unread messages from students. Undefined until that work fills it in. */
+  /** Unread messages from students in Platinum. */
   unreadStudentMessages?: number
+  /** Essays whose thread moved since the signed-in member last opened them (lib/studentActivity.ts). */
+  essaysWithActivity?: number
   /** Versions saved in the last QUIET_DAYS days or more. Undefined when they could not be read: the essay lines then use the old drafts' dates. */
   essayChanges?: readonly EssayChange[]
   attention: number
@@ -62,8 +66,9 @@ export function briefing(input: BriefingInput): BriefingLine[] {
     lines.push({ key: 'meetings', text: `${plural(meetings, 'meeting')} today, ${prepped === meetings ? (meetings === 1 ? 'prepped' : 'all prepped') : prepped === 0 ? 'none prepped' : `${prepped} prepped`}`, to: '/app/meetings' })
   }
   if (input.draftsWaiting) lines.push({ key: 'drafts', text: `${plural(input.draftsWaiting, 'draft')} waiting for you`, to: '/app' })
-  // The slot for the student platform's unread messages.
-  if (input.unreadStudentMessages) lines.push({ key: 'messages', text: `${plural(input.unreadStudentMessages, 'unread student message')}`, to: '/app/messages' })
+  // What is new from students: both lead to the Inbox's Students tab.
+  if (input.unreadStudentMessages) lines.push({ key: 'messages', text: `${plural(input.unreadStudentMessages, 'unread student message')}`, to: '/app?tab=students' })
+  if (input.essaysWithActivity) lines.push({ key: 'essay_activity', text: `${plural(input.essaysWithActivity, 'essay')} with new comments or edits`, to: '/app?tab=students' })
 
   const students = new Map(data.students.filter((s) => !s.archived).map((s) => [s.id, s]))
   const essays = data.documents.filter((d) => d.kind === 'essay' && d.studentId && students.has(d.studentId))

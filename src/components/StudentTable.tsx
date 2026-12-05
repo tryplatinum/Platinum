@@ -13,6 +13,8 @@ import { lateOrDue, shortOwner } from '../lib/comingUp'
 import { daysFromToday, formatDate } from '../lib/dates'
 import { dueText, fullName, lastReminder, type StudentSummary } from '../lib/derive'
 import { firstDir, lastMeetingText, type SortDir, type StudentSortKey } from '../lib/studentViews'
+import { newFromStudents } from '../lib/studentActivity'
+import { useStudentActivity } from '../services/essayActivity'
 import { useData } from '../store/store'
 import { useRoomFor } from './motion'
 import { usePeek } from './Peek'
@@ -84,6 +86,12 @@ function Tick({ s, select }: { s: StudentSummary; select: Selection }) {
       <input type="checkbox" className="h-5 w-5 opacity-60 checked:opacity-100" checked={select.ids.has(s.student.id)} onChange={() => select.toggle(s.student.id)} aria-label={`Select ${fullName(s.student)}`} />
     </label>
   )
+}
+
+/** "New from Kevin": an unread message in Platinum, or an essay the student moved that you have not opened since. */
+function NewFrom({ s, fresh }: { s: StudentSummary; fresh: ReadonlySet<string> }) {
+  if (!fresh.has(s.student.id)) return null
+  return <span className="text-caption ml-2 whitespace-nowrap text-accent">New from {s.student.firstName}</span>
 }
 
 /** Who it waits on and how late: "Dad · 10 days late", "You · due Dec 6". The task's title is the tooltip, and is in the peek. */
@@ -179,6 +187,7 @@ function Heading({ id, label, sort }: { id: StudentSortKey; label: string; sort?
 
 function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selection; sort?: Sorting }) {
   const peek = usePeek()
+  const fresh = newFromStudents(useStudentActivity())
   const [reminding, setReminding] = useState<string>()
   return (
     <div role="table" aria-label="Students" data-roster>
@@ -233,6 +242,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
                     {name}
                   </Link>
                   {s.student.localName && <span className="text-caption ml-2 text-muted">{s.student.localName}</span>}
+                  <NewFrom s={s} fresh={fresh} />
                 </span>
               </span>
               <span role="cell" className="min-w-0">
@@ -268,6 +278,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
 
 function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection }) {
   const peek = usePeek()
+  const fresh = newFromStudents(useStudentActivity())
   const [reminding, setReminding] = useState<string>()
   return (
     <ul data-roster>
@@ -285,6 +296,7 @@ function Stacked({ rows, select }: { rows: StudentSummary[]; select?: Selection 
                   <span className="flex flex-wrap items-center gap-x-3">
                     <span className="text-row">{name}</span>
                     <Status status={s.status} />
+                    <NewFrom s={s} fresh={fresh} />
                   </span>
                   <Waiting s={s} />
                 </span>

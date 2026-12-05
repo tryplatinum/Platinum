@@ -52,6 +52,15 @@ export function memoryEssays(options: { ownerIds?: readonly string[]; now?: () =
       comment.resolvedAt = resolved ? now() : undefined
       return true
     },
+    async threadActivity(_firmId, userId, since) {
+      return {
+        events: [
+          ...versions.filter((v) => v.createdAt >= since).map((v) => ({ documentId: v.documentId, studentId: v.studentId, what: 'version' as const, byStudent: v.source === 'student', authorUser: v.authorUser, createdAt: v.createdAt })),
+          ...comments.filter((c) => c.createdAt >= since && c.kind !== 'ai').map((c) => ({ documentId: c.documentId, studentId: c.studentId, what: 'comment' as const, byStudent: c.kind === 'student', authorUser: c.authorUser, createdAt: c.createdAt })),
+        ],
+        seen: views.filter((v) => v.viewerKind === 'counselor' && v.viewerUser === userId).map((v) => ({ documentId: v.documentId, lastSeenAt: v.lastSeenAt })),
+      }
+    },
     async changes(_firmId, since) {
       return versions.filter((v) => v.createdAt >= since).map((v) => ({ documentId: v.documentId, studentId: v.studentId, source: v.source, createdAt: v.createdAt }))
     },

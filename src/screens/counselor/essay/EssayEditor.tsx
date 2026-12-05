@@ -25,6 +25,7 @@ import { WordDiffView } from '../../../components/essays/WordDiffView'
 import { Button, Facts, Modal, ModalFooter, Note, PageHeader, TabPanel, Tabs, cx, inputBase, textareaClass, usePageTitle, useTab, useToast, type TabItem } from '../../../components/ui'
 import { ESSAY_STATUS, currentDraft, findStudent, fullName } from '../../../lib/derive'
 import { draftScope } from '../../../lib/unsaved'
+import { sawEssay } from '../../../services/essayActivity'
 import { essayBackend } from '../../../services/essays'
 import { useData, useStore } from '../../../store/store'
 import { COMMENT_BODY_MAX, ESSAY_BODY_MAX, wordCount } from '../../../../shared/essays'
@@ -84,7 +85,8 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
 
   // Load, save when due, and save on leaving: the route, the tab, or the window.
   useEffect(() => {
-    void session.load()
+    // Opened: no longer new in the Inbox's Students tab.
+    void session.load().then(() => session.snapshot.load === 'ready' && sawEssay(essay.id))
     const timer = window.setInterval(() => void session.tick(), 1000)
     const hidden = () => document.visibilityState === 'hidden' && void session.leave()
     document.addEventListener('visibilitychange', hidden)
@@ -95,7 +97,7 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
       window.removeEventListener('pagehide', hidden)
       void session.leave()
     }
-  }, [session])
+  }, [session, essay.id])
 
   const tabs: TabItem<Side>[] = [
     { key: 'thread', label: 'Thread', count: session.threads().filter((t) => !t.root.resolvedAt && t.root.endOffset > t.root.startOffset).length },

@@ -12,6 +12,11 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { EssayComment, EssayVersion } from '../shared/essays'
 import { EDIT_GAP_MS, editLine, essayThread, type EssayView } from '../src/components/essays/thread'
+import { briefing } from '../src/lib/briefing'
+import { inTab, INBOX_TABS } from '../src/lib/inbox'
+import { ProposalStale, applyProposal, type ProposalActions } from '../src/lib/proposals'
+import { activityWords, newFromStudents, studentActivity, type ThreadEvent } from '../src/lib/studentActivity'
+import type { AgentProposal, AppData } from '../src/types'
 import { asService, asUser, chain, refusal } from './pgliteChain'
 
 let failed = 0
@@ -77,6 +82,67 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('thread at 390 px: one column on a phone, the thread beside the text from lg up', counselorEditor.includes("grid-cols-1") && counselorEditor.includes('lg:grid-cols-[minmax(0,1fr)_360px]') && counselorEditor.includes("key: 'thread', label: 'Thread'") && studentEditor.includes("key: 'thread', label: 'Thread'"))
   check('thread: plain text only, no attachment, no HTML', !/dangerouslySetInnerHTML|innerHTML|type="file"/.test(threadSource))
   check('thread: the AI never posts to it (the AI tab only fills the box)', !/note\(/.test(readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')) && !/addPersonalNote/.test(readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')))
+}
+
+// ── What is new from students: the Inbox's Students tab, Today, the Students list ──
+{
+  const student = (id: string, firstName: string, archived = false) => ({ id, firstName, lastName: 'Test', archived }) as unknown as AppData['students'][number]
+  const data = {
+    students: [student('s1', 'Kevin'), student('s2', 'Lily'), student('s3', 'Old', true)],
+    documents: [
+      { id: 'd1', studentId: 's1', kind: 'essay', name: 'Personal statement' },
+      { id: 'd2', studentId: 's2', kind: 'essay', name: 'Why us' },
+      { id: 'd3', studentId: 's3', kind: 'essay', name: 'Archived essay' },
+    ] as unknown as AppData['documents'],
+  }
+  const m = (id: string, studentId: string, at: string, extra: object = {}) => ({ id, studentId, authorKind: 'student' as const, body: 'Hi', createdAt: at, ...extra })
+  const inApp = [m('m1', 's1', '2026-12-05T10:00:00Z'), m('m2', 's1', '2026-12-05T11:00:00Z'), m('m3', 's2', '2026-12-05T09:00:00Z', { readByFirmAt: '2026-12-05T09:30:00Z' }), m('m4', 's3', '2026-12-05T09:00:00Z')]
+  const ev = (documentId: string, studentId: string, at: string, extra: Partial<ThreadEvent> = {}): ThreadEvent => ({ documentId, studentId, what: 'comment', byStudent: true, createdAt: at, ...extra })
+  const events = [
+    ev('d1', 's1', '2026-12-05T12:00:00Z'),
+    ev('d1', 's1', '2026-12-05T12:05:00Z', { what: 'version' }),
+    ev('d1', 's1', '2026-12-05T12:06:00Z', { what: 'version' }),
+    ev('d2', 's2', '2026-12-05T08:00:00Z'), // before Lily's essay was last opened
+    ev('d2', 's2', '2026-12-05T13:00:00Z', { byStudent: false, authorUser: 'me' }), // my own comment
+    ev('d2', 's2', '2026-12-05T14:00:00Z', { byStudent: false, authorUser: 'teammate', what: 'version' }),
+    ev('d3', 's3', '2026-12-05T12:00:00Z'),
+  ]
+  const rows = studentActivity({ data, inApp, thread: { events, seen: [{ documentId: 'd2', lastSeenAt: '2026-12-05T09:00:00Z' }] }, me: 'me' })
+  const keys = rows.map((r) => r.key).join()
+  check('students tab: one row a student for messages and one an essay, never one a message', keys === 'essay:d2,essay:d1,messages:s1', keys)
+  const kevin = rows.find((r) => r.key === 'messages:s1')
+  check('…the messages row counts the unread ones and opens the conversation', kevin?.kind === 'messages' && kevin.count === 2 && activityWords(kevin) === '2 new messages' && kevin.to === '/app/messages?c=student%3As1')
+  const essay = rows.find((r) => r.key === 'essay:d1')
+  check('…the essay row says what moved and opens the essay', essay?.kind === 'essay' && activityWords(essay) === '1 new comment and 2 edits' && essay.byStudent && essay.to === '/app/students/s1/essays/d1')
+  const lily = rows.find((r) => r.key === 'essay:d2')
+  check('…my own comment, and what came before I last opened it, are not news; a teammate’s edit is', lily?.kind === 'essay' && lily.versions === 1 && lily.comments === 0 && !lily.byStudent)
+  check('…an archived student shows nothing', !rows.some((r) => r.studentId === 's3'))
+  check('Students list: “New from …” only where the student did something', [...newFromStudents(rows)].join() === 's1')
+  check('the Inbox has a Students tab, and its rows are not drafts', INBOX_TABS.some((t) => t.key === 'students') && JSON.stringify(inTab({ approvals: [{} as never], toFile: [], toCheck: [], listDrafts: [], replies: [] }, 'students')) === JSON.stringify({ approvals: [], toFile: [], toCheck: [], listDrafts: [], replies: [] }))
+  const lines = briefing({ data: { documents: [], colleges: [], students: [] }, today: '2026-12-05', meetingsToday: [], draftsWaiting: 0, unreadStudentMessages: 2, essaysWithActivity: 2, essayChanges: [], attention: 0, followUps: [] })
+  check('Today: the unread messages and the essays with new activity, each to the Students tab', lines.map((l) => `${l.text}>${l.to}`).join('|') === '2 unread student messages>/app?tab=students|2 essays with new comments or edits>/app?tab=students', lines.map((l) => l.text).join('|'))
+  const today = readFileSync(new URL('../src/screens/counselor/Today.tsx', import.meta.url), 'utf8')
+  check('Today passes the unread count into the briefing', today.includes('<Briefing unreadStudentMessages={unreadStudentMessages} />'))
+}
+
+// ── A reply drafted by the assistant, approved (src/lib/proposals.ts) ────────
+{
+  const calls: string[] = []
+  const act = new Proxy({}, { get: (_t, name) => (...args: unknown[]) => { calls.push(`${String(name)}:${JSON.stringify(args)}`); return name === 'postInApp' ? Promise.resolve() : 'id' } }) as ProposalActions
+  const data = { students: [{ id: 's1', firstName: 'Kevin', archived: false }, { id: 's2', firstName: 'Lily', archived: true }] } as unknown as AppData
+  const proposal = (studentId: string, payload: object) => ({ id: 'p1', kind: 'student_reply', studentId, payload, rationale: '', sources: [], status: 'pending', threadId: 't', createdAt: '2026-12-05' }) as unknown as AgentProposal
+  const done = applyProposal(proposal('s1', { body: 'See you Thursday.' }), data, act)
+  check('approving a reply posts it in Platinum as the counselor, and queues nothing', calls.length === 1 && calls[0] === 'postInApp:["s1","See you Thursday."]' && done.posted instanceof Promise && !done.messageId, calls)
+  const stale = (p: AgentProposal) => {
+    try {
+      applyProposal(p, data, act)
+      return false
+    } catch (e) {
+      return e instanceof ProposalStale
+    }
+  }
+  check('…an archived student’s reply is not posted', stale(proposal('s2', { body: 'Hi.' })) && calls.length === 1)
+  check('…nor one that cannot be read', stale(proposal('s1', { body: '' })) && stale(proposal('s1', {})) && calls.length === 1)
 }
 
 // ── What the database enforces (migration 20261215000020) ────────────────────

@@ -8,8 +8,18 @@ import { z } from 'zod'
  * `schedule_meeting` proposal replaced it) but older rows of that kind are
  * still read and shown.
  */
-export const AGENT_PROPOSAL_KINDS = ['message', 'parent_update', 'task', 'profile_change', 'meeting_times', 'schedule_meeting', 'apply_template', 'task_change', 'add_college'] as const
+export const AGENT_PROPOSAL_KINDS = ['message', 'parent_update', 'task', 'profile_change', 'meeting_times', 'schedule_meeting', 'apply_template', 'task_change', 'add_college', 'student_reply'] as const
 export type AgentProposalKind = (typeof AGENT_PROPOSAL_KINDS)[number]
+
+/** The longest reply to a student the assistant drafts, in words. */
+export const STUDENT_REPLY_WORDS = 200
+
+/**
+ * A reply in the student's conversation inside Platinum (student_messages).
+ * Approving posts `body` as the counselor; nothing leaves Platinum.
+ */
+export const StudentReplyPayload = z.object({ body: z.string().min(1).max(4000), reason: z.string().max(400).optional() })
+export type StudentReplyPayload = z.infer<typeof StudentReplyPayload>
 
 export const AGENT_PROPOSAL_STATUSES = ['pending', 'approved', 'discarded'] as const
 export type AgentProposalStatus = (typeof AGENT_PROPOSAL_STATUSES)[number]

@@ -42,6 +42,7 @@ const KIND_LABEL: Record<AgentProposalKind, string> = {
   apply_template: 'Template',
   task_change: 'Task change',
   add_college: 'College',
+  student_reply: 'Reply in Platinum',
 }
 
 const STATUS_LABEL: Record<AgentProposalStatus, string> = { pending: 'Pending', approved: 'Approved', discarded: 'Discarded' }

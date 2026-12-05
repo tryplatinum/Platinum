@@ -1655,7 +1655,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         throw new AppUpdated()
       })
       // Every kind is carried out in one place (src/lib/proposals.ts), by the actions the screens already use.
-      const { messageId } = applyProposal(proposal, data, {
+      const { messageId, posted } = applyProposal(proposal, data, {
         sendMessage: (message) => get().sendMessage(message),
         addTask: (task) => get().addTask(task),
         changeProfile: (studentId, patch, field) =>
@@ -1667,8 +1667,12 @@ export const useStore = create<State & Actions>()((set, get) => {
         updateTask: (taskId, patch) => get().updateTask(taskId, patch),
         markTaskDone: (taskId) => get().updateTaskProgress(taskId, { status: 'done' }, 'counselor'),
         addCollege: (college) => get().addCollege(college),
+        // Loaded when used: services/inAppMessages reads the store itself.
+        postInApp: (studentId, body) => import('../services/inAppMessages').then((m) => m.replyInApp(studentId, body)),
       })
 
+      // A reply in Platinum: posted first, so one that did not post stays pending.
+      if (posted) await posted
       if (messageId) {
         // A draft that sends is recorded as approved once its 10 seconds are over, so Undo can give it back.
         const queued = get().data.outbox.find((m) => m.id === messageId)

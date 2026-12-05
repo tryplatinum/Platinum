@@ -41,6 +41,7 @@ import { findStudent, fullName, summarizeAll, type StudentStatus, type StudentSu
 import { approvalRow, inboxContents, inboxSize, type InboxRow } from '../../lib/inbox'
 import { assistantReady, caseload, classYears, followUps, greeting, meetingsForToday, seasonLine, slippingStudents, waitingSpread } from '../../lib/today'
 import { useGoogleStatus } from '../../services/google'
+import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData } from '../../store/store'
 import type { ID } from '../../types'
 
@@ -56,6 +57,7 @@ export default function Today() {
   const all = useMemo(() => summarizeAll(data), [data])
   const inbox = inboxContents(data)
   const waiting = inboxSize(inbox)
+  const unreadStudentMessages = useUnreadInApp()
   const slipping = slippingStudents(all)
   const meetings = meetingsForToday(data)
   const season = useMemo(() => seasonLine(data), [data])
@@ -122,7 +124,7 @@ export default function Today() {
       </header>
 
       <SeasonLine season={season} />
-      {!none && !starting && <Briefing />}
+      {!none && !starting && <Briefing unreadStudentMessages={unreadStudentMessages} />}
 
       {starting && <GettingStarted steps={steps} done={startView === 'done'} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
 

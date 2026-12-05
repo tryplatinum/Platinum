@@ -722,7 +722,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('without version dates, the old drafts’ dates are used', legacy.some((l) => l.key === 'essays_changed') && !legacy.some((l) => l.key === 'essays_quiet'))
   const todaySource = readFileSync(new URL('../src/screens/counselor/Today.tsx', import.meta.url), 'utf8')
   const briefSource = readFileSync(new URL('../src/components/today/Briefing.tsx', import.meta.url), 'utf8')
-  check('Today shows the briefing, but not on an empty firm or while Getting started shows', todaySource.includes('{!none && !starting && <Briefing />}'))
+  check('Today shows the briefing, but not on an empty firm or while Getting started shows', todaySource.includes('{!none && !starting && <Briefing unreadStudentMessages={unreadStudentMessages} />}'))
   check('"Brief me" opens the assistant’s general thread with "Brief me on today"', briefSource.includes("export const BRIEF_ME = 'Brief me on today'") && briefSource.includes('openAssistant(BRIEF_ME)'))
   check('the briefing makes no AI call and reads no essay text', !/callAi|callEssayAi|services\/ai/.test(briefSource) && /\.changes\?\.\(/.test(briefSource))
 }

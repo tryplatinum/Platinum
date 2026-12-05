@@ -7,6 +7,7 @@
 // nothing here sends anything outside Platinum.
 
 import type { EssayView } from '../components/essays/thread'
+import type { ThreadEvent } from '../lib/studentActivity'
 import { sawSaved } from '../data/versions'
 import { supabase } from '../lib/supabase'
 import {
@@ -40,11 +41,18 @@ export interface EssayBackend {
   exportRows(firmId: string, studentId?: string): Promise<EssayExport | undefined>
   /** The signed-in person has opened the essay at this version (essay_views). Never throws; a failure only loses the "seen" line. */
   seen?(who: Writer, documentId: string, versionId: string | undefined): Promise<void>
+  /** Thread events on the firm's essays since `since`, by anyone (AI notes left out), and when `userId` last opened each essay. Undefined when they cannot be read. */
+  threadActivity?(firmId: string, userId: string, since: string): Promise<ThreadActivity | undefined>
   /** When the firm's essays were saved since `since`, and by whom: dates only, never text (Today's briefing). Undefined when it cannot be read. */
   changes?(firmId: string, since: string): Promise<EssayChange[] | undefined>
 }
 
 export type EssayChange = { documentId: string; studentId: string; source: 'counselor' | 'import' | 'student'; createdAt: string }
+
+/** Something someone did on an essay's thread: a version or a comment, who and when. Never text. */
+export type { ThreadEvent }
+/** The firm's thread events since a time, and when the signed-in member last opened each essay. */
+export type ThreadActivity = { events: ThreadEvent[]; seen: { documentId: string; lastSeenAt: string }[] }
 
 const VERSION_COLUMNS = 'id, firm_id, student_id, document_id, body, word_count, source, author_user, author_student_id, created_at'
 const COMMENT_COLUMNS = 'id, firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user, author_student_id, resolved_at, created_at'
@@ -68,6 +76,28 @@ export const databaseEssays: EssayBackend = {
       const { data, error } = await supabase.from('essay_versions').select('document_id, student_id, source, created_at').eq('firm_id', firmId).gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS)
       if (error) return undefined
       return ((data ?? []) as { document_id: string; student_id: string; source: EssayChange['source']; created_at: string }[]).map((r) => ({ documentId: r.document_id, studentId: r.student_id, source: r.source, createdAt: r.created_at }))
+    } catch {
+      return undefined
+    }
+  },
+  async threadActivity(firmId, userId, since) {
+    try {
+      // Who and when only: no body, no quote.
+      const [v, c, seen] = await Promise.all([
+        supabase.from('essay_versions').select('document_id, student_id, source, author_user, created_at').eq('firm_id', firmId).gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS),
+        supabase.from('essay_comments').select('document_id, student_id, kind, author_user, created_at').eq('firm_id', firmId).neq('kind', 'ai').gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS),
+        supabase.from('essay_views').select('document_id, last_seen_at').eq('firm_id', firmId).eq('viewer_user', userId).limit(EXPORT_ROWS),
+      ])
+      if (v.error || c.error || seen.error) return undefined
+      type V = { document_id: string; student_id: string; source: string; author_user: string | null; created_at: string }
+      type C = { document_id: string; student_id: string; kind: string; author_user: string | null; created_at: string }
+      return {
+        events: [
+          ...((v.data ?? []) as V[]).map((r): ThreadEvent => ({ documentId: r.document_id, studentId: r.student_id, what: 'version', byStudent: r.source === 'student', authorUser: r.author_user ?? undefined, createdAt: r.created_at })),
+          ...((c.data ?? []) as C[]).map((r): ThreadEvent => ({ documentId: r.document_id, studentId: r.student_id, what: 'comment', byStudent: r.kind === 'student', authorUser: r.author_user ?? undefined, createdAt: r.created_at })),
+        ],
+        seen: ((seen.data ?? []) as { document_id: string; last_seen_at: string }[]).map((r) => ({ documentId: r.document_id, lastSeenAt: r.last_seen_at })),
+      }
     } catch {
       return undefined
     }

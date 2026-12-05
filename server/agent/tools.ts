@@ -26,6 +26,7 @@ import { essayActivity, essayHistory, essayTextRefusal, getEssay } from './essay
 import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
+import { listStudentMessages, proposeStudentReply } from './studentThread.js'
 import { draftTooLong, signMessage } from './text.js'
 import { AGENT_TOOLS } from './toolDefinitions.js'
 import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
@@ -114,6 +115,10 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
         return await essayHistory(ctx, input)
       case 'essay_activity':
         return await essayActivity(ctx, input)
+      case 'list_student_messages':
+        return await listStudentMessages(ctx, input)
+      case 'propose_student_reply':
+        return await proposeStudentReply(ctx, input)
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {

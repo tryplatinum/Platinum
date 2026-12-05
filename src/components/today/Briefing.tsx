@@ -13,6 +13,7 @@ import { summarizeAll } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { followUps, meetingsForToday, slippingStudents } from '../../lib/today'
 import { essayBackend } from '../../services/essays'
+import { useStudentActivity } from '../../services/essayActivity'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
@@ -44,6 +45,7 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
   const inAppUnread = useUnreadInApp()
   const unreadStudentMessages = given ?? inAppUnread
   const essayChanges = useEssayChanges()
+  const essaysWithActivity = useStudentActivity().filter((r) => r.kind === 'essay').length
   const lines = useMemo(() => {
     const all = summarizeAll(data)
     const today = todayISO()
@@ -53,11 +55,12 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       meetingsToday: meetingsForToday(data).list.filter((m) => m.when === 'today'),
       draftsWaiting: inboxSize(inboxContents(data)),
       unreadStudentMessages,
+      essaysWithActivity,
       essayChanges,
       attention: slippingStudents(all).length,
       followUps: followUps(data, all, today),
     })
-  }, [data, essayChanges, unreadStudentMessages])
+  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity])
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>

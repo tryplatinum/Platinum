@@ -187,7 +187,8 @@ export function essayFiles(data: Pick<AppData, 'students' | 'documents' | 'firm'
     return student ? fullName(student) : ''
   }
   const essayName = new Map(data.documents.map((d) => [d.id, d.name]))
-  const member = (id: string | undefined) => (id ? (data.firm.members?.[id] ?? '') : '')
+  // A member who has left the firm keeps their words, under "Former counselor".
+  const member = (id: string | undefined) => (id ? (data.firm.members?.[id] ?? 'Former counselor') : 'Former counselor')
   const mine = <T extends { studentId: string }>(rows: readonly T[]) => rows.filter((r) => byId.has(r.studentId))
   const numbers = new Map<string, number>()
   const perEssay = new Map<string, number>()
@@ -241,7 +242,7 @@ export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): Expor
 
   const documents = [...data.documents]
     .sort((a, b) => a.addedOn.localeCompare(b.addedOn))
-    .map((d) => [nameOf(d.studentId), d.title ?? d.name, words(String(d.kind)), d.addedOn, d.originalFilename, d.mimeType, d.sizeBytes, d.url ?? d.driveUrl, d.storagePath ? `files/${exportedFileName(d)}` : '', d.status ? words(d.status) : '', d.note])
+    .map((d) => [nameOf(d.studentId), d.title ?? d.name, words(String(d.kind)), d.addedOn, d.originalFilename, d.mimeType, d.sizeBytes, d.url ?? d.driveUrl, d.storagePath ? `files/${exportedFileName(d)}` : '', d.status ? words(d.status) : '', d.sharedWithStudent ? 'Yes' : '', d.note])
 
   const notes = [...data.personalNotes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((n) => [n.createdAt, nameOf(n.studentId), n.text, n.eventDate, n.source === 'meeting' ? 'From a meeting' : 'Added by a counselor'])
 
@@ -256,7 +257,7 @@ export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): Expor
     { name: 'replies.csv', text: exportCsv(['Received', 'Student', 'From', 'Address', 'Reply', 'Attachments'], replies) },
     { name: 'activity.csv', text: exportCsv(['When', 'Student', 'By', 'What happened'], activity) },
     { name: 'parent-updates.csv', text: exportCsv(['Created', 'Student', 'Parent', 'State', 'Sent on', 'Channel', 'Language', 'Subject', 'English', 'In their language'], reports) },
-    { name: 'files.csv', text: exportCsv(['Student', 'Title', 'Kind', 'Added', 'Original name', 'Type', 'Bytes', 'Link', 'In this zip', 'Essay status', 'Note'], documents) },
+    { name: 'files.csv', text: exportCsv(['Student', 'Title', 'Kind', 'Added', 'Original name', 'Type', 'Bytes', 'Link', 'In this zip', 'Essay status', 'Shared with the student', 'Note'], documents) },
     { name: 'things-to-remember.csv', text: exportCsv(['Added', 'Student', 'Note', 'Date', 'Where it came from'], notes) },
     { name: 'text-consents.csv', text: exportCsv(['Student', 'Contact', 'Contact is', 'Agreed', 'On', 'Wording', 'Recorded', 'Withdrawn'], consents) },
     { name: 'stop-list.csv', text: exportCsv(['Channel', 'Number or address', 'Added'], stops) },
