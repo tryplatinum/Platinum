@@ -25,6 +25,8 @@ import { Button, DecisionBar, KindIcon, Modal, ModalFooter, Paper, cx, type Kind
 import { ROW_BAR } from './WeeklyTextRow'
 import { useGoogleStatusQuietly } from '../../services/google'
 import { ReplyBubble } from './ReplyBubble'
+import { InAppBubble, InAppReply, inAppMark } from './InApp'
+import { markInAppRead } from '../../services/inAppMessages'
 import { SentBubble } from './SentBubble'
 import { ParentCopyBlock, WeeklyTextRow } from './WeeklyTextRow'
 
@@ -84,6 +86,11 @@ export function Thread({
   useEffect(() => {
     if (unseen && !unread) markRepliesSeen(unseen.split(' '))
   }, [unseen, unread, markRepliesSeen])
+  // The same for what the student wrote inside Platinum.
+  const inAppUnread = c.counts.inAppUnread ?? 0
+  useEffect(() => {
+    if (inAppUnread > 0 && !unread) void markInAppRead(c.studentId)
+  }, [inAppUnread, unread, c.studentId])
   const repliesOn = Boolean(useGoogleStatusQuietly()?.replies)
   const entries = timeline(c)
   /** The email addresses Platinum holds for this person. */
@@ -99,6 +106,10 @@ export function Thread({
       if (entry.type === 'reply') {
         const key = replyMark(entry.reply.id)
         return { key, kind: 'past', when: dayOf(entry.at), children: <ReplyBubble reply={entry.reply} mark={key} marked={marked === key} onFile={onFile} dated={!scrolls} /> }
+      }
+      if (entry.type === 'inapp') {
+        const key = inAppMark(entry.inApp.id)
+        return { key, kind: 'past', when: dayOf(entry.at), children: <InAppBubble message={entry.inApp} studentName={c.name} marked={marked === key} dated={!scrolls} /> }
       }
       const m = entry.message
       const kind: DotKind = m.status === 'failed' && needsAttention(c.sent, m) ? 'late' : m.status === 'queued' && Date.parse(m.sendAfter) > now ? 'next' : 'past'
@@ -119,7 +130,9 @@ export function Thread({
         ]
       : []),
   ]
-  const replyKeys = new Set(c.replies.map((r) => replyMark(r.id)))
+  // A student who has written in Platinum can be answered there, at once and nowhere else.
+  if (c.who === 'student' && c.student && (c.inApp?.length ?? 0) > 0) line.push({ key: 'in-app-reply', kind: 'later', children: <InAppReply studentId={c.studentId} firstName={c.student.firstName} /> })
+  const replyKeys = new Set([...c.replies.map((r) => replyMark(r.id)), ...(c.inApp ?? []).filter((m) => m.authorKind === 'student').map((m) => inAppMark(m.id))])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -148,6 +161,12 @@ export function Thread({
           {/* Where an answer will arrive: on the heading's row, not a line by itself under the thread. */}
           <span aria-hidden>·</span>
           <span>{repliesOn || c.replies.length > 0 ? 'Email replies show here.' : 'Replies go to your email.'}</span>
+          {(c.inApp?.length ?? 0) > 0 && (
+            <>
+              <span aria-hidden>·</span>
+              <span>Messages in Platinum show here.</span>
+            </>
+          )}
         </p>
       </header>
 

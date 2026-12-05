@@ -246,7 +246,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const withKevin = list.find((c) => c.id === `student:${kevin.id}`)!
   const withParent = list.find((c) => c.id === `parent:${emily.id}:${parent.id}`)!
   check('a reply sits in the thread of the email it answers', withKevin.replies.map((r) => r.id).join() === 'r1,r2' && withParent.replies.map((r) => r.id).join() === 'r3')
-  check('sent bubbles and reply bubbles are in the order they happened', timeline(withKevin).map((e) => (e.type === 'sent' ? e.message.id : e.reply.id)).join() === 's1,r1,s2,r2,s3')
+  check('sent bubbles and reply bubbles are in the order they happened', timeline(withKevin).map((e) => (e.type === 'sent' ? e.message.id : e.type === 'reply' ? e.reply.id : e.inApp.id)).join() === 's1,r1,s2,r2,s3')
   check('a reply whose email is not loaded is in no thread', list.every((c) => c.replies.every((r) => r.id !== 'lost')))
   check('a conversation counts the replies nobody has opened', withKevin.counts.unseen === 0 && withParent.counts.unseen === 1)
   check('…shows the unread reply’s first line, on one line', newestLine(withParent) === '老師您好， 報告收到了。' && newestLine({ ...withKevin, waiting: [] }) === 'Sent s3')

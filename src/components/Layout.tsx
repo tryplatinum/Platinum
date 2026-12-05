@@ -15,6 +15,7 @@ import { watchNoticing } from '../services/noticing'
 import { watchProfile } from '../services/profile'
 import { watchDayChange } from '../services/dayChange'
 import { watchReplies } from '../services/replies'
+import { useUnreadInApp, watchInApp } from '../services/inAppMessages'
 import { watchSentNotices } from '../services/sentNotices'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -117,6 +118,7 @@ export function CounselorLayout() {
   useEffect(() => setWhere(location, (to) => go(to)), [location, go])
   // Replies to emails sent from here are looked for once a minute while the app is open. It does nothing unless the counselor turned it on.
   useEffect(() => watchReplies(), [])
+  useEffect(() => watchInApp(), [])
   // With "Send reminders automatically" on, due reminders are queued when the app loads and once an hour. Off, this does nothing.
   useEffect(() => watchAutomaticReminders(), [])
   // One line when reminders became due as drafts, and one when a reply arrives.
@@ -131,7 +133,9 @@ export function CounselorLayout() {
   useEffect(() => watchDayChange(), [])
 
   // The only count in the navigation, so nothing is counted twice.
-  const waiting = useMemo(() => inboxCount(data), [data])
+  // Student messages in Platinum nobody has read count too: they leave once their thread is opened.
+  const inAppUnread = useUnreadInApp()
+  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread
   const places: Place[] = [
     { to: '/app/today', label: 'Today', icon: Sun },
     { to: '/app', label: 'Inbox', icon: Inbox, end: true, count: waiting },

@@ -78,17 +78,41 @@ export interface Conversation {
   /** What they wrote back to an email, oldest first. Empty unless "Show replies" is on. */
   replies: Reply[]
   waiting: WaitingItem[]
-  counts: { drafts: number; scheduled: number; weekly: number; attention: number; /** Replies nobody has opened yet. */ unseen: number }
+  /** The student's conversation inside Platinum (student_messages), oldest first. Student conversations only. */
+  inApp?: InAppMessage[]
+  counts: { drafts: number; scheduled: number; weekly: number; attention: number; /** Replies nobody has opened yet. */ unseen: number; /** The student's in-app messages nobody in the firm has read. */ inAppUnread?: number }
   /** For sorting: the newest thing sent or received, or now when there is neither and something is waiting. */
   newestAt: string
 }
 
 /** One thing in a thread that has happened: a message that went out, or a reply that came back. */
-export type ThreadEntry = { type: 'sent'; at: string; message: OutboxMessage } | { type: 'reply'; at: string; reply: Reply }
+export type ThreadEntry = { type: 'sent'; at: string; message: OutboxMessage } | { type: 'reply'; at: string; reply: Reply } | { type: 'inapp'; at: string; inApp: InAppMessage }
 
-/** A conversation's sent messages and replies as one list, in the order they happened. */
-export function timeline(c: Pick<Conversation, 'sent' | 'replies'>): ThreadEntry[] {
-  return [...c.sent.map((message): ThreadEntry => ({ type: 'sent', at: message.sentAt, message })), ...c.replies.map((reply): ThreadEntry => ({ type: 'reply', at: reply.receivedAt, reply }))].sort((a, b) => a.at.localeCompare(b.at))
+/**
+ * One message of a student's conversation inside Platinum. It never leaves
+ * Platinum: the student reads it on their page. Written by the student or by a
+ * member, never by the assistant.
+ */
+export interface InAppMessage {
+  id: ID
+  studentId: ID
+  authorKind: 'student' | 'counselor'
+  body: string
+  createdAt: string
+  readByStudentAt?: string
+  readByFirmAt?: string
+}
+
+/** What the channel of an in-app message is called. */
+export const IN_APP_CHANNEL = 'Platinum'
+
+/** A conversation's sent messages, replies and in-app messages as one list, in the order they happened. */
+export function timeline(c: Pick<Conversation, 'sent' | 'replies'> & Partial<Pick<Conversation, 'inApp'>>): ThreadEntry[] {
+  return [
+    ...c.sent.map((message): ThreadEntry => ({ type: 'sent', at: message.sentAt, message })),
+    ...c.replies.map((reply): ThreadEntry => ({ type: 'reply', at: reply.receivedAt, reply })),
+    ...(c.inApp ?? []).map((inApp): ThreadEntry => ({ type: 'inapp', at: inApp.createdAt, inApp })),
+  ].sort((a, b) => a.at.localeCompare(b.at))
 }
 
 /** What `?message=` holds for a reply, and what its bubble is marked with. */
@@ -161,7 +185,7 @@ export function conversationOfDraft(data: AppData, item: ApprovalItem, queue: re
 const oneLine = (text: string) => previewStudentLink(text).replace(/\s+/g, ' ').trim()
 
 /** Every conversation: each person something was sent to, and each person something is waiting for. */
-export function conversations(data: AppData, now = new Date().toISOString()): Conversation[] {
+export function conversations(data: AppData, now = new Date().toISOString(), inApp: readonly InAppMessage[] = []): Conversation[] {
   const byId = new Map<string, Conversation>()
   const open = (id: string, studentId: ID, who: 'student' | 'parent', fallbackName: string, parentId?: ID): Conversation => {
     const found = byId.get(id)
@@ -214,6 +238,16 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
     if (!reply.seenAt) c.counts.unseen++
   }
 
+  // ── In Platinum, oldest first, in the student's own conversation. Only students the firm still has. ──
+  for (const m of [...inApp].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    const student = rowById(data.students).get(m.studentId)
+    if (!student) continue
+    const c = fromId(studentKey(m.studentId), fullName(student))
+    ;(c.inApp ??= []).push(m)
+    if (m.createdAt > c.newestAt) c.newestAt = m.createdAt
+    if (m.authorKind === 'student' && !m.readByFirmAt) c.counts.inAppUnread = (c.counts.inAppUnread ?? 0) + 1
+  }
+
   // ── Waiting ──
   for (const item of allPendingApprovals(data, queue)) {
     const id = conversationOfDraft(data, item, queue)
@@ -253,7 +287,7 @@ export function conversations(data: AppData, now = new Date().toISOString()): Co
 
 /** Anything that needs attention or approval, or holds a reply nobody has read, first. Then whoever was heard about most recently. */
 function inOrder(a: Conversation, b: Conversation): number {
-  const first = (c: Conversation) => (c.counts.attention > 0 || c.counts.drafts > 0 || c.counts.unseen > 0 ? 0 : 1)
+  const first = (c: Conversation) => (c.counts.attention > 0 || c.counts.drafts > 0 || c.counts.unseen > 0 || (c.counts.inAppUnread ?? 0) > 0 ? 0 : 1)
   return first(a) - first(b) || b.newestAt.localeCompare(a.newestAt) || a.name.localeCompare(b.name)
 }
 
@@ -277,7 +311,7 @@ export function filterCounts(list: readonly Conversation[]): Record<Conversation
 export function matchesSearch(c: Conversation, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length === 0) return true
-  const hay = [c.name, c.student ? fullName(c.student) : '', c.student?.localName ?? '', c.parent?.localName ?? '', ...c.sent.flatMap((m) => [m.body, m.bodyEn ?? '']), ...c.replies.flatMap((r) => [r.body, r.fromName ?? '']), ...c.waiting.map((w) => w.text)].join('\n').toLowerCase()
+  const hay = [c.name, c.student ? fullName(c.student) : '', c.student?.localName ?? '', c.parent?.localName ?? '', ...c.sent.flatMap((m) => [m.body, m.bodyEn ?? '']), ...c.replies.flatMap((r) => [r.body, r.fromName ?? '']), ...(c.inApp ?? []).map((m) => m.body), ...c.waiting.map((w) => w.text)].join('\n').toLowerCase()
   return words.every((word) => hay.includes(word))
 }
 
@@ -299,10 +333,12 @@ export const whoLine = (c: Conversation) => (c.who === 'student' ? 'Student' : `
 export function newestLine(c: Conversation): string {
   const unseen = c.replies.filter((r) => !r.seenAt).at(-1)
   if (unseen) return replyLine(unseen)
+  const unread = c.inApp?.filter((m) => m.authorKind === 'student' && !m.readByFirmAt).at(-1)
+  if (unread) return oneLine(unread.body)
   const waiting = c.waiting.at(-1)
   if (waiting) return waiting.text
   const last = timeline(c).at(-1)
-  return last ? (last.type === 'reply' ? replyLine(last.reply) : oneLine(last.message.body)) : ''
+  return last ? (last.type === 'reply' ? replyLine(last.reply) : last.type === 'inapp' ? oneLine(last.inApp.body) : oneLine(last.message.body)) : ''
 }
 
 /** Today as a time, this week as a weekday, older as a date. */

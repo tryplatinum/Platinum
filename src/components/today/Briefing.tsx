@@ -13,6 +13,7 @@ import { summarizeAll } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { followUps, meetingsForToday, slippingStudents } from '../../lib/today'
 import { essayBackend } from '../../services/essays'
+import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
 import { Button, Section } from '../ui'
@@ -38,8 +39,10 @@ function useEssayChanges(): readonly EssayChange[] | undefined {
   return changes
 }
 
-export function Briefing({ unreadStudentMessages }: { /** The slot the student-platform work fills. */ unreadStudentMessages?: number }) {
+export function Briefing({ unreadStudentMessages: given }: { /** Unread student messages in Platinum. Read from the in-app messages when not given. */ unreadStudentMessages?: number }) {
   const data = useData()
+  const inAppUnread = useUnreadInApp()
+  const unreadStudentMessages = given ?? inAppUnread
   const essayChanges = useEssayChanges()
   const lines = useMemo(() => {
     const all = summarizeAll(data)

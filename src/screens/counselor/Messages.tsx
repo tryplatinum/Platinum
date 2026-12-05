@@ -31,6 +31,7 @@ import { conversationOfMessage, conversationOfReply, conversations, filterCounts
 import { findStudent, fullName } from '../../lib/derive'
 import { reminderQueue } from '../../lib/reminders'
 import { callPhone } from '../../services/phone'
+import { useInAppMessages } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
 
 /** The list beside the thread needs this much room. Narrower, one takes the other's place. */
@@ -66,7 +67,8 @@ export default function Messages() {
   const student = studentId ? findStudent(data, studentId) : undefined
 
   const queue = useMemo(() => reminderQueue(data), [data])
-  const all = useMemo(() => conversations(data), [data])
+  const inApp = useInAppMessages()
+  const all = useMemo(() => conversations(data, undefined, inApp), [data, inApp])
   // ?student= and ?kind= narrow what there is. The chips and the search narrow what is shown.
   const scoped = useMemo(() => {
     const mine = studentId ? all.filter((c) => c.studentId === studentId) : all

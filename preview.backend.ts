@@ -24,6 +24,17 @@ const outbox = new Map<string, Row>()
 const activity = (studentId: unknown, actor: string, text: string): Row => ({ id: crypto.randomUUID(), firm_id: 'f', student_id: studentId ?? null, at: now(), actor, text, actor_user: actor === 'counselor' ? 'u' : null })
 const words = (kind: unknown) => String(kind).replaceAll('_', ' ')
 
+/** The students' in-app conversation, as student_messages would hold it. Two invented messages from the first student. */
+let inApp: Row[] | undefined
+function inAppRows(): Row[] {
+  if (inApp) return inApp
+  const student = useStore.getState().data.students[0]
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const row = (body: string, min: number, kind: 'student' | 'counselor'): Row => ({ id: crypto.randomUUID(), firm_id: 'f', student_id: student?.id, author_kind: kind, author_user: kind === 'counselor' ? 'u' : null, body, created_at: ago(min), read_by_student_at: kind === 'counselor' ? ago(min - 5) : null, read_by_firm_at: null })
+  inApp = student ? [row('I uploaded my activities list. Is the order right?', 180, 'student'), row('Thanks, I will look tonight.', 150, 'counselor'), row('I also started the second draft of my main essay.', 25, 'student')] : []
+  return inApp
+}
+
 /** Saves that added more than one student, for `&savefail=`. */
 let studentSaves = 0
 
@@ -71,6 +82,12 @@ function rpc(name: string, args: Row): Response {
     case 'owner_only_file_count':
       return json(0)
     // Share with student: the folder rule the database's trigger keeps, then the store's copy.
+    case 'mark_student_messages_read': {
+      const at = now()
+      const unread = inAppRows().filter((r) => r.student_id === args.p_student && r.author_kind === 'student' && !r.read_by_firm_at)
+      for (const r of unread) r.read_by_firm_at = at
+      return json(unread.length)
+    }
     case 'set_document_shared': {
       const data = useStore.getState().data
       const doc = data.documents.find((d) => d.id === args.p_document)
@@ -123,6 +140,13 @@ export function previewBackend(url: string, init?: RequestInit): Response | unde
   // the token is made in the browser and its hash is never kept here.
   if (path === 'student_links' && (method === 'POST' || method === 'PATCH')) {
     return json({ id: crypto.randomUUID(), firm_id: 'f', student_id: body.student_id ?? useStore.getState().data.students[0]?.id, created_by: 'u', created_at: now(), updated_at: now(), revoked_at: null, expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString() }, method === 'POST' ? 201 : 200)
+  }
+  // The in-app conversation: read the firm's, or post a counselor's reply. Nothing leaves the page.
+  if (path === 'student_messages' && method === 'GET') return json([...inAppRows()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))))
+  if (path === 'student_messages' && method === 'POST') {
+    const row: Row = { id: crypto.randomUUID(), created_at: now(), read_by_student_at: null, read_by_firm_at: null, ...body, author_kind: 'counselor', author_user: 'u' }
+    inAppRows().push(row)
+    return json(row, 201)
   }
   // Any other table: a write is accepted, a read finds nothing. The preview's data is the store's.
   return json(method === 'GET' || method === 'HEAD' ? [] : null)
