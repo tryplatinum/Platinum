@@ -37,7 +37,11 @@ export interface EssayBackend {
   setResolved(who: Writer, commentId: string, resolved: boolean): Promise<boolean>
   /** Everything for "Download my data": the firm's, or one student's. Undefined when it cannot be read. */
   exportRows(firmId: string, studentId?: string): Promise<EssayExport | undefined>
+  /** When the firm's essays were saved since `since`, and by whom: dates only, never text (Today's briefing). Undefined when it cannot be read. */
+  changes?(firmId: string, since: string): Promise<EssayChange[] | undefined>
 }
+
+export type EssayChange = { documentId: string; studentId: string; source: 'counselor' | 'import' | 'student'; createdAt: string }
 
 const VERSION_COLUMNS = 'id, firm_id, student_id, document_id, body, word_count, source, author_user, author_student_id, created_at'
 const COMMENT_COLUMNS = 'id, firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user, author_student_id, resolved_at, created_at'
@@ -52,6 +56,16 @@ const tableMissing = (error: unknown, status?: number): boolean => {
 }
 
 export const databaseEssays: EssayBackend = {
+  async changes(firmId, since) {
+    try {
+      // No body: who and when only.
+      const { data, error } = await supabase.from('essay_versions').select('document_id, student_id, source, created_at').eq('firm_id', firmId).gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS)
+      if (error) return undefined
+      return ((data ?? []) as { document_id: string; student_id: string; source: EssayChange['source']; created_at: string }[]).map((r) => ({ documentId: r.document_id, studentId: r.student_id, source: r.source, createdAt: r.created_at }))
+    } catch {
+      return undefined
+    }
+  },
   async load(firmId, documentId) {
     try {
       const [doc, v, c] = await Promise.all([

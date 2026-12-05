@@ -21,6 +21,7 @@ import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays, weekOf, weekStart } from '../src/lib/dates.js'
 import { meetingList } from '../src/lib/meetingList.js'
+import { BRIEFING_LINES, briefing, type BriefingInput } from '../src/lib/briefing.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT, SORTING_SHORT } from '../src/lib/sortingFacts.js'
@@ -668,6 +669,59 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('…and Cancel this meeting, through the same cancel step as Reschedule: it asks first, nobody ticked, and a held message still holds it', peek.includes('Cancel this meeting') && peek.includes('<CancelMeetingModal') && peek.includes("refusedWhileHeld({ meeting: meeting.id }, 'this meeting')") && read('components/forms.tsx').includes('export function CancelMeetingModal('))
   const card = read('components/meeting/BriefCard.tsx')
   check('the meeting card shows Cancel this meeting beside More (By student and the student’s Meetings tab), through the same step, but not in the Calendar’s dialog, which has its own button', !card.includes("label: 'Cancel this meeting'") && /\{cancel && \(\s*<button/.test(card) && card.indexOf('Cancel this meeting') < card.indexOf('aria-label="More for this meeting"') && card.includes("setModal('cancel')") && card.includes("modal === 'cancel' && <CancelMeetingModal") && card.includes("refusedWhileHeld({ meeting: meeting.id }, 'this meeting')") && peek.includes('cancel={false}'))
+}
+
+// ── Today's briefing ────────────────────────────────────────────────────────
+{
+  const today = '2026-12-05'
+  const student = (id: string, extra: Record<string, unknown> = {}) => ({ id, firstName: id, lastName: 'Test', archived: false, ...extra }) as unknown as AppData['students'][number]
+  const essay = (id: string, studentId: string, extra: Partial<StudentDocument> = {}): StudentDocument => ({ id, studentId, name: id, kind: 'essay', status: 'drafting', ...extra }) as StudentDocument
+  const college = (id: string, studentId: string, deadline: string): CollegeApp => ({ id, studentId, name: id, deadline, status: 'considering', fit: 'Target' }) as CollegeApp
+  const base: BriefingInput = {
+    data: {
+      students: [student('ana'), student('ben'), student('gone', { archived: true })],
+      documents: [essay('e-ana', 'ana'), essay('e-ben', 'ben', { collegeId: 'c-ben-far' }), essay('e-ben-2', 'ben', { status: 'final' }), essay('e-gone', 'gone')],
+      colleges: [college('c-ana', 'ana', '2026-12-20'), college('c-ben-far', 'ben', '2027-02-01'), college('c-ben-near', 'ben', '2026-12-15'), college('c-gone', 'gone', '2026-12-10')],
+    },
+    today,
+    meetingsToday: [],
+    draftsWaiting: 0,
+    essayChanges: [],
+    attention: 0,
+    followUps: [],
+  }
+  check('an empty day says nothing', briefing({ ...base, data: { ...base.data, documents: [] } }).length === 0)
+  const lines = briefing({
+    ...base,
+    meetingsToday: [{ meeting: { id: 'm1', brief: { headline: 'x' } as never }, student: { id: 'ana' } }, { meeting: { id: 'm2' }, student: { id: 'ben' } }],
+    draftsWaiting: 3,
+    essayChanges: [
+      { documentId: 'e-ben', studentId: 'ben', source: 'student', createdAt: '2026-12-04T22:00:00Z' },
+      { documentId: 'e-ben', studentId: 'ben', source: 'counselor', createdAt: '2026-12-05T09:00:00Z' },
+      { documentId: 'e-gone', studentId: 'gone', source: 'student', createdAt: '2026-12-05T09:00:00Z' },
+    ],
+    attention: 2,
+    followUps: [{ daysLate: 2, lateness: 'late' }, { daysLate: 0, lateness: 'soon' }, { daysLate: 0, lateness: 'later' }],
+  })
+  const by = Object.fromEntries(lines.map((l) => [l.key, l]))
+  check('meetings today, and how many are prepped', by.meetings?.text === '2 meetings today, 1 prepped' && by.meetings.to === '/app/meetings', by.meetings?.text)
+  check('drafts waiting, to the Inbox', by.drafts?.text === '3 drafts waiting for you' && by.drafts.to === '/app')
+  check('essays changed since yesterday, by the student, to that essay; an archived student’s left out', by.essays_changed?.text === '1 essay changed since yesterday, 1 by the student' && by.essays_changed.to === '/app/students/ben/essays/e-ben', by.essays_changed?.text)
+  check('an essay quiet 7+ days with a deadline within 30 (the student’s next), to that essay', by.essays_quiet?.text === '1 essay unchanged for 7+ days with a deadline within 30' && by.essays_quiet.to === '/app/students/ana/essays/e-ana', by.essays_quiet?.text)
+  check('students needing attention, to that view', by.attention?.text === '2 students needing attention' && by.attention.to === '/app/students?view=attention')
+  check('follow-ups due: late or within 3 days, with how many are late', by.follow_ups?.text === '2 follow-ups due, 1 late')
+  check('at most six lines, in order', lines.length === BRIEFING_LINES && lines.map((l) => l.key).join() === 'meetings,drafts,essays_changed,essays_quiet,attention,follow_ups', lines.map((l) => l.key).join())
+  const linked = briefing({ ...base, essayChanges: [{ documentId: 'e-ana', studentId: 'ana', source: 'counselor', createdAt: '2026-12-01T10:00:00Z' }] })
+  check('an essay linked to a college uses that college’s deadline (Feb: not within 30), and one changed this week is not quiet', !linked.some((l) => l.key === 'essays_quiet'))
+  const slot = briefing({ ...base, unreadStudentMessages: 2 })
+  check('the slot for unread student messages, when it is filled', slot[0]?.key === 'messages' && slot[0].text === '2 unread student messages')
+  const legacy = briefing({ ...base, essayChanges: undefined, data: { ...base.data, documents: [essay('e-ana', 'ana', { drafts: [{ n: 1, text: 'x', savedOn: '2026-12-04' }] })] } })
+  check('without version dates, the old drafts’ dates are used', legacy.some((l) => l.key === 'essays_changed') && !legacy.some((l) => l.key === 'essays_quiet'))
+  const todaySource = readFileSync(new URL('../src/screens/counselor/Today.tsx', import.meta.url), 'utf8')
+  const briefSource = readFileSync(new URL('../src/components/today/Briefing.tsx', import.meta.url), 'utf8')
+  check('Today shows the briefing, but not on an empty firm or while Getting started shows', todaySource.includes('{!none && !starting && <Briefing />}'))
+  check('"Brief me" opens the assistant’s general thread with "Brief me on today"', briefSource.includes("export const BRIEF_ME = 'Brief me on today'") && briefSource.includes('openAssistant(BRIEF_ME)'))
+  check('the briefing makes no AI call and reads no essay text', !/callAi|callEssayAi|services\/ai/.test(briefSource) && /\.changes\?\.\(/.test(briefSource))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

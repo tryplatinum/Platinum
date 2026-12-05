@@ -25,6 +25,7 @@ import { MOD_KEY, MotionList, Reveal, useIsLaptop } from '../../components/motio
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { usePeek, usePeekList } from '../../components/Peek'
 import { Portrait } from '../../components/Portrait'
+import { Briefing } from '../../components/today/Briefing'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
 import { NoticedLine } from '../../components/today/NoticedLine'
@@ -121,6 +122,7 @@ export default function Today() {
       </header>
 
       <SeasonLine season={season} />
+      {!none && !starting && <Briefing />}
 
       {starting && <GettingStarted steps={steps} done={startView === 'done'} onHide={hideStarting} onAddStudent={() => setOpen({ kind: 'student' })} onLogMeeting={() => setOpen({ kind: 'log' })} offerSample={none} />}
 
