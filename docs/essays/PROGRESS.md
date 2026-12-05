@@ -72,4 +72,4 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - `src/components/today/Briefing.tsx`: reads version dates once on load through the new optional `EssayBackend.changes(firmId, since)` (database: no body column; memory: from its versions). Without version dates it uses the old drafts' `savedOn`. "Brief me" → `openAssistant('Brief me on today')` (general thread on Today).
 - Today: one line after SeasonLine, `{!none && !starting && <Briefing />}`.
 - Checks: 14 in `test-screens.ts` (259 total); test-a11y passes.
-- Commit: see git log (phase 4 commit after 37ec180). Left: phase 5.
+- Commit: 7755ce1. Left: phase 5.

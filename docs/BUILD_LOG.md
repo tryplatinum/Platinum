@@ -1,5 +1,25 @@
 # Build log
 
+## Essay AI (branch `feat/essay-ai`, from `feat/essay-core` at `619093d`)
+
+Brief B of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No migration. Nothing sends anything. No real model, Google, Zoom or database call was made.
+
+**The guard.** `shared/essayGuard.ts`: `essayEcho(output, essays)` finds a run of 8 or more words in a row that some output shares with any essay, comparing without case, punctuation, white space or in-word apostrophes; a quotation of 12 words or fewer in "…", “…”, 「…」 or 『…』 is a location and does not count. A Chinese character is half a word (`draftWords`' rule), so 8 words is 16 characters. `refuseEssayText(body, essays)` refuses a message with such a run, quoted or not.
+
+**The essay AI tab.** `src/components/essays/EssayAiPanel.tsx` replaces A's stub. Four `/api/ai` features (`shared/essayAi.ts`, `server/essays/ai.ts`), inside the daily AI allowance, one unit a request: `essayAngles` (angles: title ≤ 12 words, why ≤ 40, source chips from activities, things to remember and approved recaps; save as a comment with no place or as a thing to remember), `essayGuide` (margin notes on the current version: observation and question ≤ 40 words each, placed by a quote ≤ 12 words, saved as `essay_comments` of kind `ai` with the service role in the asking counselor's name; resolve or delete), `essayChanges` (the diff and its counts are `wordDiff`'s; the model writes ≤ 80 words), `essayDismiss` (deletes one AI comment: its counselor or an owner; no model). The server reads every essay as the counselor; the browser never sends essay text. Each answer is checked for the caps and against every essay of the student; a failure is asked once more, then refused with "The AI couldn't give feedback without rewriting. Try again." Only the rule and the try are logged. No new route file (Vercel's function count), so `docs/access.json` keeps `POST /api/ai` (notes updated). `server/claude.ts` gained `runStructured`.
+
+**The old feedback.** The Essays tab's "Get feedback" now reads the editor's current version (`currentVersionText`), and the pasted draft when there is none.
+
+**The assistant.** `server/agent/essayTools.ts`: `get_essay` (text of the current or a chosen version, ≤ 12,000 characters, for context), `essay_history` (no text), `essay_activity` (general thread; no text). One line each in `propose_message` and `propose_parent_update` refuses a draft with essay text. `prepare_meeting_brief` adds one line on essay versions since the last meeting. The assistant prompt has an appended "Reading essays." section.
+
+**Today's briefing.** `src/lib/briefing.ts`, `src/components/today/Briefing.tsx`: up to six lines with links (meetings today and prepped, drafts waiting, essays changed since yesterday, essays quiet 7+ days with a deadline within 30, students needing attention, follow-ups due), a slot for unread student messages (`unreadStudentMessages`), and "Brief me". No AI call; the essays' version dates come from the new optional `EssayBackend.changes`. Hidden on an empty firm and while Getting started shows.
+
+**Checks.** `scripts/test-essay-ai.ts` (new, in `test:notes`): the guard, the schemas (no text field), caps, retry, refusal, placement, the firm lock, dismiss rules, and no essay words in the log. `test-assistant.ts` (+20), `test-screens.ts` (+14), `test-agent-adversarial.ts` (tool-name rule). `test-agent.ts` cases 12–15 for the new tools are written and **not run** (they need migration 19 on the linked project, and say SKIP without it).
+
+**Local types for agent D to replace:** none. B used `shared/essays.ts` and the real tables from A's migration directly.
+
+**Not run:** the model, the linked database, `test:ai`, `test:agent`.
+
 ## Essay core (branch `feat/essay-core`, from `main` at `2573ddb`)
 
 Brief A of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No AI in this branch; nothing sends anything.

@@ -1570,7 +1570,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved."
+      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner."
     },
     "student_messages": {
       "select": {
@@ -2452,7 +2452,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Drafts for the caller’s firm."
+      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss)."
     },
     "POST /api/colleges search": {
       "owner": "allowed",

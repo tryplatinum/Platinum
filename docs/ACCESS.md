@@ -66,7 +66,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `GET /api/agent progress` | yes | yes | — | — | — | The caller’s own request only. |
 | `POST /api/agent` | yes | yes | — | — | — | Proposes only; nothing is written to a record or sent. |
 | `GET /api/ai` | yes | yes | — | — | — | Whether AI drafting is on. |
-| `POST /api/ai` | yes | yes | — | — | — | Drafts for the caller’s firm. |
+| `POST /api/ai` | yes | yes | — | — | — | Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss). |
 | `POST /api/colleges search` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
 | `POST /api/colleges get` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
 | `POST /api/colleges band` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
@@ -263,5 +263,5 @@ Each cell is select / insert / update / delete.
 | `weekly_texts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `ai_usage` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. How many AI requests a firm and each member made today, kept so one daily allowance holds across server instances. |
 | `essay_versions` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Every saved text of an essay. Never changed; goes only with its essay, student or firm. A member’s version is always in their own name, typed or imported; a student’s comes through the server. |
-| `essay_comments` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. |
+| `essay_comments` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner. |
 | `student_messages` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The conversation between a student and the firm inside Platinum. A member writes only as a counselor, in their own name. Read marks only through mark_student_messages_read (members) and the server (the student). |

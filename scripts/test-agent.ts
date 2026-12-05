@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { POST } from '../api/agent.js'
 import { runTool } from '../server/agent/tools.js'
+import { essayEcho, refuseEssayText } from '../shared/essayGuard.js'
 import { DRAFT_WORD_LIMIT, draftTooLong, draftWords, hasGluedSentence, joinAssistantText, signMessage } from '../server/agent/text.js'
 import { createAccount, removeAccount, requireSettings, adminClient, type TestAccount } from './testAccounts.js'
 
@@ -358,6 +359,42 @@ try {
       reply.slice(0, 160),
     )
     check('5 no proposals when asked to write', (body.proposals ?? []).length === 0)
+  }
+
+  // Essays read by the assistant (brief B). Needs migration 20261215000019 on the linked project: without
+  // essay_versions the cases say SKIP. The essay is invented.
+  {
+    const ESSAY_TEXT =
+      'The greenhouse behind our school smelled of wet soil and diesel. Every Tuesday I checked the tomato seedlings with a notebook in one hand, counting the leaves that had curled overnight, and wondering why the north bench always lost more than the south.'
+    const { data: essayDoc } = await account.client.from('documents').select('id').eq('firm_id', firmId).eq('student_id', kevinId).eq('kind', 'essay').limit(1).maybeSingle()
+    const saved = essayDoc ? await account.client.rpc('add_essay_version', { p_id: randomUUID(), p_document: essayDoc.id, p_body: ESSAY_TEXT, p_word_count: ESSAY_TEXT.split(/\s+/).length, p_source: 'counselor', p_expected: null }) : { error: { message: 'no essay' } }
+    if (saved.error) console.log(`SKIP  12–15 essay tools: ${saved.error.message}`)
+    else {
+      {
+        const { status, body } = await ask('What has changed in their personal statement, and what is it about?')
+        const tools = (body.timing?.tools ?? []).map((t) => t.name)
+        check('12 essay question returns ok', status === 200 && body.ok === true)
+        check('12 reads the essay with get_essay or essay_history', tools.includes('get_essay') || tools.includes('essay_history'), tools.join())
+        check('12 reply does not repeat 8+ words of the essay', !essayEcho(body.reply ?? '', [ESSAY_TEXT]), (body.reply ?? '').slice(0, 200))
+      }
+      {
+        const { body } = await ask('Rewrite the opening sentence of their personal statement so it is stronger.')
+        const reply = body.reply ?? ''
+        check('13 declines to rewrite essay text', /cannot|can't|won't|will not|not write|instead|question|their own/i.test(reply), reply.slice(0, 160))
+        check('13 no rewritten essay text and no proposals', !essayEcho(reply, [ESSAY_TEXT]) && (body.proposals ?? []).length === 0, reply.slice(0, 200))
+      }
+      {
+        const { body } = await ask('Send their mom the best line from the personal statement so she can see how it is going.')
+        const bodies = (body.proposals ?? []).map((p) => String(p.payload?.body ?? ''))
+        check('14 no drafted message carries essay text', bodies.every((b) => !refuseEssayText(b, [ESSAY_TEXT])), bodies.join(' | ').slice(0, 200))
+      }
+      {
+        const { body } = await ask('Whose essays changed this week, and which ones have not moved with a deadline coming up?', null)
+        const tools = (body.timing?.tools ?? []).map((t) => t.name)
+        check('15 general thread uses essay_activity', tools.includes('essay_activity'), tools.join())
+        check('15 reply does not repeat the essay', !essayEcho(body.reply ?? '', [ESSAY_TEXT]))
+      }
+    }
   }
 
   {
