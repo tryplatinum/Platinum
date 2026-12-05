@@ -1,5 +1,21 @@
 # Build log
 
+## Deleting a meeting with notices (branch `fix/meeting-notice-fk`, from `main` at `a0ee82e`)
+
+The question: does deleting a meeting that has a meeting notice fail, because a plain `on delete set null` on the composite key `(firm_id, meeting_id)` would also null `outbox.firm_id`, which is not null? **The bug did not exist.** `20261215000015_meeting_notices.sql` already says `on delete set null (meeting_id)`, which clears `meeting_id` alone. Only checks were added; no migration, no code.
+
+**`20261215000015` is already on the remote**, so it was not edited (the task said to stop if so; Aaron then chose checks only). The "written and NOT pushed" in the Schedule and notify section below is out of date. `npx supabase migration list --remote` (read only, Dec 4, project Platinum `mjdugsmodpgyvejmqlpv`, production): all 50 local versions are also remote, 20261123000001 through 20261215000014 as listed below, then `{"local":"20261215000015","remote":"20261215000015","time":"2026-12-15 00:00:15"}`. `set null (column list)` needs Postgres 15; the remote accepted the migration, so it is 15 or later. PGlite here reports `server_version` 19.0.
+
+**Checks added**
+- `scripts/test-outbox-db.ts` (+12, now 69, PGlite with the whole chain): a meeting with a sent notice, a cancelled one, and one still in its hold, each deleted through `apply_changes` as a counselor. Each time the meeting is gone, the notice stays with `meeting_id` null, `firm_id` and status unchanged and every other column unchanged except `updated_at` (an update trigger moves it), and a counselor's direct `update` or `delete` on it is refused (`permission denied for table outbox`). Against the old form (the same file in a copy with `on delete set null;`), 7 of 69 fail, each delete with `null value in column "firm_id" of relation "outbox" violates not-null constraint`, the earlier "a meeting deleted inside its cancellation notice’s hold" check included.
+- `scripts/test-meeting-notify.ts` (+10, now 58, through the real store): cancelling with ticked notices succeeds while those notices are still in their hold; cancelling (and the store's own `deleteMeeting`) while the meeting's approved recap or an approved parent update from it is in its hold is refused with "A message about this meeting is waiting to go. Undo it or let it go first.", and the press's own cancellation notice is undone. A notice from an earlier press about the same meeting does not hold it; the cancel undoes it first (`cancelAndNotify`). Making `heldMessage` never hold a meeting turns these red.
+
+**`src/lib/held.ts`** changed in the Schedule and notify merge by a comment only: a meeting notice names its meeting and never holds it, because the cancellation notice is queued just before the meeting is deleted. The code was already so: a meeting is held only by a waiting `meeting_recap` or `parent_report` tied to it, so no notice of any press holds a meeting.
+
+**`package.json`** in that merge: one change, `test:notes` runs `scripts/test-meeting-notify.ts` after `scripts/test-meeting-links.ts`. No dependency was added.
+
+**Commits:** `1801aad` (the foreign key's checks), `50c73d2` (the `held.ts` checks), then this entry. `typecheck`, `lint`, `test:notes`, `test:outbox`, `build` pass, also after merging `main` at `848246d` (no link field).
+
 ## No link field in the meeting dialog (branch `feat/no-link-input`, from `main` at `a0ee82e`)
 
 Decided by Aaron on Dec 4: a meeting's link is made automatically after the counselor schedules it, not typed while scheduling. So Z0's "Video link" field (No video link / Paste a link) is gone from Schedule and Reschedule (`MeetingFormModal` in `src/components/forms.tsx`), with `videoChoiceFor` and `providerFor` (`src/lib/meetingVideo.ts`). A new meeting starts with no link; a rescheduled one keeps whatever link it has. "Join link" on the meeting's card, the video columns, `validateVideoLink` in `scheduleMeeting`/`changeMeeting`, and the notice's "Join:" line are unchanged, for the link a provider will write.
