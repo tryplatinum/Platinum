@@ -82,3 +82,20 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - Final checks: typecheck, lint, test:notes, test:outbox, build, check:bundle all pass.
 - Commits: 1b8e8bf (docs), 632ea94 (part-d + fail-open comment). B is complete.
 - For C/D: no local types to replace. Fill `<Briefing unreadStudentMessages={n} />` in Today. Consider making essay_versions/essay_comments select folder-aware (see private notes). The assistant prompt's older "Essays: brainstorm only" line could be reworded to mention reading tools.
+
+## C — feat/student-platform
+
+### Phase 1 — server actions (done)
+- `shared/studentApi.ts` (schemas, limits, answer types), `server/student/{scope,essays,files,messages,home}.ts`, routed through `api/student.ts` (no new route file). Ten POST actions: `essays_list`, `essay_get`, `essay_save`, `essay_comment`, `essay_reply`, `files_list`, `file_open`, `messages_list`, `message_send`, `messages_read`. GET gains `home` counts beside `data` (left out if they fail, so the page still opens without migration 19).
+- `docs/access.json` (one row per action; `test-access` now reads `const PLATFORM` in api/student.ts) + ACCESS.md; `docs/student-api.md` §4b and the error table.
+- `scripts/test-student-platform.ts` (73 checks) in `test:notes` after test-student-links.
+- Decisions:
+  - **A student sees an essay only when a counselor shared it** (`documents.shared_with_student`, through `set_document_shared`) and it is outside a restricted/owner-only folder. Unshared, another student's, closed-folder and unknown all give the same 404. (Brief said "own essays"; the orchestrator said every student read is scoped to shared documents. Phase 3 adds the Share toggle to the essay editor.)
+  - Files: own uploads (`uploaded_by_kind = 'student_link'`, link or sign-in) + `shared_with_student`, never a non-standard folder (even the student's own upload), never `uploading`, never an essay. `file_open` = service-role signed URL, 60 s, event `actor_kind 'student_link'`.
+  - `essay_save` without a migration: insert the version (service role, source 'student', author_student_id), then one conditional `update documents set current_version_id … where current_version_id = base` (or `is null`); if it moves nothing the version is deleted and 409 `essay_conflict` names the current one. Caps counted from the table: 1 per essay per 20 s (429 `too_soon`), 200/day. Activity line once per essay per hour of saving.
+  - Comments: student may comment on any version of a shared essay (quote must match `quoteOf`), reply only to threads rooted in a counselor or student comment (AI root → 404). 100 comments/day. Students cannot resolve.
+  - Member ids never reach the student: comment/version `authorUser` is a key (`p1`…) into `people` (display names).
+  - Body caps: route reads up to 200 KB; every action but `essay_save` is still refused over 8,000 bytes before the link is looked up.
+  - "New comments" = open counselor comment newer than the student's own last version of that essay (no read-tracking column exists).
+  - Did not add `student_reply` to `AGENT_PROPOSAL_KINDS`: nothing in C drafts replies with AI (see questions).
+- Commit: 7753085. Left: phases 2–4.
