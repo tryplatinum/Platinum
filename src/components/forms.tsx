@@ -7,7 +7,7 @@ import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, schedu
 import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
 import { useFirmVideo } from '../services/firmVideo'
 import { useGoogleStatus } from '../services/google'
-import { defaultLinkChoice, linkChoices, placeOptions, type LinkChoice } from '../lib/meetingVideo'
+import { defaultLinkChoice, linkChoices, meetUnavailable, placeOptions, type LinkChoice } from '../lib/meetingVideo'
 import { validateVideoLink } from '../../shared/meetingLinks'
 import { useFirmTimeZone } from '../services/firmTimeZone'
 import { useMeetingNoticesOffered } from '../services/meetingNotices'
@@ -322,7 +322,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const [wrongLink, setWrongLink] = useState<string>()
   const choices = linkChoices(googleStatus)
   const offersLink = !meeting && f.location === 'Online'
-  const link: LinkChoice = !offersLink ? 'none' : linkPicked && choices.some((c) => c.value === linkPicked) ? linkPicked : defaultLinkChoice(googleStatus, firmVideo)
+  const link: LinkChoice = !offersLink ? 'none' : linkPicked && choices.some((c) => c.value === linkPicked && !c.disabled) ? linkPicked : defaultLinkChoice(googleStatus, firmVideo)
+  const noMeet = meetUnavailable(googleStatus)
   const pastedLink = link === 'paste' && pasted.trim() ? validateVideoLink(pasted) : undefined
 
   // Also notify: shown once the database takes meeting notices; on a reschedule, only when the day, time or length changed.
@@ -424,6 +425,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
                 options={choices}
               />
               {link === 'meet' && <p className="text-caption text-muted">Google Meet adds the link to your Google Calendar event once the meeting is saved.</p>}
+              {noMeet && <p className="text-caption text-muted">{noMeet}</p>}
               {link === 'paste' && (
                 <input
                   className={inputClass}
