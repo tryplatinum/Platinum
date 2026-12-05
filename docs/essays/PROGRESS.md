@@ -99,3 +99,11 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
   - "New comments" = open counselor comment newer than the student's own last version of that essay (no read-tracking column exists).
   - Did not add `student_reply` to `AGENT_PROPOSAL_KINDS`: nothing in C drafts replies with AI (see questions).
 - Commit: 7753085. Left: phases 2–4.
+
+### Phase 2 — student screens (done)
+- Routes `/s/{essays,essays/:essayId,files,messages,account}` and the same under `/me`. Bottom tab bar `src/components/student/StudentTabs.tsx` (counts for new comments and unread messages, words for screen readers). `StudentColumn` gained a `tabs` slot. Me.tsx's top nav replaced by the bar.
+- Screens: `src/screens/student/StudentTabsScreens.tsx` (Essays list, essay route, Files by folder with Open/Download + AddFile, Messages thread + composer + mark-read, link Account). Home: "New for you" lines from GET's `home` counts (`src/services/studentHome.ts`); AddFile moved to Files for students (the counselor preview keeps it on Home).
+- **Editor: reused A's core, no separate engine.** `src/components/student/StudentEssayEditor.tsx` runs `EssaySession` + `EssayComments` + `EssayHistory` + `WordDiffView` with `studentEssayBackend` (`src/services/studentPlatform.ts`: load = essay_get, addVersion = essay_save mapping 409 essay_conflict → conflict, addComment = essay_reply when the anchor matches a visible thread else essay_comment, setResolved = false). A's components gained an optional `viewer: 'student'` prop (own comments/versions say "You", no Resolve). No AI tab. Status read only. Under a link, unsaved text is kept in sessionStorage (gone with the tab); signed in, localStorage under the shared prefix (sign-out clears).
+- Pure helpers `src/lib/studentApp.ts`. Preview: `preview.student.ts` answers the actions in memory (`preview.html?path=/s%23x`). Checked in a browser (light and dark, ~1500px wide; the window would not narrow to 390): Home lines, Essays list, editor autosave → "Saved", comments without Resolve, Messages read count clearing, Files by folder.
+- `check-contrast`: 5 new pairs (bubbles, tab bar, accent on paper), all pass.
+- Commit: 60fa9b0. Left: phases 3–4.
