@@ -177,7 +177,7 @@ export function Privacy() {
 
       <Section title="Zoom">
         <p>
-          <Blank>Draft, for review before Zoom is turned on for anyone but the people building Platinum.</Blank> A counselor can connect their own Zoom account from Settings. {PRODUCT_NAME} will use that connection to create, change and delete meetings on that account. It will not send Zoom invitations, and it does not create a meeting yet. To stay connected we store a refresh token and the permissions that were granted. The token is encrypted and can be read only by our server. We do not store a Zoom address or anything else from the account. Pressing Disconnect revokes the permission at Zoom and deletes the token. Leaving a firm, being removed from it, deleting an account and deleting the firm do the same.
+          <Blank>Draft, for review before Zoom is turned on for anyone but the people building Platinum.</Blank> A counselor can connect their own Zoom account from Settings. {PRODUCT_NAME} uses that connection to create, change and delete meetings on that account. It does not send Zoom invitations. The only thing kept from a meeting is its join link. To stay connected we store a refresh token and the permissions that were granted. The token is encrypted and can be read only by our server. We do not store a Zoom address or anything else from the account. Pressing Disconnect revokes the permission at Zoom and deletes the token. Leaving a firm, being removed from it, deleting an account and deleting the firm do the same.
         </p>
       </Section>
 

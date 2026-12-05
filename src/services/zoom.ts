@@ -62,6 +62,9 @@ function setStatus(next: ZoomStatus): void {
 /** Keeps every screen on the status an action just returned. */
 export const takeZoomStatus = setStatus
 
+/** The connection as last heard, outside React. */
+export const zoomStatusNow = () => status
+
 /** Asks the server. A server with Zoom turned off, or no server functions, hides the block. */
 export function loadZoomStatus(force = false): Promise<void> {
   if (loading && !force) return loading

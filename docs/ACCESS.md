@@ -114,6 +114,8 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/student` | — | — | yes | yes | — | As GET: the student’s own tasks, links and uploads. |
 | `POST /api/zoom status` | yes | yes | — | — | — | The caller’s own Zoom connection. Refused entirely while ZOOM_LINKS is not on. |
 | `POST /api/zoom connect` | yes | yes | — | — | — | Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes. |
+| `POST /api/zoom meeting_put` | yes | yes | — | — | — | Creates or updates the caller's own Zoom meeting for one of their meetings. Refused while ZOOM_LINKS is not on. The join link is the only Zoom URL returned. |
+| `POST /api/zoom meeting_remove` | yes | yes | — | — | — | Deletes a Zoom meeting Platinum made (video_provider zoom and a matching id). Asks Zoom to email nobody. Refused while ZOOM_LINKS is not on. |
 | `POST /api/zoom disconnect` | yes | yes | — | — | — | Revokes the caller’s grant at Zoom, then deletes the row. |
 | `GET /api/zoom` | yes | yes | yes | yes | yes | Zoom’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. Membership is checked again before the code is exchanged. |
 | `POST /api/translate` | yes | yes | — | — | — | Translates a pending assistant draft of the firm. |

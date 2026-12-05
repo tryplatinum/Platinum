@@ -14,7 +14,7 @@ import type { Database } from '../src/lib/database.types.js'
 import { zoom } from '../server/zoom/config.js'
 import { STATE_COOKIE, ZoomError, accessTokenFor, connectionStatus, disconnect, forgetAccessTokens, startConnect } from '../server/zoom/connection.js'
 import { decryptToken, newNonce, signState } from '../server/zoom/secrets.js'
-import { resetFakeZoom } from '../server/zoom/fake.js'
+import { fakeZoomMeetings, resetFakeZoom } from '../server/zoom/fake.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
 let failed = 0
@@ -58,11 +58,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch
 
 const calls: string[] = []
+const sent: { method: string; url: string; body: string }[] = []
 let rowsAtRevoke: number
 const original = zoom.fetch
 zoom.fetch = (url, init) => {
   const path = new URL(url).pathname
   calls.push(path)
+  sent.push({ method: (init?.method ?? 'GET').toUpperCase(), url, body: typeof init?.body === 'string' ? init.body : '' })
   if (path === '/oauth/revoke') rowsAtRevoke = db.table('zoom_connections').length
   return original(url, init)
 }
@@ -109,10 +111,12 @@ async function bodyOf(response: Response): Promise<{ status: number; code?: stri
 
 delete process.env.ZOOM_LINKS
 {
-  const answers = await Promise.all([post('status'), post('connect'), post('disconnect'), GET(new Request('http://localhost/api/zoom?code=zoom-code-SECRET&state=abc'))])
+  const before = calls.length
+  const answers = await Promise.all([post('status'), post('connect'), post('disconnect'), post('meeting_put'), post('meeting_remove'), GET(new Request('http://localhost/api/zoom?code=zoom-code-SECRET&state=abc'))])
   const parsed = await Promise.all(answers.map(bodyOf))
   const same = parsed.every((a) => a.status === parsed[0].status && a.code === parsed[0].code && a.message === parsed[0].message)
   check('the switch off refuses every action with one error', same && parsed[0].code === 'zoom_off' && parsed[0].status === 404, parsed.map((a) => a.code).join(','))
+  check('…and no Zoom call is made', calls.length === before)
   const stranger = await post('status', '')
   check('…and someone not signed in is refused too', stranger.status === 401)
 }
@@ -229,6 +233,108 @@ async function connect(who: SignedIn): Promise<boolean> {
   delete process.env.ZOOM_FAKE_STATE
 }
 
+// ── Meetings ────────────────────────────────────────────────────────────────
+
+const MEETING = 'aaaaaaaa-0000-4000-8000-000000000001'
+db.table('firms')[0].time_zone = 'America/Los_Angeles'
+
+async function meetingPost(action: string, extra: Record<string, unknown> = {}) {
+  const response = await POST(new Request('http://localhost/api/zoom', { method: 'POST', headers: { authorization: 'Bearer owner-token', 'content-type': 'application/json', 'x-forwarded-for': `10.8.1.${posts++}` }, body: JSON.stringify({ action, ...extra }) }))
+  const text = await response.text()
+  return { status: response.status, text, json: JSON.parse(text) as { ok?: boolean; data?: { status?: string; link?: string; meetingId?: string; reason?: string } } }
+}
+
+function meetingRow(extra: Record<string, unknown> = {}) {
+  const table = db.table('meetings')
+  const at = table.findIndex((r) => r.id === MEETING)
+  const row = { id: MEETING, firm_id: FIRM, student_id: 'bbbbbbbb-0000-4000-8000-000000000001', title: 'Essay review', date: '2026-12-10', time: '16:00', duration_min: 45, status: 'scheduled', video_link: null, video_provider: null, video_external_id: null, ...extra }
+  if (at >= 0) table[at] = row
+  else table.push(row)
+}
+
+{
+  resetFakeZoom()
+  forgetAccessTokens()
+  db.table('zoom_connections').splice(0)
+  delete process.env.ZOOM_FAKE_STATE
+  check('connected for meetings', await connect(owner))
+  meetingRow()
+  const created = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  const create = sent.filter((s) => s.method === 'POST' && s.url.includes('/v2/users/me/meetings')).at(-1)
+  const payload = create ? (JSON.parse(create.body) as { topic?: string; agenda?: string; settings?: { waiting_room?: boolean; join_before_host?: boolean; approval_type?: number }; registrants?: unknown; meeting_invitees?: unknown; alternative_hosts?: unknown }) : undefined
+  check('a create sends the title only, an empty agenda, the waiting room on, and no one for Zoom to email', Boolean(payload) && payload?.topic === 'Essay review' && payload?.agenda === '' && payload?.settings?.waiting_room === true && payload?.settings?.join_before_host === false && payload?.settings?.approval_type === 2 && payload?.registrants === undefined && payload?.meeting_invitees === undefined && !('alternative_hosts' in (payload?.settings ?? {})) && !create!.body.includes('registrants') && !create!.body.includes('invitees') && !create!.body.includes('alternative_host') && !create!.body.includes('Tessa'))
+  const link = created.json.data?.link ?? ''
+  const zoomId = created.json.data?.meetingId ?? ''
+  check('the answer is the join link and the meeting id', created.status === 200 && created.json.data?.status === 'made' && link.startsWith('https://us02web.zoom.us/j/') && /^\d+$/.test(zoomId))
+  check('the host start URL is not in the answer', !created.text.includes('start_url') && !created.text.includes('secretstart') && !created.text.includes('zak='))
+
+  meetingRow({ video_link: link, video_provider: 'zoom', video_external_id: zoomId, title: 'Essay review', date: '2026-12-11', time: '17:00' })
+  const updated = await meetingPost('meeting_put', { meetingId: MEETING })
+  const patch = sent.filter((s) => s.method === 'PATCH').at(-1)?.url ?? ''
+  check('a reschedule updates the same Zoom meeting', updated.json.data?.status === 'made' && updated.json.data?.meetingId === zoomId && updated.json.data?.link === link && patch.endsWith(`/v2/meetings/${zoomId}`))
+
+  const removed = await meetingPost('meeting_remove', { meetingId: MEETING })
+  const deleted = sent.filter((s) => s.method === 'DELETE').at(-1)?.url ?? ''
+  check('a cancel deletes it and asks Zoom to email nobody', removed.json.data?.status === 'made' && deleted.includes(`/v2/meetings/${zoomId}?`) && deleted.includes('schedule_for_reminder=false') && deleted.includes('cancel_meeting_reminder=false') && fakeZoomMeetings().length === 0)
+
+  meetingRow({ video_provider: 'manual', video_external_id: '999', video_link: 'https://video.example/j/1' })
+  const before = calls.length
+  const refused = await meetingPost('meeting_remove', { meetingId: MEETING })
+  check('meeting_remove refuses a meeting Platinum did not make on Zoom', refused.json.data?.status === 'failed' && refused.json.data?.reason === 'refused' && calls.length === before)
+
+  process.env.ZOOM_FAKE_STATE = 'badhost'
+  meetingRow()
+  const bad = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  check('a join link that is not on zoom.us is rejected', bad.json.data?.status === 'failed' && bad.json.data?.reason === 'zoom' && !bad.text.includes('evil.example') && !bad.text.includes('start_url'))
+  delete process.env.ZOOM_FAKE_STATE
+
+  resetFakeZoom()
+  forgetAccessTokens()
+  db.table('zoom_connections').splice(0)
+  check('connected before a rejected access token', await connect(owner))
+  process.env.ZOOM_FAKE_STATE = '401'
+  meetingRow()
+  const once = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  check('a 401 is retried once after a refresh, then the meeting is made', once.json.data?.status === 'made' && calls.filter((p) => p === '/v2/users/me/meetings').length >= 2, once.json.data?.reason)
+  delete process.env.ZOOM_FAKE_STATE
+
+  resetFakeZoom()
+  forgetAccessTokens()
+  db.table('zoom_connections').splice(0)
+  check('connected before two rejections', await connect(owner))
+  process.env.ZOOM_FAKE_STATE = 'denied'
+  const twice = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  const after = await connectionStatus(owner)
+  check('a 401 twice means reconnect', twice.json.data?.status === 'failed' && twice.json.data?.reason === 'reconnect' && after.reconnect === true)
+  delete process.env.ZOOM_FAKE_STATE
+
+  resetFakeZoom()
+  forgetAccessTokens()
+  db.table('zoom_connections').splice(0)
+  check('connected again after reconnect', await connect(owner))
+  delete process.env.ZOOM_FAKE_STATE
+  meetingRow()
+  const again = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  const kept = again.json.data?.meetingId ?? ''
+  meetingRow({ video_link: again.json.data?.link, video_provider: 'zoom', video_external_id: kept })
+  process.env.ZOOM_FAKE_STATE = '404'
+  const missing = await meetingPost('meeting_put', { meetingId: MEETING })
+  check('a 404 on update says the Zoom meeting is gone', missing.json.data?.status === 'failed' && missing.json.data?.reason === 'gone')
+  const zoomSync = readFileSync(new URL('../src/lib/zoomSync.ts', import.meta.url), 'utf8')
+  const meetingLib = readFileSync(new URL('../src/lib/meetings.ts', import.meta.url), 'utf8')
+  check('the browser clears the link when Zoom says it is gone', zoomSync.includes("answer.reason === 'gone'") && zoomSync.includes('forgetZoomLink') && meetingLib.includes('videoLink: undefined'))
+
+  process.env.ZOOM_FAKE_STATE = '429'
+  meetingRow()
+  const limited = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  check('a 429 leaves the meeting with no link', limited.json.data?.status === 'failed' && limited.json.data?.reason === 'limited' && db.table('meetings').find((r) => r.id === MEETING)?.video_link == null)
+
+  process.env.ZOOM_FAKE_STATE = '500'
+  const down = await meetingPost('meeting_put', { meetingId: MEETING, create: true })
+  check('a 500 leaves the meeting with no link', down.json.data?.status === 'failed' && down.json.data?.reason === 'zoom' && db.table('meetings').find((r) => r.id === MEETING)?.video_link == null)
+  delete process.env.ZOOM_FAKE_STATE
+}
+
 // ── Removing and leaving ────────────────────────────────────────────────────
 
 {
@@ -265,8 +371,8 @@ async function connect(who: SignedIn): Promise<boolean> {
 // ── Logs ────────────────────────────────────────────────────────────────────
 
 {
-  const leaked = lines.filter((line) => /fake-code|fake-zoom-|zoom-code-SECRET|counselor@zoom\.example|zoom-client-secret/.test(line))
-  check('no token, code or email appears in any log line', leaked.length === 0, leaked.length ? `${leaked.length} line(s)` : '')
+  const leaked = lines.filter((line) => /fake-code|fake-zoom-|zoom-code-SECRET|counselor@zoom\.example|zoom-client-secret|start_url|secretstart/.test(line))
+  check('no token, code, email or host start URL appears in any log line', leaked.length === 0, leaked.length ? `${leaked.length} line(s)` : '')
 }
 
 console.log(failed === 0 ? `\nAll Zoom checks passed.` : `\n${failed} Zoom checks FAILED.`)

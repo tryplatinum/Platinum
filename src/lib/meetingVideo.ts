@@ -5,19 +5,23 @@
 import { availableProviders, firmMeets, providerLabel, type FirmVideoDefault, type ProviderStatus } from '../../shared/meetingLinks'
 import { wallEnd } from '../../shared/calendar'
 import type { GoogleStatus } from '../../shared/google'
+import type { ZoomStatus } from '../../shared/zoom'
 import type { Meeting } from '../types'
 
 /** Said under Google Meet in Settings. */
 export const MEET_NOTE = 'Each counselor needs Google Calendar connected. If Meet can’t be added, the meeting is saved without a link.'
 
+/** Said under Zoom in Settings. */
+export const ZOOM_NOTE = 'Each counselor needs Zoom connected in Settings → Connectors. Free Zoom accounts end meetings with other people after 40 minutes.'
+
 /** Settings, Meetings: what an owner may choose, and what everyone else reads instead. A stored "Paste a link" reads as None. */
 export function meetingSettingView(role: 'owner' | 'counselor', stored: FirmVideoDefault, status?: ProviderStatus) {
   const current = firmMeets(stored)
   const options = (['none', ...availableProviders(status)] as FirmVideoDefault[]).map((value) => ({ value, label: providerLabel(value) }))
-  const meet = current === 'google_meet'
+  const note = current === 'google_meet' ? MEET_NOTE : current === 'zoom' ? ZOOM_NOTE : undefined
   return role === 'owner'
-    ? { editable: true as const, options, value: current, current: providerLabel(current), caption: meet ? MEET_NOTE : 'Each new meeting gets its link this way once it is scheduled.' }
-    : { editable: false as const, options, value: current, current: providerLabel(current), caption: meet ? `Only the firm’s owner can change this. ${MEET_NOTE}` : 'Only the firm’s owner can change this.' }
+    ? { editable: true as const, options, value: current, current: providerLabel(current), caption: note ?? 'Each new meeting gets its link this way once it is scheduled.' }
+    : { editable: false as const, options, value: current, current: providerLabel(current), caption: note ? `Only the firm’s owner can change this. ${note}` : 'Only the firm’s owner can change this.' }
 }
 
 /** This counselor's Google can add a Meet: the server allows it, and their Calendar is connected and working. */
@@ -29,6 +33,18 @@ export const meetReady = (s: GoogleStatus | undefined) => Boolean(s?.available &
  * "Also notify" waits for the link.
  */
 export const meetActive = (s: GoogleStatus | undefined, firm: FirmVideoDefault | 'missing' | undefined) => meetReady(s) && firm !== undefined && firm !== 'missing' && firmMeets(firm) === 'google_meet'
+
+/** This counselor's Zoom can make a meeting: the server allows it, and their account is connected and working. */
+export const zoomReady = (s: ZoomStatus | undefined) => Boolean(s?.zoomLinks && s.connected && !s.reconnect)
+
+/** A new meeting's link is made on Zoom: the server allows it, this counselor is connected, and the firm meets on Zoom. Then "Also notify" waits for the link. */
+export const zoomActive = (s: ZoomStatus | undefined, firm: FirmVideoDefault | 'missing' | undefined) => zoomReady(s) && firm !== undefined && firm !== 'missing' && firmMeets(firm) === 'zoom'
+
+/** "Create Zoom link" is offered on a meeting that has none. */
+export const zoomOffered = (s: ZoomStatus | undefined) => zoomReady(s)
+
+/** The firm meets on Zoom and this counselor has not connected it. The card points them at Settings. */
+export const zoomNeedsConnect = (s: ZoomStatus | undefined, firm: FirmVideoDefault | 'missing' | undefined) => Boolean(s?.zoomLinks && !s.connected && firm !== undefined && firm !== 'missing' && firmMeets(firm) === 'zoom')
 
 /** "Create Meet link" is offered: Meet can be added here, and the meeting's event is Platinum's own (not one made in Google and linked). */
 export const meetOffered = (s: GoogleStatus | undefined, meeting: Pick<Meeting, 'googleSync'>) => meetReady(s) && meeting.googleSync !== 'linked'

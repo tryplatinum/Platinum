@@ -45,6 +45,15 @@ export function setFirmVideoBackend(next: FirmVideoBackend): void {
 /** What was last read or saved, by firm, so a form opened after Settings starts from it at once. */
 const known = new Map<string, FirmVideo>()
 
+/** The firm's default as last read, loading it when Settings has not yet. */
+export async function firmVideoNow(firmId: string): Promise<FirmVideo> {
+  const had = known.get(firmId)
+  if (had) return had
+  const value = await backend.load(firmId)
+  known.set(firmId, value)
+  return value
+}
+
 /** The firm's default, `undefined` while it is read. */
 export function useFirmVideo(firmId: string | undefined) {
   const [value, setValue] = useState<FirmVideo | undefined>(() => (firmId ? known.get(firmId) : 'missing'))

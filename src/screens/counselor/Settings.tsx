@@ -71,7 +71,7 @@ export default function Settings() {
   // (Google Meet needs the server's MEET_LINKS=on).
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
   const firmVideo = useFirmVideo(firmId)
-  const providerStatus = { googleMeet: googleStatus?.meetLinks === true }
+  const providerStatus = { googleMeet: googleStatus?.meetLinks === true, zoom: zoomStatus?.zoomLinks === true }
   const providers = availableProviders(providerStatus).length > 0
   const videoKept = !providers ? false : firmVideo.value === undefined ? undefined : firmVideo.value !== 'missing'
   const sections = SECTIONS.filter((s) => (s.key === 'connectors' ? connectors : s.key === 'phone' ? phone : s.key === 'how' ? profileKept === true : s.key === 'meetings' ? videoKept === true : true))

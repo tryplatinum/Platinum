@@ -279,6 +279,24 @@ const meeting = () => store().data.meetings.find((m) => m.id === meetingId)!
   await saved()
   check('with no provider making a link, nothing waits and the countdown says nothing of a link', noWait.ok && noWait.link === undefined && off.sleeps() === 0 && countdowns().at(-1)?.link === undefined)
   for (const m of store().data.outbox.filter((x) => x.status === 'queued')) await store().cancelQueued(m.id)
+
+  const ZOOM = 'https://us02web.zoom.us/j/12345678901?pwd=ZoomPasscode99'
+  await changeMeeting(meetingId, { videoLink: ZOOM, videoProvider: 'zoom', videoExternalId: '12345678901' })
+  await saved()
+  notices.length = 0
+  const zoomNotice = await notifyMeeting({ meetingId, kind: 'scheduled', rows: noticeRows(family, 'scheduled'), ticked: new Set(['student']), zone: ZONE, providerActive: false })
+  await saved()
+  check('a notice for a meeting that already has a Zoom link includes it', zoomNotice.ok && zoomNotice.link === undefined && String(queuedCalls.at(-1)!.payload.body).includes(`Join: ${ZOOM}`))
+  for (const m of store().data.outbox.filter((x) => x.status === 'queued')) await store().cancelQueued(m.id)
+  await changeMeeting(meetingId, { videoLink: undefined, videoProvider: undefined, videoExternalId: undefined })
+  await saved()
+
+  const stopped = fakeClock()
+  notices.length = 0
+  const zoomFailed = await notifyMeeting({ meetingId, kind: 'scheduled', rows: noticeRows(family, 'scheduled'), ticked: new Set(['student']), zone: ZONE, providerActive: true, linkComing: () => false, clock: stopped.clock })
+  await saved()
+  check('a Zoom link that will not come: the notice goes without a link and does not wait', zoomFailed.ok && zoomFailed.link === 'without' && stopped.sleeps() === 0 && !String(queuedCalls.at(-1)!.payload.body).includes('Join:') && countdowns().at(-1)?.link === 'without')
+  for (const m of store().data.outbox.filter((x) => x.status === 'queued')) await store().cancelQueued(m.id)
   await saved()
   const preview = noticeBody({ toKind: 'student', language: 'en' }, family, { ...meeting(), videoLink: undefined }, { kind: 'scheduled', counselorName: 'Sarah Lindqvist', zone: ZONE }, true)
   check('the dialog’s preview, while a provider is still to make the link, says it will be added', preview.includes('Google Meet link: added when the meeting is created'), preview)

@@ -19,6 +19,25 @@ export interface ZoomStatus {
 
 export const ZOOM_ENDPOINT = '/api/zoom'
 
+/** What a meeting call answers. `link` is a participant join URL. The host's start URL is never included. */
+export interface ZoomMeetingAnswer {
+  status: 'made' | 'failed'
+  link?: string
+  meetingId?: string
+  reason?: 'reconnect' | 'gone' | 'limited' | 'zoom' | 'refused'
+}
+
+/** A participant join link: https, and a zoom.us host (including a cluster such as us02web.zoom.us). */
+export function isZoomJoinUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw)
+    const host = url.hostname.toLowerCase()
+    return url.protocol === 'https:' && (host === 'zoom.us' || host.endsWith('.zoom.us'))
+  } catch {
+    return false
+  }
+}
+
 /** Zoom's token answer. Unknown fields (including api_url) are dropped. */
 export const zoomTokenReply = z.object({
   access_token: z.string().min(1).max(8192),

@@ -24,6 +24,7 @@ import type { Channel, ID, Language, Meeting, OutboxMessage, Student } from '../
 import { fullName } from './derive'
 import { deliveryReason } from './delivery'
 import { studentLanguage, zhGiven } from './language'
+import { isZoomJoinUrl } from '../../shared/zoom'
 import { notify, nextPressLink } from './notify'
 
 /** How long notices wait for a link a provider is still making. */
@@ -71,7 +72,7 @@ export interface NoticeContext {
 }
 
 /** The exact text one person is sent, in their language. `linkPending` is for the dialog's preview only. */
-export function noticeBody(row: Pick<NoticeRow, 'toKind' | 'language'>, student: Student, meeting: Pick<Meeting, 'date' | 'time' | 'durationMin' | 'videoLink'>, context: NoticeContext, linkPending = false): string {
+export function noticeBody(row: Pick<NoticeRow, 'toKind' | 'language'>, student: Student, meeting: Pick<Meeting, 'date' | 'time' | 'durationMin' | 'videoLink'>, context: NoticeContext, linkPending: boolean | 'zoom' = false): string {
   const language = row.language
   return noticeText({
     kind: context.kind,
@@ -84,7 +85,7 @@ export function noticeBody(row: Pick<NoticeRow, 'toKind' | 'language'>, student:
     timeZoneName: timeZoneName(context.zone, language),
     durationMinutes: meeting.durationMin,
     link: meeting.videoLink,
-    linkPending: linkPending && !meeting.videoLink,
+    linkPending: meeting.videoLink ? false : linkPending,
   })
 }
 
@@ -133,7 +134,7 @@ export interface NotifyPress {
   limitMs?: number
 }
 
-export type NotifyResult = { ok: true; queued: ID[]; link?: 'with' | 'without' } | { ok: false; reason: string }
+export type NotifyResult = { ok: true; queued: ID[]; link?: 'with' | 'zoom' | 'without' } | { ok: false; reason: string }
 
 /**
  * Steps 2 to 4 above, for a meeting that is already saved. Resolves once the
@@ -147,10 +148,10 @@ export async function notifyMeeting(press: NotifyPress): Promise<NotifyResult> {
   const first = meetingNow()
   if (!first) return { ok: false, reason: 'The meeting is no longer there.' }
 
-  let link: 'with' | 'without' | undefined
+  let link: 'with' | 'zoom' | 'without' | undefined
   if (press.kind !== 'cancelled' && !first.videoLink && press.providerActive) {
     const got = await waitForLink(() => meetingNow()?.videoLink, press.limitMs ?? LINK_WAIT_MS, press.clock ?? realClock, 250, press.linkComing)
-    link = got ? 'with' : 'without'
+    link = got ? (isZoomJoinUrl(got) ? 'zoom' : 'with') : 'without'
   }
   const meeting = meetingNow() ?? first
   const student = store().data.students.find((s) => s.id === meeting.studentId)

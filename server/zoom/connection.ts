@@ -241,8 +241,18 @@ async function revokeAtZoom(stored: string, userId: string): Promise<void> {
 /** Access tokens, in this instance's memory only, until a minute before they expire. */
 const cached = new Map<string, { token: string; until: number; connectedAt: string }>()
 
-/** For tests. */
+/** For tests, and for one retry after Zoom rejects an access token. */
 export const forgetAccessTokens = () => cached.clear()
+
+/** Zoom rejected the grant after a fresh access token. The next status read says reconnect. */
+export async function markReconnect(who: Who): Promise<void> {
+  cached.delete(who.userId)
+  try {
+    await connections().update({ last_error: 'reconnect' }).eq('user_id', who.userId).eq('firm_id', who.firmId)
+  } catch {
+    // The row stays as it was. The next meeting call asks again.
+  }
+}
 
 /**
  * A fresh access token for one user in one firm. Zoom rotates the refresh
@@ -252,7 +262,7 @@ export const forgetAccessTokens = () => cached.clear()
  *
  * The connection row is read every time, before the cache is trusted. A token
  * is only asked of Zoom for someone who is still a member of that firm.
- * Nothing calls this yet. The meeting branch will.
+ * A meeting call uses it. A 401 from Zoom drops the cached token and asks again.
  */
 export async function accessTokenFor(who: Who): Promise<string> {
   requireOn()

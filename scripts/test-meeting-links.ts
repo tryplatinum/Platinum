@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { FIRM_VIDEO_DEFAULTS, VIDEO_LINK_MAX, availableProviders, firmMeets, providerLabel, validateVideoLink, withoutVideo } from '../shared/meetingLinks.js'
 import { meetingFrom } from '../shared/caseload.js'
-import { MEET_NOTE, defaultLinkChoice, linkChoices, meetActive, meetOffered, meetUnavailable, meetingAhead, meetingSettingView, placeOptions } from '../src/lib/meetingVideo.js'
+import { MEET_NOTE, ZOOM_NOTE, defaultLinkChoice, linkChoices, meetActive, meetOffered, meetUnavailable, meetingAhead, meetingSettingView, placeOptions, zoomActive } from '../src/lib/meetingVideo.js'
 import { asService, asUser, chain, refusal } from './pgliteChain.js'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 
@@ -31,7 +31,9 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
 const LINK = 'https://video.example/j/8551234567?pwd=Q1w2e3r4Passcode'
 // The invented calendar's Meet link: the link and its code. Its host alone may be named, like any host.
 const MEET_LINK = 'https://meet.google.com/aaa-bbbb-ccc'
-const PARTS = [LINK, 'video.example', '8551234567', 'Q1w2e3r4Passcode', MEET_LINK, 'aaa-bbbb-ccc']
+// A Zoom join link, passcode included. It may appear only in an approved notice, never on the student page, in a tool, a prompt, a log or a calendar event.
+const ZOOM_LINK = 'https://us02web.zoom.us/j/12345678901?pwd=ZoomPasscode99'
+const PARTS = [LINK, 'video.example', '8551234567', 'Q1w2e3r4Passcode', MEET_LINK, 'aaa-bbbb-ccc', ZOOM_LINK, '12345678901', 'ZoomPasscode99']
 const leaked = (text: string) => PARTS.filter((part) => text.includes(part))
 // A log may name the host, to say which service failed. What opens the meeting (its path, its passcode) never.
 const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].filter((part) => text.includes(part))
@@ -54,7 +56,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
 
 // ── Providers ───────────────────────────────────────────────────────────────
 {
-  check('Google Meet can be chosen only when the server has it; pasting a link is not a firm’s choice, and Zoom comes later', JSON.stringify(availableProviders()) === '[]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '["google_meet"]' && JSON.stringify(availableProviders({ zoom: true })) === '[]')
+  check('Google Meet and Zoom can be chosen only when the server has each; pasting a link is not a firm’s choice', JSON.stringify(availableProviders()) === '[]' && JSON.stringify(availableProviders({ googleMeet: true, zoom: true })) === '["google_meet","zoom"]' && JSON.stringify(availableProviders({ zoom: true })) === '["zoom"]' && JSON.stringify(availableProviders({ googleMeet: true })) === '["google_meet"]')
   check('a stored "Paste a link" reads as None', firmMeets('manual') === 'none' && firmMeets('google_meet') === 'google_meet' && firmMeets('none') === 'none')
   check('a firm’s default is none, manual, google_meet or zoom', JSON.stringify(FIRM_VIDEO_DEFAULTS) === '["none","manual","google_meet","zoom"]')
   check('each has a name a counselor reads', providerLabel('none') === 'None' && providerLabel('manual') === 'Paste a link' && providerLabel('google_meet') === 'Google Meet' && providerLabel('zoom') === 'Zoom')
@@ -82,7 +84,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   check('…starting on Google Meet when the firm meets on it and Meet can be added here, otherwise on No link', defaultLinkChoice(status, 'google_meet') === 'meet' && defaultLinkChoice(status, 'none') === 'none' && defaultLinkChoice({ ...status, meetLinks: false }, 'google_meet') === 'none' && defaultLinkChoice(undefined, undefined) === 'none')
   check('a pasted link passes the https rule before anything is saved, and is kept as one the counselor added', modal.includes('validateVideoLink(pasted)') && modal.includes('if (checkedLink && !checkedLink.ok) return setWrongLink(checkedLink.reason)') && modal.includes("{ videoLink: checkedLink.link, videoProvider: 'manual' as const }"))
   check('the choice goes to the calendar request: Google Meet asks for one, anything else asks for none, whatever the firm’s default', modal.includes("scheduleMeeting({ studentId: f.studentId, ...fields, ...video }, { meet: link === 'meet' })") && src('src/lib/meetings.ts').includes('if (options.meet !== undefined) chooseMeet(id, options.meet)') && src('src/lib/calendarSync.ts').includes("callGoogle<PutAnswer>('calendar_put', { meetingId, ...(chosen === undefined ? {} : { meet: chosen }) })"))
-  check('…and the notices wait for a link only when Google Meet was chosen', modal.includes("const providerActive = link === 'meet'"))
+  check('…and the notices wait for a link when Google Meet was chosen, or when Zoom will make one', modal.includes("const providerActive = link === 'meet' || zoomWill") && modal.includes('zoomActive(zoomStatus, firmVideo)'))
   check('…and it saves only through scheduleMeeting and changeMeeting', !/addMeeting|updateMeeting/.test(modal))
   check('the student’s page has "Schedule a meeting" beside "Log a meeting", opening this dialog for that student', src('src/screens/counselor/StudentPage.tsx').includes("<Button onClick={() => setModal('schedule')}>Schedule a meeting</Button>") && src('src/screens/counselor/StudentPage.tsx').includes("{modal === 'schedule' && <MeetingFormModal studentId={student.id} onClose={() => setModal(undefined)} />}"))
   check('the meeting’s dialog from the Calendar is titled "<student’s full name>: <about>"', src('src/components/meeting/MeetingPeek.tsx').includes('title={`${fullName(student)}: ${meetingName(meeting)}`}'))
@@ -128,12 +130,16 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   const counselor = meetingSettingView('counselor', 'manual')
   check('an owner is offered None and nothing else until a provider exists', owner.editable && JSON.stringify(owner.options) === JSON.stringify([{ value: 'none', label: 'None' }]))
   const page = src('src/screens/counselor/Settings.tsx')
-  check('…so Settings lists no Meetings section until the server has Meet (MEET_LINKS=on)', page.includes('const providerStatus = { googleMeet: googleStatus?.meetLinks === true }') && page.includes('const providers = availableProviders(providerStatus).length > 0') && page.includes('const videoKept = !providers ? false') && page.includes("s.key === 'meetings' ? videoKept === true"))
+  check('…so Settings lists no Meetings section until the server has Meet or Zoom', page.includes('const providerStatus = { googleMeet: googleStatus?.meetLinks === true, zoom: zoomStatus?.zoomLinks === true }') && page.includes('const providers = availableProviders(providerStatus).length > 0') && page.includes('const videoKept = !providers ? false') && page.includes("s.key === 'meetings' ? videoKept === true"))
   check('Google Meet and Zoom are not in the list without it, not even turned off', owner.options.every((o) => o.value !== 'google_meet' && o.value !== 'zoom'))
   check('a counselor sees the setting, read only, with the reason; a stored "Paste a link" reads as None', !counselor.editable && counselor.current === 'None' && counselor.caption === 'Only the firm’s owner can change this.')
   const meetOwner = meetingSettingView('owner', 'google_meet', { googleMeet: true })
   check('with Meet on the server: None or Google Meet, nothing else', JSON.stringify(meetOwner.options) === JSON.stringify([{ value: 'none', label: 'None' }, { value: 'google_meet', label: 'Google Meet' }]))
   check('…under Google Meet it says what a counselor needs and what happens when Meet can’t be added', meetOwner.caption === MEET_NOTE && MEET_NOTE === 'Each counselor needs Google Calendar connected. If Meet can’t be added, the meeting is saved without a link.' && meetingSettingView('counselor', 'google_meet', { googleMeet: true }).caption.endsWith(MEET_NOTE))
+  const zoomOwner = meetingSettingView('owner', 'zoom', { zoom: true })
+  check('with Zoom on the server: None or Zoom', JSON.stringify(zoomOwner.options) === JSON.stringify([{ value: 'none', label: 'None' }, { value: 'zoom', label: 'Zoom' }]) && zoomOwner.caption === ZOOM_NOTE)
+  const zoomStatus = { zoomLinks: true, connected: true, reconnect: false }
+  check('a new meeting’s notices wait for Zoom only when the switch is on, this counselor is connected and the firm meets on Zoom', zoomActive(zoomStatus, 'zoom') && !zoomActive(zoomStatus, 'none') && !zoomActive({ ...zoomStatus, connected: false }, 'zoom') && !zoomActive({ ...zoomStatus, reconnect: true }, 'zoom') && !zoomActive({ zoomLinks: false, connected: true, reconnect: false }, 'zoom'))
   const stored = meetingSettingView('owner', 'manual', { googleMeet: true })
   check('…a stored "Paste a link" is shown as None, and the owner’s next choice is saved over it', stored.value === 'none' && stored.current === 'None')
   const settings = src('src/screens/counselor/Settings.tsx')
@@ -239,7 +245,7 @@ const written: string[] = []
 const realConsole = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug }
 for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) console[method] = (...args: unknown[]) => void written.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
 
-const F = { firm: 'cccccccc-0000-4000-8000-000000000001', owner: 'cccccccc-0000-4000-8000-0000000000a1', student: 'cccccccc-0000-4000-8000-0000000000a3', meeting: 'cccccccc-0000-4000-8000-0000000000a5', thread: 'cccccccc-0000-4000-8000-0000000000a6', meet: 'cccccccc-0000-4000-8000-0000000000a7', newMeeting: 'cccccccc-0000-4000-8000-0000000000a8' }
+const F = { firm: 'cccccccc-0000-4000-8000-000000000001', owner: 'cccccccc-0000-4000-8000-0000000000a1', student: 'cccccccc-0000-4000-8000-0000000000a3', meeting: 'cccccccc-0000-4000-8000-0000000000a5', thread: 'cccccccc-0000-4000-8000-0000000000a6', meet: 'cccccccc-0000-4000-8000-0000000000a7', newMeeting: 'cccccccc-0000-4000-8000-0000000000a8', zoom: 'cccccccc-0000-4000-8000-0000000000aa' }
 const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)
 const LINK_TOKEN = 'MeetingLinksTokenForTheStudentPage_01234567'
 for (const [table, row] of [
@@ -250,6 +256,7 @@ for (const [table, row] of [
   ['meetings', { id: F.meeting, firm_id: F.firm, student_id: F.student, title: 'Princeton essay review', date: soon, time: '16:00', duration_min: 45, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, video_link: LINK, video_provider: 'manual', video_external_id: '8551234567' }],
   // One whose link Google Meet made on the counselor's own event.
   ['meetings', { id: F.meet, firm_id: F.firm, student_id: F.student, title: 'Activities list review', date: soon, time: '17:00', duration_min: 30, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: 'fakemade1', google_sync: 'synced', video_link: MEET_LINK, video_provider: 'google_meet', video_external_id: 'aaa-bbbb-ccc' }],
+  ['meetings', { id: F.zoom, firm_id: F.firm, student_id: F.student, title: 'College list check', date: soon, time: '15:00', duration_min: 30, location: 'Online', status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, video_link: ZOOM_LINK, video_provider: 'zoom', video_external_id: '12345678901' }],
   ['student_links', { id: 'cccccccc-0000-4000-8000-0000000000a9', firm_id: F.firm, student_id: F.student, token_hash: createHash('sha256').update(LINK_TOKEN).digest('hex'), expires_at: '2099-01-01T00:00:00.000Z', revoked_at: null }],
   // The notice the counselor approved, which is the one message that carries the link.
   ['outbox', { id: 'cccccccc-0000-4000-8000-0000000000b1', firm_id: F.firm, student_id: F.student, to_kind: 'student', to_name: 'Tessa Wren', parent_id: null, channel: 'text', language: 'en', kind: 'meeting_notice', body: `Hi Tessa, you have a meeting with Rowan Ashby on Thursday, December 10 at 4:00 PM Pacific Time. It runs 45 minutes.\nJoin: ${LINK}\n\nRowan Ashby`, body_en: null, trigger: 'approved', task_id: null, note: null, dedupe_key: null, status: 'sent', sent_at: '2026-12-04T20:00:00.000Z', send_after: '2026-12-04T20:00:10.000Z', approved_by: F.owner, approved_at: '2026-12-04T20:00:00.000Z', approval: { by: 'Rowan Ashby', byId: F.owner, at: '2026-12-04T20:00:00.000Z' }, provider_message_id: null, error: null, delivery_detail: null, meeting_id: F.meeting }],
@@ -305,7 +312,7 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
     check(`${tool}: its result holds nothing of the link`, leaked(text).length === 0 && !/video/i.test(text), `${leaked(text).join(', ')} ${text.slice(0, 160)}`)
   }
   const listed = await runTool(ctx, 'list_meetings', { studentId: F.student })
-  check('…and list_meetings did find the meeting, and the one with a Meet link', JSON.stringify(listed).includes('Princeton essay review') && JSON.stringify(listed).includes('Activities list review'))
+  check('…and list_meetings did find the meeting, and the one with a Meet link', JSON.stringify(listed).includes('Princeton essay review') && JSON.stringify(listed).includes('Activities list review') && JSON.stringify(listed).includes('College list check'))
   toModel.length = 0
   const brief = await runTool(ctx, 'prepare_meeting_brief', { meetingId: F.meeting })
   check('prepare_meeting_brief: nothing of the link in what it asked the model or what it answered', toModel.every((body) => leaked(body).length === 0) && leaked(JSON.stringify(brief)).length === 0, toModel.flatMap(leaked).join(', '))
@@ -338,6 +345,10 @@ async function send(handler: (request: Request) => Promise<Response>, init: { me
   const body = sent.map(String).join('\n')
   check('a meeting with a link is put on the calendar', made.sync === 'synced' && body.includes('Princeton essay review'), made.sync)
   check('…and nothing of the link is in what was sent to Google', leaked(body).length === 0, leaked(body).join(', '))
+  sent.length = 0
+  const zoomed = await putEvent(me, new Request('https://app.example/api/google', { method: 'POST' }), F.zoom)
+  const zoomBody = sent.map(String).join('\n')
+  check('a meeting with a Zoom link is put on the calendar with no Zoom link in the event', zoomed.sync === 'synced' && leaked(zoomBody).length === 0 && !zoomBody.includes('zoom.us'), leaked(zoomBody).join(', '))
   const payload = eventPayload({ id: F.meeting, title: 'Essay review', date: soon, time: '16:00', durationMin: 45, location: 'Online', videoLink: LINK } as never, 'Tessa', 'https://app.example/app/meetings', 'America/Los_Angeles')
   check('the event body is built field by field: a link on the meeting is not in it', leaked(JSON.stringify(payload)).length === 0)
   const calendarCode = src('server/google/calendar.ts')

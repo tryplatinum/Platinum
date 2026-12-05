@@ -2657,6 +2657,22 @@
       "anonymous": "refused",
       "note": "Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes."
     },
+    "POST /api/zoom meeting_put": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Creates or updates the caller's own Zoom meeting for one of their meetings. Refused while ZOOM_LINKS is not on. The join link is the only Zoom URL returned."
+    },
+    "POST /api/zoom meeting_remove": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Deletes a Zoom meeting Platinum made (video_provider zoom and a matching id). Asks Zoom to email nobody. Refused while ZOOM_LINKS is not on."
+    },
     "POST /api/zoom disconnect": {
       "owner": "allowed",
       "counselor": "allowed",

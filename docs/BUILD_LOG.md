@@ -1,5 +1,25 @@
 # Build log
 
+## Zoom meetings (branch `feat/zoom-meetings`, from `main` at `0be6e67`)
+
+When `ZOOM_LINKS` is `on`, the firm meets on Zoom, and this counselor is connected, scheduling a meeting creates one on that counselor's own Zoom account and saves the join link. A reschedule updates the same meeting. A cancel deletes it. The meeting in Platinum is saved either way. No migration: `video_provider` already accepts `zoom`.
+
+**Research** (Zoom Meetings API, confirmed Dec 4 2026 against the current reference). Part 1's notes still hold for OAuth.
+
+1. **Create, update, delete.** [Create a meeting](https://developers.zoom.us/docs/api/meetings/#tag/meetings/POST/users/{userId}/meetings): `POST /users/me/meetings`. [Update](https://developers.zoom.us/docs/api/meetings/#tag/meetings/PATCH/meetings/{meetingId}): `PATCH /meetings/{meetingId}`. [Delete](https://developers.zoom.us/docs/api/meetings/#tag/meetings/DELETE/meetings/{meetingId}): `DELETE /meetings/{meetingId}`. Create and update are limited to 100 requests per user per day. The server is `https://api.zoom.us/v2`. Part 1 said a later branch should use the token's `api_url`. This branch does not store `api_url` and always calls `api.zoom.us`. Whether that is always the right host is unverified.
+2. **What we send.** A scheduled meeting (`type` 2). Topic is the counselor's title only. Agenda is empty. `start_time` is the meeting's local start, `timezone` is the firm's time zone, `duration` is its length. Settings: `waiting_room` true (the reference default is false), `join_before_host` false, `approval_type` 2 (no registration; the reference default is 2). No registrants, `meeting_invitees`, `alternative_hosts`, or an email setting. Delete sends `schedule_for_reminder=false` (true would email the host) and `cancel_meeting_reminder=false` (true would email registrants; the reference default is false).
+3. **What we keep.** The response has `join_url` (participants) and `start_url` (the host; it expires). Only `join_url` is kept, and only when it is `https` on `zoom.us` or a subdomain such as `us02web.zoom.us`. The meeting id is stored as text. `start_url` is never stored, returned or logged.
+4. **Errors.** 401 drops the cached access token and asks once more; a second 401 sets `last_error` to `reconnect`. 404 on update or delete means the meeting is gone, and the browser clears the link. 429 and 5xx leave the meeting saved with no link.
+5. **Free accounts.** [Zoom pricing](https://zoom.us/pricing): a free account's meeting with more than one person ends at 40 minutes. Settings says so. It is not an API parameter.
+
+**For William.** Zoom can now create, change and delete a meeting on the counselor's own account (he has been told Zoom is a new outside service).
+
+- Same route, `api/zoom.ts`. Two new POST actions: `meeting_put` and `meeting_remove`, both refused with `zoom_off` while `ZOOM_LINKS` is not exactly `on`. No new table.
+- A free Zoom account ends a meeting with other people after 40 minutes. Settings says so. Until a beta authorization URL is approved, only the developer's Zoom account can connect.
+- No webhook, no recording, no host start button.
+
+**Not run:** real Zoom, Vercel variables, the linked database.
+
 ## Student language (branch `feat/student-language`, from `main` at `f8c0ae1`)
 
 Decided by Aaron on Dec 4 (C41): each student has a message language, `en`, `zh-Hans` or `zh-Hant`. Everything Platinum writes to the student follows it. Parents keep `Parent.language`. The counselor's screens stay in English. Emily Chen in the sample caseload is `zh-Hant` (her family is the Taipei one). Everyone else stays English, and those English texts are unchanged.

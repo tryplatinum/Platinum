@@ -29,8 +29,8 @@ export interface NoticeInput {
   timeZoneName: string
   durationMinutes: number
   link?: string
-  /** For the dialog only: the link will come from Google Meet once the meeting is made. Never queued. */
-  linkPending?: boolean
+  /** For the dialog only: the link will come once the meeting is made. `zoom` names Zoom; `true` names Google Meet. Never queued. */
+  linkPending?: boolean | 'zoom'
 }
 
 /** The line before the link. */
@@ -41,6 +41,13 @@ export const LINK_PENDING_LINE: Record<QueueLanguage, string> = {
   en: 'Google Meet link: added when the meeting is created',
   'zh-Hans': 'Google Meet 链接：会议创建后附上',
   'zh-Hant': 'Google Meet 連結：會議建立後附上',
+}
+
+/** The same line when Zoom, not Google Meet, is making the link. */
+export const ZOOM_PENDING_LINE: Record<QueueLanguage, string> = {
+  en: 'Zoom link: added when the meeting is created',
+  'zh-Hans': 'Zoom 链接：会议安排好后附上',
+  'zh-Hant': 'Zoom 連結：會議安排好後附上',
 }
 
 const ZONE_NAMES: Record<string, Record<QueueLanguage, string>> = {
@@ -139,7 +146,7 @@ export function noticeText(input: NoticeInput): string {
   if (input.kind !== 'cancelled') {
     const link = input.link?.trim()
     if (link) lines.push(`${JOIN_LABEL[language]}${link}`)
-    else if (input.linkPending) lines.push(LINK_PENDING_LINE[language])
+    else if (input.linkPending) lines.push(input.linkPending === 'zoom' ? ZOOM_PENDING_LINE[language] : LINK_PENDING_LINE[language])
   }
   const name = input.counselorName.trim()
   return name ? `${lines.join('\n')}\n\n${name}` : lines.join('\n')
