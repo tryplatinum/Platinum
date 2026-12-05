@@ -14,7 +14,7 @@ Brief B of four run in sequence (A essay core → B essay AI → C student platf
 
 **Today's briefing.** `src/lib/briefing.ts`, `src/components/today/Briefing.tsx`: up to six lines with links (meetings today and prepped, drafts waiting, essays changed since yesterday, essays quiet 7+ days with a deadline within 30, students needing attention, follow-ups due), a slot for unread student messages (`unreadStudentMessages`), and "Brief me". No AI call; the essays' version dates come from the new optional `EssayBackend.changes`. Hidden on an empty firm and while Getting started shows.
 
-**Checks.** `scripts/test-essay-ai.ts` (new, in `test:notes`): the guard, the schemas (no text field), caps, retry, refusal, placement, the firm lock, dismiss rules, and no essay words in the log. `test-assistant.ts` (+20), `test-screens.ts` (+14), `test-agent-adversarial.ts` (tool-name rule). `test-agent.ts` cases 12–15 for the new tools are written and **not run** (they need migration 19 on the linked project, and say SKIP without it).
+**Checks.** `scripts/test-essay-ai.ts` (new, in `test:notes`): the guard, the schemas (no text field), caps, retry, refusal, placement, the firm lock, dismiss rules, and no essay words in the log. `test-assistant.ts` (+20), `test-screens.ts` (+14), `test-agent-adversarial.ts` (tool-name rule), `test-part-d.ts` (the assistant prompt may also differ from the golden by the essay section, once). typecheck, lint, test:notes, test:outbox, build and check:bundle pass. `test-agent.ts` cases 12–15 for the new tools are written and **not run** (they need migration 19 on the linked project, and say SKIP without it).
 
 **Local types for agent D to replace:** none. B used `shared/essays.ts` and the real tables from A's migration directly.
 

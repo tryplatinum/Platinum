@@ -19,7 +19,7 @@ import type { Feature, FeatureInput } from '../shared/contract.js'
 import { MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../server/observations.js'
 import { emptyServerProfile, readProfile, type ServerProfile } from '../server/profile.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf } from '../server/profilePrompt.js'
-import { LOADED_RECORD_TAG, PROMPTS, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
+import { ESSAY_READING, LOADED_RECORD_TAG, PROMPTS, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
 import { RECORD_DATA_RULE } from '../server/dataText.js'
 import { runAgent } from '../server/agent/run.js'
 import type { Db as ServerDb } from '../server/agent/types.js'
@@ -78,8 +78,9 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
       const once = (text: string, part: string) => text.split(part).length === 2
       // And one change made on purpose since (3.5): the loaded record sits inside a tag it cannot close.
       const tagged = input.student?.header ? once(now, `<${LOADED_RECORD_TAG}>\n`) && once(now, `\n</${LOADED_RECORD_TAG}>`) : !now.includes(`<${LOADED_RECORD_TAG}>`)
-      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(NEW_LANGUAGE, '').replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '')
-      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules, the student-language rule and the loaded record's tag, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && once(now, NEW_LANGUAGE.trim()) && tagged && back === golden.agent[name] && now !== golden.agent[name])
+      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(NEW_LANGUAGE, '').replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '').replace(`${ESSAY_READING}\n\n`, '')
+      // And the essay section (brief B), appended once.
+      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules, the student-language rule, the loaded record's tag and the essay section, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && once(now, NEW_LANGUAGE.trim()) && once(now, ESSAY_READING) && tagged && back === golden.agent[name] && now !== golden.agent[name])
     }
   }
 }

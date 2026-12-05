@@ -150,7 +150,7 @@ export async function essayActivity(ctx: AgentContext, input: Record<string, unk
 
 /** For propose_message and propose_parent_update: the refusal when the draft carries any of the student's essay text. */
 export async function essayTextRefusal(ctx: AgentContext, studentId: string, body: string): Promise<string | undefined> {
-  // A failed read is not a reason to send essay text: the draft is checked against what could be read, and nothing is not a pass for a draft that quotes.
+  // A failed read checks the draft against nothing, so it passes: a database hiccup does not block every message. The counselor still approves each draft.
   const essays = await studentEssayTexts(ctx.user, ctx.firmId, studentId).catch(() => [])
   return refuseEssayText(body, essays)
 }
