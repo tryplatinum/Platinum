@@ -1,6 +1,6 @@
 # The student API
 
-For whoever builds the student phone app. A student with a sign-in gets exactly what their student link gets: one page of their own data, three writes on their own tasks, and adding a file. Nothing else is readable or writable, and there is no request that lists or downloads a file.
+For whoever builds the student phone app. A student with a sign-in gets exactly what their student link gets: one page of their own data, three writes on their own tasks, adding a file, and the student platform (section 4b): the essays a counselor shared, the files they added or a counselor shared, and a conversation with the firm inside Platinum. Nothing else is readable or writable. There is no AI anywhere on the student's side.
 
 Status: built and checked offline (`npm run test:accounts`, `npm run test:accounts:db`). **It has not run against a real database or real Supabase Auth.** The migrations it needs (`20261208000001`, `20261209000001`) are not pushed. No part of this has had a legal review; students are mostly minors.
 
@@ -80,6 +80,14 @@ GET /api/student
 
 Dates are `YYYY-MM-DD`; a meeting's `time` is `HH:MM`, 24-hour, in the counselor's local time with no zone.
 
+Beside `data`, the answer may carry `home`, counts for the Home tab:
+
+```
+{ "ok": true, "data": { … }, "home": { "essaysWithNewComments": 1, "unreadMessages": 2, "filesRequested": 1 } }
+```
+
+`essaysWithNewComments`: shared essays with an open counselor comment newer than the student's own last version of that essay. `unreadMessages`: counselor messages the student has not marked read. `filesRequested`: the student's open tasks that expect a document and have none. `home` is left out when the counts could not be read; the page still opens.
+
 Fetch it when the app opens and when it comes back to the foreground. There is no push and no realtime.
 
 ### POST: one of three writes
@@ -142,7 +150,7 @@ Allowed types: PDF, JPEG, PNG, HEIC, Word (.docx), Excel (.xlsx). At most 25 MB 
    { "ok": true, "added": { "name": "transcript.pdf" } }
    ```
 
-   The server checks the real size and the real type from the file's first bytes, and removes a file that fails. Show "Added" with the name. The file does not appear in `data`: the student cannot list or open what they added.
+   The server checks the real size and the real type from the file's first bytes, and removes a file that fails. Show "Added" with the name. The file does not appear in `data`; `files_list` (section 4b) lists it once it has arrived, unless a counselor files it in a restricted or owner-only folder.
 
 ## 4a. The student link (no sign-in)
 
@@ -152,6 +160,43 @@ A student without a sign-in opens their page from a secret link, `https://<app>/
 - A revoked link stays revoked. An expired link, a revoked one, an unknown one, and the link of a student who has been archived all get the same 404, word for word.
 - Links of the old form, with the secret in the path (`/s/<secret>`), open nothing: the page says "This link does not work. Ask your counselor for a new one." and the secret is removed from the address bar. They are never sent to the server.
 - Requests are limited by link, by the link's first characters, and by address (see the 429 row below). Links that open nothing are counted per address: after 20 in 15 minutes, that address is answered 429.
+
+## 4b. The student platform: essays, files, messages
+
+Each is a `POST /api/student` with `{ "action": "…", … }`, answered `{ "ok": true, "data": … }` with only what that action returns (never the page). The same two ways in, the same limits per link, per sign-in and per address, plus the limits below. No body names a firm or a student; a body with any key the action does not take is refused with 400. Every body is held to 8,000 bytes, except `essay_save`, which may be up to 200,000 bytes.
+
+Everything a student types (essay text, comments, messages) is plain text. Show it as text, never as HTML, and do not make links in it clickable. The server never writes it to a log, and an activity line says who did something, never what they wrote.
+
+**Which essays.** The student's own essays that a counselor shared (the counselor's "Share with student"), outside any restricted or owner-only folder. An essay that is not shared answers exactly like one that does not exist: 404 with the same words.
+
+| Action | Body | `data` |
+| --- | --- | --- |
+| `essays_list` | none | `[{ id, name, target?, prompt?, wordLimit?, status, wordCount, lastEditedAt?, newComments }]` |
+| `essay_get` | `essayId` | The summary, plus `currentVersionId?`, `versions[]` (oldest first, at most the newest 60, each `{ id, body, wordCount, source: "student" | "counselor" | "import", authorUser?, createdAt }`), `olderVersions` (how many were not sent), `comments[]` (`{ id, versionId, startOffset, endOffset, quote, body, kind: "counselor" | "student", authorUser?, resolvedAt?, createdAt }`) and `people` (`authorUser` → the counselor's name) |
+| `essay_save` | `essayId`, `body` (≤ 30,000 characters), `baseVersionId` (the version the text was typed over, or `null` when there was none) | The new version |
+| `essay_comment` | `essayId`, `versionId`, `start`, `end`, `quote` (the first 200 characters of the version's text from `start` to `end`), `body` (1 to 2,000) | The comment, kind `student` |
+| `essay_reply` | `essayId`, `commentId` (the thread's first comment), `body` | The reply: same version, place and quote as the first comment |
+
+`authorUser` is a key into `people` ("p1", "p2"), never a member's id. Comments the assistant wrote are never sent. Comments are grouped into threads by version, place and quote, oldest first (`commentThreads` in `shared/essays.ts`); a student cannot resolve one.
+
+`essay_save` refusals: 409 `essay_conflict` with `currentVersionId` when a newer version was saved since the student's text was typed on `baseVersionId`; nothing is saved. Keep the text on the device, show both, and save again with `baseVersionId` set to `currentVersionId` if the student keeps theirs. 429 `too_soon` within 20 seconds of the student's last save of that essay (autosave every minute at most). 429 `rate_limited` after 200 student versions in a day. `essay_comment` answers 409 `changed` when the quote is not what the version holds there, and 400 when the stretch is empty or outside the text. Comments and replies: 100 a day.
+
+**Files.**
+
+| Action | Body | `data` |
+| --- | --- | --- |
+| `files_list` | none | `[{ id, name, folder, addedOn, mine, opensInPage }]`: the student's own uploads and the files a counselor shared, newest first. `folder` is the folder's name or "Not filed yet". Never a file in a restricted or owner-only folder (even the student's own), never one still uploading, never an essay |
+| `file_open` | `documentId` | `{ url, download, name }`: a signed link to that one file, good for 60 seconds. `download` is false for a PDF or a picture (show it), true for anything else. Open it at once; do not store it |
+
+**The conversation.** One thread between the student and the firm, inside Platinum. Nothing here is sent by email, text or anything else.
+
+| Action | Body | `data` |
+| --- | --- | --- |
+| `messages_list` | none | `[{ id, from: "student" | "counselor", authorName?, body, createdAt, seen }]`, oldest first, the newest 200. For the student's own message `seen` means the firm has read it; for a counselor's, that the student has |
+| `message_send` | `body` (1 to 4,000 characters) | The message. 20 an hour and 100 a day, then 429 |
+| `messages_read` | none | `{ marked }`: every counselor message to this student is now read. Send it when the thread is on screen |
+
+A counselor's reply appears in `messages_list` at once; there is no push.
 
 ## 5. Deleting the sign-in
 
@@ -173,12 +218,14 @@ Answers `{ "ok": true, "data": null }`. The email and password are removed and t
 | 403 | `signin_off` | A counselor turned the sign-in off, or the student was archived. Checked on every request | Show "This sign-in has been turned off. Ask your counselor about it." Keep the session; offer Sign out; try again when the app next comes to the foreground |
 | 403 | `not_a_student` | The person signed in is a counselor, or belongs to nothing | Show "This sign-in is not a student's." and Sign out |
 | 400 | none | The body is not valid: not JSON, an unknown action, a field of the wrong shape. A bad link in `attach_link` says "That does not look like a link. It should start with https://" | A bug in the app, or that one message. Show the message |
-| 404 | none | The task is no longer on the student's list, or the upload was not found | Show the message and fetch the page again |
+| 404 | none | The task, essay, comment or file is not on the student's list (missing, another student's, not shared, or in a closed folder: all the same answer), or the upload was not found | Show the message and fetch the page again |
 | 410 | none | The upload took longer than 5 minutes | "That upload took too long. Add the file again." |
 | 409 | none | The uploaded file could not be read back from storage | Show the message; the student adds it again |
-| 413 | none | The body is over 8,000 bytes, the file is over 25 MB, or there is no room left for more files | Show the message |
+| 409 | `essay_conflict` | `essay_save` over a version that is no longer current. `currentVersionId` names the one there now | Keep the text; offer to compare, keep theirs, or save this as a new version after theirs |
+| 409 | `changed` | `essay_comment` on words the version does not hold there | Reload the essay; select the words again |
+| 413 | none | The body is over 8,000 bytes (200,000 for `essay_save`), the file is over 25 MB, or there is no room left for more files | Show the message |
 | 415 | none | The file is not an allowed type. A file whose contents do not match its type is also refused, with its own message and status | Show the message |
-| 429 | none | Too many requests: 60 per student and 120 per address in five minutes, 20 links that open nothing from one address in 15 minutes, or 10 files in a day | "Too many requests. Wait a few minutes and try again." Do not retry automatically |
+| 429 | none, `too_soon`, `rate_limited` | Too many requests: 60 per student and 120 per address in five minutes, 20 links that open nothing from one address in 15 minutes, 10 files in a day, an essay saved again within 20 seconds (`too_soon`), 200 essay versions, 100 comments or 100 messages in a day, or 20 messages in an hour | Show the message. Do not retry automatically, except an autosave after `too_soon` |
 | 500 | none | Something failed on the server | "Something went wrong. Please try again." |
 | 503 | none | The server is not set up for sign-ins | The same sentence |
 
@@ -191,4 +238,6 @@ For `/api/account` the failure body always has a `code`: `unauthorized` (401), `
 - No analytics, trackers or third-party SDKs that send anything about a student anywhere.
 - Collect nothing at sign-in beyond the email address and the password.
 - Do not read Supabase tables directly. A student's session can read its own account row and the shared college directory and nothing else; everything the app shows comes from `/api/student`.
-- Do not store the page on the device beyond what is needed to draw it, and remove it at sign-out.
+- Do not store the page on the device beyond what is needed to draw it, and remove it at sign-out. Essay text typed and not yet saved may be kept on the device until it is saved, and is removed at sign-out.
+- Never call a model, and never offer to write, rewrite or complete an essay. There is no AI on the student's side.
+- Never send a file's signed link anywhere else, and never keep it.

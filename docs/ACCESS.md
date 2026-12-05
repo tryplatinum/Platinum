@@ -110,8 +110,18 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/phone pair` | yes | yes | yes | yes | yes | Anyone holding a setup code (single use, 10 minutes, rate limited). |
 | `POST /api/phone claim` | — | — | — | — | — | A paired phone, by its device key; no person’s sign-in is accepted. |
 | `POST /api/phone report` | — | — | — | — | — | As claim. |
-| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only. |
+| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested). |
 | `POST /api/student` | — | — | yes | yes | — | As GET: the student’s own tasks, links and uploads. |
+| `POST /api/student essays_list` | — | — | yes | yes | — | The student’s own essays that a counselor shared, outside any restricted or owner-only folder. Prompt, limit, status, word count, last edited. |
+| `POST /api/student essay_get` | — | — | yes | yes | — | One of those essays: its text, versions and comments of kind counselor and student. Never an AI comment or a member’s id. Anything else is the same 404. |
+| `POST /api/student essay_save` | — | — | yes | yes | — | A new version, source student, made current only over the version it was typed on (else 409 naming the newer one). 30,000 characters; one save per essay every 20 seconds; 200 a day. |
+| `POST /api/student essay_comment` | — | — | yes | yes | — | A comment of kind student on a stretch of one version of a shared essay; the quote must match. 100 comments and replies a day. |
+| `POST /api/student essay_reply` | — | — | yes | yes | — | A reply of kind student in a thread whose first comment is a counselor’s or the student’s. An AI comment is not found. |
+| `POST /api/student files_list` | — | — | yes | yes | — | The student’s own uploads and files a counselor shared, by folder. Never a file in a restricted or owner-only folder, never one still uploading. |
+| `POST /api/student file_open` | — | — | yes | yes | — | A 60-second signed link to one file from that list; recorded as the student’s. |
+| `POST /api/student messages_list` | — | — | yes | yes | — | The student’s conversation with the firm inside Platinum, counselors by name. |
+| `POST /api/student message_send` | — | — | yes | yes | — | A plain-text message to the firm, 1 to 4,000 characters, 20 an hour and 100 a day. Nothing leaves Platinum. Activity says who, never what. |
+| `POST /api/student messages_read` | — | — | yes | yes | — | Marks the counselors’ messages to this student as read by the student. |
 | `POST /api/zoom status` | yes | yes | — | — | — | The caller’s own Zoom connection. Refused entirely while ZOOM_LINKS is not on. |
 | `POST /api/zoom connect` | yes | yes | — | — | — | Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes. |
 | `POST /api/zoom meeting_put` | yes | yes | — | — | — | Creates or updates the caller's own Zoom meeting for one of their meetings. Refused while ZOOM_LINKS is not on. The join link is the only Zoom URL returned. |

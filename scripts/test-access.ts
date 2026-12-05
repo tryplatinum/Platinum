@@ -613,6 +613,16 @@ const seedRows: [string, Record<string, unknown>][] = [
   ['student_links', { id: 'cccccccc-0000-4000-8000-0000000000b1', firm_id: F.firm, student_id: F.student, token_hash: createHash('sha256').update(linkToken).digest('hex'), revoked_at: null, expires_at: '2099-01-01T00:00:00.000Z' }],
   ['invitations', { id: F.invitation, firm_id: F.firm, kind: 'student', email: 'tessa.wren@family.example', student_id: F.student, token_hash: 'x'.repeat(64), created_at: '2026-11-01T00:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z', accepted_at: null, revoked_at: null }],
 ]
+// The student platform's rows: an essay shared with the student, with a version and a counselor's comment, and a shared file.
+const P = { version: 'cccccccc-0000-4000-8000-0000000000c1', comment: 'cccccccc-0000-4000-8000-0000000000c2', file: 'cccccccc-0000-4000-8000-0000000000c3' }
+const sharedPath = `${F.firm}/${F.student}/${P.file}/plan.pdf`
+fake.objects.set(`documents/${sharedPath}`, new Uint8Array([37, 80, 68, 70]))
+seedRows.push(
+  ['documents', { id: F.doc, firm_id: F.firm, student_id: F.student, kind: 'essay', name: 'Personal statement', category: 'essay', added_by: 'counselor', added_on: '2026-11-01', type_id: null, current_version_id: P.version, shared_with_student: true, storage_path: null }],
+  ['essay_versions', { id: P.version, firm_id: F.firm, student_id: F.student, document_id: F.doc, body: 'The first line.', word_count: 3, source: 'counselor', author_user: F.owner, author_student_id: null }],
+  ['essay_comments', { id: P.comment, firm_id: F.firm, student_id: F.student, document_id: F.doc, version_id: P.version, start_offset: 0, end_offset: 3, quote: 'The', body: 'Why this?', kind: 'counselor', author_user: F.counselor, author_student_id: null, resolved_at: null }],
+  ['documents', { id: P.file, firm_id: F.firm, student_id: F.student, kind: 'file', name: 'plan.pdf', title: 'Plan', original_filename: 'plan.pdf', category: 'application', added_by: 'counselor', added_on: '2026-11-01', type_id: null, storage_path: sharedPath, mime_type: 'application/pdf', file_status: 'filed', uploaded_by_kind: 'counselor', shared_with_student: true }],
+)
 for (const [table, row] of seedRows) fake.table(table).push({ seq: 1, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-01T00:00:00.000Z', ...row })
 /** The three sign-ins, put back before every request: a request that is let through may change them (a student deleting their own sign-in). */
 function reseat(): void {
@@ -650,6 +660,7 @@ function actionsOf(file: string): string[] {
     } else if ((file === 'colleges' || file === 'documents') && method === 'POST') out.push(...block('BODIES').map((a) => `POST /api/${file} ${a}`))
     else if (file === 'google' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/google ${a}`))
     else if (file === 'zoom' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/zoom ${a}`))
+    else if (file === 'student' && method === 'POST') out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`))
     else if (file === 'phone' && method === 'POST') out.push(...block('COUNSELOR').map((a) => `POST /api/phone ${a}`), ...['pair', 'claim', 'report'].filter((a) => src.includes(`'${a}'`)).map((a) => `POST /api/phone ${a}`))
     else {
       out.push(`${method} /api/${file}`)
@@ -689,6 +700,13 @@ const BODY: Record<string, Record<string, unknown>> = {
   // A name that does not match, so nothing is deleted: the cell is only whether the route lets the caller that far.
   'POST /api/account delete_account': { action: 'delete_account', confirm: 'Not my name' },
   'POST /api/account delete_firm': { action: 'delete_firm', confirm: 'Not the firm' },
+  'POST /api/student essay_get': { action: 'essay_get', essayId: F.doc },
+  // The first role through saves; the next is told a newer version was saved (409), which is past the route's check too.
+  'POST /api/student essay_save': { action: 'essay_save', essayId: F.doc, body: 'The first line, again.', baseVersionId: P.version },
+  'POST /api/student essay_comment': { action: 'essay_comment', essayId: F.doc, versionId: P.version, start: 0, end: 3, quote: 'The', body: 'Because.' },
+  'POST /api/student essay_reply': { action: 'essay_reply', essayId: F.doc, commentId: P.comment, body: 'Because.' },
+  'POST /api/student file_open': { action: 'file_open', documentId: P.file },
+  'POST /api/student message_send': { action: 'message_send', body: 'Hello.' },
 }
 async function sendAs(route: string, role: Role, extraBody?: Record<string, unknown>): Promise<number> {
   reseat()

@@ -2805,7 +2805,7 @@
       "student_account": "allowed",
       "student_link": "allowed",
       "anonymous": "refused",
-      "note": "A student link or a student’s own sign-in; their own page only."
+      "note": "A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested)."
     },
     "POST /api/student": {
       "owner": "refused",
@@ -2814,6 +2814,86 @@
       "student_link": "allowed",
       "anonymous": "refused",
       "note": "As GET: the student’s own tasks, links and uploads."
+    },
+    "POST /api/student essays_list": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The student’s own essays that a counselor shared, outside any restricted or owner-only folder. Prompt, limit, status, word count, last edited."
+    },
+    "POST /api/student essay_get": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "One of those essays: its text, versions and comments of kind counselor and student. Never an AI comment or a member’s id. Anything else is the same 404."
+    },
+    "POST /api/student essay_save": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "A new version, source student, made current only over the version it was typed on (else 409 naming the newer one). 30,000 characters; one save per essay every 20 seconds; 200 a day."
+    },
+    "POST /api/student essay_comment": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "A comment of kind student on a stretch of one version of a shared essay; the quote must match. 100 comments and replies a day."
+    },
+    "POST /api/student essay_reply": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "A reply of kind student in a thread whose first comment is a counselor’s or the student’s. An AI comment is not found."
+    },
+    "POST /api/student files_list": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The student’s own uploads and files a counselor shared, by folder. Never a file in a restricted or owner-only folder, never one still uploading."
+    },
+    "POST /api/student file_open": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "A 60-second signed link to one file from that list; recorded as the student’s."
+    },
+    "POST /api/student messages_list": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The student’s conversation with the firm inside Platinum, counselors by name."
+    },
+    "POST /api/student message_send": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "A plain-text message to the firm, 1 to 4,000 characters, 20 an hour and 100 a day. Nothing leaves Platinum. Activity says who, never what."
+    },
+    "POST /api/student messages_read": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "Marks the counselors’ messages to this student as read by the student."
     },
     "POST /api/zoom status": {
       "owner": "allowed",
