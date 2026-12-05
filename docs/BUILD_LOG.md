@@ -1,5 +1,9 @@
 # Build log
 
+## `MEET_LINKS` under `npm run dev` (branch `fix/dev-meet-links`, from `main` at `0d081a1`)
+
+`vite.config.ts` copies only the names in `SERVER_ENV` from `.env` and `.env.local` into the server code, and `MEET_LINKS` was not among them. Under `npm run dev` the server never saw it, so the dialog said "Google Meet links aren’t turned on for Platinum yet." with `MEET_LINKS=on` in `.env`. Vercel was not affected: it gives the functions every variable. Added to the list; `scripts/test-meeting-links.ts` checks it (104), and goes red without it. Not changed here: `GMAIL_REPLIES`, `TEXT_CONSENT`, `AI_DAILY_LIMIT` and `AI_MEMBER_SHARE` are not in that list either, so under `npm run dev` they are read only when set in the shell, not from `.env`.
+
 ## Google Meet always listed in the Schedule dialog (branch `feat/meet-option-always`, from `main` at `7da7267`)
 
 Asked for by Aaron on Dec 4: "Google Meet" is always in the dialog's Link row, beside Paste a link and No link. Where Meet can't be added for the counselor it is greyed out, cannot be chosen (by click or arrow keys), and one sentence under the row says why (`meetUnavailable` in `src/lib/meetingVideo.ts`): Google not set up on the server; "Google Meet links aren’t turned on for Platinum yet." (`MEET_LINKS` not `on`); connect, or reconnect, Google; or "Turn on Google Calendar in Settings → Google to use Meet." A choice that becomes unavailable is never the one used. `SegmentedControl` (`src/components/ui.tsx`) gained a `disabled` option, used only here. No server or Calendar change.
