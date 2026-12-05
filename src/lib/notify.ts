@@ -21,7 +21,7 @@ export interface NoticeOptions {
 
 export type Notice =
   | ({ kind: 'text'; message: string } & NoticeOptions)
-  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[]; /** The press also approved things that send nothing; they stay approved after Undo, and the Undo says so. */ kept?: true; /** Meeting notices that waited for the meeting's video link: whether they go with it. */ link?: 'with' | 'without' }
+  | { kind: 'queue'; messageId: string; sendAfter: string; /** The other messages queued by the same press. One notice and one Undo cover them all. */ also?: string[]; /** The press also approved things that send nothing; they stay approved after Undo, and the Undo says so. */ kept?: true; /** Meeting notices that waited for the meeting's video link: whether they go with it. */ link?: 'with' | 'zoom' | 'without' }
   | { kind: 'skip_undo'; skipId: string; message: string }
   | { kind: 'retry'; message: string; retry: () => void }
   | { kind: 'undo'; message: string; undo: () => void }
@@ -64,10 +64,10 @@ export function nextPressKeepsTheRest(): void {
 }
 
 /** Set by a press of meeting notices that waited for the meeting's video link. */
-let linkByNextPress: 'with' | 'without' | undefined
+let linkByNextPress: 'with' | 'zoom' | 'without' | undefined
 
 /** The next countdown is for meeting notices that waited for the video link: it says whether they go with it. Undefined forgets it. */
-export function nextPressLink(link: 'with' | 'without' | undefined): void {
+export function nextPressLink(link: 'with' | 'zoom' | 'without' | undefined): void {
   linkByNextPress = link
 }
 

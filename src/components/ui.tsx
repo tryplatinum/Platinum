@@ -1235,7 +1235,7 @@ function HoldRunner({ messageId, sendAfter, also, onDone }: { messageId: string;
  * The countdown of one message, or of every message one press queued (`also`):
  * then it is one notice, "2 messages, sending in 9s", and its Undo cancels them all.
  */
-function QueueToast({ messageId, sendAfter, also, kept, link, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; kept?: boolean; link?: 'with' | 'without'; onClose: () => void; leaving?: boolean }) {
+function QueueToast({ messageId, sendAfter, also, kept, link, onClose, leaving }: { messageId: string; sendAfter: string; also?: string[]; kept?: boolean; link?: 'with' | 'zoom' | 'without'; onClose: () => void; leaving?: boolean }) {
   const [now, setNow] = useState(Date.now())
   const [opened] = useState(() => new Date().toISOString())
   const [busy, setBusy] = useState(false)

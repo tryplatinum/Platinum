@@ -14,6 +14,7 @@ import { provideScheduleMeeting, useStore, type NewMeeting } from '../store/stor
 import type { ID, Meeting } from '../types'
 import { validateVideoLink } from '../../shared/meetingLinks'
 import { chooseMeet, meetLinkComing, removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
+import { removeZoomMeeting, syncZoomMeeting } from './zoomSync'
 import { cancelAndNotify, notifyAfterSave, type NotifyPress } from './meetingNotify'
 
 /** What about a meeting is on the calendar. An agenda is not, and neither is its video link. */
@@ -39,6 +40,8 @@ export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boole
   if (options.calendar !== false && !meeting.googleEventId) {
     if (options.meet !== undefined) chooseMeet(id, options.meet)
     void syncMeetingToCalendar(id)
+    // A Google Meet the counselor chose is the link. Otherwise, when the firm meets on Zoom, one is made.
+    void syncZoomMeeting(id, { create: options.meet !== true })
   }
   return id
 }
@@ -46,11 +49,23 @@ export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boole
 // The store approves an assistant's meeting through this, and cannot import this file itself.
 provideScheduleMeeting(scheduleMeeting)
 
+/** The Zoom meeting is already gone. Take its link off this meeting without asking Zoom again. */
+export function forgetZoomLink(id: ID): void {
+  useStore.getState().updateMeeting(id, { videoLink: undefined, videoProvider: undefined, videoExternalId: undefined })
+}
+
 /** Changes a meeting. When the change names its title, time, length or place, its calendar event follows. An agenda or a video link alone does not. */
-export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda' | 'videoLink' | 'videoProvider' | 'videoExternalId'>>): void {
+export function changeMeeting(id: ID, patch: Partial<Pick<Meeting, 'title' | 'date' | 'time' | 'durationMin' | 'location' | 'agenda' | 'videoLink' | 'videoProvider' | 'videoExternalId'>>): void | Promise<void> {
   const before = useStore.getState().data.meetings.find((m) => m.id === id)
-  useStore.getState().updateMeeting(id, checkedLink(patch))
-  if (before && before.status === 'scheduled' && ON_THE_CALENDAR.some((key) => key in patch)) void syncMeetingToCalendar(id)
+  const clearingZoom = Boolean(before?.videoProvider === 'zoom' && before.videoExternalId && 'videoLink' in patch && !patch.videoLink)
+  const apply = () => {
+    useStore.getState().updateMeeting(id, checkedLink(patch))
+    if (before && before.status === 'scheduled' && ON_THE_CALENDAR.some((key) => key in patch)) void syncMeetingToCalendar(id)
+    if (!clearingZoom && before?.videoProvider === 'zoom' && before.videoExternalId && (['title', 'date', 'time', 'durationMin'] as const).some((key) => key in patch)) void syncZoomMeeting(id)
+  }
+  // Delete the Zoom meeting while the row still says it is ours, then take the link off.
+  if (clearingZoom && before) return removeZoomMeeting(before).finally(apply)
+  apply()
 }
 
 /**
@@ -72,9 +87,14 @@ export function cancelMeeting(meeting: Meeting, press: Omit<NotifyPress, 'meetin
  * Removes a meeting, and the event Platinum made for it. `calendar: false` is
  * for a meeting whose event is already gone from Google.
  */
-export function removeMeeting(meeting: Pick<Meeting, 'id' | 'googleEventId'>, options: { calendar?: boolean } = {}): void {
-  useStore.getState().deleteMeeting(meeting.id)
-  // The store refuses while a message about the meeting is still on its way, and says so. Its event stays too.
-  if (useStore.getState().data.meetings.some((m) => m.id === meeting.id)) return
-  if (options.calendar !== false) void removeMeetingFromCalendar(meeting)
+export function removeMeeting(meeting: Pick<Meeting, 'id' | 'googleEventId'> & Partial<Pick<Meeting, 'videoProvider' | 'videoExternalId'>>, options: { calendar?: boolean } = {}): void | Promise<void> {
+  const drop = () => {
+    useStore.getState().deleteMeeting(meeting.id)
+    // The store refuses while a message about the meeting is still on its way, and says so. Its event stays too.
+    if (useStore.getState().data.meetings.some((m) => m.id === meeting.id)) return
+    if (options.calendar !== false) void removeMeetingFromCalendar(meeting)
+  }
+  // Delete the Zoom meeting while the row still says Platinum made it, then remove the meeting here.
+  if (meeting.videoProvider === 'zoom' && meeting.videoExternalId) return removeZoomMeeting(meeting).finally(drop)
+  drop()
 }

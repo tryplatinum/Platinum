@@ -61,11 +61,14 @@ export interface ProviderStatus {
 
 /**
  * The providers a firm may choose: ones that make a meeting's link after it is
- * scheduled. Google Meet when the server allows it; Zoom is not built yet.
+ * scheduled. Google Meet when the server allows it; Zoom when ZOOM_LINKS is on.
  * Pasting a link is not a choice: it is done on one meeting, with "Add link".
  */
 export function availableProviders(status?: ProviderStatus): VideoProvider[] {
-  return status?.googleMeet ? ['google_meet'] : []
+  const providers: VideoProvider[] = []
+  if (status?.googleMeet) providers.push('google_meet')
+  if (status?.zoom) providers.push('zoom')
+  return providers
 }
 
 /** How the firm meets, as Platinum reads it now: a stored "Paste a link" is None. */

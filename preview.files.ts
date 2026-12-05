@@ -12,7 +12,8 @@
 // Switches (in the preview's address):
 //   google=none|off|connected|reconnect   no Google on the server, not connected, connected (the default), needs reconnecting
 //   picker=fail                           Google's Picker fails to load
-//   zoom=on|reconnect|off                 Zoom under Settings → Connectors: connectable, needing a reconnect, or hidden (the default)
+//   zoom=on|reconnect|off|fail            Zoom under Settings → Connectors: connectable, needing a reconnect, hidden (the default),
+//                                         or connectable with every meeting call failing (fail)
 //   meet=on|pending|fail                  the server has MEET_LINKS=on and the Calendar is connected: a Meet link is made
 //                                         about two seconds after the event (on), only on the browser's second look (pending),
 //                                         or never, as with Meet turned off (fail). The link is the invented calendar's own.
@@ -382,8 +383,13 @@ async function google(body: Row): Promise<Response> {
 
 type ZoomPhase = 'off' | 'ready' | 'connected' | 'reconnect'
 const zoomAsked = params.get('zoom')
-let zoomPhase: ZoomPhase = zoomAsked === 'reconnect' ? 'reconnect' : zoomAsked === 'connected' ? 'connected' : zoomAsked === 'on' ? 'ready' : 'off'
+const zoomFail = zoomAsked === 'fail'
+let zoomPhase: ZoomPhase = zoomAsked === 'reconnect' ? 'reconnect' : zoomAsked === 'connected' ? 'connected' : zoomAsked === 'on' || zoomFail ? 'ready' : 'off'
 let zoomConnectedAt = new Date(Date.now() - 3 * 86_400_000).toISOString()
+/** Zoom meetings this page has made, by Platinum meeting id. Cancel removes one. The host start URL is never here. */
+const zoomMeetings = new Map<string, { id: string; join: string }>()
+let zoomSerial = 90_000_000_001
+Object.assign(window, { zoomMeetings: () => [...zoomMeetings.values()] })
 
 function zoomStatus(): ZoomStatus {
   if (zoomPhase === 'ready' || zoomPhase === 'off') return { zoomLinks: zoomPhase !== 'off', connected: false, reconnect: false }
@@ -404,6 +410,27 @@ function zoom(body: Row): Response {
   if (body.action === 'disconnect') {
     zoomPhase = 'ready'
     return ok(zoomStatus())
+  }
+  if (body.action === 'meeting_put') {
+    const meetingId = String(body.meetingId ?? '')
+    const meeting = data().meetings.find((m) => m.id === meetingId)
+    if (!meeting) return ok({ status: 'failed', reason: 'refused' })
+    if (zoomFail) return ok({ status: 'failed', reason: 'zoom' })
+    if (zoomPhase !== 'connected') return ok({ status: 'failed', reason: 'reconnect' })
+    const had = zoomMeetings.get(meetingId)
+    if (had) return ok({ status: 'made', link: had.join, meetingId: had.id })
+    if (body.create !== true && !(meeting.videoProvider === 'zoom' && meeting.videoExternalId)) return ok({ status: 'failed', reason: 'refused' })
+    const id = meeting.videoProvider === 'zoom' && meeting.videoExternalId ? meeting.videoExternalId : String(zoomSerial++)
+    const join = meeting.videoProvider === 'zoom' && meeting.videoLink ? meeting.videoLink : `https://us02web.zoom.us/j/${id}?pwd=fakepassword`
+    zoomMeetings.set(meetingId, { id, join })
+    return ok({ status: 'made', link: join, meetingId: id })
+  }
+  if (body.action === 'meeting_remove') {
+    const meetingId = String(body.meetingId ?? '')
+    const meeting = data().meetings.find((m) => m.id === meetingId)
+    if (!meeting || meeting.videoProvider !== 'zoom' || !meeting.videoExternalId) return ok({ status: 'failed', reason: 'refused' })
+    zoomMeetings.delete(meetingId)
+    return ok({ status: 'made' })
   }
   return refuse('That request was not understood.', 400, 'bad_request')
 }

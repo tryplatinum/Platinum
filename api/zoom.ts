@@ -14,6 +14,7 @@ import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
 import { env } from '../server/env.js'
 import { ZOOM_OFF, ZoomError, clearStateCookie, connectionStatus, disconnect, finishConnect, startConnect } from '../server/zoom/connection.js'
+import { putZoomMeeting, removeZoomMeeting } from '../server/zoom/meetings.js'
 
 export const config = { maxDuration: 60 }
 
@@ -29,6 +30,8 @@ type Answer = { data: unknown; headers?: Record<string, string> }
 
 const checked = <T,>(ctx: Ctx, shape: z.ZodType<T>): T => ctx.body(shape, { also: ['action'], invalid: ['refused', 'That request was not understood.'] })
 const NOTHING = z.object({})
+const MEETING = z.object({ meetingId: z.string().uuid() })
+const MEETING_PUT = MEETING.extend({ create: z.literal(true).optional() })
 
 const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   /** Whether Zoom is on, and this person's connection. Never a token. */
@@ -46,6 +49,16 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   disconnect: async (caller, ctx) => {
     checked(ctx, NOTHING)
     return { data: await disconnect(caller) }
+  },
+  /** Creates or updates the Zoom meeting for one of the caller's meetings. The meeting in Platinum is already saved. */
+  meeting_put: async (caller, ctx) => {
+    const input = checked(ctx, MEETING_PUT)
+    return { data: await putZoomMeeting(caller, input.meetingId, input.create === true) }
+  },
+  /** Deletes the Zoom meeting Platinum made. A meeting that is not one of ours is refused. */
+  meeting_remove: async (caller, ctx) => {
+    const input = checked(ctx, MEETING)
+    return { data: await removeZoomMeeting(caller, input.meetingId) }
   },
 }
 

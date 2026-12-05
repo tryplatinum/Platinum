@@ -7,7 +7,10 @@ import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, schedu
 import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
 import { useFirmVideo } from '../services/firmVideo'
 import { useGoogleStatus } from '../services/google'
-import { defaultLinkChoice, linkChoices, meetUnavailable, placeOptions, type LinkChoice } from '../lib/meetingVideo'
+import { useZoomStatus } from '../services/zoom'
+import { meetLinkComing } from '../lib/calendarSync'
+import { zoomLinkComing } from '../lib/zoomSync'
+import { defaultLinkChoice, linkChoices, meetUnavailable, placeOptions, zoomActive, type LinkChoice } from '../lib/meetingVideo'
 import { validateVideoLink } from '../../shared/meetingLinks'
 import { useFirmTimeZone } from '../services/firmTimeZone'
 import { useMeetingNoticesOffered } from '../services/meetingNotices'
@@ -316,6 +319,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
   const firmVideo = useFirmVideo(firmId).value
   const googleStatus = useGoogleStatus()
+  const zoomStatus = useZoomStatus()
   // A new Online meeting gets its link here: made by Google Meet, pasted, or none. A rescheduled meeting keeps its own (its card has Add and Remove link).
   const [linkPicked, setLinkPicked] = useState<LinkChoice>()
   const [pasted, setPasted] = useState('')
@@ -337,7 +341,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const [tickedFor, setTickedFor] = useState<{ studentId: ID; keys: Set<string> }>()
   const ticked = tickedFor && tickedFor.studentId === student?.id ? tickedFor.keys : new Set(rows.filter((r) => r.ticked).map((r) => r.key))
   // A link Google Meet makes is not there yet when the dialog shows: the preview says it will be, and the notices wait for it.
-  const providerActive = link === 'meet'
+  const zoomWill = zoomActive(zoomStatus, firmVideo) && link !== 'meet' && link !== 'paste'
+  const providerActive = link === 'meet' || zoomWill
   const previewMeeting = { ...when, videoLink: meeting?.videoLink ?? (pastedLink?.ok ? pastedLink.link : undefined) }
   const [cancelling, setCancelling] = useState(false)
 
@@ -372,7 +377,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             }).then((saved) => {
               if (!saved.ok) return
               onClose()
-              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive })
+              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive, linkComing: () => (link === 'meet' ? meetLinkComing(saved.value) : zoomLinkComing(saved.value)) })
             })
           }}
         >
@@ -455,7 +460,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
                 else keys.delete(key)
                 setTickedFor({ studentId: student.id, keys })
               }}
-              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone }, providerActive)}
+              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone }, zoomWill ? 'zoom' : providerActive)}
               action={meeting ? 'Save' : 'Schedule'}
             />
           )}

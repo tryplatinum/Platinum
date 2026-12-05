@@ -22,7 +22,7 @@
 //                                                   sample adds five meetings tomorrow and one stopped kind; empty is a new firm's (nothing learned, nothing noticed, no line on Today); off keeps no profile, as before the migration is pushed (How I work is not listed)
 //   stop=kind,kind                                  with a profile: these kinds of observation start out stopped, so the next one in line can be seen on Today (also __dismissed(kind, n) from a script: n earlier dismissals of a kind)
 //   google=none|off|connected|reconnect             no Google on the server, not connected, connected (default), needs reconnecting
-//   zoom=on|reconnect|off                           Zoom under Settings → Connectors (hidden unless on or reconnect)
+//   zoom=on|reconnect|off|fail                      Zoom under Settings → Connectors (hidden unless on, reconnect or fail; fail saves the meeting with no link)
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
 //   Start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive a Drive import through the stand-in Picker.

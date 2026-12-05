@@ -549,12 +549,12 @@ export type Attempt<T> = { ok: true; value: T } | { ok: false; reason: string }
  * toast is shown, and `reason` is a sentence for the form to show beside its
  * button: the form stays open with what was typed.
  */
-export async function attempt<T>(work: () => T): Promise<Attempt<T>> {
+export async function attempt<T>(work: () => T | Promise<T>): Promise<Attempt<Awaited<T>>> {
   const failedBefore = failures
-  let value: T
+  let value: Awaited<T>
   attempting++
   try {
-    value = work()
+    value = await work()
   } finally {
     attempting--
   }
