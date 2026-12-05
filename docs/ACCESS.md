@@ -112,6 +112,10 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/phone report` | — | — | — | — | — | As claim. |
 | `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only. |
 | `POST /api/student` | — | — | yes | yes | — | As GET: the student’s own tasks, links and uploads. |
+| `POST /api/zoom status` | yes | yes | — | — | — | The caller’s own Zoom connection. Refused entirely while ZOOM_LINKS is not on. |
+| `POST /api/zoom connect` | yes | yes | — | — | — | Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes. |
+| `POST /api/zoom disconnect` | yes | yes | — | — | — | Revokes the caller’s grant at Zoom, then deletes the row. |
+| `GET /api/zoom` | yes | yes | yes | yes | yes | Zoom’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. Membership is checked again before the code is exchanged. |
 | `POST /api/translate` | yes | yes | — | — | — | Translates a pending assistant draft of the firm. |
 
 ## Database functions
@@ -218,6 +222,7 @@ Each cell is select / insert / update / delete.
 | `firm_members` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Written only by the membership functions (invite, accept, set_member_role, remove_member, leave_firm, rename_self). |
 | `firms` | firm / — / firm / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Only an owner renames the firm or changes its settings. |
 | `google_connections` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only; tokens never reach the browser. |
+| `zoom_connections` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only, one row per member. The refresh token is encrypted. No Zoom address is stored. |
 | `inbound_messages` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Replies to Gmail; the server writes them, mark_reply_seen marks them. |
 | `invitations` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Members read their firm’s invitations without the secret’s hash; made and revoked through the invitation functions. |
 | `meetings` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |

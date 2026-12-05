@@ -55,6 +55,13 @@ export const SETTINGS = {
   GOOGLE_FAKE_STATE: { secret: false, about: 'Local work only: a JSON file that changes the invented Drive.' },
   GOOGLE_SYNC_BATCH: { secret: false, about: 'At most this many files per Drive sync call.' },
   MEET_LINKS: { secret: false, about: 'on adds a Google Meet link to a meeting’s event on the counselor’s own Google Calendar.' },
+  ZOOM_LINKS: { secret: false, about: 'on lets a counselor connect their own Zoom account. Off by default.' },
+  ZOOM_CLIENT_ID: { secret: false, about: 'Zoom OAuth client id.' },
+  ZOOM_CLIENT_SECRET: { secret: true, about: 'Zoom OAuth client secret.' },
+  ZOOM_TOKEN_KEY: { secret: true, about: 'Encrypts stored Zoom refresh tokens and signs the sign-in state.' },
+  ZOOM_REDIRECT_URI: { secret: false, about: 'The redirect address registered with Zoom.' },
+  ZOOM_FAKE: { secret: false, about: 'Local work only: 1 swaps Zoom for an invented account.' },
+  ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired or 500, to change the invented Zoom.' },
 } as const
 
 export type SettingName = keyof typeof SETTINGS
@@ -195,4 +202,14 @@ export const env = {
   },
   /** Exactly on. Off by default, and then no Meet is ever asked for and the calendar event is written as before. */
   meetLinks: () => setting('MEET_LINKS') === 'on',
+
+  /** Exactly on. Off by default, and then every Zoom action is refused and the screen shows nothing. */
+  zoomLinks: () => setting('ZOOM_LINKS') === 'on',
+  zoomClientId: () => setting('ZOOM_CLIENT_ID'),
+  zoomClientSecret: () => setting('ZOOM_CLIENT_SECRET'),
+  zoomTokenKey: () => setting('ZOOM_TOKEN_KEY'),
+  zoomRedirectUri: () => setting('ZOOM_REDIRECT_URI'),
+  zoomFake: () => setting('ZOOM_FAKE') === '1',
+  /** `refused`, `expired` or `500`. Empty means the invented Zoom accepts the exchange and rotates on refresh. */
+  zoomFakeState: () => setting('ZOOM_FAKE_STATE'),
 }

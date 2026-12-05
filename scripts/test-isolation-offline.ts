@@ -128,6 +128,7 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   phone_devices: (f) => ({ counselor_id: f.owner }),
   phone_setup_codes: (f) => ({ counselor_id: f.owner }),
   google_connections: (f) => ({ user_id: f.owner }),
+  zoom_connections: (f) => ({ user_id: f.owner, refresh_token_encrypted: 'sealed' }),
   student_drive_folders: (f) => ({ drive_folder_id: `folder-${f.key}` }),
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
@@ -317,7 +318,7 @@ for (const who of [asOwner(A), asCounselor(A)]) {
 // Each of these holds one member's own data. The row is the owner's; the counselor
 // of the same firm must not read, change or remove it.
 const PERSONAL: Record<string, true> = {
-  counselor_profiles: true, counselor_touches: true, observations: true, google_connections: true,
+  counselor_profiles: true, counselor_touches: true, observations: true, google_connections: true, zoom_connections: true,
   phone_devices: true, phone_setup_codes: true, phone_send_jobs: true, phone_job_events: true,
   agent_threads: true, agent_messages: true,
 }

@@ -568,7 +568,7 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
     readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []))
   const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
   const serverFiles = [...files('server'), ...files('api'), ...files('shared')]
-  const naming = serverFiles.filter((f) => source(f).includes('refresh_token_encrypted'))
+  const naming = serverFiles.filter((f) => source(f).includes('google_connections') && source(f).includes('refresh_token_encrypted'))
   check('only the connection module reads or writes the stored token', naming.length === 1 && naming[0] === 'server/google/connection.ts', naming.join(', '))
   const selectsElsewhere = serverFiles
     .filter((f) => f !== 'server/google/connection.ts')

@@ -2788,6 +2788,44 @@ export type Database = {
           },
         ]
       }
+      zoom_connections: {
+        Row: {
+          connected_at: string
+          firm_id: string
+          last_error: string | null
+          refresh_token_encrypted: string
+          scopes: string[]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          connected_at?: string
+          firm_id: string
+          last_error?: string | null
+          refresh_token_encrypted: string
+          scopes?: string[]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          connected_at?: string
+          firm_id?: string
+          last_error?: string | null
+          refresh_token_encrypted?: string
+          scopes?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "zoom_connections_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

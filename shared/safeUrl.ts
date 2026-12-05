@@ -51,3 +51,19 @@ export const isGoogleConsentUrl = (raw: unknown, origin?: string): boolean => {
   if (url.protocol === 'https:' && url.hostname === 'accounts.google.com') return true
   return Boolean(origin) && url.origin === origin && url.pathname.startsWith('/api/google')
 }
+
+/**
+ * Where "Connect Zoom" may send the browser: Zoom's consent screen, this
+ * site's own Zoom callback (the invented Zoom, in development), or Settings
+ * once the connection has finished.
+ */
+export const isZoomConsentUrl = (raw: unknown, origin?: string): boolean => {
+  const href = safeHref(raw, { http: Boolean(origin?.startsWith('http://')), mailto: false })
+  if (!href) return false
+  const url = new URL(href)
+  if (url.protocol === 'https:' && url.hostname === 'zoom.us' && url.pathname === '/oauth/authorize') return true
+  if (!origin || url.origin !== origin) return false
+  if (url.pathname === '/api/zoom') return true
+  const landed = url.searchParams.get('zoom')
+  return url.pathname === '/app/settings' && (landed === 'connected' || landed === 'failed')
+}

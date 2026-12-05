@@ -20,6 +20,7 @@ export const ROUTE_SECONDS = {
   dispatch: 60,
   documents: 60,
   google: 60,
+  zoom: 60,
   phone: 60,
   student: 60,
   translate: 60,
@@ -34,6 +35,8 @@ export const SUPABASE_CALL_MS = 8_000
 export const STORAGE_CALL_MS = 25_000
 /** One call to a Google API (server/google/config.ts). The Google routes have 60 seconds. */
 export const GOOGLE_CALL_MS = 25_000
+/** One call to Zoom (server/zoom/config.ts). The Zoom route has 60 seconds. A revocation uses a shorter limit of its own. */
+export const ZOOM_CALL_MS = 25_000
 
 /**
  * The model client's own defaults, for every Anthropic client the server makes.

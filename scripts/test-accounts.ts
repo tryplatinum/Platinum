@@ -21,6 +21,7 @@ import { POST as collegesPost } from '../api/colleges.js'
 import { POST as dispatchPost } from '../api/dispatch.js'
 import { POST as documentsPost } from '../api/documents.js'
 import { POST as googlePost } from '../api/google.js'
+import { POST as zoomPost } from '../api/zoom.js'
 import { POST as phonePost } from '../api/phone.js'
 import { GET as studentGet, POST as studentPost } from '../api/student.js'
 import { POST as translatePost } from '../api/translate.js'
@@ -473,6 +474,7 @@ const LINK_TOKEN = 'L'.repeat(43)
     ['POST /api/documents', () => documentsPost(asStudent('/api/documents', { action: 'open', documentId: STUDENT }))],
     ['POST /api/colleges', () => collegesPost(asStudent('/api/colleges', { action: 'search', query: 'alder' }))],
     ['POST /api/google', () => googlePost(asStudent('/api/google', { action: 'status' }))],
+    ['POST /api/zoom', () => zoomPost(asStudent('/api/zoom', { action: 'status' }))],
     ['POST /api/phone (status)', () => phonePost(asStudent('/api/phone', { action: 'status' }))],
     ['POST /api/phone (claim)', () => phonePost(asStudent('/api/phone', { action: 'claim' }))],
     ...(['firm', 'leave'] as const).map((action): [string, () => Promise<Response>] => [`POST /api/account (${action})`, () => account(asStudent('/api/account', { action }))]),
@@ -488,7 +490,7 @@ const LINK_TOKEN = 'L'.repeat(43)
     const text = await response.text()
     if (![401, 403].includes(response.status) || /"data"/.test(text)) let_in.push(`${name}: ${response.status}`)
   }
-  check(`every counselor route refuses a student sign-in (${routes.length} requests across 9 routes)`, let_in.length === 0, let_in.join('; '))
+  check(`every counselor route refuses a student sign-in (${routes.length} requests across 10 routes)`, let_in.length === 0, let_in.join('; '))
   const control = await account(new Request('http://localhost/api/account', { method: 'POST', headers: { authorization: 'Bearer owner-token', 'content-type': 'application/json', 'x-forwarded-for': '10.9.4.1' }, body: JSON.stringify({ action: 'firm' }) }))
   check('the same request from an owner is served, so the refusals above are about who is asking', control.status === 200)
 }
