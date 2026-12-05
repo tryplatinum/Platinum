@@ -14,7 +14,7 @@
 import { useMemo, useState } from 'react'
 import { anchorIn, COMMENT_BODY_MAX, type EssayComment } from '../../../shared/essays'
 import { Button, Empty, Pill, cx, textareaClass, useToast } from '../ui'
-import { whenSaved } from './history'
+import { memberName, whenSaved } from './history'
 import { mayResolve, type EssaySession } from './session'
 import { ago, editLine, essayThread, type EssayView, type ThreadItem } from './thread'
 import { WordDiffView } from './WordDiffView'
@@ -58,7 +58,7 @@ export function EssayThread({
   const [replyTo, setReplyTo] = useState<{ root: EssayComment; body: string }>()
   const now = Date.now()
 
-  const member = (id: string | undefined) => (id && id === me.userId && !student ? 'You' : (id && names.members?.[id]) || (student ? 'Your counselor' : 'Former counselor'))
+  const member = (id: string | undefined) => (id && id === me.userId && !student ? 'You' : student ? (id && names.members?.[id]) || 'Your counselor' : memberName(id, names.members))
   const commentWho = (c: EssayComment) => (c.kind === 'ai' ? 'AI suggestion' : c.kind === 'student' ? (student ? 'You' : names.studentFirstName) : member(c.authorUser))
   const editWho = (e: Extract<ThreadItem, { kind: 'edit' }>) => (e.author.source === 'student' ? (student ? 'You' : names.studentFirstName) : member(e.author.authorUser))
   const viewWho = (v: EssayView) => (student ? 'Your counselor' : v.viewerKind === 'student' ? names.studentFirstName : member(v.viewerUser))

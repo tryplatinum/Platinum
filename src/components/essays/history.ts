@@ -5,17 +5,26 @@
 import { diffCounts, wordDiff, type EssayComment, type EssayVersion } from '../../../shared/essays'
 
 /** "Imported", "Student" (or the student's first name), the member's name, or "A counselor" when the name is not known. */
+/**
+ * A member by name. "Former counselor" only when the firm's list was read and
+ * they are not on it (they left); "A counselor" when the list could not be read.
+ */
+export function memberName(id: string | undefined, members: Readonly<Record<string, string>> | undefined): string {
+  if (!members) return 'A counselor'
+  return (id && members[id]) || 'Former counselor'
+}
+
 export function versionAuthor(v: Pick<EssayVersion, 'source' | 'authorUser'>, members: Readonly<Record<string, string>> | undefined, studentFirstName?: string): string {
   if (v.source === 'import') return 'Imported'
   if (v.source === 'student') return studentFirstName ? `${studentFirstName} (student)` : 'Student'
-  return (v.authorUser && members?.[v.authorUser]) || 'Former counselor'
+  return memberName(v.authorUser, members)
 }
 
 /** Who wrote a comment: the member, the student's first name, or "AI". */
 export function commentAuthor(c: Pick<EssayComment, 'kind' | 'authorUser'>, members: Readonly<Record<string, string>> | undefined, studentFirstName: string): string {
   if (c.kind === 'student') return studentFirstName
   if (c.kind === 'ai') return 'AI'
-  return (c.authorUser && members?.[c.authorUser]) || 'Former counselor'
+  return memberName(c.authorUser, members)
 }
 
 export interface HistoryRow {

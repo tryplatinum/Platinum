@@ -187,8 +187,9 @@ export function essayFiles(data: Pick<AppData, 'students' | 'documents' | 'firm'
     return student ? fullName(student) : ''
   }
   const essayName = new Map(data.documents.map((d) => [d.id, d.name]))
-  // A member who has left the firm keeps their words, under "Former counselor".
-  const member = (id: string | undefined) => (id ? (data.firm.members?.[id] ?? 'Former counselor') : 'Former counselor')
+  // A member who has left the firm keeps their words, under "Former counselor"; "A counselor" when the firm's list could not be read.
+  const members = data.firm.members
+  const member = (id: string | undefined) => (!members ? 'A counselor' : (id && members[id]) || 'Former counselor')
   const mine = <T extends { studentId: string }>(rows: readonly T[]) => rows.filter((r) => byId.has(r.studentId))
   const numbers = new Map<string, number>()
   const perEssay = new Map<string, number>()

@@ -16,6 +16,8 @@ import { briefing } from '../src/lib/briefing'
 import { inTab, INBOX_TABS } from '../src/lib/inbox'
 import { ProposalStale, applyProposal, type ProposalActions } from '../src/lib/proposals'
 import { essayList } from '../src/lib/studentApp'
+import { memberName } from '../src/components/essays/history'
+import { essayFiles } from '../src/lib/exportData'
 import { activityWords, newFromStudents, studentActivity, type ThreadEvent } from '../src/lib/studentActivity'
 import type { AgentProposal, AppData } from '../src/types'
 import { asService, asUser, chain, refusal } from './pgliteChain'
@@ -145,6 +147,17 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('the new pieces never reach the outbox, a transport or the model, and render no HTML', leaks.length === 0, leaks)
   check('…the assistant’s reply is a pending card: the tool only inserts a proposal', read('server/agent/studentThread.ts').includes("insertProposal(ctx, { kind: 'student_reply'") && !read('server/agent/studentThread.ts').includes("from('student_messages').insert"))
   check('…and the essay activity read takes who and when, never a body or a quote', !/select\('[^']*\b(body|quote)\b/.test(read('src/services/essays.ts').split('async threadActivity')[1].split('async load')[0]))
+}
+
+// ── Names: a member who left, and a list that could not be read ─────────────
+{
+  check('a member who left is “Former counselor”; an unread list never says so', memberName('u9', { u1: 'Sarah' }) === 'Former counselor' && memberName('u1', { u1: 'Sarah' }) === 'Sarah' && memberName('u9', undefined) === 'A counselor')
+  const files = (members: Record<string, string> | undefined) =>
+    essayFiles(
+      { students: [{ id: 's1', firstName: 'Kevin', lastName: 'Test' }], documents: [{ id: 'd1', name: 'PS' }], firm: { members } } as never,
+      { versions: [], comments: [{ id: 'c1', studentId: 's1', documentId: 'd1', versionId: 'v1', kind: 'counselor', authorUser: 'u9', quote: '', body: 'Hi', startOffset: 0, endOffset: 0, createdAt: '2026-12-05' }] as never, messages: [] },
+    ).find((f) => f.name === 'essay-comments.csv')!.text
+  check('…in Download my data too', files({ u1: 'Sarah' }).includes('Former counselor') && files(undefined).includes('A counselor') && !files(undefined).includes('Former'))
 }
 
 // ── A reply drafted by the assistant, approved (src/lib/proposals.ts) ────────

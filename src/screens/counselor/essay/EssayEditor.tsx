@@ -61,7 +61,8 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
   const toast = useToast()
   // The signed-in member is named even where the firm's list lacks them (the preview).
   const firmMembers = data.firm.members
-  const members = useMemo(() => ({ ...firmMembers, [me.userId]: firmMembers?.[me.userId] ?? 'You' }), [firmMembers, me.userId])
+  // Undefined when the firm's list could not be read: then nobody is called "Former counselor".
+  const members = useMemo(() => (firmMembers ? { ...firmMembers, [me.userId]: firmMembers[me.userId] ?? 'You' } : undefined), [firmMembers, me.userId])
   const session = useMemo(
     () =>
       new EssaySession({
