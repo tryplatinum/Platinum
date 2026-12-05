@@ -19,3 +19,15 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
   - Replies have no parent column: a reply copies the root's version, offsets and quote (`commentThreads`). Resolving a thread = resolving its root.
   - Member inserts get author/created_at forced by triggers (author = auth.uid()).
   - `shared/agent.ts` AGENT_PROPOSAL_KINDS not changed (C adds `student_reply` there); rowContracts not changed (the store doesn't load the new tables).
+- Commit: a1d662b. Left: phase 2 (editor), phase 3 (tests and docs).
+
+### Phase 2 — editor (done)
+- Route `/app/students/:studentId/essays/:essayId` (`src/screens/counselor/essay/EssayEditor.tsx`), opened by "Open editor" in the essay panel of the Essays tab.
+- `src/components/essays/`: `session.ts` (EssaySession: load, edit, tick/autosave, leave, save with conflict, keepMine, takeTheirs, restore, importText, comment, reply, resolve, threads), `autosave.ts` (pure timing), `essayDraft.ts` (device copy, same `platinum.unsaved.` prefix so sign-out clears it), `history.ts`, `EssayHistory.tsx`, `EssayComments.tsx`, `WordDiffView.tsx`, `EssayAiPanel.tsx` (stub for B).
+- `src/services/essays.ts`: `EssayBackend` (database + `memoryEssays` for preview/tests), `setEssayBackend`. Preview seeds versions from sample drafts (`&essays=off` for no tables).
+- Export: `essay-versions.csv`, `essay-comments.csv`, `student-messages.csv` (`essayFiles` in `src/lib/exportData.ts`); student deletion removes them by cascade.
+- Decisions:
+  - Autosave: due = max(min(lastEdit+3s, firstUnsavedEdit+60s), lastSave+60s); on leave (route change, tab hidden, pagehide) at once. A failed save retries after a minute; the text stays on the device.
+  - Comment on unsaved text saves first, so offsets always refer to a saved version.
+  - Import is paste only: `server/fileText.ts` extracts at most 4,000 characters for sorting and no route returns text to the browser.
+  - Legacy `documents.drafts`: if an essay has no versions, the editor offers "Start from draft N" (saved as an Imported version). Saving a version does not update `drafts`, so the old panel's AI feedback still reads the old drafts (B should switch it to versions).

@@ -4,6 +4,7 @@
 //   /join#<secret>    where an invitation link lands
 //   /me               a student's own page, with a student sign-in
 //   /app/…            counselor screens, behind sign-in and a firm (RequireFirm)
+//   /app/students/:studentId/essays/:essayId   the essay editor, opened from the student's Essays tab
 //   /app/styleguide   every shared component in each state; not in the navigation
 //   /student/:id      the counselor's preview of a student's page, also behind sign-in
 //   /s#<secret>       the student's own page, opened from their secret link, no login (/s/<secret> opens nothing)
@@ -37,6 +38,7 @@ import Today from './screens/counselor/Today'
 import { OldStudentLink, StudentLinkLayout } from './screens/student/StudentLinkLayout'
 import { StudentHome, StudentProfile } from './screens/student/StudentView'
 import ListDraft from './screens/counselor/ListDraft'
+import EssayEditor from './screens/counselor/essay/EssayEditor'
 import Styleguide from './screens/counselor/Styleguide'
 
 // ── Redirects from earlier URLs, so old links and bookmarks keep working ──
@@ -117,6 +119,7 @@ export default function App() {
           <Route path="students" element={<Students />} />
           <Route path="students/import" element={<ImportStudents />} />
           <Route path="students/:studentId" element={<StudentPage />} />
+          <Route path="students/:studentId/essays/:essayId" element={<EssayEditor />} />
           <Route path="meetings" element={<Meetings />} />
           <Route path="messages" element={<Messages />} />
           <Route path="documents" element={<Documents />} />

@@ -7,6 +7,7 @@
 // with up to two parents on the student's row, so the file can be imported
 // into another firm (or this one, where every row reads "Already here").
 
+import type { EssayComment, EssayVersion, StudentMessage } from '../../shared/essays'
 import type { AppData, Channel, Meeting, OwnerType, Parent, Student, StudentDocument, Task } from '../types'
 import { kindLabelOf } from './conversations.js'
 import { csvCell } from './csv.js'
@@ -171,7 +172,49 @@ export interface ExportExtras {
   stops?: readonly { channel: string; value: string; added_at: string }[]
   /** The signed-in member's own profile: what they typed and what was counted. */
   profile?: { stated: unknown; learned: unknown }
+  /** Essay versions, comments on them, and messages between students and the firm. Absent when they could not be read. */
+  essays?: { versions: readonly EssayVersion[]; comments: readonly EssayComment[]; messages: readonly StudentMessage[] }
 }
+
+const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student' }
+const COMMENT_KIND: Record<EssayComment['kind'], string> = { counselor: 'Counselor', ai: 'AI', student: 'Student' }
+
+/** The three essay files. Names, never ids: the essay by its name, a member by their name. */
+export function essayFiles(data: Pick<AppData, 'students' | 'documents' | 'firm'>, essays: NonNullable<ExportExtras['essays']>): ExportFile[] {
+  const byId = new Map(data.students.map((s) => [s.id, s]))
+  const nameOf = (studentId: string) => {
+    const student = byId.get(studentId)
+    return student ? fullName(student) : ''
+  }
+  const essayName = new Map(data.documents.map((d) => [d.id, d.name]))
+  const member = (id: string | undefined) => (id ? (data.firm.members?.[id] ?? '') : '')
+  const mine = <T extends { studentId: string }>(rows: readonly T[]) => rows.filter((r) => byId.has(r.studentId))
+  const numbers = new Map<string, number>()
+  const perEssay = new Map<string, number>()
+  for (const v of [...essays.versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    const n = (perEssay.get(v.documentId) ?? 0) + 1
+    perEssay.set(v.documentId, n)
+    numbers.set(v.id, n)
+  }
+  const versions = mine(essays.versions)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((v) => [v.createdAt, nameOf(v.studentId), essayName.get(v.documentId) ?? '', numbers.get(v.id), VERSION_SOURCE[v.source], v.source === 'student' ? nameOf(v.studentId) : member(v.authorUser), v.wordCount, v.body])
+  const comments = mine(essays.comments)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((c) => [c.createdAt, nameOf(c.studentId), essayName.get(c.documentId) ?? '', numbers.get(c.versionId), COMMENT_KIND[c.kind], c.kind === 'student' ? nameOf(c.studentId) : c.kind === 'ai' ? 'AI' : member(c.authorUser), c.quote, c.body, c.resolvedAt ?? ''])
+  const messages = mine(essays.messages)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((m) => [m.createdAt, nameOf(m.studentId), m.authorKind === 'student' ? 'Student' : 'Counselor', m.authorKind === 'student' ? nameOf(m.studentId) : member(m.authorUser), m.body, m.readByStudentAt ?? '', m.readByFirmAt ?? ''])
+  return [
+    { name: 'essay-versions.csv', text: exportCsv(ESSAY_VERSION_HEADERS, versions) },
+    { name: 'essay-comments.csv', text: exportCsv(ESSAY_COMMENT_HEADERS, comments) },
+    { name: 'student-messages.csv', text: exportCsv(STUDENT_MESSAGE_HEADERS, messages) },
+  ]
+}
+
+export const ESSAY_VERSION_HEADERS = ['Saved', 'Student', 'Essay', 'Version', 'Source', 'By', 'Words', 'Text']
+export const ESSAY_COMMENT_HEADERS = ['Written', 'Student', 'Essay', 'On version', 'Kind', 'By', 'Quoted words', 'Comment', 'Resolved']
+export const STUDENT_MESSAGE_HEADERS = ['Sent', 'Student', 'From', 'By', 'Message', 'Read by the student', 'Read by the firm']
 
 const STATUS_WORD: Record<string, string> = { queued: 'Waiting to go', cancelled: 'Cancelled', sending: 'Sending', sent: 'Sent', failed: 'Not sent' }
 
@@ -218,6 +261,7 @@ export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): Expor
     { name: 'text-consents.csv', text: exportCsv(['Student', 'Contact', 'Contact is', 'Agreed', 'On', 'Wording', 'Recorded', 'Withdrawn'], consents) },
     { name: 'stop-list.csv', text: exportCsv(['Channel', 'Number or address', 'Added'], stops) },
   ]
+  if (extras.essays) files.push(...essayFiles(data, extras.essays))
   if (extras.profile) files.push({ name: 'my-profile.json', text: JSON.stringify(extras.profile, null, 2) + '\n' })
   return files
 }

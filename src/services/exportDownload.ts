@@ -10,6 +10,7 @@ import { todayISO } from '../lib/dates'
 import { zipFiles, type ZipEntry } from '../lib/zip'
 import { useProfileStore } from './profile'
 import { consentsForExport } from './consent'
+import { essayBackend } from './essays'
 import { callDocuments } from './files'
 import { useStore } from '../store/store'
 import { stopValue } from '../../shared/consent'
@@ -33,6 +34,7 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
   const data = options.studentId ? forStudent(all, options.studentId) : all
   const firmId = state.account.status === 'ready' ? state.account.firmId : undefined
   const consent = firmId ? await consentsForExport(firmId, options.studentId) : undefined
+  const essays = firmId ? await essayBackend().exportRows(firmId, options.studentId) : undefined
   // The member's own profile, in the firm's download only: it is theirs, not the student's.
   const profile = !options.studentId && useProfileStore.getState().status === 'ready' ? useProfileStore.getState().profile : undefined
   // One student's download holds only the stop-list entries for that student's and parents' own numbers and addresses.
@@ -45,7 +47,7 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
 
   const entries: ZipEntry[] = [
     ...exportFiles(data),
-    ...exportMoreFiles(data, { consents: consent?.consents, stops: consent ? stopsOfStudent(consent.stops) : undefined, profile: profile ? { stated: profile.stated, learned: profile.learned } : undefined }),
+    ...exportMoreFiles(data, { consents: consent?.consents, stops: consent ? stopsOfStudent(consent.stops) : undefined, profile: profile ? { stated: profile.stated, learned: profile.learned } : undefined, essays }),
   ]
   const missing: string[] = []
   for (const doc of storedFilesForExport(data)) {
@@ -66,6 +68,7 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
         'The spreadsheets open in Excel, Numbers or Google Sheets. students.csv can be imported back with Import students.',
         'Uploaded files are in the files folder; files.csv lists every file and essay.',
         consent ? '' : 'Consent to texts and the stop list could not be read, so they are not in this zip.',
+        essays ? '' : 'Essay versions, comments and student messages could not be read, so they are not in this zip.',
         missing.length ? `These files could not be added. Download them one by one from Documents:\n${missing.map((m) => `- ${m}`).join('\n')}` : '',
       ]
         .filter(Boolean)

@@ -20,6 +20,7 @@ import {
   Empty,
   Field,
   FilterChips,
+  LinkButton,
   Pill,
   Facts,
   PlaceholderNote,
@@ -304,6 +305,9 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
       />
 
       <div className="flex flex-wrap gap-2">
+        <LinkButton variant="primary" to={`/app/students/${student.id}/essays/${doc.id}`}>
+          Open editor
+        </LinkButton>
         <Button onClick={() => setShowDraft(!showDraft)} aria-expanded={showDraft}>
           {showDraft ? 'Hide draft' : draft ? 'Open draft' : 'Paste a draft'}
         </Button>
