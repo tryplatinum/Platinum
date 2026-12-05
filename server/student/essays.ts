@@ -67,21 +67,32 @@ async function sharedEssay(db: Db, link: Link, essayId: string): Promise<EssayRo
   return essay
 }
 
-/** Essays with an open counselor comment newer than the student's own last version of it. */
-async function withNewComments(db: Db, link: Link, essayIds: string[]): Promise<Set<string>> {
+/**
+ * Essays with an open counselor comment newer than the student's own last
+ * version of it, and the newest comment on each essay by the counselor or the
+ * student (never an AI note), for the list's "last activity".
+ */
+async function withNewComments(db: Db, link: Link, essayIds: string[]): Promise<Set<string> & { lastComment?: Map<string, string> }> {
   if (essayIds.length === 0) return new Set()
   const [comments, own] = await Promise.all([
-    mine(link, db.from('essay_comments').select('document_id, created_at')).eq('kind', 'counselor').is('resolved_at', null).in('document_id', essayIds).limit(COMMENTS_MAX),
+    mine(link, db.from('essay_comments').select('document_id, created_at, kind, resolved_at')).in('kind', ['counselor', 'student']).in('document_id', essayIds).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
     mine(link, db.from('essay_versions').select('document_id, created_at')).eq('source', 'student').in('document_id', essayIds).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
   ])
   if (comments.error) throw failed('student essay comments read', comments.error)
   if (own.error) throw failed('student essay versions read', own.error)
   const lastOwn = new Map<string, string>()
   for (const v of own.data ?? []) if (!lastOwn.has(v.document_id) || v.created_at > lastOwn.get(v.document_id)!) lastOwn.set(v.document_id, v.created_at)
-  return new Set((comments.data ?? []).filter((c) => c.created_at > (lastOwn.get(c.document_id) ?? '')).map((c) => c.document_id))
+  const rows = (comments.data ?? []) as { document_id: string; created_at: string; kind: string; resolved_at: string | null }[]
+  const lastComment = new Map<string, string>()
+  for (const c of rows) if (c.created_at > (lastComment.get(c.document_id) ?? '')) lastComment.set(c.document_id, c.created_at)
+  const fresh: Set<string> & { lastComment?: Map<string, string> } = new Set(rows.filter((c) => c.kind === 'counselor' && !c.resolved_at && c.created_at > (lastOwn.get(c.document_id) ?? '')).map((c) => c.document_id))
+  fresh.lastComment = lastComment
+  return fresh
 }
 
-const summary = (e: EssayRow, current: { word_count: number; created_at: string } | undefined, fresh: Set<string>): StudentEssaySummary => ({
+const later = (a?: string, b?: string) => (a && b ? (a > b ? a : b) : (a ?? b))
+
+const summary = (e: EssayRow, current: { word_count: number; created_at: string } | undefined, fresh: Set<string> & { lastComment?: Map<string, string> }): StudentEssaySummary => ({
   id: e.id,
   name: e.name,
   target: e.target ?? undefined,
@@ -90,6 +101,7 @@ const summary = (e: EssayRow, current: { word_count: number; created_at: string 
   status: e.status ?? 'not_started',
   wordCount: current?.word_count ?? 0,
   lastEditedAt: current?.created_at,
+  lastActivityAt: later(current?.created_at, fresh.lastComment?.get(e.id)),
   newComments: fresh.has(e.id),
 })
 

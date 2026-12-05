@@ -68,3 +68,26 @@ export function threadDays(messages: readonly StudentThreadMessage[], dayOf: (is
   }
   return days
 }
+
+// ── The essay list: searched and sorted ─────────────────────────────────────
+
+export type EssaySort = 'activity' | 'name'
+export const ESSAY_SORTS: { key: EssaySort; label: string }[] = [
+  { key: 'activity', label: 'Last activity' },
+  { key: 'name', label: 'Name' },
+]
+
+/**
+ * The essays whose name, college or prompt holds every word typed (any case),
+ * newest activity first (an essay with none last, by name), or by name.
+ */
+export function essayList<T extends Pick<StudentEssaySummary, 'name' | 'target' | 'prompt' | 'lastActivityAt' | 'lastEditedAt'>>(essays: readonly T[], query: string, sort: EssaySort): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = essays.filter((e) => {
+    const text = `${e.name} ${e.target ?? ''} ${e.prompt ?? ''}`.toLowerCase()
+    return words.every((w) => text.includes(w))
+  })
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name)
+  const at = (e: T) => e.lastActivityAt ?? e.lastEditedAt ?? ''
+  return found.sort(sort === 'name' ? byName : (a, b) => at(b).localeCompare(at(a)) || byName(a, b))
+}

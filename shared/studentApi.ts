@@ -87,6 +87,8 @@ export interface StudentEssaySummary {
   wordCount: number
   /** When the current version was saved. */
   lastEditedAt?: string
+  /** The newer of that and the newest comment by the counselor or the student. */
+  lastActivityAt?: string
   /** An open counselor comment newer than the student's own last version. */
   newComments: boolean
 }

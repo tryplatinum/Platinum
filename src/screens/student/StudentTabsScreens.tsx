@@ -7,6 +7,7 @@
 // as plain text (text nodes, whitespace kept), never as HTML, and a link in it
 // is not made clickable.
 
+import { Search } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
 import { safeHref } from '../../../shared/safeUrl'
@@ -14,9 +15,9 @@ import type { StudentEssaySummary, StudentFile, StudentThreadMessage } from '../
 import { STUDENT_MESSAGE_MAX } from '../../../shared/essays'
 import { StudentEssayEditor } from '../../components/student/StudentEssayEditor'
 import { useStudentBase, useStudentToken } from '../../components/student/StudentTabs'
-import { Button, Empty, Note, Pill, Section, SkeletonRows, cx, textareaClass, usePageTitle, useToast } from '../../components/ui'
+import { Button, Empty, Note, Pill, Section, SkeletonRows, cx, searchClass, textSelectClass, textareaClass, usePageTitle, useToast } from '../../components/ui'
 import { formatDate } from '../../lib/dates'
-import { essayLine, filesByFolderName, threadDays } from '../../lib/studentApp'
+import { ESSAY_SORTS, essayLine, essayList, filesByFolderName, threadDays, type EssaySort } from '../../lib/studentApp'
 import { homeCounts } from '../../services/studentHome'
 import { listStudentEssays, listStudentFiles, listStudentMessages, markStudentMessagesRead, openStudentFile, sendStudentMessage } from '../../services/studentPlatform'
 import { useStore } from '../../store/store'
@@ -73,6 +74,9 @@ export function StudentEssays() {
   const counselor = counselorOf(useStore((s) => s.data.firm.counselorFirstName))
   const read = useCallback(() => listStudentEssays(token), [token])
   const { value: essays, error, reload } = useLoaded(read)
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<EssaySort>('activity')
+  const shown = essays ? essayList(essays, query, sort) : []
   // What the list says is new is what the tab bar counts.
   useEffect(() => {
     if (essays) homeCounts.patch({ essaysWithNewComments: essays.filter((e) => e.newComments).length })
@@ -89,11 +93,38 @@ export function StudentEssays() {
       ) : essays.length === 0 ? (
         <Empty title={`Essays ${counselor} shares with you will show here.`} />
       ) : (
-        <ul className="flex flex-col">
-          {essays.map((e) => (
-            <EssayRow key={e.id} essay={e} to={`${base}/essays/${e.id}`} />
-          ))}
-        </ul>
+        <>
+          {/* Search and order: shown once there is more than a screen's worth to look through. */}
+          {essays.length > 3 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative block min-w-0 flex-1">
+                <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                <input className={cx(searchClass, 'pointer-coarse:min-h-11')} type="search" placeholder="Search essays" aria-label="Search essays" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+              <select className={cx(textSelectClass, 'pointer-coarse:min-h-11')} aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as EssaySort)}>
+                {ESSAY_SORTS.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <p role="status" className="sr-only">
+            {query.trim() ? `${shown.length} ${shown.length === 1 ? 'essay' : 'essays'} found` : ''}
+          </p>
+          {shown.length === 0 ? (
+            <Empty title={`No essay matches “${query.trim()}”.`}>
+              <Button onClick={() => setQuery('')}>Clear search</Button>
+            </Empty>
+          ) : (
+            <ul className="flex flex-col">
+              {shown.map((e) => (
+                <EssayRow key={e.id} essay={e} to={`${base}/essays/${e.id}`} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </>
   )
@@ -110,7 +141,7 @@ function EssayRow({ essay, to }: { essay: StudentEssaySummary; to: string }) {
         <span className="text-caption text-muted">
           {essayLine(essay)}
           {essay.target ? ` · ${essay.target}` : ''}
-          {essay.lastEditedAt ? ` · saved ${formatDate(essay.lastEditedAt.slice(0, 10))}` : ''}
+          {essay.lastActivityAt || essay.lastEditedAt ? ` · active ${formatDate((essay.lastActivityAt ?? essay.lastEditedAt)!.slice(0, 10))}` : ''}
         </span>
       </Link>
     </li>

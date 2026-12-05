@@ -69,6 +69,7 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
       status: doc.status ?? 'drafting',
       wordCount: v?.wordCount ?? 0,
       lastEditedAt: v?.createdAt,
+      lastActivityAt: [v?.createdAt ?? '', ...comments.filter((c) => c.documentId === id && c.kind !== 'ai').map((c) => c.createdAt)].sort().at(-1) || undefined,
       newComments: comments.some((c) => c.documentId === id && c.kind === 'counselor' && !c.resolvedAt && c.createdAt > lastOwn),
     }
   }

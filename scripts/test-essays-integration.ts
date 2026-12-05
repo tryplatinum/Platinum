@@ -15,6 +15,7 @@ import { EDIT_GAP_MS, editLine, essayThread, type EssayView } from '../src/compo
 import { briefing } from '../src/lib/briefing'
 import { inTab, INBOX_TABS } from '../src/lib/inbox'
 import { ProposalStale, applyProposal, type ProposalActions } from '../src/lib/proposals'
+import { essayList } from '../src/lib/studentApp'
 import { activityWords, newFromStudents, studentActivity, type ThreadEvent } from '../src/lib/studentActivity'
 import type { AgentProposal, AppData } from '../src/types'
 import { asService, asUser, chain, refusal } from './pgliteChain'
@@ -123,6 +124,17 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('Today: the unread messages and the essays with new activity, each to the Students tab', lines.map((l) => `${l.text}>${l.to}`).join('|') === '2 unread student messages>/app?tab=students|2 essays with new comments or edits>/app?tab=students', lines.map((l) => l.text).join('|'))
   const today = readFileSync(new URL('../src/screens/counselor/Today.tsx', import.meta.url), 'utf8')
   check('Today passes the unread count into the briefing', today.includes('<Briefing unreadStudentMessages={unreadStudentMessages} />'))
+}
+
+// ── The student's essay list: searched, and sorted by last activity ─────────
+{
+  const e = (name: string, lastActivityAt?: string, target?: string) => ({ name, lastActivityAt, target })
+  const list = [e('Why us', '2026-12-01', 'Northfield College'), e('Personal statement', '2026-12-04'), e('Activity list'), e('Community', '2026-12-03', 'Lakeview University')]
+  check('essay list: newest activity first, an essay with none last', essayList(list, '', 'activity').map((x) => x.name).join() === 'Personal statement,Community,Why us,Activity list')
+  check('…or by name', essayList(list, '', 'name').map((x) => x.name).join() === 'Activity list,Community,Personal statement,Why us')
+  check('…searched by name or college, every word, any case', essayList(list, 'LAKEVIEW', 'activity').map((x) => x.name).join() === 'Community' && essayList(list, 'why northfield', 'name').length === 1 && essayList(list, 'nothing', 'name').length === 0)
+  const src = readFileSync(new URL('../server/student/essays.ts', import.meta.url), 'utf8')
+  check('…the server’s last activity counts the counselor’s and the student’s comments, never an AI note', src.includes(".in('kind', ['counselor', 'student'])") && src.includes('lastActivityAt: later('))
 }
 
 // ── A reply drafted by the assistant, approved (src/lib/proposals.ts) ────────
