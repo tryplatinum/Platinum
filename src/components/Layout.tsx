@@ -29,6 +29,7 @@ import { useData, useStore } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
 import { NEW_ACTIONS, NewActions, runNew } from './actions'
 import { GOOGLE_RETURN } from './google/GoogleAccount'
+import { ZOOM_RETURN } from './zoom/YourZoom'
 import { AgentPanel, useAgentPanel } from './agent/AgentPanel'
 import { CommandBar, openCommandBar } from './CommandBar'
 import { Menu, above, opensMenu, under, type MenuItem } from './files/browser/Menu'
@@ -109,6 +110,7 @@ export function CounselorLayout() {
   const [menu, setMenu] = useState<{ kind: 'new' | 'more' | 'account'; at: ReturnType<typeof under> | ReturnType<typeof above> }>()
   const [sheet, setSheet] = useState(false)
   useGoogleReturn()
+  useZoomReturn()
   useArrival()
   useEffect(() => setSheet(false), [location.pathname, location.search])
   // The notifications sit outside the router: this tells them where the counselor is and how to open a page.
@@ -421,8 +423,24 @@ function useGoogleReturn() {
     // Once, even when React runs the effect twice in development.
     if (!returned || told.current) return
     told.current = true
-    navigate('/app/settings', { replace: true })
+    navigate('/app/settings?section=connectors', { replace: true })
     toast(GOOGLE_RETURN[returned] ?? GOOGLE_RETURN.failed)
+  }, [returned]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Back from Zoom's consent screen (/app/settings?section=connectors&zoom=connected or =failed). */
+function useZoomReturn() {
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const returned = params.get('zoom')
+  const told = useRef(false)
+  useEffect(() => {
+    if (returned !== 'connected' && returned !== 'failed') return
+    if (told.current) return
+    told.current = true
+    navigate('/app/settings?section=connectors', { replace: true })
+    toast(ZOOM_RETURN[returned] ?? ZOOM_RETURN.failed)
   }, [returned]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 

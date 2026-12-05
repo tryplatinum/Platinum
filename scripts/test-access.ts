@@ -171,6 +171,7 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   phone_devices: () => ({ counselor_id: owner }),
   phone_setup_codes: () => ({ counselor_id: owner }),
   google_connections: () => ({ user_id: owner }),
+  zoom_connections: () => ({ user_id: owner, refresh_token_encrypted: 'sealed' }),
   student_drive_folders: () => ({ drive_folder_id: 'folder-a' }),
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
@@ -631,6 +632,7 @@ function actionsOf(file: string): string[] {
       out.push(...[...shared.matchAll(/action: z\.literal\('([a-z_]+)'\)/g)].map((m) => `POST /api/account ${m[1]}`))
     } else if ((file === 'colleges' || file === 'documents') && method === 'POST') out.push(...block('BODIES').map((a) => `POST /api/${file} ${a}`))
     else if (file === 'google' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/google ${a}`))
+    else if (file === 'zoom' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/zoom ${a}`))
     else if (file === 'phone' && method === 'POST') out.push(...block('COUNSELOR').map((a) => `POST /api/phone ${a}`), ...['pair', 'claim', 'report'].filter((a) => src.includes(`'${a}'`)).map((a) => `POST /api/phone ${a}`))
     else {
       out.push(`${method} /api/${file}`)

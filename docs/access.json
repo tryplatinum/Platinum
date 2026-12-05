@@ -642,6 +642,37 @@
       },
       "note": "The server only; tokens never reach the browser."
     },
+    "zoom_connections": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The server only, one row per member. The refresh token is encrypted. No Zoom address is stored."
+    },
     "inbound_messages": {
       "select": {
         "owner": "firm",
@@ -2609,6 +2640,38 @@
       "student_link": "allowed",
       "anonymous": "refused",
       "note": "As GET: the student’s own tasks, links and uploads."
+    },
+    "POST /api/zoom status": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller’s own Zoom connection. Refused entirely while ZOOM_LINKS is not on."
+    },
+    "POST /api/zoom connect": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes."
+    },
+    "POST /api/zoom disconnect": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Revokes the caller’s grant at Zoom, then deletes the row."
+    },
+    "GET /api/zoom": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "allowed",
+      "note": "Zoom’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. Membership is checked again before the code is exchanged."
     },
     "POST /api/translate": {
       "owner": "allowed",

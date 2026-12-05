@@ -50,9 +50,9 @@ export function meetUnavailable(s: GoogleStatus | undefined): string | undefined
   if (!s || meetReady(s)) return undefined
   if (!s.available) return 'Google isn’t set up on this server, so Meet can’t be added.'
   if (!s.meetLinks) return 'Google Meet links aren’t turned on for Platinum yet.'
-  if (!s.connected) return 'Connect Google in Settings → Google to use Meet.'
-  if (s.reconnect) return 'Reconnect Google in Settings → Google to use Meet.'
-  return 'Turn on Google Calendar in Settings → Google to use Meet.'
+  if (!s.connected) return 'Connect Google in Settings → Connectors to use Meet.'
+  if (s.reconnect) return 'Reconnect Google in Settings → Connectors to use Meet.'
+  return 'Turn on Google Calendar in Settings → Connectors to use Meet.'
 }
 
 /** The link choices: Google Meet always listed, and greyed out where Meet cannot be added for this counselor; Paste a link; No link. */

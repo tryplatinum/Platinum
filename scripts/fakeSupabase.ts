@@ -22,6 +22,7 @@ const DEFAULTS: Record<string, () => Row> = {
   documents: () => ({ needs_check: false, student_id: null, type_id: null, content_hash: null, file_status: null, drive_file_id: null, drive_modified_at: null, drive_url: null, source: null, opened_at: null, ai_suggestion: null, sorted_by: null, title: null, school_year: null }),
   student_drive_folders: () => ({ status: 'idle', progress_done: 0, progress_total: 0, skipped: [], missing_file_ids: [], removed_here_count: 0, sync_state: {}, lease_until: null, last_synced_at: null, last_error: null, drive_url: null }),
   google_connections: () => ({ last_error: null, scopes: [] }),
+  zoom_connections: () => ({ last_error: null, scopes: [] }),
   document_events: () => ({ detail: {} }),
   // The real table fills `at` in itself.
   activity: () => ({ at: new Date().toISOString() }),
@@ -41,7 +42,7 @@ const UNIQUE: Record<string, (row: Row) => string | undefined> = {
   // One row per Gmail message.
   inbound_messages: (r) => `${r.firm_id}|${r.gmail_message_id}`,
 }
-const KEY: Record<string, string> = { google_connections: 'user_id' }
+const KEY: Record<string, string> = { google_connections: 'user_id', zoom_connections: 'user_id' }
 
 export function fakeSupabase() {
   const tables = new Map<string, Row[]>()

@@ -125,13 +125,16 @@ export function Privacy() {
           <li>
             <strong>Google</strong>, only for a counselor who connects their Google account, as the next section describes.
           </li>
+          <li>
+            <strong>Zoom</strong>, only for a counselor who connects their own Zoom account, as the section after Google describes. This is off until Zoom is turned on for Platinum.
+          </li>
         </ul>
       </Section>
 
       <Section title="What is sent to the AI">
         <p>
           To draft follow-up after a meeting, a reminder, a weekly text or a parent update, the AI is sent the records that draft needs: the meeting’s notes, the student’s name, class, school, grades and scores, tasks, dates and colleges, the parent’s name and language, and the counselor’s own words from “How I work”. When a counselor asks the
-          assistant something, it is sent the question and the records it looks up to answer, which can include any of these. To file an uploaded file, when automatic filing is on: {SORTING_SENT} Replies from families are never sent to the AI. A student’s password, a sign-in link and a Google token never are.
+          assistant something, it is sent the question and the records it looks up to answer, which can include any of these. To file an uploaded file, when automatic filing is on: {SORTING_SENT} Replies from families are never sent to the AI. A student’s password, a sign-in link, a Google token and a Zoom token never are.
         </p>
       </Section>
 
@@ -172,6 +175,12 @@ export function Privacy() {
         </p>
       </Section>
 
+      <Section title="Zoom">
+        <p>
+          <Blank>Draft, for review before Zoom is turned on for anyone but the people building Platinum.</Blank> A counselor can connect their own Zoom account from Settings. {PRODUCT_NAME} will use that connection to create, change and delete meetings on that account. It will not send Zoom invitations, and it does not create a meeting yet. To stay connected we store a refresh token and the permissions that were granted. The token is encrypted and can be read only by our server. We do not store a Zoom address or anything else from the account. Pressing Disconnect revokes the permission at Zoom and deletes the token. Leaving a firm, being removed from it, deleting an account and deleting the firm do the same.
+        </p>
+      </Section>
+
       <Section title="How we use what we keep">
         <p>
           Only to run the product for you: to show your data to your firm, to draft follow-up for a counselor to review, and to send the messages a counselor approves. Drafts are written by an AI provider from what the counselor supplied. Nothing is sent to a student or parent without a counselor’s approval,
@@ -184,7 +193,7 @@ export function Privacy() {
           <li>Anyone in a firm can see and correct its records in the product.</li>
           <li>“Download my data” in Settings, Data gives one file with everything the firm keeps, its files included, and your own “How I work”. “Download this student’s data” on a student’s Profile does the same for one student.</li>
           <li>An owner can delete a student, with everything about them and their files. An owner who is the firm’s last member can delete the firm and everything in it.</li>
-          <li>You can leave a firm, and delete your account, in Settings. Deleting your account disconnects Google and your phone and deletes your assistant conversations and “How I work”. What you approved keeps your name in the firm’s record.</li>
+          <li>You can leave a firm, and delete your account, in Settings. Deleting your account disconnects Google, Zoom and your phone and deletes your assistant conversations and “How I work”. What you approved keeps your name in the firm’s record.</li>
           <li>Or write to <Contact />, and we will do any of these within 30 days.</li>
         </ul>
       </Section>

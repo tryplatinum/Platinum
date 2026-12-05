@@ -67,7 +67,7 @@ export function GettingStarted({ steps, done: allDone = false, onHide, onAddStud
         )
       case 'google':
         return (
-          <LinkButton className={width} to="/app/settings?section=google">
+          <LinkButton className={width} to="/app/settings?section=connectors">
             Settings
           </LinkButton>
         )

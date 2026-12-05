@@ -12,6 +12,7 @@
 // Switches (in the preview's address):
 //   google=none|off|connected|reconnect   no Google on the server, not connected, connected (the default), needs reconnecting
 //   picker=fail                           Google's Picker fails to load
+//   zoom=on|reconnect|off                 Zoom under Settings → Connectors: connectable, needing a reconnect, or hidden (the default)
 //   meet=on|pending|fail                  the server has MEET_LINKS=on and the Calendar is connected: a Meet link is made
 //                                         about two seconds after the event (on), only on the browser's second look (pending),
 //                                         or never, as with Meet turned off (fail). The link is the invented calendar's own.
@@ -23,6 +24,7 @@
 
 import { MIME, tinyPdf } from './shared/files'
 import type { GoogleStatus, LinkedFolder } from './shared/google'
+import type { ZoomStatus } from './shared/zoom'
 import { useStore } from './src/store/store'
 import type { DocumentType, StudentDocument } from './src/types'
 
@@ -374,6 +376,38 @@ async function google(body: Row): Promise<Response> {
   }
 }
 
+// ── /api/zoom ───────────────────────────────────────────────────────────────
+// `&zoom=on` shows Connect. Connecting lands on Connected, in this page.
+// `&zoom=reconnect` shows Reconnect Zoom. Anything else, including off, hides it.
+
+type ZoomPhase = 'off' | 'ready' | 'connected' | 'reconnect'
+const zoomAsked = params.get('zoom')
+let zoomPhase: ZoomPhase = zoomAsked === 'reconnect' ? 'reconnect' : zoomAsked === 'connected' ? 'connected' : zoomAsked === 'on' ? 'ready' : 'off'
+let zoomConnectedAt = new Date(Date.now() - 3 * 86_400_000).toISOString()
+
+function zoomStatus(): ZoomStatus {
+  if (zoomPhase === 'ready' || zoomPhase === 'off') return { zoomLinks: zoomPhase !== 'off', connected: false, reconnect: false }
+  return { zoomLinks: true, connected: true, reconnect: zoomPhase === 'reconnect', connectedAt: zoomConnectedAt }
+}
+
+function zoom(body: Row): Response {
+  if (zoomPhase === 'off') return json({ ok: false, code: 'zoom_off', message: 'Zoom is not turned on.' }, 404)
+  if (body.action === 'status') return ok(zoomStatus())
+  if (body.action === 'connect') {
+    zoomPhase = 'connected'
+    zoomConnectedAt = now()
+    const back = new URL('/app/settings', location.origin)
+    back.searchParams.set('section', 'connectors')
+    back.searchParams.set('zoom', 'connected')
+    return ok({ url: back.toString() })
+  }
+  if (body.action === 'disconnect') {
+    zoomPhase = 'ready'
+    return ok(zoomStatus())
+  }
+  return refuse('That request was not understood.', 400, 'bad_request')
+}
+
 // ── Google's Picker, stood in for ───────────────────────────────────────────
 
 type Picked = { action: string; docs?: { id: string; name: string; mimeType?: string }[] }
@@ -480,7 +514,7 @@ export function installPreviewFiles(): void {
 
 /** An answer for a request the files screens make, or undefined for anything else. */
 export function previewFiles(url: string, init?: RequestInit): Promise<Response> | undefined {
-  const which = url.includes('/api/documents') ? documents : url.includes('/api/google') ? google : undefined
+  const which = url.includes('/api/documents') ? documents : url.includes('/api/google') ? google : url.includes('/api/zoom') ? zoom : undefined
   if (!which) return undefined
   let body: Row = {}
   try {
@@ -488,5 +522,5 @@ export function previewFiles(url: string, init?: RequestInit): Promise<Response>
   } catch {
     // Not JSON: an empty request.
   }
-  return which(body)
+  return Promise.resolve(which(body))
 }

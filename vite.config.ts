@@ -6,8 +6,8 @@ import { FAVICON, PRODUCT_NAME } from './src/brand'
 // The app is a static single-page site plus its server functions: api/ai.ts
 // (AI drafts), api/documents.ts (stored files), api/colleges.ts (the college
 // directory and list drafts), api/google.ts (the Google connection and Drive),
-// all for signed-in counselors, api/account.ts (invitations and members), and
-// api/student.ts (the student link).
+// api/zoom.ts (the Zoom connection), all for signed-in counselors,
+// api/account.ts (invitations and members), and api/student.ts (the student link).
 // On Vercel those files deploy as functions. In `npm run dev` the plugin below
 // mounts the very same files under /api/, so the checks they
 // make are the ones production makes, and there is nothing else to run locally.
@@ -39,13 +39,20 @@ const SERVER_ENV = [
   'GOOGLE_FAKE_STATE',
   'GOOGLE_SYNC_BATCH',
   'MEET_LINKS',
+  'ZOOM_LINKS',
+  'ZOOM_CLIENT_ID',
+  'ZOOM_CLIENT_SECRET',
+  'ZOOM_TOKEN_KEY',
+  'ZOOM_REDIRECT_URI',
+  'ZOOM_FAKE',
+  'ZOOM_FAKE_STATE',
   'AGENT_DAILY_LIMIT',
   'AGENT_MAX_ROUNDS',
   'AGENT_FAST_MODEL',
   'ALLOW_LOG_TRANSPORT',
 ]
 
-const FUNCTIONS = ['ai', 'student', 'documents', 'colleges', 'dispatch', 'google', 'agent', 'phone', 'translate', 'account', 'health']
+const FUNCTIONS = ['ai', 'student', 'documents', 'colleges', 'dispatch', 'google', 'zoom', 'agent', 'phone', 'translate', 'account', 'health']
 
 function devApi(): Plugin {
   return {
@@ -130,6 +137,9 @@ export default defineConfig(({ mode, command }) => {
   // The invented Google Drive is for `npm run dev` only. A build, or anything on Vercel, refuses to start with it.
   if ((env.GOOGLE_FAKE ?? process.env.GOOGLE_FAKE) === '1' && (command !== 'serve' || process.env.VERCEL)) {
     throw new Error('GOOGLE_FAKE=1 is only for `npm run dev`. Remove it before building or deploying.')
+  }
+  if ((env.ZOOM_FAKE ?? process.env.ZOOM_FAKE) === '1' && (command !== 'serve' || process.env.VERCEL)) {
+    throw new Error('ZOOM_FAKE=1 is only for `npm run dev`. Remove it before building or deploying.')
   }
   // The same for recorded wake emails.
   if ((env.PHONE_WAKE_FAKE ?? process.env.PHONE_WAKE_FAKE) === '1' && (command !== 'serve' || process.env.VERCEL)) {
