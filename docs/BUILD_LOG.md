@@ -53,6 +53,11 @@ Decided by Aaron on Dec 4: built tonight behind a server switch that is off by d
 
 **Not run:** real Google; the `GOOGLE_FAKE=1` dev server (it needs a Supabase sign-in on the linked project); the linked database. Vercel variables were not set.
 
+## Cancel a meeting from By student (branch `feat/by-student-cancel`, from `main` at `06508ba`)
+
+- The meeting card (`BriefCard`) shows "Cancel this meeting" as a red text button just left of More (Aaron asked for it in view, not inside More). It opens the same cancel step (`CancelMeetingModal`): asks first, Also notify with nobody ticked, the calendar event removed. The card is the "Next meeting" (or chosen meeting) on Meetings, By student, and on the student's Meetings tab, so both have it. The Calendar's dialog passes `cancel={false}`: its foot already has the button.
+- Checks: `scripts/test-screens.ts` (+1). Seen in `preview.html` (a second dev server from a separate worktree, since another session was working in the main checkout): Daniel's Dec 8 meeting cancelled from By student, nobody ticked; he moved to Not scheduled.
+
 ## Cancel a meeting from its Calendar dialog (branch `feat/meeting-peek-delete`, from `main` at `69d1254`)
 
 - The meeting dialog opened from the Calendar (`src/components/meeting/MeetingPeek.tsx`) has "Cancel this meeting" at its foot. It opens the same cancel step as Reschedule (`CancelMeetingModal`, now exported from `src/components/forms.tsx`): it asks first, offers "Also notify" in the cancelled wording with nobody ticked, removes the calendar event, and "Keep it" comes back to the dialog. A recap or parent update from the meeting still in its 10 seconds holds it, as everywhere else.

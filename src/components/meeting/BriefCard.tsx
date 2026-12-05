@@ -11,10 +11,13 @@ import { formatDateLong, formatRelative, formatTime } from '../../lib/dates'
 import { meetingName } from '../../lib/meetingName'
 import { briefFacts } from '../../lib/facts'
 import { prepareBrief } from '../../services/workflows'
-import { useData } from '../../store/store'
+import { useData, useStore } from '../../store/store'
 import { changeMeeting } from '../../lib/meetings'
+import { refusedWhileHeld } from '../../lib/heldGuard'
+import { useFirmTimeZone } from '../../services/firmTimeZone'
+import { useMeetingNoticesOffered } from '../../services/meetingNotices'
 import type { Meeting, Student } from '../../types'
-import { LogMeetingModal, MeetingFormModal } from '../forms'
+import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
 import { AddLinks, RemoveLink } from './MeetingLinkActions'
 import { meetingAhead } from '../../lib/meetingVideo'
@@ -40,6 +43,7 @@ export function BriefCard({
   student,
   heading = 'Next meeting',
   linkRow = 'when_set',
+  cancel = true,
   linkActions = false,
 }: {
   meeting: Meeting
@@ -47,13 +51,18 @@ export function BriefCard({
   heading?: string
   /** 'always': the Join link row shows even before there is a link, and says so. */
   linkRow?: 'when_set' | 'always'
+  /** "Cancel this meeting" beside More. Off where the page has its own button for it (the Calendar's dialog). */
+  cancel?: boolean
   /** Add link, Create Meet link and Remove link, on a meeting that has not ended. The Join link row then always shows. */
   linkActions?: boolean
 }) {
   const data = useData()
   const actions = linkActions && meetingAhead(meeting)
   const { busy, error, run } = useAi()
-  const [modal, setModal] = useState<'reschedule' | 'log'>()
+  const [modal, setModal] = useState<'reschedule' | 'log' | 'cancel'>()
+  const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
+  const noticesOffered = useMeetingNoticesOffered(firmId)
+  const { zone } = useFirmTimeZone(firmId)
   const [editingAgenda, setEditingAgenda] = useState(false)
   const [menu, setMenu] = useState<ReturnType<typeof under>>()
   const facts = briefFacts(data, meeting, student)
@@ -96,9 +105,23 @@ export function BriefCard({
     <Section
       title={heading}
       action={
-        <button type="button" aria-label="More for this meeting" title="More for this meeting" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-          More
-        </button>
+        <span className="flex items-center gap-4">
+          {cancel && (
+            <button
+              type="button"
+              onClick={() => {
+                // A recap or parent update from this meeting still in its 10 seconds holds it, as everywhere else.
+                if (!refusedWhileHeld({ meeting: meeting.id }, 'this meeting')) setModal('cancel')
+              }}
+              className="text-label inline-flex min-h-8 items-center text-bad hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            >
+              Cancel this meeting
+            </button>
+          )}
+          <button type="button" aria-label="More for this meeting" title="More for this meeting" {...opensMenu((el) => setMenu(under(el)))} aria-expanded={Boolean(menu)} className="text-label inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+            More
+          </button>
+        </span>
       }
     >
       <Facts
@@ -196,6 +219,7 @@ export function BriefCard({
       {menu && <Menu label="More for this meeting" items={more} at={menu} onClose={() => setMenu(undefined)} />}
       {modal === 'reschedule' && <MeetingFormModal meeting={meeting} onClose={() => setModal(undefined)} />}
       {modal === 'log' && <LogMeetingModal studentId={student.id} meetingId={meeting.id} onClose={() => setModal(undefined)} />}
+      {modal === 'cancel' && <CancelMeetingModal meeting={meeting} zone={zone === 'missing' ? undefined : zone} offered={noticesOffered === true} onBack={() => setModal(undefined)} onDone={() => setModal(undefined)} />}
     </Section>
   )
 }

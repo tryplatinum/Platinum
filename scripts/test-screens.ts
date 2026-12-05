@@ -666,6 +666,8 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const peek = read('components/meeting/MeetingPeek.tsx')
   check('…with what it is about, its brief and its join link, saying so when there is no link yet', peek.includes('linkRow="always"') && peek.includes('<BriefCard') && read('components/meeting/BriefCard.tsx').includes('No link yet'))
   check('…and Cancel this meeting, through the same cancel step as Reschedule: it asks first, nobody ticked, and a held message still holds it', peek.includes('Cancel this meeting') && peek.includes('<CancelMeetingModal') && peek.includes("refusedWhileHeld({ meeting: meeting.id }, 'this meeting')") && read('components/forms.tsx').includes('export function CancelMeetingModal('))
+  const card = read('components/meeting/BriefCard.tsx')
+  check('the meeting card shows Cancel this meeting beside More (By student and the student’s Meetings tab), through the same step, but not in the Calendar’s dialog, which has its own button', !card.includes("label: 'Cancel this meeting'") && /\{cancel && \(\s*<button/.test(card) && card.indexOf('Cancel this meeting') < card.indexOf('aria-label="More for this meeting"') && card.includes("setModal('cancel')") && card.includes("modal === 'cancel' && <CancelMeetingModal") && card.includes("refusedWhileHeld({ meeting: meeting.id }, 'this meeting')") && peek.includes('cancel={false}'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)
