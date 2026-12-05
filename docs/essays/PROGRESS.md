@@ -66,3 +66,10 @@ Base: origin/main at 2573ddb (feat/zoom-meetings already merged there).
 - `server/prompts.ts`: appended `ESSAY_READING` section to the assistant prompt (weeklyText untouched). The older line "Essays: brainstorm only" is unchanged (see questions).
 - Checks: 20 new in `test-assistant.ts` (185 total); `test-agent-adversarial.ts` tool-name rule now allows essay_history/essay_activity.
 - Commit: 37ec180. Left: phases 4–5.
+
+### Phase 4 — the daily briefing (done)
+- `src/lib/briefing.ts` (pure): up to six lines with links — meetings today (and prepped = a saved brief), drafts waiting, unread student messages (slot: `unreadStudentMessages` prop, for D), essays changed since yesterday (by student counted), essays quiet 7+ days with a deadline ≤ 30 (linked college's deadline, else the student's next; final/submitted skipped), students needing attention, follow-ups due (late or ≤ 3 days).
+- `src/components/today/Briefing.tsx`: reads version dates once on load through the new optional `EssayBackend.changes(firmId, since)` (database: no body column; memory: from its versions). Without version dates it uses the old drafts' `savedOn`. "Brief me" → `openAssistant('Brief me on today')` (general thread on Today).
+- Today: one line after SeasonLine, `{!none && !starting && <Briefing />}`.
+- Checks: 14 in `test-screens.ts` (259 total); test-a11y passes.
+- Commit: see git log (phase 4 commit after 37ec180). Left: phase 5.
