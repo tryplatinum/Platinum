@@ -7,6 +7,7 @@ import { bodyFor, fillPlaceholders, planDates, templateOutboxKind, type MessageC
 import type { NewMessageDraft, TemplateTask } from '../store/templates'
 import type { AppData, Parent, Student, Template } from '../types'
 import { formatDateLong, type ISODate } from './dates'
+import { studentLanguage } from './language'
 import { fullName, nextMeeting } from './derive'
 
 /** A plan's task for one student, with its real date. `past` marks a date already behind. */
@@ -46,7 +47,7 @@ export function draftFor(data: AppData, template: Template, student: Student, du
   const content = template.content as MessageContent
   const parent = content.to === 'parent' ? mainParent(student) : undefined
   if (content.to === 'parent' && !parent) return { problems: [], skipped: `${student.firstName} has no parent on file.` }
-  const language = parent?.language ?? 'en'
+  const language = content.to === 'parent' ? (parent?.language ?? 'en') : studentLanguage(student)
   const chosen = bodyFor(content, language)
   const filled = fillPlaceholders(chosen.body, placeholderValues(data, student, parent, dueDate), content.to === 'student')
   return {

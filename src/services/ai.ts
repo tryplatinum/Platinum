@@ -39,7 +39,8 @@ import { currentDraft, daysLate, fullName, isLate, isOpen, nextMeeting, primaryP
 import { briefFacts, buildFacts, parentReportInput, reminderRequest, type BriefFacts, type NoteForDraft, type ReminderRecipient } from '../lib/facts'
 import { zhGiven, zhGreeting } from '../lib/language'
 import { isSampleStudent } from '../lib/sample'
-import { WEEKLY_TEXT_MAX, linkRoom, parentText, studentText, weeklyTextFactLines, weeklyTextFirstTask, weeklyTextHasRoomForNote, weeklyTextMissing, weeklyTextTasks, weeklyTextTemplate, type WeeklyTextFacts } from '../lib/reminders'
+import { draftWords } from '../../shared/draftLength'
+import { WEEKLY_TEXT_MAX, WEEKLY_TEXT_WORDS, linkRoom, parentText, studentText, weeklyTextFactLines, weeklyTextFirstTask, weeklyTextHasRoomForNote, weeklyTextMissing, weeklyTextTasks, weeklyTextTemplate, type WeeklyTextFacts } from '../lib/reminders'
 import type {
   AiSource,
   AppData,
@@ -543,7 +544,10 @@ export function reminderDraft(data: AppData, student: Student, task: Task, to: R
     },
     (source) => {
       // The fixed wording from lib/reminders.ts.
-      if (to.kind === 'student') return { ...base, body: studentText(late > 0 ? 'late' : 'upcoming', student, task, late), source, warnings: [] }
+      if (to.kind === 'student') {
+        const body = studentText(late > 0 ? 'late' : 'upcoming', student, task, late, language)
+        return { ...base, body, bodyEn: language === 'en' ? undefined : studentText(late > 0 ? 'late' : 'upcoming', student, task, late, 'en'), source, warnings: [] }
+      }
       const en = parentText(purpose, 'en', to.parent, student, task, late)
       return language === 'en'
         ? { ...base, body: en, source, warnings: [] }
@@ -592,9 +596,9 @@ function leadFrom(text: string, facts: WeeklyTextFacts, leadTaskId: string | nul
  */
 export function weeklyText(facts: WeeklyTextFacts, language: Language = 'en', notes: NoteForDraft[] = []): Promise<WeeklyTextDraft> {
   const lines = weeklyTextFactLines(facts)
-  const template = (reason: string): WeeklyTextDraft => ({ body: weeklyTextTemplate(facts), facts: lines, source: { kind: 'placeholder', reason } })
+  const template = (reason: string): WeeklyTextDraft => ({ body: weeklyTextTemplate(facts, language), facts: lines, source: { kind: 'placeholder', reason } })
   // The placeholder in the draft becomes a longer address when the text is sent.
-  const limit = WEEKLY_TEXT_MAX - linkRoom(facts.link ?? '')
+  const limit = language === 'en' ? WEEKLY_TEXT_MAX - linkRoom(facts.link ?? '') : WEEKLY_TEXT_WORDS - linkRoom(facts.link ?? '', language)
   const ask = (offered: NoteForDraft[]) =>
     callAi('weeklyText', {
       today: todayISO(),
@@ -612,16 +616,18 @@ export function weeklyText(facts: WeeklyTextFacts, language: Language = 'en', no
     })
   return withPlaceholder<WeeklyTextDraft>(
     async () => {
-      let offered = weeklyTextHasRoomForNote(facts) ? notes : []
+      let offered = weeklyTextHasRoomForNote(facts, language) ? notes : []
       let { draft, model } = await ask(offered)
-      if (draft.text.trim().length > limit && offered.length) {
+      const measured = (text: string) => (language === 'en' ? text.length : draftWords(text))
+      if (measured(draft.text.trim()) > limit && offered.length) {
         offered = []
         ;({ draft, model } = await ask(offered))
       }
       const text = draft.text.trim()
       const missing = weeklyTextMissing(text, facts)
       if (missing.length) return template(`The AI draft changed or left out “${missing[0]}”, so the fixed template is used instead.`)
-      if (text.length > limit) return template(`The AI draft was ${text.length} characters, over the limit of ${limit}, so the fixed template is used instead.`)
+      const length = measured(text)
+      if (length > limit) return template(`The AI draft was ${length} ${language === 'en' ? 'characters' : 'words'}, over the limit of ${limit}, so the fixed template is used instead.`)
       return { body: text, facts: lines, source: claude(model), usedNote: usedNoteFrom(draft.usedNoteId, offered), lead: leadFrom(text, facts, draft.leadTaskId, draft.leadReason) }
     },
     (source) => template(source.kind === 'placeholder' ? source.reason : ''),

@@ -68,6 +68,7 @@ export const ROW_CONTRACTS = {
     grad_year: z.number(),
     id: z.string(),
     interests: jsonArray,
+    language: z.enum(LANGUAGES).nullish(),
     last_name: z.string(),
     local_name: z.string().nullish(),
     majors: jsonArray,

@@ -23,7 +23,7 @@ import { attempt, useStore } from '../store/store'
 import type { Channel, ID, Language, Meeting, OutboxMessage, Student } from '../types'
 import { fullName } from './derive'
 import { deliveryReason } from './delivery'
-import { zhGiven } from './language'
+import { studentLanguage, zhGiven } from './language'
 import { isZoomJoinUrl } from '../../shared/zoom'
 import { notify, nextPressLink } from './notify'
 
@@ -53,7 +53,7 @@ export interface NoticeRow {
 export function noticeRows(student: Student, kind: NoticeKind): NoticeRow[] {
   const channel = student.preferredChannel ?? 'text'
   const studentReason = deliveryReason(channel, student)
-  const rows: NoticeRow[] = [{ key: 'student', toKind: 'student', name: fullName(student), channel, language: 'en', reason: studentReason, ticked: kind !== 'cancelled' && !studentReason }]
+  const rows: NoticeRow[] = [{ key: 'student', toKind: 'student', name: fullName(student), channel, language: studentLanguage(student), reason: studentReason, ticked: kind !== 'cancelled' && !studentReason }]
   for (const p of student.parents) {
     rows.push({ key: `parent:${p.id}`, toKind: 'parent', parentId: p.id, name: p.name, channel: p.channel, language: p.language, reason: deliveryReason(p.channel, p), ticked: false })
   }
@@ -73,7 +73,7 @@ export interface NoticeContext {
 
 /** The exact text one person is sent, in their language. `linkPending` is for the dialog's preview only. */
 export function noticeBody(row: Pick<NoticeRow, 'toKind' | 'language'>, student: Student, meeting: Pick<Meeting, 'date' | 'time' | 'durationMin' | 'videoLink'>, context: NoticeContext, linkPending: boolean | 'zoom' = false): string {
-  const language = row.toKind === 'student' ? 'en' : row.language
+  const language = row.language
   return noticeText({
     kind: context.kind,
     recipient: row.toKind,
@@ -181,7 +181,7 @@ export async function notifyMeeting(press: NotifyPress): Promise<NotifyResult> {
             toName: row.name,
             parentId: row.parentId,
             channel: row.channel,
-            language: row.toKind === 'student' ? 'en' : row.language,
+            language: row.language,
             kind: 'meeting_notice',
             body: noticeBody(row, student, meeting, context),
             trigger: 'approved',

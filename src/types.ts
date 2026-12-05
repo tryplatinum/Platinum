@@ -175,6 +175,12 @@ export interface Student {
   onboardedOn: ISODate
   parents: Parent[]
   reportSettings: ReportSettings
+  /**
+   * The language of messages Platinum writes to this student: weekly texts,
+   * rule reminders, meeting notices, template messages and assistant drafts.
+   * Absent means English, including a record from before the column existed.
+   */
+  language?: Language
   /** False leaves this student out of the weekly texts. Absent means included. */
   weeklyText?: boolean
   /** When a message to the student also goes to the primary parent. Absent means 'when_slipping'. */

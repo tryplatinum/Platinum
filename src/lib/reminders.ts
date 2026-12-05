@@ -11,13 +11,14 @@
 //
 // NOTE: Chinese templates need a native-speaker review.
 
+import { draftWords } from '../../shared/draftLength.js'
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
 import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
 import { byId } from './byStudent.js'
 import { canDeliver, canDeliverTo } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
-import { zhGiven, zhGreeting } from './language.js'
+import { studentLanguage, zhGiven, zhGreeting } from './language.js'
 import { editFor, reminderEdits, type ReminderEdits } from './reminderEdits.js'
 
 /** True when a skip still keeps this dedupe key out of the queue. */
@@ -138,14 +139,49 @@ export function parentText(kind: Kind, lang: Language, p: Parent, s: Student, t:
   return `${hello} a heads-up: ${s.firstName}’s task “${title}” is ${days} overdue. I am following up directly, and a nudge at home would help. Thank you!`
 }
 
-/** The fixed wording for a reminder to a student. */
-export function studentText(kind: 'upcoming' | 'late', s: Student, t: Task, late: number): string {
+/**
+ * The fixed wording for a reminder to a student, in the student's language.
+ * English is unchanged. In Chinese the sentence names the kind of task and,
+ * when the title is not already Chinese, puts that English title in brackets.
+ * The student is greeted by first name.
+ */
+export function studentText(kind: 'upcoming' | 'late', s: Student, t: Task, late: number, language: Language = studentLanguage(s)): string {
+  if (language === 'zh-Hans' || language === 'zh-Hant') return studentTextZh(language, kind, s, t, late)
   if (kind === 'upcoming') {
     const n = daysBetween(todayISO(), t.dueDate)
     const when = n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`
     return `Hi ${s.firstName}, a reminder that “${t.title}” is due ${when} (${formatDate(t.dueDate)}). Reply here if you are stuck.`
   }
   return `Hi ${s.firstName}, “${t.title}” was due ${formatDate(t.dueDate)} and is now ${late} ${late === 1 ? 'day' : 'days'} late. Can you send what you have today?`
+}
+
+function studentTextZh(lang: 'zh-Hans' | 'zh-Hant', kind: 'upcoming' | 'late', s: Student, t: Task, late: number): string {
+  const name = zhGiven(s)
+  const title = t.title
+  const inChinese = HAS_CHINESE.test(title)
+  const cat = ZH_CATEGORY[lang][t.category] ?? (lang === 'zh-Hant' ? '升學' : '升学')
+  const date = formatDateZh(t.dueDate)
+  const hi = `${name}你好，`
+  if (kind === 'upcoming') {
+    const n = daysBetween(todayISO(), t.dueDate)
+    const when = n <= 0 ? '今天' : n === 1 ? '明天' : lang === 'zh-Hant' ? `${n}天後` : `${n}天后`
+    if (lang === 'zh-Hant') {
+      return inChinese
+        ? `${hi}提醒一下：「${title}」${when}到期（${date}）。如果卡住了，直接回我。`
+        : `${hi}提醒一下：有一項${cat}方面的事項${when}到期（${title}，${date}）。如果卡住了，直接回我。`
+    }
+    return inChinese
+      ? `${hi}提醒一下：「${title}」${when}到期（${date}）。如果卡住了，直接回我。`
+      : `${hi}提醒一下：有一项${cat}方面的事项${when}到期（${title}，${date}）。如果卡住了，直接回我。`
+  }
+  if (lang === 'zh-Hant') {
+    return inChinese
+      ? `${hi}「${title}」原訂${date}完成，目前已逾期${late}天。今天可以把你已經做的發給我嗎？`
+      : `${hi}有一項${cat}方面的事項（${title}）原訂${date}完成，目前已逾期${late}天。今天可以把你已經做的發給我嗎？`
+  }
+  return inChinese
+    ? `${hi}「${title}」原定${date}完成，目前已逾期${late}天。今天可以把你已经做的发给我吗？`
+    : `${hi}有一项${cat}方面的事项（${title}）原定${date}完成，目前已逾期${late}天。今天可以把你已经做的发给我吗？`
 }
 
 /** Every reminder that should go out now, given the tasks and the rules. */
@@ -209,15 +245,17 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
     const until = daysBetween(today, t.dueDate)
 
     if (t.owner === 'student') {
+      const lang = studentLanguage(s)
       const toStudent = (kind: 'upcoming' | 'late'): ReminderDraft['message'] => ({
         studentId: s.id,
         toKind: 'student',
         toName: fullName(s),
         taskId: t.id,
         channel: s.preferredChannel ?? 'text',
-        language: 'en',
+        language: lang,
         kind: kind === 'upcoming' ? 'reminder_upcoming' : 'reminder_late',
-        body: studentText(kind, s, t, late),
+        body: studentText(kind, s, t, late, lang),
+        bodyEn: lang === 'en' ? undefined : studentText(kind, s, t, late, 'en'),
       })
       if (isLate(t, today)) add(rule('student_late'), s, t, toStudent('late'))
       else if (until <= rule('student_upcoming').days) add(rule('student_upcoming'), s, t, toStudent('upcoming'))
@@ -308,15 +346,29 @@ export function automaticReminders(data: AppData, already: ReadonlySet<string> =
 
 /** A text message this long still arrives as one conversation bubble on most phones. */
 export const WEEKLY_TEXT_MAX = 480
+/**
+ * The same cap for a Chinese weekly text, in draft-words. Two Chinese
+ * characters count as one word, so this is half the character cap.
+ */
+export const WEEKLY_TEXT_WORDS = WEEKLY_TEXT_MAX / 2
 const WEEKLY_TEXT_MAX_ITEMS = 4
 
 /** A student's address is this site, "/s#" and a 43-character token. */
 const STUDENT_TOKEN_LENGTH = 43
 const studentUrlLength = () => (typeof window === 'undefined' ? 0 : `${window.location.origin}/s#`.length + STUDENT_TOKEN_LENGTH)
 
-/** How much longer a text gets when the placeholders in it become the student's real address. 0 without one. */
-export const linkRoom = (text: string): number =>
-  (text.split(STUDENT_LINK_PLACEHOLDER).length - 1) * Math.max(0, studentUrlLength() - STUDENT_LINK_PLACEHOLDER.length)
+/**
+ * How much longer a text gets when the placeholders in it become the student's
+ * real address. 0 without one. English counts characters. Any other language
+ * counts draft-words, so a long address is one word and not one word per character.
+ */
+export const linkRoom = (text: string, language: Language = 'en'): number => {
+  const characters = (text.split(STUDENT_LINK_PLACEHOLDER).length - 1) * Math.max(0, studentUrlLength() - STUDENT_LINK_PLACEHOLDER.length)
+  if (language === 'en') return characters
+  if (characters <= 0) return 0
+  const standIn = 'a'.repeat(STUDENT_LINK_PLACEHOLDER.length + characters)
+  return Math.max(0, draftWords(standIn) - draftWords(STUDENT_LINK_PLACEHOLDER))
+}
 
 export interface WeeklyTextFacts {
   firstName: string
@@ -346,7 +398,7 @@ export interface WeeklyTextFacts {
  * characters: pass WEEKLY_NOTE_ROOM when a personal line is on offer, so a
  * student with a long list still gets one, with a task moved into "and N more".
  */
-export function weeklyTextFacts(student: Student, counselorFirstName: string, items: WeeklyTextItems, link?: string, today: ISODate = todayISO(), reserve = 0): WeeklyTextFacts {
+export function weeklyTextFacts(student: Student, counselorFirstName: string, items: WeeklyTextItems, link?: string, today: ISODate = todayISO(), reserve = 0, language: Language = 'en'): WeeklyTextFacts {
   const all = [...items.late, ...items.due]
   /** "t1", "t2"… in the order the code ranks them: most overdue first, then soonest due. */
   const handle = (t: Task) => `t${all.indexOf(t) + 1}`
@@ -366,16 +418,26 @@ export function weeklyTextFacts(student: Student, counselorFirstName: string, it
       link,
     }
   }
+  const fits = (text: string) =>
+    language === 'en' ? text.length + linkRoom(text) + reserve <= WEEKLY_TEXT_MAX : draftWords(text) + linkRoom(text, language) + Math.ceil(reserve / 2) <= WEEKLY_TEXT_WORDS
   for (let count = Math.min(WEEKLY_TEXT_MAX_ITEMS, all.length); count > 0; count--) {
     const facts = build(count)
-    const text = weeklyTextTemplate(facts)
-    if (text.length + linkRoom(text) + reserve <= WEEKLY_TEXT_MAX) return facts
+    if (fits(weeklyTextTemplate(facts, language))) return facts
   }
   return build(0)
 }
 
-/** The fixed wording. Used when the AI is unavailable or its draft dropped a fact. */
-export function weeklyTextTemplate(f: WeeklyTextFacts): string {
+/** The fixed wording. Used when the AI is unavailable or its draft dropped a fact. English is unchanged. */
+export function weeklyTextTemplate(f: WeeklyTextFacts, language: Language = 'en'): string {
+  if (language === 'zh-Hans' || language === 'zh-Hant') {
+    const parts = [language === 'zh-Hant' ? `${f.firstName}你好，這是你這週的安排。` : `${f.firstName}你好，这是你这周的安排。`]
+    if (f.meeting) parts.push(language === 'zh-Hant' ? `我們${f.meeting}見面。` : `我们${f.meeting}见面。`)
+    if (f.late.length) parts.push(`逾期：${f.late.map((t) => `“${t.title}”（${t.due}，${t.late}）`).join('；')}。`)
+    if (f.due.length) parts.push(`${language === 'zh-Hant' ? '即將到期' : '即将到期'}：${f.due.map((t) => `“${t.title}”（${t.due}）`).join('；')}。`)
+    if (f.more) parts.push(`And ${f.more} more.`)
+    if (f.link) parts.push(language === 'zh-Hant' ? `你的任務：${f.link}` : `你的任务：${f.link}`)
+    return parts.join(' ')
+  }
   const parts = [`Hi ${f.firstName}, here is your week.`]
   if (f.meeting) parts.push(`We meet ${f.meeting}.`)
   if (f.late.length) parts.push(`Late: ${f.late.map((t) => `“${t.title}” (was due ${t.due}, ${t.late})`).join('; ')}.`)
@@ -393,7 +455,11 @@ export const WEEKLY_NOTE_ROOM = 90
  * meeting, tasks and link already fill the text, no "thing to remember" is
  * offered, so the facts are never crowded out.
  */
-export const weeklyTextHasRoomForNote = (f: WeeklyTextFacts): boolean => weeklyTextTemplate(f).length + linkRoom(f.link ?? '') + WEEKLY_NOTE_ROOM <= WEEKLY_TEXT_MAX
+export const weeklyTextHasRoomForNote = (f: WeeklyTextFacts, language: Language = 'en'): boolean => {
+  const text = weeklyTextTemplate(f, language)
+  if (language === 'en') return text.length + linkRoom(f.link ?? '') + WEEKLY_NOTE_ROOM <= WEEKLY_TEXT_MAX
+  return draftWords(text) + linkRoom(f.link ?? '', language) + Math.ceil(WEEKLY_NOTE_ROOM / 2) <= WEEKLY_TEXT_WORDS
+}
 
 /** Every string that must appear in the text exactly as computed. */
 export function weeklyTextRequired(f: WeeklyTextFacts): string[] {

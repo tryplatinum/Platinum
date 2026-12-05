@@ -24,7 +24,7 @@ import { MAX_TEXT_CHARS } from '../../shared/constants'
 import { addDays, formatDate, formatDateLong, formatTime, todayISO } from '../lib/dates'
 import { meetingName } from '../lib/meetingName'
 import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/derive'
-import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../lib/language'
+import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE } from '../lib/language'
 import { adoptLegacyDrafts, clearDraft, draftKey, draftScope, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
 import type { DraftMode } from '../services/workflows'
@@ -102,7 +102,7 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const now = new Date()
   const senior = now.getMonth() >= 7 ? now.getFullYear() + 1 : now.getFullYear()
-  const [f, setF] = useState({ firstName: '', lastName: '', localName: '', gradYear: String(senior), school: '', city: '', email: '', phone: '', preferredChannel: 'text' as Channel })
+  const [f, setF] = useState({ firstName: '', lastName: '', localName: '', gradYear: String(senior), school: '', city: '', email: '', phone: '', preferredChannel: 'text' as Channel, language: 'en' as Language })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
   const { busy, problem, save } = useSave()
   const toast = useToast()
@@ -127,6 +127,7 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
               email: f.email.trim() || undefined,
               phone: f.phone.trim() || undefined,
               preferredChannel: channel,
+              language: f.language,
             }),
           ).then((saved) => {
             if (!saved.ok) return
@@ -163,6 +164,15 @@ export function StudentFormModal({ onClose }: { onClose: () => void }) {
             <input className={inputClass} type="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} />
           </Field>
         </div>
+        <Field label="Messages to this student in">
+          <select className={inputClass} value={f.language} onChange={(e) => set({ language: e.target.value as Language })}>
+            {(Object.entries(LANGUAGE_NATIVE) as [Language, string][]).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Student prefers to hear from you by">
           <select
             className={inputClass}

@@ -16,11 +16,12 @@ import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW, previewStudentLink } fr
 import { formatTimestamp } from '../../lib/dates'
 import { findParent, findStudent, fullName, weeklyTextsDone, type WeeklyTextRow as Row } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
-import { WEEKLY_TEXT_MAX, weeklyTextFactLines, weeklyTextFacts } from '../../lib/reminders'
+import { studentLanguage } from '../../lib/language'
+import { weeklyTextFactLines, weeklyTextFacts } from '../../lib/reminders'
 import { useData, useStore } from '../../store/store'
 import type { Student, WeeklyText } from '../../types'
 import { AiErrorNote, AiTag, Button, CheckRow, DecisionBar, Disclosure, Paper, RuledHeading, cx, paperEditClass, useToast } from '../ui'
-import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextTooLong } from '../WeeklyTextSend'
+import { WeeklyTextSend, WeeklyTextSendNote, weeklyTextLength, weeklyTextLimit, weeklyTextTooLong } from '../WeeklyTextSend'
 import { draftWeekly, parentChoice, setTellParent, useWeeklyDrafting } from './weeklyDrafting'
 
 /**
@@ -47,7 +48,8 @@ export function WeeklyTextRow({ row }: { row: Row }) {
   // Before a draft exists, show the facts it would be built from (link filled at send).
   const facts = draft?.facts ?? weeklyTextFactLines(weeklyTextFacts(student, firm.counselorFirstName, row.items, STUDENT_LINK_PLACEHOLDER))
   const phone = student.phone?.trim()
-  const over = weeklyTextTooLong(text)
+  const language = studentLanguage(student)
+  const over = weeklyTextTooLong(text, language)
 
   const skip = (
     <Button variant="text" aria-label={`Skip ${student.firstName} this week`} onClick={() => skipWeeklyText(student.id, row.weekStart)}>
@@ -124,7 +126,7 @@ export function WeeklyTextRow({ row }: { row: Row }) {
         />
         {/* How long it is, inside the Paper at its bottom right. */}
         <span className={cx('nums text-caption mt-1 block text-right font-sans', over ? 'text-bad' : 'text-muted')} aria-live="polite">
-          {weeklyTextLength(text)} of {WEEKLY_TEXT_MAX}
+          {weeklyTextLength(text, language)} of {weeklyTextLimit(language)}
           {over && '. Too long for one text.'}
         </span>
       </Paper>

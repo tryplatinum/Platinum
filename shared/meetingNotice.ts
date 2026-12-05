@@ -5,8 +5,7 @@
 // It says who the meeting is with, the day and the time with the firm's time
 // zone written out, how long it runs, and the video link on a "Join:" line
 // when there is one. It is signed with the counselor's name. A student's is in
-// English (students have no language setting yet); a parent's is in their
-// language. The link appears in no other message: this is the one place a
+// the student's language; a parent's is in the parent's. The link appears in no other message: this is the one place a
 // meeting's video link leaves the firm's screens, and only once the counselor
 // has pressed Schedule.
 
@@ -106,11 +105,21 @@ function opening(input: NoticeInput, language: QueueLanguage): string {
   const zone = input.timeZoneName
   const n = Math.max(1, Math.round(input.durationMinutes))
   if (language === 'zh-Hans') {
+    if (input.recipient === 'student') {
+      if (kind === 'scheduled') return `${first}你好，你和${counselor}的会面定在${date}${time}（${zone}），时长${n}分钟。`
+      if (kind === 'moved') return `${first}你好，你和${counselor}的会面改到了${date}${time}（${zone}），时长${n}分钟。`
+      return `${first}你好，你原定${date}${time}（${zone}）和${counselor}的会面取消了，新的时间我会再跟你约。`
+    }
     if (kind === 'scheduled') return `您好，${first}和${counselor}的会面定在${date}${time}（${zone}），时长${n}分钟。`
     if (kind === 'moved') return `您好，${first}和${counselor}的会面改到了${date}${time}（${zone}），时长${n}分钟。`
     return `您好，${first}原定${date}${time}（${zone}）和${counselor}的会面取消了，新的时间我会再跟您约。`
   }
   if (language === 'zh-Hant') {
+    if (input.recipient === 'student') {
+      if (kind === 'scheduled') return `${first}你好，你和${counselor}的會面訂在${date}${time}（${zone}），時長${n}分鐘。`
+      if (kind === 'moved') return `${first}你好，你和${counselor}的會面改到了${date}${time}（${zone}），時長${n}分鐘。`
+      return `${first}你好，你原訂${date}${time}（${zone}）和${counselor}的會面取消了，新的時間我會再跟你約。`
+    }
     if (kind === 'scheduled') return `您好，${first}和${counselor}的會面訂在${date}${time}（${zone}），時長${n}分鐘。`
     if (kind === 'moved') return `您好，${first}和${counselor}的會面改到了${date}${time}（${zone}），時長${n}分鐘。`
     return `您好，${first}原訂${date}${time}（${zone}）和${counselor}的會面取消了，新的時間我會再跟您約。`
@@ -127,13 +136,12 @@ function opening(input: NoticeInput, language: QueueLanguage): string {
 }
 
 /**
- * The exact text of one notice. A student's is always in English. A
- * cancellation has no link line. `linkPending` (the dialog's preview only) puts
- * the line saying the Google Meet link will be added; it is ignored once there
- * is a link.
+ * The exact text of one notice, in `language`. A cancellation has no link
+ * line. `linkPending` (the dialog's preview only) puts the line saying the
+ * Google Meet link will be added; it is ignored once there is a link.
  */
 export function noticeText(input: NoticeInput): string {
-  const language: QueueLanguage = input.recipient === 'student' ? 'en' : input.language
+  const language = input.language
   const lines = [opening(input, language)]
   if (input.kind !== 'cancelled') {
     const link = input.link?.trim()

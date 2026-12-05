@@ -33,6 +33,11 @@ export function zhGiven(student: Student): string {
   return student.localName ? student.localName.slice(1) : student.firstName
 }
 
+/** The language of messages to this student. Missing or anything else is English. */
+export function studentLanguage(student: { language?: Language | null }): Language {
+  return student.language === 'zh-Hans' || student.language === 'zh-Hant' ? student.language : 'en'
+}
+
 /**
  * Which side of a two-language message has been left behind in this edit:
  * the one that was not changed while the other was. Undefined when neither

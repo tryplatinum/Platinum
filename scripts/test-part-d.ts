@@ -69,14 +69,17 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   const OLD_ROUNDS = 'When the loaded record is enough, do not look it up again. One tool round, then answer. For a parent draft'
   const NEW_ROUNDS =
     'When the loaded record is enough, do not look it up again. Three requests take one tool round and nothing more: a parent draft from a loaded record, a meeting prep, and an essay brainstorm. A request that spans students, such as "prep me for Thursday" or "who needs a parent update", takes the tool rounds it needs: look up each student or list it concerns before you answer, and stop as soon as you can answer. When such a request needs several briefs, call prepare_meeting_brief for every meeting in the same round, because a single brief on its own ends the turn. For a parent draft'
+  // Student language (C41): one rule that was not in the prompt before.
+  const NEW_LANGUAGE =
+    "\n- A message to a student is in the student's language from the record (Messages: en, zh-Hans or zh-Hant). Omit language on propose_message unless the counselor names a different language. A message to a parent stays in that parent's language. In Chinese, write the way a native speaker would, not as a word-for-word translation, and keep task titles as they are written. Address a student with 你 and a parent with 您."
   for (const [name, input] of Object.entries(inputs.agent)) {
     for (const [who, profile] of empties) {
       const now = agentSystemPrompt({ ...input, profile: profileBlock(profile, 'assistant', {}), observations: '' })
       const once = (text: string, part: string) => text.split(part).length === 2
       // And one change made on purpose since (3.5): the loaded record sits inside a tag it cannot close.
       const tagged = input.student?.header ? once(now, `<${LOADED_RECORD_TAG}>\n`) && once(now, `\n</${LOADED_RECORD_TAG}>`) : !now.includes(`<${LOADED_RECORD_TAG}>`)
-      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '')
-      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules and the loaded record's tag, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && tagged && back === golden.agent[name] && now !== golden.agent[name])
+      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(NEW_LANGUAGE, '').replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '')
+      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules, the student-language rule and the loaded record's tag, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && once(now, NEW_LANGUAGE.trim()) && tagged && back === golden.agent[name] && now !== golden.agent[name])
     }
   }
 }

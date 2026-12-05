@@ -654,7 +654,7 @@ export function pendingApprovals(data: AppData, studentId?: ID): ApprovalItem[] 
       isSend: true,
       toName: student?.firstName,
       channel: 'text',
-      language: 'en',
+      language: student?.language ?? 'en',
       sortAt: w.weekStart,
       weeklyTextId: w.id,
     })
