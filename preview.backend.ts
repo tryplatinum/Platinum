@@ -70,6 +70,14 @@ function rpc(name: string, args: Row): Response {
     }
     case 'owner_only_file_count':
       return json(0)
+    // Share with student: the folder rule the database's trigger keeps, then the store's copy.
+    case 'set_document_shared': {
+      const data = useStore.getState().data
+      const doc = data.documents.find((d) => d.id === args.p_document)
+      const folder = data.documentTypes.find((t) => t.id === doc?.typeId)
+      if (args.p_shared && folder && folder.sensitivity !== 'standard') return json({ code: '42501', message: 'A file in an owner-only folder cannot be shared with the student.', details: null, hint: null }, 403)
+      return json(Boolean(args.p_shared))
+    }
     default:
       return json({ code: 'PGRST202', message: `The preview has no stand-in for ${name}.`, details: null, hint: null }, 404)
   }

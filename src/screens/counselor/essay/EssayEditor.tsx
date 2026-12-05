@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { EssayAiPanel } from '../../../components/essays/EssayAiPanel'
+import { ShareWithStudent } from '../../../components/files/ShareWithStudent'
 import { EssayComments } from '../../../components/essays/EssayComments'
 import { EssayHistory } from '../../../components/essays/EssayHistory'
 import { essayDraftKey } from '../../../components/essays/essayDraft'
@@ -126,6 +127,8 @@ function Editor({ student, essay, me }: { student: Student; essay: StudentDocume
         title={essay.name}
         actions={
           <>
+            {/* Shared, the student opens it on their own page and writes in it there. */}
+            <ShareWithStudent doc={essay} firstName={student.firstName} />
             <Button onClick={() => setImporting(true)} disabled={snap.load !== 'ready' || snap.save === 'conflict'}>
               Import text
             </Button>

@@ -358,6 +358,12 @@ export interface StudentDocument {
   aiSuggestion?: FileSuggestion
   /** When a counselor first opened it. Absent shows as "New". */
   openedAt?: ISODateTime
+  /**
+   * A counselor shared it with the student (their page's Essays or Files). Read
+   * only here: it changes through set_document_shared (services/sharing.ts), and
+   * the store never writes it back.
+   */
+  sharedWithStudent?: boolean
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────

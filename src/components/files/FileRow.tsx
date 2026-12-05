@@ -13,6 +13,7 @@ import type { ID, StudentDocument } from '../../types'
 import { Button, Modal, Pill, Skeleton, Thinking, cx, inputBase, useConfirm, useToast } from '../ui'
 import { hiddenNote } from './FilingRow'
 import { ExternalLink } from '../ExternalLink'
+import { ShareWithStudent } from './ShareWithStudent'
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Please try again.')
 
@@ -251,6 +252,7 @@ export function FileRow({ doc, showStudent, showFolder = showStudent, goneFromDr
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <ShareWithStudent doc={doc} firstName={student?.firstName} />
         {needsCheck(doc) && folder && (
           <Button disabled={busy} onClick={() => void run(() => fileDocument(doc.id, { typeId: folder.id, title }))}>
             It is in the right place
