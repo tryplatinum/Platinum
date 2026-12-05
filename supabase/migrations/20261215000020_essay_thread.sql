@@ -212,3 +212,34 @@ $$;
 
 revoke all on function public.mark_essay_seen(uuid, uuid) from public, anon;
 grant execute on function public.mark_essay_seen(uuid, uuid) to authenticated, service_role;
+
+-- ── 3. A new current version is not an edit of the essay's row ─────────────
+--
+-- The store saves a documents row whole, and refuses a save over a row that
+-- changed since the page read it (updated_at). A student's save (the server
+-- moving current_version_id) used to bump updated_at, so a counselor with the
+-- essay open had their next change to its status or limit refused as out of
+-- date. Moving only the current version now keeps updated_at as it was. The
+-- store never writes current_version_id (documents_keep_essay_columns holds
+-- it), so nothing a counselor typed can be overwritten this way.
+--
+-- Triggers run in name order: this one runs after set_updated_at.
+
+create function public.version_move_keeps_updated_at_()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.current_version_id is distinct from old.current_version_id
+     and (to_jsonb(new) - 'current_version_id' - 'updated_at') = (to_jsonb(old) - 'current_version_id' - 'updated_at') then
+    new.updated_at := old.updated_at;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.version_move_keeps_updated_at_() from public, anon, authenticated;
+
+create trigger version_move_keeps_updated_at before update on public.documents
+  for each row execute function public.version_move_keeps_updated_at_();

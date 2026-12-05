@@ -207,6 +207,16 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('db: a counselor reads the views of an open essay', (await read(counselor, 'essay_views', open)) === 2)
   check('db: a student account reads no view', (await read(studentUser, 'essay_views', open)) === 0)
 
+  // A student's save moves only the current version: the essay's row keeps its updated_at (orchestrator item 5).
+  const stampOf = async () => ((await service(`select updated_at::text t from public.documents where id = $1`, [open])).rows[0] as { t: string }).t
+  const before = await stampOf()
+  const studentVersion = (await service(`insert into public.essay_versions (firm_id, student_id, document_id, body, word_count, source, author_student_id) values ($1, $2, $3, 'The student’s text.', 3, 'student', $2) returning id`, [firmId, student.id, open])).rows[0] as { id: string }
+  await new Promise((r) => setTimeout(r, 5))
+  await service(`update public.documents set current_version_id = $1 where id = $2 and current_version_id = $3`, [studentVersion.id, open, openVersion])
+  check('db: a student’s save does not make a counselor’s open page out of date', String(await stampOf()) === String(before))
+  const edited = await asUser(db, counselor, (tx) => tx.query(`update public.documents set note = 'Due Friday.' where id = $1`, [open]))
+  check('db: …a change to the essay itself still does', edited.affectedRows === 1 && String(await stampOf()) !== String(before), { affected: edited.affectedRows, before, after: await stampOf() })
+
   await service(`delete from public.students where id = $1`, [student.id])
   const left = (await service(`select count(*) n from public.essay_views where firm_id = $1`, [firmId])).rows[0] as { n: number }
   check('db: deleting a student removes their essays’ views', Number(left.n) === 0)

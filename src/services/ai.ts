@@ -463,7 +463,7 @@ export function essayFeedback(doc: StudentDocument, student: Student, version?: 
   const draft = version?.text.trim() ? { n: undefined, text: version.text } : old
   return withPlaceholder<EssayFeedback>(
     async () => {
-      if (!draft?.text.trim()) throw new AiFailure('bad_request', 'Paste the text of the draft first. The AI reads only what is saved here.')
+      if (!draft?.text.trim()) throw new AiFailure('bad_request', 'Write the essay in the editor first. The AI reads only the version saved there.')
       checkLength(draft.text, 'This draft')
       const { draft: notes, model } = await callAi('essayFeedback', {
         studentFirstName: student.firstName,

@@ -220,6 +220,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `document_type_unshares_` | database | database | database | database | — | Stops sharing the documents of a folder that becomes owner-only (a trigger). |
 | `mark_essay_seen` | yes | yes | — | — | — | Marks that the caller has seen an essay, at a version. Writes only the caller's own row, and only for an essay they can read. |
 | `essay_view_written_` | database | database | database | database | — | Checks a view belongs to an essay of the same student and names one of its versions (a trigger). |
+| `version_move_keeps_updated_at_` | database | database | database | database | — | Keeps an essay's updated_at when only its current version moves, so a counselor's open page is not refused as out of date by a student's save (a trigger). |
 
 ## Tables
 
