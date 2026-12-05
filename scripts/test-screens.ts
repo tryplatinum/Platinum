@@ -20,6 +20,7 @@ import { INBOX_TABS, approvalRow, inTab, inboxContents, inboxFlat, inboxGroups, 
 import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays, weekOf, weekStart } from '../src/lib/dates.js'
+import { meetingList } from '../src/lib/meetingList.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT, SORTING_SHORT } from '../src/lib/sortingFacts.js'
@@ -646,7 +647,21 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('on a Sunday, the next day is already next week', weekOf('2026-12-07', '2026-12-06') === 'next' && weekStart('2026-12-06') === '2026-11-30')
   const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
   const page = read('screens/counselor/Meetings.tsx')
-  check('the By student list has This week, Next week and Later', page.includes("const GROUPS: Group[] = ['To review', 'This week', 'Next week', 'Later', 'Not scheduled']") && page.includes('WEEK_GROUP[weekOf(s.nextMeeting.date)]'))
+  // An invented caseload: one student with two meetings next week, one this week, one later, one with none.
+  const m = (id: string, studentId: string, date: string, status: Meeting['status'] = 'scheduled') => ({ id, studentId, title: id, date, time: '16:00', durationMin: 45, status }) as Meeting
+  const who = (id: string, pending = false) => ({ student: { id, firstName: id, lastName: 'Example' }, nextMeeting: undefined, lastMeeting: pending ? ({ id: `${id}-last`, ai: { notesReview: 'pending', draftTasks: [], profileChanges: [], parentUpdates: [] } } as unknown as Meeting) : undefined }) as unknown as StudentSummary
+  const people = [who('ana'), who('ben'), who('cy'), who('dee'), who('eve', true)]
+  const listed = meetingList(
+    { meetings: [m('ana-1', 'ana', '2026-12-08'), m('ana-2', 'ana', '2026-12-10'), m('ben-1', 'ben', '2026-12-05'), m('cy-1', 'cy', '2026-12-21'), m('ben-old', 'ben', '2026-11-20'), m('ana-held', 'ana', '2026-12-02', 'completed'), m('eve-1', 'eve', '2026-12-09')] },
+    people,
+    friday,
+  )
+  check('Next week lists every meeting that week, two for one student included', listed.nextWeek.map((x) => x.id).join() === 'ana-1,eve-1,ana-2', listed.nextWeek.map((x) => x.id).join())
+  check('This week lists this week’s meetings, and nothing held or from an earlier week', listed.thisWeek.map((x) => x.id).join() === 'ben-1', listed.thisWeek.map((x) => x.id).join())
+  check('Later is the students whose first meeting is after next week; Not scheduled, those with none', listed.later.map((s) => s.student.id).join() === 'cy' && listed.unscheduled.map((s) => s.student.id).join() === 'dee')
+  check('a student with drafts to review is under To review, and their meeting next week is still listed', listed.review.map((s) => s.student.id).join() === 'eve' && listed.nextWeek.some((x) => x.id === 'eve-1'))
+  check('the By student list shows This week and Next week even when they are empty', /\['This week', list\.thisWeek, true\]/.test(page) && /\['Next week', list\.nextWeek, true\]/.test(page) && page.includes('`No meetings ${title.toLowerCase()}.`'))
+  check('a meeting row opens that meeting on the right', page.includes('onClick={() => select(row.studentId, row.id)}') && page.includes('meetingId={picked}') && page.includes('const upcoming = picked ?? next'))
   check('on the Calendar a meeting still to come opens in place, and a held one opens its record', page.includes('onClick={() => setPeek(m.id)}') && page.includes('return held ? (') && page.includes('<MeetingPeek meetingId={peek}'))
   const peek = read('components/meeting/MeetingPeek.tsx')
   check('…with what it is about, its brief and its join link, saying so when there is no link yet', peek.includes('linkRow="always"') && peek.includes('<BriefCard') && read('components/meeting/BriefCard.tsx').includes('No link yet'))
