@@ -13,7 +13,7 @@
 import { provideScheduleMeeting, useStore, type NewMeeting } from '../store/store'
 import type { ID, Meeting } from '../types'
 import { validateVideoLink } from '../../shared/meetingLinks'
-import { meetLinkComing, removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
+import { chooseMeet, meetLinkComing, removeMeetingFromCalendar, syncMeetingToCalendar } from './calendarSync'
 import { cancelAndNotify, notifyAfterSave, type NotifyPress } from './meetingNotify'
 
 /** What about a meeting is on the calendar. An agenda is not, and neither is its video link. */
@@ -31,10 +31,15 @@ function checkedLink<T extends { videoLink?: string }>(fields: T): T {
  * Makes a meeting and puts it on the calendar. `calendar: false` is for a
  * meeting that is not an appointment to keep: one logged after it was held.
  * A meeting made from a Google event already has its event and is not sent back.
+ * `meet`: the Schedule dialog's choice, a Google Meet (true) or none (false);
+ * left out, the firm's default decides (server/google/calendar.ts).
  */
-export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boolean } = {}): ID {
+export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boolean; meet?: boolean } = {}): ID {
   const id = useStore.getState().addMeeting(checkedLink(meeting))
-  if (options.calendar !== false && !meeting.googleEventId) void syncMeetingToCalendar(id)
+  if (options.calendar !== false && !meeting.googleEventId) {
+    if (options.meet !== undefined) chooseMeet(id, options.meet)
+    void syncMeetingToCalendar(id)
+  }
   return id
 }
 

@@ -7,7 +7,7 @@ import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, schedu
 import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
 import { useFirmVideo } from '../services/firmVideo'
 import { useGoogleStatus } from '../services/google'
-import { meetActive } from '../lib/meetingVideo'
+import { defaultLinkChoice, linkChoices, placeOptions, type LinkChoice } from '../lib/meetingVideo'
 import { validateVideoLink } from '../../shared/meetingLinks'
 import { useFirmTimeZone } from '../services/firmTimeZone'
 import { useMeetingNoticesOffered } from '../services/meetingNotices'
@@ -309,14 +309,21 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
     date: meeting?.date ?? addDays(todayISO(), 7),
     time: meeting?.time ?? '16:00',
     durationMin: String(meeting?.durationMin ?? 45),
-    location: meeting?.location ?? 'Zoom',
+    location: meeting?.location ?? 'Online',
   })
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
   const { busy, problem, save } = useSave()
-  // There is no link to type here: the meeting's link is made after it is scheduled, and a rescheduled meeting keeps its own.
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
   const firmVideo = useFirmVideo(firmId).value
   const googleStatus = useGoogleStatus()
+  // A new Online meeting gets its link here: made by Google Meet, pasted, or none. A rescheduled meeting keeps its own (its card has Add and Remove link).
+  const [linkPicked, setLinkPicked] = useState<LinkChoice>()
+  const [pasted, setPasted] = useState('')
+  const [wrongLink, setWrongLink] = useState<string>()
+  const choices = linkChoices(googleStatus)
+  const offersLink = !meeting && f.location === 'Online'
+  const link: LinkChoice = !offersLink ? 'none' : linkPicked && choices.some((c) => c.value === linkPicked) ? linkPicked : defaultLinkChoice(googleStatus, firmVideo)
+  const pastedLink = link === 'paste' && pasted.trim() ? validateVideoLink(pasted) : undefined
 
   // Also notify: shown once the database takes meeting notices; on a reschedule, only when the day, time or length changed.
   const noticesOffered = useMeetingNoticesOffered(firmId)
@@ -328,9 +335,9 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const rows = noticesOffered === true && student && (!meeting || timeChanged(meeting, when)) ? noticeRows(student, noticeKind) : []
   const [tickedFor, setTickedFor] = useState<{ studentId: ID; keys: Set<string> }>()
   const ticked = tickedFor && tickedFor.studentId === student?.id ? tickedFor.keys : new Set(rows.filter((r) => r.ticked).map((r) => r.key))
-  // A link Google Meet makes is not there yet when the dialog shows: the preview says it will be. Only a new meeting gets one.
-  const providerActive = !meeting && meetActive(googleStatus, firmVideo)
-  const previewMeeting = { ...when, videoLink: meeting?.videoLink }
+  // A link Google Meet makes is not there yet when the dialog shows: the preview says it will be, and the notices wait for it.
+  const providerActive = link === 'meet'
+  const previewMeeting = { ...when, videoLink: meeting?.videoLink ?? (pastedLink?.ok ? pastedLink.link : undefined) }
   const [cancelling, setCancelling] = useState(false)
 
   if (meeting && cancelling) return <CancelMeetingModal meeting={meeting} zone={firmZone} offered={noticesOffered === true} onBack={() => setCancelling(false)} onDone={onClose} />
@@ -345,6 +352,11 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
           onSubmit={(e) => {
             e.preventDefault()
             const fields = { title: f.title.trim() || 'Check-in', date: f.date, time: f.time, durationMin: Number(f.durationMin) || 45, location: f.location.trim() || undefined }
+            // A pasted link is checked before anything is saved, and kept as one the counselor added.
+            const checkedLink = link === 'paste' ? (pasted.trim() ? validateVideoLink(pasted) : { ok: false as const, reason: 'Paste the meeting’s link, or choose No link.' }) : undefined
+            if (checkedLink && !checkedLink.ok) return setWrongLink(checkedLink.reason)
+            setWrongLink(undefined)
+            const video = checkedLink?.ok ? { videoLink: checkedLink.link, videoProvider: 'manual' as const } : {}
             // What this press tells, worked out from the dialog as it is now: a reschedule that keeps its time tells nobody.
             const telling = meeting && !timeChanged(meeting, fields) ? [] : rows
             const tickedNow = new Set(ticked)
@@ -355,7 +367,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
                 changeMeeting(meeting.id, fields)
                 return meeting.id
               }
-              return scheduleMeeting({ studentId: f.studentId, ...fields })
+              return scheduleMeeting({ studentId: f.studentId, ...fields, ...video }, { meet: link === 'meet' })
             }).then((saved) => {
               if (!saved.ok) return
               onClose()
@@ -363,8 +375,10 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             })
           }}
         >
-          {!meeting && !studentId && (
-            <Field label="Student">
+          <Field label="Who">
+            {meeting ? (
+              <p className="text-body py-2">{student ? fullName(student) : ''}</p>
+            ) : (
               <select className={inputClass} value={f.studentId} onChange={(e) => set({ studentId: e.target.value })}>
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -372,8 +386,8 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
                   </option>
                 ))}
               </select>
-            </Field>
-          )}
+            )}
+          </Field>
           <Field label="About">
             <input className={inputClass} data-autofocus value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="Topic" />
           </Field>
@@ -388,9 +402,47 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
               <input className={inputClass} inputMode="numeric" value={f.durationMin} onChange={(e) => set({ durationMin: e.target.value })} />
             </Field>
             <Field label="Where">
-              <input className={inputClass} value={f.location} onChange={(e) => set({ location: e.target.value })} />
+              <select className={inputClass} value={f.location} onChange={(e) => set({ location: e.target.value })}>
+                {placeOptions(meeting?.location).map((place) => (
+                  <option key={place} value={place}>
+                    {place}
+                  </option>
+                ))}
+              </select>
             </Field>
           </div>
+          {offersLink && (
+            <div className="flex flex-col gap-2">
+              <span className="text-label text-heading">Link</span>
+              <SegmentedControl<LinkChoice>
+                label="Link"
+                value={link}
+                onChange={(next) => {
+                  setLinkPicked(next)
+                  setWrongLink(undefined)
+                }}
+                options={choices}
+              />
+              {link === 'meet' && <p className="text-caption text-muted">Google Meet adds the link to your Google Calendar event once the meeting is saved.</p>}
+              {link === 'paste' && (
+                <input
+                  className={inputClass}
+                  aria-label="Meeting link"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://"
+                  value={pasted}
+                  onChange={(e) => {
+                    setPasted(e.target.value)
+                    setWrongLink(undefined)
+                  }}
+                  aria-invalid={Boolean(wrongLink) || undefined}
+                />
+              )}
+              <NotSaved>{wrongLink}</NotSaved>
+            </div>
+          )}
           {student && rows.length > 0 && (
             <AlsoNotify
               rows={rows}

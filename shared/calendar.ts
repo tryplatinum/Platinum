@@ -38,8 +38,8 @@ export const eventId = z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/)
 // ── What the browser sends ──────────────────────────────────────────────────
 
 export const calendarEventsInput = z.object({ from: day, to: day })
-/** `meet`: the counselor asked for a Meet link on this meeting ("Create Meet link"), whatever the firm's default. */
-export const calendarPutInput = z.object({ meetingId: uuid, meet: z.literal(true).optional() })
+/** `meet`: true, the counselor asked for a Meet link on this meeting (the Schedule dialog's "Google Meet", or "Create Meet link"); false, they chose no Meet. Left out, the firm's default decides. */
+export const calendarPutInput = z.object({ meetingId: uuid, meet: z.boolean().optional() })
 export const calendarRemoveInput = z.object({ meetingId: uuid, eventId })
 
 // ── A meeting as an event ───────────────────────────────────────────────────
@@ -82,18 +82,20 @@ export interface EventPayload {
 }
 
 /**
- * The event for a meeting. Title "<first name>: <meeting title>", the time,
- * the length, the place. The description is a link back to the meeting in
- * Platinum and nothing else: no notes, no brief, no tasks, no student details.
+ * The event for a meeting. Title "<student's full name>: <meeting title>"
+ * (Aaron's choice, Dec 4; it was the first name before), the time, the
+ * length, the place. The event is private on the counselor's own calendar.
+ * The description is a link back to the meeting in Platinum and nothing
+ * else: no notes, no brief, no tasks, no other student details.
  *
  * The times are the meeting's own wall-clock times with the calendar's time
  * zone beside them, so Google does the zone arithmetic, including across a
  * daylight-saving change.
  */
-export function eventPayload(meeting: MeetingForEvent, studentFirstName: string, link: string, timeZone: string): EventPayload {
+export function eventPayload(meeting: MeetingForEvent, studentName: string, link: string, timeZone: string): EventPayload {
   const end = wallEnd(meeting.date, meeting.time, meeting.durationMin)
   const payload: EventPayload = {
-    summary: `${studentFirstName}: ${meeting.title}`.slice(0, 300),
+    summary: `${studentName}: ${meeting.title}`.slice(0, 300),
     description: link,
     start: { dateTime: `${meeting.date}T${meeting.time}:00`, timeZone },
     end: { dateTime: `${end.date}T${end.time}:00`, timeZone },

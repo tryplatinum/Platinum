@@ -33,6 +33,26 @@ export const meetActive = (s: GoogleStatus | undefined, firm: FirmVideoDefault |
 /** "Create Meet link" is offered: Meet can be added here, and the meeting's event is Platinum's own (not one made in Google and linked). */
 export const meetOffered = (s: GoogleStatus | undefined, meeting: Pick<Meeting, 'googleSync'>) => meetReady(s) && meeting.googleSync !== 'linked'
 
+/** Where a meeting is, as the Schedule dialog offers it. */
+export const MEETING_PLACES = ['Online', 'In-person'] as const
+
+/** The places to offer: the two, and a place saved before ("Zoom", a room), so a reschedule keeps it unless it is changed. */
+export function placeOptions(saved?: string): string[] {
+  const kept = saved?.trim()
+  return kept && !(MEETING_PLACES as readonly string[]).includes(kept) ? [...MEETING_PLACES, kept] : [...MEETING_PLACES]
+}
+
+/** A new Online meeting's link in the Schedule dialog: made by Google Meet, pasted, or none. */
+export type LinkChoice = 'meet' | 'paste' | 'none'
+
+/** The link choices offered: Google Meet only where Meet can be added for this counselor. */
+export function linkChoices(s: GoogleStatus | undefined): { value: LinkChoice; label: string }[] {
+  return [...(meetReady(s) ? [{ value: 'meet' as const, label: 'Google Meet' }] : []), { value: 'paste', label: 'Paste a link' }, { value: 'none', label: 'No link' }]
+}
+
+/** The choice the dialog starts with: Google Meet when the firm meets on it and Meet can be added here, otherwise no link. */
+export const defaultLinkChoice = (s: GoogleStatus | undefined, firm: FirmVideoDefault | 'missing' | undefined): LinkChoice => (meetActive(s, firm) ? 'meet' : 'none')
+
 /** A scheduled meeting that has not ended yet, on the wall clock of this device. Only these offer Add link, Create Meet link and Remove link. */
 export function meetingAhead(meeting: Pick<Meeting, 'status' | 'date' | 'time' | 'durationMin'>, now = new Date()): boolean {
   if (meeting.status !== 'scheduled') return false

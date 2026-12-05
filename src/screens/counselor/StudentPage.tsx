@@ -1,13 +1,13 @@
 // One student: everything about them, with the next action obvious. A header
-// with the portrait, status and one line of facts; "Log a meeting" as the one
-// filled button; then six tabs kept in the URL. A reminder starts from the
-// task itself.
+// with the portrait, status and one line of facts; "Schedule a meeting" beside
+// "Log a meeting", the one filled button; then six tabs kept in the URL. A
+// reminder starts from the task itself.
 
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { StudentSignInModal } from '../../components/account/StudentSignIn'
 import type { MenuItem } from '../../components/files/browser/Menu'
-import { LogMeetingModal } from '../../components/forms'
+import { LogMeetingModal, MeetingFormModal } from '../../components/forms'
 import { Portrait } from '../../components/Portrait'
 import { StudentLinkModal } from '../../components/StudentLinkModal'
 import { PageHelp } from '../../components/PageHelp'
@@ -30,7 +30,7 @@ export default function StudentPage() {
   const navigate = useNavigate()
   const { studentId } = useParams()
   const student = findStudent(data, studentId)
-  const [modal, setModal] = useState<'log' | 'link' | 'signin'>()
+  const [modal, setModal] = useState<'log' | 'schedule' | 'link' | 'signin'>()
   // Opening a student's page counts as working on them, once a day.
   const openedId = student?.id
   useEffect(() => touch(openedId, 'opened'), [openedId])
@@ -94,6 +94,7 @@ export default function StudentPage() {
           >
             {waiting > 0 && <LinkButton to={`/app?student=${student.id}`}>To review ({waiting})</LinkButton>}
             <LinkButton to={`/app/messages?student=${student.id}`}>Message</LinkButton>
+            <Button onClick={() => setModal('schedule')}>Schedule a meeting</Button>
             <Button variant="primary" onClick={() => setModal('log')}>
               Log a meeting
             </Button>
@@ -115,6 +116,7 @@ export default function StudentPage() {
       {modal === 'link' && <StudentLinkModal student={student} onClose={() => setModal(undefined)} />}
       {modal === 'signin' && <StudentSignInModal student={student} onClose={() => setModal(undefined)} />}
       {modal === 'log' && <LogMeetingModal studentId={student.id} onClose={() => setModal(undefined)} />}
+      {modal === 'schedule' && <MeetingFormModal studentId={student.id} onClose={() => setModal(undefined)} />}
     </>
   )
 }

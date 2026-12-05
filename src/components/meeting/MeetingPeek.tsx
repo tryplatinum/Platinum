@@ -30,7 +30,7 @@ export function MeetingPeek({ meetingId, onClose }: { meetingId: ID; onClose: ()
   // Asks first, with "Also notify" and nobody ticked; Keep it comes back here.
   if (cancelling) return <CancelMeetingModal meeting={meeting} zone={zone === 'missing' ? undefined : zone} offered={offered === true} onBack={() => setCancelling(false)} onDone={onClose} />
   return (
-    <Modal title={meetingName(meeting)} onClose={onClose} wide>
+    <Modal title={`${fullName(student)}: ${meetingName(meeting)}`} onClose={onClose} wide>
       <div data-meeting-peek={meeting.id}>
         <BriefCard meeting={meeting} student={student} heading={`With ${fullName(student)}`} linkRow="always" cancel={false} linkActions />
       </div>

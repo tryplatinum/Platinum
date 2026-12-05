@@ -197,9 +197,9 @@ const post = writes()[0]
 check('scheduling makes one event', writes().length === 1 && post.method === 'POST' && made.sync === 'synced' && Boolean(made.eventId))
 check('…sent with sendUpdates=none', new URL(post.url).searchParams.get('sendUpdates') === 'none')
 check('…with no guest in it', !/attendee|guest|conference/i.test(JSON.stringify(post.body)))
-check('…titled with the first name and the meeting title only', (post.body as { summary: string }).summary === 'Daniel: Essay check-in')
+check('…titled "<student’s full name>: <about>"', (post.body as { summary: string }).summary === 'Daniel Kim: Essay check-in')
 check('…whose description is the link back and nothing else', (post.body as { description: string }).description === `https://app.example/app/meetings?student=${DANIEL}`)
-check('…carrying no notes, brief or last name', !/PRIVATE|Kim/.test(JSON.stringify(post.body)))
+check('…carrying no notes or brief, and the last name only in the title', !/PRIVATE/.test(JSON.stringify(post.body)) && JSON.stringify({ ...(post.body as object), summary: undefined }).indexOf('Kim') === -1)
 check('…in the calendar’s own time zone', (post.body as { start: { timeZone: string; dateTime: string } }).start.timeZone === FAKE_CALENDAR_ZONE && (post.body as { start: { dateTime: string } }).start.dateTime === '2026-12-01T16:30:00')
 check('…marked as made by Platinum for this meeting', (post.body as { extendedProperties: { private: Record<string, string> } }).extendedProperties.private[MADE_BY_KEY] === M1)
 
@@ -373,6 +373,9 @@ google.fetch = real
   const asked = await putEvent(me, request, plain.id as string, { meet: true })
   check('Meet: "Create Meet link" asks for one on the existing event, and gets it', asked.meet?.status === 'made' && sentWrites().length === 1 && sentWrites()[0].method === 'PATCH' && conferenceAsked(sentWrites()[0]))
   firm.default_video_provider = 'google_meet'
+  const chosenNone = meetingRow('77777777-7777-4777-8777-000000000018')
+  calls.length = 0
+  check('Meet: "No link" chosen in the Schedule dialog (meet: false) asks for none, though the firm meets on Meet', (await putEvent(me, request, chosenNone.id as string, { meet: false })).meet === undefined && sentWrites().length === 1 && sentWrites().every((c) => !conferenceAsked(c)))
   const linked = meetingRow('77777777-7777-4777-8777-000000000013', { video_link: 'https://video.example/j/1', video_provider: 'manual' })
   calls.length = 0
   check('Meet: a meeting that already has a link gets no Meet', (await putEvent(me, request, linked.id as string)).meet === undefined && sentWrites().every((c) => !conferenceAsked(c)))
