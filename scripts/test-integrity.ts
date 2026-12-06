@@ -114,6 +114,8 @@ async function aStudentWithEverything(first: string): Promise<Record<string, str
   await as(owner, `insert into public.parents (id, firm_id, student_id, name, relationship, language, channel, email) values ($1, $2, $3, 'Helen Vale', 'Mother', 'en', 'email', 'helen@example.com')`, [ids.parent, firm, ids.student])
   await as(owner, `insert into public.tasks (id, firm_id, student_id, title, category, owner, due_date, status, source) values ($1, $2, $3, $4, 'essay', 'student', '2026-12-10', 'todo', 'counselor')`, [ids.task, firm, ids.student, `Draft ${first}'s essay`])
   await as(owner, `insert into public.meetings (id, firm_id, student_id, title, date, time, status, transcript) values ($1, $2, $3, 'Check-in', '2026-12-03', '10:00', 'completed', $4)`, [ids.meeting, firm, ids.student, `Talked with ${first} about the essay`])
+  // A transcript of that meeting (written by the server only), whose text names the student.
+  await service(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status, body, ready_at, created_by) values ($1, $2, $3, 'paste', 'ready', $4, now(), $5)`, [firm, ids.student, ids.meeting, `Talked with ${first} about the essay`, owner])
   await as(owner, `insert into public.colleges (id, firm_id, student_id, name, status, fit) values ($1, $2, $3, $4, 'considering', 'Target')`, [ids.college, firm, ids.student, `${first} State College`])
   await as(owner, `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by) values ($1, $2, $3, 'Personal statement', 'essay', 'application', 'counselor')`, [ids.doc, firm, ids.student])
   await as(owner, `insert into public.reports (id, firm_id, student_id, parent_id, status, language, channel, subject, body_en) values ($1, $2, $3, $4, 'draft', 'en', 'email', 'Update', 'Hello Helen')`, [ids.report, firm, ids.student, ids.parent])
@@ -156,7 +158,8 @@ async function aStudentWithEverything(first: string): Promise<Record<string, str
   //   stored_files_to_remove.path     a server-only list of stored objects to remove (none here: no stored file)
   //   counselor_profiles.learned      relearned from the records each day; holds dates, not names (none here)
   //   student_account_consents        the record of who agreed to what outlives the student, by design (none here)
-  const DELIBERATE = new Set(['stored_files_to_remove.path', 'counselor_profiles.learned', 'student_account_consents.student_id'])
+  //   recordings_to_remove.prefix     a server-only list of audio to remove: firm, meeting and transcript ids, never the student's
+  const DELIBERATE = new Set(['stored_files_to_remove.path', 'counselor_profiles.learned', 'student_account_consents.student_id', 'recordings_to_remove.prefix'])
   const unexplained = left.filter((x) => !DELIBERATE.has(x))
   check('deleting a student leaves no row anywhere that names them, but the deliberate ones', unexplained.length === 0, unexplained.join(', '))
   const history = (await as(counselor, `select count(*)::int n from public.document_events where document_id = $1`, [s.doc])).rows[0] as { n: number }
@@ -278,11 +281,15 @@ async function aStudentWithEverything(first: string): Promise<Record<string, str
   check('the firm holds students before it is deleted', before.n > 0)
   await service(`delete from public.firms where id = $1`, [firm])
   const left: string[] = []
+  // The server-only lists of stored objects to remove outlive the firm's rows on purpose: the server empties them.
+  const NOTES = new Set(['stored_files_to_remove', 'recordings_to_remove'])
   for (const t of firmTables) {
     const n = (await service(`select count(*)::int n from public."${t}" where firm_id = $1`, [firm])).rows[0] as { n: number }
-    if (n.n > 0) left.push(`${t}: ${n.n}`)
+    if (n.n > 0 && !NOTES.has(t)) left.push(`${t}: ${n.n}`)
   }
   check('deleting a firm leaves no row of it in any table', left.length === 0, left.join(', '))
+  const notes = (await service(`select count(*)::int n from public.recordings_to_remove where firm_id = $1`, [firm])).rows[0] as { n: number }
+  check('…and every transcript it had is noted for its audio to be removed', notes.n > 0)
 }
 
 await db.close()

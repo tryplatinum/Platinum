@@ -1633,6 +1633,68 @@
         "anonymous": "none"
       },
       "note": "Who has looked at an essay and the version they saw last, for the essay thread's “seen” lines. A member's own row only through mark_essay_seen; a student's only by the server (POST /api/student essay_seen). Read as the essay itself may be read."
+    },
+    "meeting_transcripts": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "One standard transcript of a meeting (recorder, uploaded file, Zoom or Meet recording, or pasted notes). Members of the firm read it; every write is the server’s, after it checks the caller’s firm, consent and who made the row. One ready transcript per meeting. A student reads nothing here."
+    },
+    "recordings_to_remove": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The server only. The audio prefix of a deleted transcript, noted by the database so the server can remove the audio later; no member reads or writes it."
     }
   },
   "functions": {
@@ -2335,6 +2397,46 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger)."
+    },
+    "ready_transcript": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "Makes a transcript ready with its text and marks the meeting’s older ready transcript replaced, in one call. Called by the server after transcription."
+    },
+    "set_recording_consent": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Records or takes back a family’s consent to recording, and the opt-out, for a student of the caller’s firm. The caller is recorded as the member who took it."
+    },
+    "meeting_transcript_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Checks a transcript’s meeting is the same student’s, and keeps its firm, student, meeting, source and maker unchanged (a trigger)."
+    },
+    "note_recording_removal_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Notes a deleted transcript’s audio prefix for the server to remove (a trigger)."
+    },
+    "students_keep_recording_consent_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a student’s recording consent and opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger)."
     }
   },
   "routes": {

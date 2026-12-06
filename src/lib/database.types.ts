@@ -731,6 +731,7 @@ export type Database = {
       }
       counselor_profiles: {
         Row: {
+          auto_record: boolean
           created_at: string
           firm_id: string
           learned: Json
@@ -740,6 +741,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          auto_record?: boolean
           created_at?: string
           firm_id: string
           learned?: Json
@@ -749,6 +751,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          auto_record?: boolean
           created_at?: string
           firm_id?: string
           learned?: Json
@@ -1429,6 +1432,91 @@ export type Database = {
           },
           {
             foreignKeyName: "invitations_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      meeting_transcripts: {
+        Row: {
+          audio_seconds: number | null
+          body: string | null
+          capture: string | null
+          consent_ticked: boolean
+          created_at: string
+          created_by: string | null
+          error_code: string | null
+          failed_at: string | null
+          firm_id: string
+          id: string
+          language: string | null
+          meeting_id: string
+          parts: Json | null
+          ready_at: string | null
+          segments: Json | null
+          source: string
+          status: string
+          student_id: string
+        }
+        Insert: {
+          audio_seconds?: number | null
+          body?: string | null
+          capture?: string | null
+          consent_ticked?: boolean
+          created_at?: string
+          created_by?: string | null
+          error_code?: string | null
+          failed_at?: string | null
+          firm_id: string
+          id?: string
+          language?: string | null
+          meeting_id: string
+          parts?: Json | null
+          ready_at?: string | null
+          segments?: Json | null
+          source: string
+          status: string
+          student_id: string
+        }
+        Update: {
+          audio_seconds?: number | null
+          body?: string | null
+          capture?: string | null
+          consent_ticked?: boolean
+          created_at?: string
+          created_by?: string | null
+          error_code?: string | null
+          failed_at?: string | null
+          firm_id?: string
+          id?: string
+          language?: string | null
+          meeting_id?: string
+          parts?: Json | null
+          ready_at?: string | null
+          segments?: Json | null
+          source?: string
+          status?: string
+          student_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_meeting_id_fkey"
+            columns: ["firm_id", "meeting_id"]
+            isOneToOne: false
+            referencedRelation: "meetings"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_student_id_fkey"
             columns: ["firm_id", "student_id"]
             isOneToOne: false
             referencedRelation: "students"
@@ -2226,6 +2314,12 @@ export type Database = {
         Update: { hits?: number; key?: string; window_start?: string }
         Relationships: []
       }
+      recordings_to_remove: {
+        Row: { firm_id: string; id: number; noted_at: string; prefix: string }
+        Insert: { firm_id: string; id?: number; noted_at?: string; prefix: string }
+        Update: { firm_id?: string; id?: number; noted_at?: string; prefix?: string }
+        Relationships: []
+      }
       reminder_rules: {
         Row: {
           created_at: string
@@ -2723,6 +2817,10 @@ export type Database = {
           id: string
           interests: Json
           language: string
+          recording_consent_at: string | null
+          recording_consent_by: string | null
+          recording_consent_method: string | null
+          recording_opt_out: boolean
           last_name: string
           local_name: string | null
           majors: Json
@@ -2752,6 +2850,10 @@ export type Database = {
           id?: string
           interests?: Json
           language?: string
+          recording_consent_at?: string | null
+          recording_consent_by?: string | null
+          recording_consent_method?: string | null
+          recording_opt_out?: boolean
           last_name: string
           local_name?: string | null
           majors?: Json
@@ -2781,6 +2883,10 @@ export type Database = {
           id?: string
           interests?: Json
           language?: string
+          recording_consent_at?: string | null
+          recording_consent_by?: string | null
+          recording_consent_method?: string | null
+          recording_opt_out?: boolean
           last_name?: string
           local_name?: string | null
           majors?: Json
@@ -3159,6 +3265,14 @@ export type Database = {
       mark_essay_seen: { Args: { p_document: string; p_version: string | null }; Returns: string }
       set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
       set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }
+      set_recording_consent: {
+        Args: { p_student: string; p_method: string | null; p_at: string | null; p_opt_out: boolean }
+        Returns: Json
+      }
+      ready_transcript: {
+        Args: { p_transcript: string; p_body: string; p_segments: Json | null; p_language: string | null; p_seconds: number | null }
+        Returns: string
+      }
       owner_only_file_count: {
         Args: { firm: string; students?: string[] }
         Returns: number

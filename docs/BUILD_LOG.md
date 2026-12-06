@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting transcripts, part 1: phase 2, data (branch `feat/transcripts`)
+
+Migration `20261215000021_meeting_transcripts.sql`, **not pushed**: `meeting_transcripts` (members of the firm read; only the server writes; one ready per meeting, `ready_transcript()` replaces the older one), `recordings_to_remove` (server-only list of audio prefixes left when a transcript row goes), recording consent on `students` (changed only through `set_recording_consent()`; a saved student row keeps it), `counselor_profiles.auto_record`, and a private `recordings` bucket with no member policy (uploads only by signed URL from the server). `shared/transcripts.ts`, `transcripts.csv` in "Download my data", access table, isolation sweep and PGlite checks. Details and what phase 3 must do: `docs/transcripts/PROGRESS.md`.
+
 ## Meeting transcripts, part 1: phase 1, research and plan (branch `feat/transcripts`, from `main` at `29dfc14`)
 
 No code. `docs/transcripts/PLAN.md`: Groq, browser capture, Zoom and Meet facts with sources (unconfirmed ones marked unverified), then the data model, actions, recorder states, chunk sizes and how each source becomes the standard transcript. Key findings: `vercel.json` blocks the microphone and display capture today (`microphone=()`, `display-capture=()`), so phase 4 must open both to `self` and update `scripts/check-headers.ts`; a Meet recording is video of likely hundreds of MB and cannot reach Groq without ffmpeg, so the Meet path is guidance plus uploading the MP4, which the browser turns into 10-minute 16 kHz WAV parts; Groq's developer base plan allows 8 hours of audio a day for the whole key. Progress and the next phases: `docs/transcripts/PROGRESS.md`.

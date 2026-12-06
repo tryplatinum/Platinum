@@ -134,6 +134,7 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   student_drive_folders: (f) => ({ drive_folder_id: `folder-${f.key}` }),
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
+  recordings_to_remove: (f) => ({ prefix: `${f.id}/${randomUUID()}/${randomUUID()}/` }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
   contact_consents: () => ({ contact_kind: 'student', parent_id: null, agreed_by: 'self' }),
 }
@@ -328,7 +329,7 @@ const PERSONAL: Record<string, true> = {
 const SHARED_WITH_A_USER_COLUMN = new Set([
   'firm_members', 'student_accounts', 'invitations', 'documents', 'document_events', 'activity', 'outbox', 'templates',
   'student_links', 'student_drive_folders', 'reminder_skips', 'agent_proposals', 'college_list_drafts', 'inbound_messages',
-  'student_account_consents',
+  'student_account_consents', 'meeting_transcripts',
 ])
 {
   const userish = tables.filter((t) => columns[t].some((c) => /^(user_id|counselor_id|owner_user|created_by|approved_by|decided_by|linked_by|skipped_by|actor_user|uploaded_by_user|accepted_by|disabled_by|by_user)$/.test(c.name)))
@@ -507,6 +508,11 @@ const CALLS: Record<string, Call> = {
   mark_student_messages_read: async ({ other }) => {
     const r = await one<{ v: number }>(asOwner(A), `select public.mark_student_messages_read($1) v`, [other.rows.students.id])
     return [{ name: 'mark_student_messages_read marks nothing of another firm’s', pass: !r.ok || r.value?.v === 0 }]
+  },
+  set_recording_consent: async ({ other }) => {
+    const r = await one(asOwner(A), `select public.set_recording_consent($1, 'written', null, false)`, [other.rows.students.id])
+    const kept = (await service(`select recording_consent_at from public.students where id = $1`, [other.rows.students.id])).rows[0] as { recording_consent_at: string | null }
+    return [fails('set_recording_consent refuses another firm’s student', r), { name: '…and that student’s consent is unchanged', pass: kept.recording_consent_at === null }]
   },
   set_member_role: async ({ other }) => [fails('set_member_role refuses another firm’s member', await one(asOwner(A), `select public.set_member_role($1, 'owner')`, [other.counselor]))],
   set_student_account_disabled: async ({ other }) => [fails('set_student_account_disabled refuses another firm’s student', await one(asOwner(A), `select public.set_student_account_disabled($1, true)`, [other.rows.students.id]))],

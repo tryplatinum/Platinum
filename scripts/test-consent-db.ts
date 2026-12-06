@@ -125,6 +125,64 @@ const consent = (extra: Record<string, unknown> = {}) => {
   check('…and no profile, count or observation of theirs is left in the firm', (await n(`select (select count(*) from public.counselor_profiles where user_id = $1) + (select count(*) from public.counselor_touches where user_id = $1) + (select count(*) from public.observations where user_id = $1) as n`, [counselor])) === 0)
 }
 
+// ── Recording consent and meeting transcripts (20261215000021) ──────────────
+{
+  // The counselor left above; they join again for these checks and go at the end.
+  await db.query(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Dana Whitlock')`, [firm, counselor])
+  const consentOf = async () => (await service<{ at: string | null; by: string | null; method: string | null; opt_out: boolean }>(`select recording_consent_at at, recording_consent_by by, recording_consent_method method, recording_opt_out opt_out from public.students where id = $1`, [student])).rows[0]
+  const set = (who: string, method: string | null, at: string | null, optOut: boolean) => refused(who, `select public.set_recording_consent($1, $2, $3, $4)`, [student, method, at, optOut])
+  check('a student starts with no recording consent and no opt-out', (await consentOf()).at === null && (await consentOf()).opt_out === false)
+  check('a counselor records verbal consent', (await set(counselor, 'verbal', '2026-12-01T10:00:00Z', false)) === undefined)
+  const given = await consentOf()
+  check('…recorded as given by that counselor, on that day, verbally', given.by === counselor && given.method === 'verbal' && given.at !== null)
+  check('consent is written, verbal or by email only', (await set(counselor, 'nodded', null, false))?.code === '22023')
+  check('consent cannot be dated in the future', (await set(counselor, 'written', '2099-01-01T00:00:00Z', false))?.code === '22023')
+  check('another firm’s owner cannot set it', (await set(otherOwner, 'written', null, false))?.code === '42501')
+  // A whole-row save of the student (what the store sends) leaves consent as it is.
+  await as(owner, `update public.students set first_name = 'Emily', recording_consent_at = null, recording_consent_method = null, recording_consent_by = null, recording_opt_out = true where id = $1`, [student])
+  const kept = await consentOf()
+  check('saving the student row keeps consent and opt-out as they were', kept.by === counselor && kept.method === 'verbal' && kept.opt_out === false)
+  const named = await refused(owner, `insert into public.students (id, firm_id, first_name, last_name, grad_year, recording_consent_at, recording_consent_method, recording_consent_by) values ($1, $2, 'Ivy', 'Lin', 2028, now(), 'written', $3)`, [randomUUID(), firm, counselor])
+  check('a new student row from a browser cannot carry consent in someone’s name', named === undefined && (await n(`select count(*)::int n from public.students where first_name = 'Ivy' and recording_consent_at is null and recording_consent_by is null`)) === 1)
+  check('the opt-out is recorded, and taking consent back clears who and how', (await set(owner, null, null, true)) === undefined && (await consentOf()).opt_out === true && (await consentOf()).by === null && (await consentOf()).method === null)
+  await set(owner, 'written', null, false)
+
+  // Transcripts: members read them, nobody writes them from a browser, one ready per meeting.
+  const meeting = randomUUID()
+  const otherMeeting = randomUUID()
+  await service(`insert into public.meetings (id, firm_id, student_id, title, date, time, status) values ($1, $2, $3, 'Check-in', current_date, '16:00', 'scheduled')`, [meeting, firm, student])
+  await service(`insert into public.meetings (id, firm_id, student_id, title, date, time, status) values ($1, $2, $3, 'Check-in', current_date, '16:00', 'scheduled')`, [otherMeeting, otherFirm, otherStudent])
+  const make = async (status = 'transcribing') => ((await service<{ id: string }>(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status, created_by) values ($1, $2, $3, 'upload_audio', $4, $5) returning id`, [firm, student, meeting, status, counselor])).rows[0] as { id: string }).id
+  const first = await make()
+  check('a member cannot write a transcript', (await refused(counselor, `insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status) values ($1, $2, $3, 'paste', 'transcribing')`, [firm, student, meeting]))?.code === '42501')
+  check('…nor change one', (await refused(owner, `update public.meeting_transcripts set status = 'cancelled' where id = $1`, [first]))?.code === '42501')
+  check('a member of the firm reads it', ((await as(counselor, `select id from public.meeting_transcripts where id = $1`, [first])).rows.length) === 1)
+  check('another firm’s owner does not', ((await as(otherOwner, `select id from public.meeting_transcripts where id = $1`, [first])).rows.length) === 0)
+  check('a transcript names a meeting of the same student', (await refusal(() => service(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status) values ($1, $2, $3, 'paste', 'transcribing')`, [firm, randomUUID(), meeting]))) !== undefined)
+  check('…and of the same firm', (await refusal(() => service(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status) values ($1, $2, $3, 'paste', 'transcribing')`, [firm, student, otherMeeting]))) !== undefined)
+  check('a member cannot make a transcript ready', (await refused(owner, `select public.ready_transcript($1, 'Text', null, 'en', 60)`, [first])) !== undefined)
+  await service(`select public.ready_transcript($1, 'First text', '[]'::jsonb, 'en', 60)`, [first])
+  const second = await make()
+  await service(`select public.ready_transcript($1, 'Second text', '[]'::jsonb, 'zh', 90)`, [second])
+  const states = (await service<{ id: string; status: string }>(`select id, status from public.meeting_transcripts where meeting_id = $1`, [meeting])).rows
+  check('a newer ready transcript replaces the older one', states.find((r) => r.id === first)?.status === 'replaced' && states.find((r) => r.id === second)?.status === 'ready')
+  check('a meeting has one ready transcript at a time', (await refusal(() => service(`update public.meeting_transcripts set status = 'ready' where id = $1`, [first]))) !== undefined)
+  check('a ready transcript holds its text', (await refusal(() => service(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status, ready_at) values ($1, $2, $3, 'paste', 'replaced', now())`, [firm, student, meeting]))) !== undefined)
+  check('one recording at a time per meeting', (await make('recording')) !== '' && (await refusal(() => make('recording'))) !== undefined)
+  check('a transcript cannot move to another meeting or maker', (await refusal(() => service(`update public.meeting_transcripts set created_by = $1 where id = $2`, [owner, second]))) !== undefined)
+  await service(`delete from public.meeting_transcripts where id = $1`, [first])
+  const noted = (await service<{ prefix: string }>(`select prefix from public.recordings_to_remove where firm_id = $1`, [firm])).rows.map((r) => r.prefix)
+  check('a deleted transcript notes its audio prefix for the server to remove', noted.includes(`${firm}/${meeting}/${first}/`))
+  check('no member reads that list', (await refused(owner, `select * from public.recordings_to_remove`))?.code === '42501')
+  check('a member switches automatic recording on for themselves only', (await refused(counselor, `insert into public.counselor_profiles (firm_id, user_id, auto_record) values ($1, $2, true)`, [firm, counselor])) === undefined && (await refused(counselor, `insert into public.counselor_profiles (firm_id, user_id, auto_record) values ($1, $2, true)`, [firm, owner])) !== undefined)
+  check('automatic recording is off unless turned on', (await n(`select count(*)::int n from public.counselor_profiles where auto_record`)) === 1)
+  const bucket = (await service<{ public: boolean; file_size_limit: number }>(`select public, file_size_limit from storage.buckets where id = 'recordings'`)).rows[0]
+  check('the recordings bucket is private, 25 MB an object', bucket?.public === false && Number(bucket?.file_size_limit) === 26214400)
+  check('no storage policy lets a signed-in person reach it', (await n(`select count(*)::int n from pg_policies where schemaname = 'storage' and (qual like '%recordings%' or with_check like '%recordings%')`)) === 0)
+  await service(`delete from public.firm_members where firm_id = $1 and user_id = $2`, [firm, counselor])
+  check('a member who leaves takes their own recording switch, and the transcripts they made stay with the firm', (await n(`select count(*)::int n from public.counselor_profiles where user_id = $1`, [counselor])) === 0 && (await n(`select count(*)::int n from public.meeting_transcripts where created_by = $1`, [counselor])) > 0)
+}
+
 // ── Deleting a firm ─────────────────────────────────────────────────────────
 {
   const helper = await person('second@northgate.example')
@@ -147,7 +205,9 @@ const consent = (extra: Record<string, unknown> = {}) => {
   const gone = await refused(owner, `select public.delete_firm('  Northgate College Counseling ')`)
   check('the last member, an owner, deletes it with the name typed', gone === undefined, gone?.message)
   const after = await countAll(firm)
-  const left = Object.entries(after).filter(([, v]) => v > 0)
+  // The server-only list of audio to remove outlives the firm's rows on purpose: the server empties it.
+  const left = Object.entries(after).filter(([t, v]) => v > 0 && t !== 'recordings_to_remove')
+  check('the firm’s transcripts go with it, and their audio is noted for the server to remove', before.meeting_transcripts > 0 && after.meeting_transcripts === 0 && after.recordings_to_remove >= before.recordings_to_remove + before.meeting_transcripts)
   check(`no row of the firm is left in any of ${tables.length} tables`, left.length === 0, left.map(([t, v]) => `${t}:${v}`).join(', '))
   check('the firm row itself is gone', (await n(`select count(*)::int as n from public.firms where id = $1`, [firm])) === 0)
   const otherAfter = await countAll(otherFirm)
