@@ -1,5 +1,10 @@
 # Build log
 
+## A rejected model request says which part was rejected (branch `fix/claude-request-hint`)
+
+Production showed every failing transcript drafting call (`transcriptDraft`, `meetingAgreements`) as HTTP 400 `invalid_request_error`, with the message redacted. Read first: both calls go through `runFeature` with the same settings as the features that work (default model, `max_tokens` 16,000, effort medium/low, `zodOutputFormat`); their schemas use no keyword the API refuses and are no larger than `draftFromMeeting`'s (14 and 3 nullable fields, no optional ones). So the schemas and settings do not explain it, and the next failure has to say more. `server/claude.ts` `requestHint()` reads a 400 into the error type, the parameter path the API names (`details.param`, or the path at the start of its message, our own names only, cleaned to a plain token), which words of a fixed list its message holds (schema keywords, `too_complex`/`union`/`optional`, `max_tokens`, `effort`, `thinking`, `model`, `fallbacks`, `surrogate`, `encoding`, `empty`, `too_long`, …) and the API's request id. `toAiError` logs `claude request rejected` with those and the feature (`kind`), and **without the error object**: its message can quote the prompt, and `log.ts`'s scrub missed a quote in curly quotation marks. The fallback try's own 400 is logged the same way at info. New log fields `errorType`, `param`, `hint`, `requestRef` (`server/log.ts`). The counselor now reads the "not working on this server" sentence for a 400 (no status code), as for a missing model. Checks in `scripts/test-failures.ts`. Still to find: where the transcript text is cut with `.slice` (condense, normalize, agreements) a surrogate pair can be split, which the API refuses; the hint will show `surrogate` if that is it.
+
+
 ## Billing: `main` merged in (Dec 6, 2026)
 
 `origin/main` at `0bc79cd` (meeting transcripts parts 1 and 2, and the essay workspace: 60 commits) was merged into `billing`. Twenty-two files conflicted; both sides' behavior is kept in each. Typecheck, lint, `test:notes`, `test:outbox`, build and `check:bundle` pass on the merged tree. Nothing was pushed to the database.

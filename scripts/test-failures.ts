@@ -374,5 +374,62 @@ globalThis.fetch = realFetch
   check('a missing key is not named to the counselor on /api/ai or the assistant', !/ANTHROPIC_API_KEY is not set/.test(src('api/ai.ts') + src('server/agent/run.ts')))
 }
 
+// The model's API refuses the request itself (400 invalid_request_error), on the fallback try and on the plain one.
+// The log says which part (type, parameter path, words from a fixed list, request id), never the message's text.
+{
+  const { runFeature, requestHint } = await import('../server/claude.js')
+  // The stand-in client: no request from this block may leave the machine.
+  setAnthropicClientForChecks(model)
+  const said = 'Kevin Arden said “I will send the Ohio list by Friday” at 12:04'
+  const refusal = (apiMessage: string, details: unknown = null) =>
+    new Anthropic.BadRequestError(400, { type: 'error', error: { type: 'invalid_request_error', message: apiMessage, ...(details ? { details } : {}) } }, undefined, new Headers({ 'request-id': 'req_011TestRejected' }))
+  const schemaRefusal = refusal(`output_config.format.schema: For 'string' type, property 'minLength' is not supported (near "${said}")`)
+  const saved = [model.messages.parse, model.beta.messages.parse]
+  const printed: string[] = []
+  const savedConsole = { log: console.log, error: console.error, info: console.info, warn: console.warn }
+  let thrown: unknown
+  let tries = 0
+  const fail = async () => {
+    tries++
+    throw schemaRefusal
+  }
+  ;(model.messages as unknown as Record<string, unknown>).parse = fail
+  ;(model.beta.messages as unknown as Record<string, unknown>).parse = fail
+  console.log = console.error = console.info = console.warn = (text: unknown) => void printed.push(String(text))
+  try {
+    await runFeature('meetingAgreements', { meeting: { title: 'Check-in', date: '2026-12-01' }, condensed: false, source: said } as never)
+  } catch (e) {
+    thrown = e
+  } finally {
+    Object.assign(console, savedConsole)
+    ;(model.messages as unknown as Record<string, unknown>).parse = saved[0]
+    ;(model.beta.messages as unknown as Record<string, unknown>).parse = saved[1]
+    setAnthropicClientForChecks(undefined)
+  }
+  const lines = printed.map((p) => {
+    try {
+      return JSON.parse(p) as Record<string, unknown>
+    } catch {
+      return { raw: p }
+    }
+  })
+  const rejected = lines.find((l) => l.event === 'claude request rejected')
+  check('a refused request is turned into the usual error for the counselor', thrown instanceof Error && plain((thrown as Error).message) && !/minLength|schema/.test((thrown as Error).message), thrown instanceof Error ? thrown.message : thrown)
+  check('…the log names the error type, the parameter path, the feature and the request id', rejected?.errorType === 'invalid_request_error' && rejected?.param === 'output_config.format.schema' && rejected?.kind === 'meetingAgreements' && rejected?.requestRef === 'req_011TestRejected' && rejected?.status === 400, rejected)
+  check('…and which schema keyword was refused, from a fixed list', Array.isArray(rejected?.hint) && (rejected.hint as string[]).includes('minLength') && (rejected.hint as string[]).includes('not_supported'), rejected?.hint)
+  check('…the fallback try that was refused first is logged the same way, at info', tries === 2 && lines.some((l) => l.event === 'claude fallback request rejected' && l.param === 'output_config.format.schema' && l.level === 'info'), lines.map((l) => l.event))
+  check('…and no line holds the transcript, the name or the quote', !printed.some((p) => /Kevin|Arden|Ohio|Friday|12:04/.test(p)), printed)
+
+  const content = requestHint(refusal(`messages.0.content.0.text: no low surrogate in string: line 1 column 900 "${said}"`))
+  check('requestHint: a content path and a surrogate are named, nothing else of the message', content.param === 'messages.0.content.0.text' && content.hint?.includes('surrogate') === true && !JSON.stringify(content).includes('Kevin'), content)
+  const stated = requestHint(refusal('The schema is too complex: too many union types', { param: 'output_config.format.$defs[0]' }))
+  check('requestHint: details.param is used when the API gives it, cleaned to a plain token, and the size words are named', stated.param === 'output_config.format.defs0' && stated.hint?.includes('too_complex') === true && stated.hint?.includes('union') === true, stated)
+  const tokens = requestHint(refusal(`max_tokens: 16000 > 8192, the maximum allowed for ${said}`))
+  check('requestHint: a parameter refused by value is named by its name only', tokens.param === 'max_tokens' && tokens.hint?.includes('max_tokens') === true && !JSON.stringify(tokens).includes('16000'), tokens)
+  const loose = requestHint(refusal(`${said}: something about the request`))
+  check('requestHint: text before a colon that is not a parameter path is never taken as one', loose.param === undefined, loose)
+  check('requestHint: anything that is not an API error says nothing', JSON.stringify(requestHint(new Error(said))) === '{}')
+}
+
 console.log(failed === 0 ? `\nAll ${count} failure checks passed.` : `\n${failed} of ${count} failure checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
