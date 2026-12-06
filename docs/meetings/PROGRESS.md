@@ -60,7 +60,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Q12. Make a task's category: always `planning`, or guess from the words (essay, testing…)? **planning** (PLAN 5.3); the counselor can change it.
 - Q13. Should an auto-link run for every member's tab (any member may link another counselor's meeting's promise)? **Yes**: it is idempotent and only links the drafted task that member's firm approved; restricting to the meeting's counselor would delay links when a colleague approves.
 
-## Phase 4: the History tab (done, commit see below)
+## Phase 4: the History tab (done, commit 64702b9)
 
 **Done.**
 - `src/lib/meetingHistory.ts` (new, pure): `historyMeetings` (mine plus unclaimed, held or day passed, student still in the caseload, newest first by date then time), `capturedKind` + `CAPTURED_LABEL` (recorded mic only / with call audio / recorded, uploaded, Zoom, Meet, notes only, none; a failed transcript counts for nothing), `followUpKind` + `FOLLOW_UP_LABEL` (Drafts waiting first; Recap sent, Parent update sent, both; No follow-up yet), `promisesByMeeting`, `promiseParts` (overdue marked), `historyRows`, `lastMetText`, `studentLine`, `findStudents` (word-start match on first/last/full/local name, first names first, 8 at most), `historyStudents`, `meetingHref`.
