@@ -230,3 +230,60 @@ export function compactTranscript(t: { body?: string; segments: readonly Transcr
   const head = Math.ceil(keep / 2)
   return `${text.slice(0, head)}${SHORTENED_MARK}${text.slice(text.length - (keep - head))}`
 }
+
+// ── The timed form automatic drafting reads (part 2) ────────────────────────
+
+/** One line of the timed form: what was said from `start` to `end` (seconds), already laid out as text. */
+export interface TimedLine {
+  start: number | null
+  end: number | null
+  /** The start of the line: "[04:05] Speaker: ", "[04:05] ", or empty. */
+  head: string
+  /** The whole line, head included. */
+  text: string
+}
+
+/** "[04:05]", or "[1:02:09]" past an hour: the time marks the drafting notes carry. */
+export function stampText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  const ss = String(s % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
+/** A new line starts at least this often, so a time is never far from what it marks. */
+export const TIMED_RUN_SECONDS = 60
+
+const oneLine = (text: string) => text.replace(/[^\P{Cc}]|[\u2028\u2029]/gu, ' ').replace(/\s+/g, ' ').trim()
+
+/**
+ * The transcript as automatic drafting reads it: one line per run of one
+ * speaker, "[mm:ss] Speaker: text", a new line at least every 60 seconds.
+ * Lines break only between segments. A transcript with no segments (a pasted
+ * or uploaded text) keeps its own lines, without times.
+ */
+export function timedLines(t: { body?: string | null; segments: readonly TranscriptSegment[] }): TimedLine[] {
+  if (t.segments.length === 0) {
+    return (t.body ?? '')
+      .split(/\r\n?|\n|[\u2028\u2029]/)
+      .map(oneLine)
+      .filter(Boolean)
+      .map((text) => ({ start: null, end: null, head: '', text }))
+  }
+  const runs: { speaker: string | null; start: number; end: number; words: string[] }[] = []
+  for (const s of t.segments) {
+    const words = oneLine(s.text)
+    if (!words) continue
+    const last = runs[runs.length - 1]
+    if (last && last.speaker === s.speaker && s.start - last.start < TIMED_RUN_SECONDS) {
+      last.words.push(words)
+      last.end = Math.max(last.end, s.end)
+    } else runs.push({ speaker: s.speaker, start: s.start, end: s.end, words: [words] })
+  }
+  return runs.map((r) => {
+    const speaker = r.speaker ? oneLine(r.speaker) : ''
+    const head = `[${stampText(r.start)}] ${speaker ? `${speaker}: ` : ''}`
+    return { start: r.start, end: r.end, head, text: `${head}${r.words.join(' ')}` }
+  })
+}

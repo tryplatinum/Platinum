@@ -13,6 +13,7 @@
 import { z } from 'zod'
 
 import { MAX_TEXT_CHARS } from './constants.js'
+import { CONDENSED_MAX } from './transcripts.js'
 
 export { MAX_REQUEST_BYTES, MAX_TEXT_CHARS } from './constants.js'
 
@@ -242,6 +243,19 @@ export const INPUTS = {
     /** The approved notes of one meeting, one line each. */
     notes: z.string().min(10).max(MAX_TEXT_CHARS),
   }),
+  // Condensing a long meeting transcript into notes, one part at a time. SERVER ONLY
+  // (server/transcriptDrafts/condense.ts): the transcript is read from the database there.
+  transcriptCondense: z.object({
+    /** 'part': one part of the timed transcript. 'merge': the parts' notes joined, made shorter. */
+    mode: z.enum(['part', 'merge']),
+    /** The part's timed lines, or the joined notes. */
+    text: z.string().min(1).max(CONDENSED_MAX),
+    /** Which part of how many (1-based); for a merge, the number of parts merged. */
+    part: z.number().int().min(1).max(40),
+    parts: z.number().int().min(1).max(40),
+    /** About how long the notes should be, in characters. */
+    targetChars: z.number().int().min(500).max(MAX_TEXT_CHARS),
+  }),
 } as const
 
 export type Feature = keyof typeof INPUTS
@@ -387,6 +401,10 @@ export const OUTPUTS = {
     /** At most three, each copied word for word from the notes. The server drops any that is not. */
     promises: z.array(z.object({ quote: z.string() })),
   }),
+  transcriptCondense: z.object({
+    /** The notes, one line each, every line starting with its [mm:ss] time where the transcript has times. */
+    notes: z.string(),
+  }),
 } as const
 
 export type FeatureOutput<F extends Feature> = z.infer<(typeof OUTPUTS)[F]>
@@ -456,4 +474,4 @@ export type FileClassification = z.infer<ReturnType<typeof fileClassification>>
  * Features that only the server runs. /api/ai refuses them: their input is
  * built from the database on the server, and their output is checked there.
  */
-export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList']
+export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList', 'transcriptCondense']

@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting transcripts, part 2: phase 3, condensing long transcripts (branch `feat/transcript-drafts`)
+
+`server/transcriptDrafts/condense.ts`: a transcript whose timed form (`timedLines` in `shared/transcriptView.ts`, `[mm:ss] Speaker: text`) fits 23,500 characters is used as it is; a longer one is cut at line ends into parts of at most 18,000 and condensed by the new server-only feature `transcriptCondense` (effort low, `server/prompts.ts`, `shared/contract.ts`), up to 4 at once, one allowance unit before every call, a call started only with 55 s left; parts saved into `condensed` as they finish so a later run resumes; one merge call if still too long. Mic-only line first. Not wired to any route yet (Phase 4). Checks: `scripts/test-transcript-drafts.ts`, in `test:notes`. Details: `docs/transcripts/PROGRESS-2.md` (phase 3).
+
 ## Meeting transcripts, part 2: phase 2, data (branch `feat/transcript-drafts`)
 
 Migration `20261215000022_transcript_drafts.sql`, **not pushed** (remote ends at 20; 21 is part 1, also not pushed): `meeting_transcripts` gains `condensed`, `agreements` (shape checked in the database by `transcript_agreements_valid`), `draft_status`, `drafted_at`, `draft_error`, written by the server only and read by members only. `save_transcript_drafts` (service role) saves a run's drafts, agreements and status in one transaction and refuses with PT409 when the meeting changed. Trigger `meetings_keep_server_drafts`: a signed-in save from a page with an older copy keeps the server's drafts, recap and status. `agreements.csv` in both downloads. Access table, `database.types.ts` by hand, PGlite checks in `test-consent-db`, `test-export`, `test-isolation-offline`. What Phase 4 must keep: `docs/transcripts/PROGRESS-2.md` (phase 2).
