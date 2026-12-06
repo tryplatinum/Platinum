@@ -14,6 +14,7 @@ import { TaskStateRow } from '../TaskRows'
 import { ApprovalStamp, Paper, RuledHeading } from '../ui'
 import { SummaryCards } from './MeetingReview'
 import { TranscriptLine } from './Transcript'
+import { WhatWasAgreed } from './WhatWasAgreed'
 
 export function MeetingReport({ meeting, student }: { meeting: Meeting; student: Student }) {
   const data = useData()
@@ -37,6 +38,8 @@ export function MeetingReport({ meeting, student }: { meeting: Meeting; student:
         {meeting.ai?.notesApproval && <ApprovalStamp approval={meeting.ai.notesApproval} />}
         <TranscriptLine meeting={meeting} student={student} />
       </div>
+
+      <WhatWasAgreed meeting={meeting} student={student} />
 
       <div>
         <RuledHeading

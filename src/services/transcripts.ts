@@ -10,6 +10,8 @@
 // are remembered on this device, per firm and person. Since part 2 the list
 // also says where each transcript's automatic drafting stands (draft_status),
 // and the poll asks the server to run a job that waits (services/transcriptDrafts.ts).
+// Since phase 5 each summary also carries "what was agreed" (agreements),
+// for the meeting screens and the next meeting's brief: never the text itself.
 
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'

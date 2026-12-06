@@ -55,8 +55,8 @@ export type StandardTranscript = z.infer<typeof standardTranscript>
 
 // ── The row ─────────────────────────────────────────────────────────────────
 
-/** Where automatic drafting stands, read with the summaries (never `condensed`). Not in TRANSCRIPT_COLUMNS, so the download works before migration 22. */
-export const DRAFT_COLUMNS = 'draft_status, drafted_at, draft_error'
+/** Where automatic drafting stands, and "what was agreed", read with the summaries (never `condensed`). Not in TRANSCRIPT_COLUMNS, so the download works before migration 22. */
+export const DRAFT_COLUMNS = 'draft_status, drafted_at, draft_error, agreements'
 
 /** The columns a member reads. `parts` (the server's own bookkeeping) is left out. */
 export const TRANSCRIPT_COLUMNS = 'id, firm_id, student_id, meeting_id, source, status, capture, language, body, segments, audio_seconds, consent_ticked, created_by, created_at, ready_at, failed_at, error_code'
@@ -83,6 +83,8 @@ export const meetingTranscriptRow = z.looseObject({
   draft_status: z.enum(['queued', 'drafting', 'ready', 'failed', 'skipped_budget']).nullable().optional(),
   drafted_at: stamp.nullable().optional(),
   draft_error: z.string().max(40).nullable().optional(),
+  // "What was agreed" (part 2, phase 5): checked when read; a list that does not read is left out.
+  agreements: z.unknown().optional(),
 })
 
 export interface MeetingTranscript {
@@ -108,6 +110,8 @@ export interface MeetingTranscript {
   draftedAt?: string
   /** On a failure, a short code (shared/transcriptDrafts.ts draftErrorLine). */
   draftError?: string
+  /** "What was agreed", once drafting listed it. For the firm's members only. */
+  agreements?: TranscriptAgreement[]
 }
 
 export function meetingTranscriptFrom(row: z.infer<typeof meetingTranscriptRow>): MeetingTranscript {
@@ -131,7 +135,14 @@ export function meetingTranscriptFrom(row: z.infer<typeof meetingTranscriptRow>)
     ...(row.draft_status ? { draftStatus: row.draft_status } : {}),
     ...(row.drafted_at ? { draftedAt: row.drafted_at } : {}),
     ...(row.draft_error ? { draftError: row.draft_error } : {}),
+    ...agreementsOf(row.agreements),
   }
+}
+
+function agreementsOf(value: unknown): { agreements?: TranscriptAgreement[] } {
+  if (value === null || value === undefined) return {}
+  const parsed = transcriptAgreements.safeParse(value)
+  return parsed.success && parsed.data.length ? { agreements: parsed.data } : {}
 }
 
 /** Rows that read as a transcript; a row that does not is left out rather than failing the rest. */

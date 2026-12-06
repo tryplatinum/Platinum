@@ -19,8 +19,12 @@
 // (condense.ts) → the record as the caller (row level security) → one unit of
 // the allowance → the transcriptDraft feature → shape (grounding, dates, the
 // 14-day rule, languages, the essay guard) → merge with drafts already there
-// (merge.ts) → save_transcript_drafts, one transaction for the drafts and the
-// status → the "drafts are ready" Activity line as the caller. Nothing is
+// (merge.ts) → save_transcript_drafts, one transaction for the drafts, "what
+// was agreed" and the status → the "drafts are ready" Activity line as the
+// caller. Beside the draft call, a second unit and the meetingAgreements
+// feature (agreements.ts, phase 5) list what was agreed; any agreement whose
+// quote is not in the transcript is dropped. A failed or unpaid agreements call
+// leaves the agreements empty and never fails the drafts. Nothing is
 // written to the meeting before that last step, so a failure leaves nothing
 // half-written (the condensed notes, which are not drafts, are saved as they
 // finish). Drafts are pending: nothing here reaches the outbox, a transport
@@ -31,7 +35,7 @@
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { FeatureInput, FeatureOutput, StudentFacts } from '../../shared/contract.js'
-import { transcriptSegment, type TranscriptCapture, type TranscriptSegment } from '../../shared/transcripts.js'
+import { transcriptSegment, type TranscriptAgreement, type TranscriptCapture, type TranscriptSegment } from '../../shared/transcripts.js'
 import type { DraftAnswer } from '../../shared/transcriptDrafts.js'
 import { loadCaseload } from '../../shared/caseload.js'
 import { buildFacts } from '../../src/lib/facts.js'
@@ -48,6 +52,7 @@ import { profileBlock, profileFor } from '../profilePrompt.js'
 import { studentEssayTexts } from '../essays/read.js'
 import { serviceClient, serviceConfigured } from '../supabase.js'
 import { HttpError } from '../http.js'
+import { keepAgreements } from './agreements.js'
 import { condenseTranscript, saveCondensed } from './condense.js'
 import { addFamilyMessages, existingOf, keptFrom, keptTitles, mergeDrafts, type Existing } from './merge.js'
 import { queueMissed } from './queue.js'
@@ -73,6 +78,8 @@ export const DRAFT_MIN_LEFT_MS = 60_000
 export const draftDeps = {
   service: (): Db => serviceClient(),
   run: (input: FeatureInput<'transcriptDraft'>, profile: string): Promise<{ draft: FeatureOutput<'transcriptDraft'>; model: string }> => runFeature('transcriptDraft', input, profile ? { profile } : undefined),
+  /** "What was agreed" (phase 5): low effort, no profile, the model client's own time limit. */
+  agreements: (input: FeatureInput<'meetingAgreements'>): Promise<{ draft: FeatureOutput<'meetingAgreements'> }> => runFeature('meetingAgreements', input),
   take: (firmId: string, who: AiWho): Promise<boolean> => takeAi(firmId, who),
   now: (): number => Date.now(),
   today: (firmId: string): Promise<ISODate> => firmToday(firmId),
@@ -188,19 +195,42 @@ const asMeeting = (m: MeetingRow) => ({ ai: (m.ai ?? undefined) as MeetingAI | u
 
 type Saved = 'saved' | 'gone' | 'changed'
 
-async function save(db: Db, transcriptId: string, meeting: MeetingRow, ai: MeetingAI | null, recap: Recap | undefined): Promise<Saved> {
+async function save(db: Db, transcriptId: string, meeting: MeetingRow, ai: MeetingAI | null, recap: Recap | undefined, agreements?: TranscriptAgreement[]): Promise<Saved> {
   const { error } = await db.rpc('save_transcript_drafts', {
     p_transcript: transcriptId,
     p_meeting_updated_at: meeting.updated_at,
     p_ai: ai as unknown as Json,
     p_recap: (recap ?? null) as unknown as Json,
-    p_agreements: null,
+    // Undefined (not asked, unpaid or failed): the agreements already stored stay.
+    p_agreements: (agreements ?? null) as unknown as Json,
     p_complete_meeting: meeting.status === 'scheduled',
   })
   if (!error) return 'saved'
   if (error.code === 'PT409') return 'changed'
   if (error.code === '22023' || error.code === 'P0002') return 'gone'
   throw new Error(`saving the drafts failed: ${error.code ?? 'unknown'}`)
+}
+
+/**
+ * "What was agreed": one unit of the allowance, then the meetingAgreements
+ * call on the drafting source; kept only where the quote is in the transcript.
+ * Undefined when the allowance is used up or the call failed (logged as a
+ * code): the drafts go ahead without them.
+ */
+async function agreementsFor(firmId: string, who: AiWho, row: TranscriptRow, meeting: MeetingRow, source: { text: string; condensed: boolean }): Promise<TranscriptAgreement[] | undefined> {
+  if (!(await draftDeps.take(firmId, who))) {
+    log.info('agreements left for later', { outcome: 'budget' })
+    return undefined
+  }
+  try {
+    const { draft } = await draftDeps.agreements({ meeting: { title: meeting.title, date: meeting.date }, source: source.text, condensed: source.condensed })
+    const kept = keepAgreements(draft.agreements, { body: row.body, segments: segmentsOf(row.segments) })
+    log.info('agreements listed', { count: kept.agreements.length, dropped: kept.dropped })
+    return kept.agreements
+  } catch (error) {
+    log.error('agreements not listed', { code: errorCode(error) })
+    return undefined
+  }
 }
 
 // ── One run ─────────────────────────────────────────────────────────────────
@@ -251,17 +281,25 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
 
   // Drafts the counselor made from their notes are theirs: no model call, the transcript is marked done.
   let existing = existingOf(asMeeting(meeting))
-  if (existing.kind === 'notes') {
-    const saved = await save(db, row.id, meeting, null, undefined)
-    log.info('transcript drafting left notes drafts alone', { outcome: saved })
-    return saved === 'saved' ? answer('ready', { drafted: false }) : answer('idle')
-  }
-
   const who: AiWho = meeting.counselor_id ?? row.created_by ?? 'server'
   const condensed = await condenseTranscript(
     { firmId: caller.firmId, body: row.body, segments: segmentsOf(row.segments), capture: row.capture as TranscriptCapture | null, condensed: row.condensed },
     { who, deadline, save: (text) => saveCondensed(db, caller.firmId, row.id, text) },
   )
+  const sourceText = (text: string) => (text.length >= 20 ? text : `${text}\n(The transcript is very short.)`)
+
+  // Drafts the counselor made from their notes are theirs: no draft call, only "what was agreed", and the transcript is marked done.
+  if (existing.kind === 'notes') {
+    if (condensed.state === 'stopped' && condensed.reason === 'time') {
+      await release(db, row, claimedAt, 'queued')
+      return answer('queued')
+    }
+    const agreements = condensed.state === 'ready' ? await agreementsFor(caller.firmId, who, row, meeting, { text: sourceText(condensed.text), condensed: condensed.condensed }) : undefined
+    const saved = await save(db, row.id, meeting, null, undefined, agreements)
+    log.info('transcript drafting left notes drafts alone', { outcome: saved })
+    return saved === 'saved' ? answer('ready', { drafted: false }) : answer('idle')
+  }
+
   if (condensed.state === 'stopped') {
     await release(db, row, claimedAt, condensed.reason === 'budget' ? 'skipped_budget' : 'queued')
     return answer(condensed.reason === 'budget' ? 'skipped_budget' : 'queued')
@@ -287,8 +325,12 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
     await release(db, row, claimedAt, 'skipped_budget')
     return answer('skipped_budget')
   }
-  const source = condensed.text.length >= 20 ? condensed.text : `${condensed.text}\n(The transcript is very short.)`
-  const result = await draftDeps.run({ facts: record.facts, meeting: { title: meeting.title, date: meeting.date }, source, condensed: condensed.condensed, familyMessages, studentLanguage: language, alreadyDrafted: keptTitles(kept) }, profile)
+  const source = sourceText(condensed.text)
+  // The drafts and "what was agreed" at once: one route's time holds both calls. The agreements take their own unit.
+  const [result, agreements] = await Promise.all([
+    draftDeps.run({ facts: record.facts, meeting: { title: meeting.title, date: meeting.date }, source, condensed: condensed.condensed, familyMessages, studentLanguage: language, alreadyDrafted: keptTitles(kept) }, profile),
+    agreementsFor(caller.firmId, who, row, meeting, { text: source, condensed: condensed.condensed }),
+  ])
 
   const shaped = shapeTranscriptDrafts(
     result.draft,
@@ -312,7 +354,7 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
   // Saved all at once; if the meeting changed meanwhile, merged again with what it holds now, once.
   for (let attempt = 0; attempt < 2; attempt++) {
     const drafts = mergeDrafts(attempt === 0 ? kept : keptFrom(existing), shaped.drafts, auto)
-    const saved = await save(db, row.id, meeting, drafts.ai, drafts.recap)
+    const saved = await save(db, row.id, meeting, drafts.ai, drafts.recap, agreements)
     if (saved === 'saved') {
       log.info('transcript drafted', { count: drafts.ai.draftTasks.length, kind: shaped.familyLeftOut ?? 'all', step: condensed.condensed ? 'condensed' : 'direct' })
       await draftDeps.announce(caller, meeting.id).catch((error: unknown) => log.error('drafts ready line not written', {}, error))
@@ -324,7 +366,7 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
     meeting = again
     existing = existingOf(asMeeting(meeting))
     if (existing.kind === 'notes') {
-      const left = await save(db, row.id, meeting, null, undefined)
+      const left = await save(db, row.id, meeting, null, undefined, agreements)
       return left === 'saved' ? answer('ready', { drafted: false }) : answer('idle')
     }
   }

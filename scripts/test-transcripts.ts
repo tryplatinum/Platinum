@@ -253,15 +253,21 @@ const TOUCH = /meeting_transcripts|transcribe\/|transcriptDrafts\/|RECORDINGS_BU
 // Narrowed in part 2, not dropped: api/ai.ts may reach transcripts through one import only, automatic drafting on
 // the server (server/transcriptDrafts/run.js, which reads the transcript with the service role and writes pending
 // drafts). Nothing else in it, and nothing in the assistant, server/claude.ts or server/prompts.ts, touches them.
-const ALLOWED: Record<string, RegExp> = { 'api/ai.ts': /^import \{ transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun \} from '\.\.\/server\/transcriptDrafts\/run\.js'$/m }
+// Phase 5: the assistant's prepare_meeting_brief reads the previous meeting's "what was agreed" through one import,
+// readAgreements (server/transcriptDrafts/agreements.js), which reads only the agreements column, as the counselor.
+const ALLOWED: Record<string, RegExp> = {
+  'api/ai.ts': /^import \{ transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun \} from '\.\.\/server\/transcriptDrafts\/run\.js'$/m,
+  'server/agent/brief.ts': /^import \{ readAgreements \} from '\.\.\/transcriptDrafts\/agreements\.js'$/m,
+}
 const sourceOf = (f: string) => readFileSync(f, 'utf8').replace(ALLOWED[f] ?? /$^/, '')
 const assistant = [...files('server/agent'), 'api/agent.ts', 'api/ai.ts', 'server/claude.ts', 'server/prompts.ts', ...files('server/essays')]
 check('the assistant’s tools, prompts and routes do not read transcripts (api/ai.ts only through automatic drafting)', assistant.every((f) => !TOUCH.test(sourceOf(f))), assistant.filter((f) => TOUCH.test(sourceOf(f))))
+check('…and brief.ts reaches only "what was agreed", through that one import, and that read takes the agreements column alone', ALLOWED['server/agent/brief.ts'].test(readFileSync('server/agent/brief.ts', 'utf8')) && (readFileSync('server/agent/brief.ts', 'utf8').match(/transcriptDrafts\//g) ?? []).length === 1 && /\.from\('meeting_transcripts'\)\.select\('agreements'\)/.test(readFileSync('server/transcriptDrafts/agreements.ts', 'utf8')) && (readFileSync('server/transcriptDrafts/agreements.ts', 'utf8').match(/\.from\(/g) ?? []).length === 1)
 check('…and api/ai.ts does reach automatic drafting through that one import', ALLOWED['api/ai.ts'].test(readFileSync('api/ai.ts', 'utf8')) && (readFileSync('api/ai.ts', 'utf8').match(/transcriptDrafts\//g) ?? []).length === 1)
 const draftFiles = files('server/transcriptDrafts')
 check('nothing in automatic drafting reaches a transport, the outbox, the dispatcher or a send', draftFiles.every((f) => !/transport|outbox|dispatch|queue_message|sendMessage/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))), draftFiles.filter((f) => /transport|outbox|dispatch|queue_message|sendMessage/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))))
 const studentSide = ['api/student.ts', 'server/studentLink.ts', ...files('server/student')]
-check('the student side (link page and student platform) does not read transcripts or audio', studentSide.every((f) => !TOUCH.test(readFileSync(f, 'utf8'))), studentSide.filter((f) => TOUCH.test(readFileSync(f, 'utf8'))))
+check('the student side (link page and student platform) does not read transcripts, audio or what was agreed', studentSide.every((f) => !TOUCH.test(readFileSync(f, 'utf8')) && !/agreement/i.test(readFileSync(f, 'utf8'))), studentSide.filter((f) => TOUCH.test(readFileSync(f, 'utf8')) || /agreement/i.test(readFileSync(f, 'utf8'))))
 const transcribeFiles = files('server/transcribe')
 check('nothing in the transcription service reaches a transport, the outbox or the dispatcher', transcribeFiles.every((f) => !/transport|outbox|dispatch/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))))
 check('…and its only outside address is Groq’s', transcribeFiles.flatMap((f) => readFileSync(f, 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '').match(/https:\/\/[^\s'"`)]+/g) ?? []).every((u) => u === 'https://api.groq.com/openai/v1/audio/transcriptions'))

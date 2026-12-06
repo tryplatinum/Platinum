@@ -8,11 +8,13 @@
 //   * TranscriptModal: the transcript itself: segments with times (and the
 //     speaker when known), search inside it, the source and capture, and
 //     "Delete transcript" for the firm's owner or the counselor who made it.
+//     Opened at a time (`at`, seconds), it scrolls to the passage said then
+//     and marks it (a time on a drafted task, or on "What was agreed").
 //   * DraftFollowUps: today's drafting, fed the transcript in compact form.
 // The state is read by services/transcripts.ts; nothing here records or uploads.
 // Everything here is hidden while recording is off on the server.
 
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { CAPTURE_LABEL, SOURCE_LABEL, STATE_LABEL, canDelete, canRetry, clockText, failedLine, lengthText, markMatches, searchSegments, sideOnly, transcriptState, type TranscriptSummary, type Viewer } from '../../../shared/transcriptView'
@@ -194,6 +196,28 @@ export function TranscriptLine({ meeting, student }: { meeting: Meeting; student
   )
 }
 
+/**
+ * A time in the meeting's transcript ("0:07"), as a button that opens the
+ * transcript at that passage. Plain text when the transcript is not here to
+ * open (recording off, or it was deleted).
+ */
+export function TranscriptTime({ meeting, student, at, label }: { meeting: Meeting; student: Student; at: number; label?: (time: string) => string }) {
+  const status = useRecordingStatus()
+  const t = useMeetingTranscript(meeting.id)
+  const [open, setOpen] = useState(false)
+  const time = clockText(at)
+  const text = label ? label(time) : time
+  if (!status?.on || !t || t.status !== 'ready') return <span className="nums">{text}</span>
+  return (
+    <>
+      <button type="button" className="nums text-accent underline-offset-2 hover:underline" aria-label={`Open the transcript at ${time}`} onClick={() => setOpen(true)}>
+        {text}
+      </button>
+      {open && <TranscriptModal transcriptId={t.id} meeting={meeting} student={student} at={at} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
 // ── Draft follow-ups ────────────────────────────────────────────────────────
 
 /**
@@ -224,7 +248,14 @@ export function DraftFollowUps({ meeting, variant = 'quiet', onStarted }: { meet
 /** Segments drawn at once; a longer transcript shows more on request. */
 const FIRST_SEGMENTS = 400
 
-export function TranscriptModal({ transcriptId, meeting, student, onClose }: { transcriptId: string; meeting: Meeting; student: Student; onClose: () => void }) {
+/** The passage said at `at` seconds: the last one starting at or before it (the first when none does). */
+export function segmentAt(segments: readonly { start: number }[], at: number): number {
+  let found = -1
+  for (let i = 0; i < segments.length; i++) if (Math.floor(segments[i].start) <= at) found = i
+  return segments.length ? Math.max(0, found) : -1
+}
+
+export function TranscriptModal({ transcriptId, meeting, student, onClose, at }: { transcriptId: string; meeting: Meeting; student: Student; onClose: () => void; at?: number }) {
   const toast = useToast()
   const confirm = useConfirm()
   const viewer = useViewer()
@@ -266,6 +297,19 @@ export function TranscriptModal({ transcriptId, meeting, student, onClose }: { t
   const shown = found ?? segments.map((_, i) => i)
   const drawn = all || found ? shown : shown.slice(0, FIRST_SEGMENTS)
   const mayDelete = t ? canDelete(t, viewer) : false
+
+  // Opened at a time: that passage is drawn, scrolled to and marked, once the transcript is here.
+  const target = useMemo(() => (at === undefined ? -1 : segmentAt(segments, at)), [segments, at])
+  const list = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    if (target < 0 || found) return
+    if (target >= FIRST_SEGMENTS && !all) {
+      setAll(true)
+      return
+    }
+    const frame = requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-segment="${target}"]`)?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
+  }, [target, found, all])
 
   const remove = async () => {
     if (!t) return
@@ -349,11 +393,11 @@ export function TranscriptModal({ transcriptId, meeting, student, onClose }: { t
               <p className="text-body text-muted">This transcript is empty.</p>
             )
           ) : (
-            <ol aria-label="What was said" className="max-h-[55dvh] overflow-y-auto overscroll-contain">
+            <ol ref={list} aria-label="What was said" className="max-h-[55dvh] overflow-y-auto overscroll-contain">
               {drawn.map((i) => {
                 const s = segments[i]
                 return (
-                  <li key={i} className="flex gap-3 border-b border-line py-2 max-sm:flex-col max-sm:gap-0.5">
+                  <li key={i} data-segment={i} aria-current={i === target ? 'true' : undefined} className={cx('flex gap-3 border-b border-line py-2 max-sm:flex-col max-sm:gap-0.5', i === target && 'bg-accent-soft')}>
                     <span className="nums text-caption w-16 shrink-0 pt-0.5 text-muted">{clockText(s.start)}</span>
                     <span className="text-body min-w-0 flex-1 break-words">
                       {s.speaker && <span className="font-semibold text-heading">{s.speaker}: </span>}

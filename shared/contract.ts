@@ -274,6 +274,16 @@ export const INPUTS = {
     /** Drafts already on the meeting that stay as they are: not to be repeated. */
     alreadyDrafted: z.array(text(300)).max(60),
   }),
+  // "What was agreed" in a meeting, from its ready transcript. SERVER ONLY
+  // (server/transcriptDrafts/run.ts, beside transcriptDraft): every quote is checked
+  // against the transcript there, and an agreement whose quote is not in it is dropped.
+  meetingAgreements: z.object({
+    meeting: z.object({ title: text(), date: isoDate }),
+    /** The timed transcript ("[mm:ss] Speaker: text" lines), or notes condensed from it. */
+    source: z.string().min(20).max(MAX_TEXT_CHARS),
+    /** True when `source` is condensed notes rather than the transcript itself. */
+    condensed: z.boolean(),
+  }),
 } as const
 
 export type Feature = keyof typeof INPUTS
@@ -456,6 +466,26 @@ export const OUTPUTS = {
       }),
     ),
   }),
+  meetingAgreements: z.object({
+    agreements: z.array(
+      z.object({
+        /** Who is to do it, or who it binds. */
+        who: z.enum(['student', 'parent', 'counselor', 'other']),
+        /** Their name as said in the transcript, or null. */
+        name: z.string().nullable(),
+        /** What was agreed, one short sentence. */
+        what: z.string(),
+        /** YYYY-MM-DD only when a date or a day was said; null when none was. */
+        due: z.string().nullable(),
+        /** True when it was settled; false when it was raised and left open. */
+        decided: z.boolean(),
+        /** The words that said it, copied exactly from the transcript. Our code drops an agreement whose quote is not there. */
+        quote: z.string(),
+        /** The [mm:ss] time of that line, or null. */
+        at: z.string().nullable(),
+      }),
+    ),
+  }),
 } as const
 
 export type FeatureOutput<F extends Feature> = z.infer<(typeof OUTPUTS)[F]>
@@ -525,4 +555,4 @@ export type FileClassification = z.infer<ReturnType<typeof fileClassification>>
  * Features that only the server runs. /api/ai refuses them: their input is
  * built from the database on the server, and their output is checked there.
  */
-export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList', 'transcriptCondense', 'transcriptDraft']
+export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList', 'transcriptCondense', 'transcriptDraft', 'meetingAgreements']

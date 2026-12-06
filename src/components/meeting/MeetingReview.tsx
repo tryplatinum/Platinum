@@ -26,7 +26,6 @@ import { nextPressKeepsTheRest } from '../../lib/notify'
 import { recapNotice } from '../../lib/undoSend'
 import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
 import { draftFamilyMessages } from '../../services/transcriptDrafts'
-import { clockText } from '../../../shared/transcriptView'
 import { useMeetingTranscript } from '../../services/transcripts'
 import { useData, useStore } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Language, Meeting, ProfileChange, Review, Student } from '../../types'
@@ -34,7 +33,8 @@ import { canDeliver, sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
-import { TranscriptLine } from './Transcript'
+import { TranscriptLine, TranscriptTime } from './Transcript'
+import { WhatWasAgreed } from './WhatWasAgreed'
 import { MOD_KEY, reducedMotion } from '../motion'
 import { ApprovalStamp, Button, DecisionBar, Empty, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
 
@@ -316,6 +316,10 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
         <PartRow key={part.key} part={part} open={open.has(part.key)} onToggle={(to) => toggle(part.key, to)} onApprove={() => approvePart(part)} onSeen={part.sends ? () => markSeen(part.key) : undefined} />
       ))}
 
+      <div className="mt-6">
+        <WhatWasAgreed meeting={meeting} student={student} />
+      </div>
+
     </div>
   )
 }
@@ -368,6 +372,11 @@ export function UndraftedMeeting({ meeting, title, count }: { meeting: Meeting; 
         <Empty title="Logged without notes." />
       )}
       {student && <TranscriptLine meeting={meeting} student={student} />}
+      {student && (
+        <div className="mt-6">
+          <WhatWasAgreed meeting={meeting} student={student} />
+        </div>
+      )}
     </Section>
   )
 }
@@ -666,7 +675,11 @@ function DraftTaskRow({ meeting, student, draft }: { meeting: Meeting; student: 
           <div className="min-w-[12rem] flex-1">
             <p className="text-row">{draft.title}</p>
             {draft.detail && <p className="text-caption text-muted">{draft.detail}</p>}
-            {draft.at !== undefined && <p className="nums text-caption text-muted">Said at {clockText(draft.at)} in the transcript</p>}
+            {draft.at !== undefined && (
+              <p className="text-caption text-muted">
+                Said at <TranscriptTime meeting={meeting} student={student} at={draft.at} /> in the transcript
+              </p>
+            )}
           </div>
           <span className="text-caption w-20 shrink-0 truncate text-muted">{ownerLabel(draft, student)}</span>
           <span className="nums text-caption w-20 shrink-0 text-muted">
