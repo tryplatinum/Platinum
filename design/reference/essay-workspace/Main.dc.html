@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Essay page with Platinum's editor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@600;700&family=Newsreader:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+.pe{font-family:Inter,system-ui,sans-serif;color:#151e2d;font-size:14px;line-height:20px}
+.pe button{font-family:inherit;cursor:pointer}
+.pe .cap{font-size:13px;line-height:18px;color:#53647a}
+.pe .lnk{color:#355e91;text-decoration:none;cursor:pointer;background:none;border:none;padding:0;font-size:inherit}
+.pe .lnk:hover{text-decoration:underline}
+.pe .sm{height:32px;padding:0 10px;border-radius:8px;border:1px solid #c9d1dc;background:#fff;color:#11284b;font-size:13px;font-weight:500}
+.pe .sm.q{border-color:transparent;background:none;color:#355e91}
+.pe .sm.fill{background:#11284b;border-color:#11284b;color:#fff}
+.pe .tb{width:28px;height:28px;border:none;background:none;border-radius:6px;color:#3d4b5f;font-size:14px;display:inline-flex;align-items:center;justify-content:center;flex:none;padding:0}
+.pe .tb:hover{background:#eef1f5}
+.pe .seg{display:inline-flex;background:#eef1f5;border-radius:8px;padding:2px;gap:2px}
+.pe .seg button{height:24px;padding:0 8px;border:none;border-radius:6px;background:none;font-size:13px;color:#53647a}
+.pe .seg button.on{background:#fff;color:#11284b;font-weight:500;box-shadow:0 0 0 1px #e1e6ec}
+.pe .tab{height:36px;padding:0 10px;border:none;background:none;border-bottom:2px solid transparent;font-size:13px;font-weight:500;color:#53647a}
+.pe .tab.on{color:#11284b;border-bottom-color:#11284b}
+.pe .paper{font-family:'Times New Roman',Times,serif;font-size:18px;line-height:28px;color:#151e2d;outline:none}
+.pe .paper p{margin:0 0 14px}
+.pe .ins{color:#355e91;text-decoration:underline;text-decoration-color:#355e91;cursor:pointer}
+.pe .del{color:#7f8ca0;text-decoration:line-through;cursor:pointer}
+.pe .cm{background:#e8eff8;border-bottom:2px solid #9db6d6;cursor:pointer}
+.pe.chk .ck{border-bottom:2px dotted #956118}
+.pe.chk .ck.lg{border-bottom:none;background:#fff8e8}
+.pe .pc{position:absolute;left:-56px;width:40px;text-align:right;font-family:Inter,sans-serif;font-size:13px;color:#7f8ca0}
+.pe .dot{display:inline-block;width:8px;height:8px;border-radius:4px;flex:none}
+.pe .row{display:flex;align-items:center;gap:8px;min-height:40px;border-top:1px solid #e9edf2}
+.pe .sec{font-weight:500;color:#11284b}
+.pe .bub{padding:8px 12px;border-radius:12px;max-width:85%}
+.pe .card{border:1px solid #d9dfe7;border-radius:10px;padding:10px 12px;background:#fff}
+.pe .ico{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#53647a;font-size:12px;font-weight:600}
+.pe [hidden]{display:none !important}
+.pe [data-ph]:empty:before{content:attr(data-ph);color:#8a97a8}
+.pe .ai{border-left:2px solid #9db6d6;padding-left:12px;color:#3d4b5f;margin:0 0 12px}
+.pe .ai b{font-weight:500;color:#355e91;font-size:13px}
+.pe [data-id=planpage] p{margin:0 0 12px}
+</style>
+</helmet>
+<div class="pe" data-proto="1" onClick="{{ click }}" style="width: 1440px; height: 900px; box-sizing: border-box; background: #f9f8f6; display: flex; position: relative; overflow: hidden">
+<nav aria-label="Main" style="width: 56px; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; align-items: center">
+<div class="ico" style="background: #11284b; color: #fff; margin-bottom: 12px">P</div>
+<div class="ico" title="Today">To</div><div class="ico" title="Inbox">In</div><div class="ico" title="Students" style="background: #e8eff8; color: #11284b">St</div><div class="ico" title="Meetings">Me</div><div class="ico" title="Essays">Es</div><div class="ico" title="Documents">Do</div>
+</nav>
+<main style="flex: 1; min-width: 0; margin: 8px 8px 0 0; background: #fff; border-radius: 20px 12px 0 0; display: flex; flex-direction: column; border: 1px solid #e9edf2; border-bottom: none; position: relative; overflow: hidden">
+
+<header style="height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border-bottom: 1px solid #e9edf2; white-space: nowrap">
+<button class="tb" title="Back to Maya Chen, Essays" aria-label="Back to Maya Chen, Essays" style=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m15 18-6-6 6-6"/></svg></button>
+<button data-act="menu" title="Switch to another of Maya's essays" style="border: none; background: none; padding: 0; display: inline-flex; align-items: center; gap: 4px; font-family: Manrope, sans-serif; font-size: 18px; font-weight: 600; color: #11284b">Personal statement <span style="color: #7f8ca0; display: inline-flex"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button>
+<span class="cap">Maya Chen · Common App · Revising</span>
+<span style="flex: 1"></span>
+<span style="font-size: 13px; font-weight: 500; color: #956118; background: #fff3dc; border-radius: 999px; padding: 3px 10px">Maya's turn · due Tue</span>
+<span class="cap" data-id="save" style="min-width: 132px; text-align: right">Saved to Google Docs</span>
+<span style="position: relative; display: inline-flex"><button class="sm q" data-act="linked" title="What this essay is linked to" style="display: inline-flex; align-items: center; gap: 6px; color: #3d4b5f"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg> 3</button>
+<div data-id="linked" hidden class="card" style="position: absolute; right: 0; top: 38px; width: 280px; z-index: 5; box-shadow: 0 8px 24px rgba(17,40,75,.14); white-space: normal">
+<div class="cap">Uses</div><div class="row" style="border: none; min-height: 28px"><button class="lnk" data-act="peek">Saturdays at the repair stall</button></div><div class="row" style="border: none; min-height: 28px"><button class="lnk" data-act="peek">Her grandfather's radio</button></div>
+<div class="cap" style="margin-top: 8px">Starting point for</div><div class="row" style="border: none; min-height: 28px"><span class="lnk">Why Halden</span></div>
+<div style="border-top: 1px solid #e9edf2; margin-top: 8px; padding-top: 8px"><button class="lnk">Link a story or an essay</button></div>
+</div></span>
+<button class="sm q" title="Share, Open in Google Docs, Copy for the application, Name this version, Read aloud, Find and replace, Zoom, Focus" style="color: #3d4b5f">More</button>
+<button class="tb" data-act="rail" data-v="" title="Show or hide the side panel" aria-label="Show or hide the side panel" style="width: 32px; height: 32px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex">
+<section style="flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative">
+
+<div data-view="draft" style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+<div data-keep="1" style="height: 40px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px; border-bottom: 1px solid #e9edf2; white-space: nowrap; background: #fbfcfd">
+<button class="tb" data-act="cmd" data-v="undo" title="Undo (Cmd+Z)" aria-label="Undo (Cmd+Z)" style=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button class="tb" data-act="cmd" data-v="redo" title="Redo (Shift+Cmd+Z)" aria-label="Redo (Shift+Cmd+Z)" style=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button><span style="width: 1px; height: 18px; background: #e1e6ec; margin: 0 5px; flex: none"></span>
+<button class="sm q" title="Font" style="height: 28px; padding: 0 6px; color: #151e2d; font-weight: 400; display: inline-flex; align-items: center; gap: 6px">Times New Roman <span style="color: #7f8ca0; display: inline-flex"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button>
+<span style="display: inline-flex; align-items: center; border: 1px solid #e1e6ec; border-radius: 6px; height: 28px; margin-left: 4px"><button class="tb" title="Smaller" aria-label="Smaller" style="width: 24px; height: 26px">−</button><span style="width: 24px; text-align: center; font-size: 13px">12</span><button class="tb" title="Larger" aria-label="Larger" style="width: 24px; height: 26px">+</button></span><span style="width: 1px; height: 18px; background: #e1e6ec; margin: 0 5px; flex: none"></span>
+<button class="tb" data-act="cmd" data-v="bold" title="Bold (Cmd+B)" aria-label="Bold (Cmd+B)" style="font-weight: 700">B</button><button class="tb" data-act="cmd" data-v="italic" title="Italic (Cmd+I)" aria-label="Italic (Cmd+I)" style="font-style: italic; font-family: Georgia, serif">I</button><button class="tb" data-act="cmd" data-v="underline" title="Underline (Cmd+U)" aria-label="Underline (Cmd+U)" style="text-decoration: underline">U</button><span style="width: 1px; height: 18px; background: #e1e6ec; margin: 0 5px; flex: none"></span>
+<button class="tb" data-act="hl" data-v="" title="Highlight" aria-label="Highlight" style=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button><button class="tb" title="Link (Cmd+K)" aria-label="Link (Cmd+K)" style=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button><button class="tb" title="More formatting: strikethrough, paragraph style, align, line spacing, lists, indent, clear formatting" aria-label="More formatting: strikethrough, paragraph style, align, line spacing, lists, indent, clear formatting" style=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+<span style="flex: 1"></span>
+<button class="sm q" data-act="comment" title="Comment (Cmd+Alt+M)" style="height: 28px; padding: 0 8px; color: #3d4b5f; display: inline-flex; align-items: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg> Comment</button>
+<button class="sm q" data-act="check" title="Mark repeated words, long sentences and crutch words" style="height: 28px; padding: 0 8px; color: #3d4b5f; display: inline-flex; align-items: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4 7h10"/><path d="M4 12h7"/><path d="M4 17h5"/><path d="m14 16 3 3 5-6"/></svg> Check<span class="cap" data-id="checknote" hidden style="margin-left: 2px">4</span></button>
+<button class="sm" data-act="modemenu" title="Editing changes the essay. Suggesting proposes changes." style="height: 28px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; margin-left: 4px"><span class="dot" data-id="modedot" style="background: #355e91"></span><span data-id="modelabel">Suggesting</span> <span style="color: #7f8ca0; display: inline-flex"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button><span style="width: 1px; height: 18px; background: #e1e6ec; margin: 0 5px; flex: none"></span>
+<span data-id="tracker" title="741 characters · 511 words left" style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 44px; height: 4px; border-radius: 2px; background: #e6ebf1; display: inline-block; overflow: hidden"><span data-id="fill" style="display: block; height: 4px; width: 21%; background: #355e91; transition: width .24s"></span></span><span class="cap" data-id="count" style="font-variant-numeric: tabular-nums"><span style="color: #11284b; font-weight: 500">139</span> / 650 words</span></span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: auto; position: relative">
+<div style="width: 680px; margin: 0 auto; padding: 40px 0 80px; position: relative">
+<div class="cap" style="margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid #e9edf2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #11284b; font-weight: 500">Prompt</span> · Some students have a background, identity, interest, or talent that is so meaningful they believe their application would be incomplete without it…</div>
+<div class="paper" data-id="paper" contenteditable="true" spellcheck="true">
+<p>The first <span class="ck" title="Used 5 times">radio</span> I ever opened was not mine. It belonged to my grandfather, and it had been silent for eleven years, sitting on a shelf above the rice cooker like a small brown animal that had stopped breathing.</p>
+<p>On Saturdays I worked at Mr. Liao's repair stall, mostly sweeping. He let me hold the soldering iron the day I stopped asking when I could. <span class="cm" data-c="1">"You learn a thing by taking it apart,"</span> he said, <span class="del" data-s="1">and I think that is very true</span><span class="ins" data-s="1">and then he handed me a <span class="ck" title="Used 5 times">radio</span> that was already in pieces</span>.</p>
+<p>It took me four <span class="ck" title="Used 4 times">Saturdays</span> to find the fault in my grandfather's set: a capacitor the size of a grain of rice. <span class="ck lg" title="Long sentence: 24 words. Consider two.">When the static cleared and a woman's voice came through, reading the weather in Hokkien, my grandfather did not say anything.</span> He turned the volume up.</p>
+<p>I burned my thumb that month, and I still have the mark. <span class="ins" data-s="2">What I do differently now is stay with a problem after everyone has stopped watching.</span></p>
+</div>
+<aside data-id="pop" hidden class="card" style="position: absolute; right: -252px; top: 150px; width: 232px; box-shadow: 0 6px 20px rgba(17,40,75,.12)">
+<div class="cap" data-id="popwho">Ms. Alvarez · suggested edit</div>
+<div data-id="poptext" style="margin: 6px 0 10px">Replace "and I think that is very true"</div>
+<div style="display: flex; gap: 8px"><button class="sm fill" data-act="accept">Accept</button><button class="sm" data-act="reject">Reject</button></div>
+<div data-id="saved" hidden><div class="cap" style="margin-top: 10px">Saved comments</div><div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px"><button class="sm" style="height: 24px; border-radius: 999px; font-weight: 400">Be specific</button><button class="sm" style="height: 24px; border-radius: 999px; font-weight: 400">So what?</button><button class="sm" style="height: 24px; border-radius: 999px; font-weight: 400">Show this</button></div></div>
+</aside>
+</div>
+</div>
+</div>
+
+<div data-view="plan" hidden style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+<div style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid #e9edf2; background: #fbfcfd"><span class="sec">Plan</span><span class="cap">Personal statement · Maya can read and add to this</span><span style="flex: 1"></span><span class="cap" data-id="planstate">Not saved</span><button class="sm q" data-act="doc" data-v="draft">Cancel</button><button class="sm fill" data-act="saveplan">Save plan</button></div>
+<div style="flex: 1; min-height: 0; overflow: auto">
+<div style="width: 680px; margin: 0 auto; padding: 32px 0 80px; display: flex; flex-direction: column; gap: 20px">
+<div class="cap"><span style="color: #11284b; font-weight: 500">Prompt</span> · Some students have a background, identity, interest, or talent that is so meaningful they believe their application would be incomplete without it. If this sounds like you, then please share your story. · 650 words</div>
+<div data-id="planpage" contenteditable="true" data-ph="Write whatever you are thinking. What should this essay say about Maya? Which stories, what to avoid, how it could end. No format needed: when you save, the assistant turns this into a summary and a checklist, and tracks it against the draft." style="outline: none; min-height: 220px; font-size: 16px; line-height: 26px; color: #151e2d"></div>
+<div style="border-top: 1px solid #e9edf2; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><span class="cap" style="margin-right: 4px">Assistant</span><button class="sm" style="height: 28px; font-weight: 400; color: #3d4b5f" data-act="suggest" data-v="ideas">Ideas from her notes and profile</button><button class="sm" style="height: 28px; font-weight: 400; color: #3d4b5f" data-act="suggest" data-v="stories">Pull in her stories</button><button class="sm" style="height: 28px; font-weight: 400; color: #3d4b5f" data-act="suggest" data-v="missing">What is missing?</button></div>
+<div class="cap">What the assistant adds lands on the page as notes you can edit or delete. It never writes essay text.</div>
+</div></div>
+</div>
+
+<div data-view="compare" hidden style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+<div style="height: 36px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid #e9edf2; background: #f6f8fa"><span class="sec">Dec 3 compared with Dec 4</span><span class="cap">42 added, 11 cut · by Maya</span><span style="flex: 1"></span><button class="tb" title="Version before">‹</button><button class="tb" title="Version after">›</button><button class="sm" data-act="doc" data-v="draft">Back to the draft</button></div>
+<div style="flex: 1; overflow: auto"><div class="paper" style="width: 680px; margin: 0 auto; padding: 40px 0">
+<p>On Saturdays I worked at Mr. Liao's repair stall, mostly sweeping. <span style="background: #fde8e8; text-decoration: line-through; color: #8a3a3a">He was a very good teacher.</span> <span style="background: #e3f3ec">He let me hold the soldering iron the day I stopped asking when I could.</span></p>
+<p>It took me four Saturdays to find the fault in my grandfather's set<span style="background: #e3f3ec">: a capacitor the size of a grain of rice</span>. When the static cleared and a woman's voice came through, <span style="background: #e3f3ec">reading the weather in Hokkien,</span> my grandfather did not say anything. He turned the volume up.</p>
+<p><span style="background: #e3f3ec">I burned my thumb that month, and I still have the mark.</span></p>
+</div></div>
+</div>
+</section>
+
+<aside data-id="rail" style="width: 320px; flex: none; border-left: 1px solid #e9edf2; display: flex; flex-direction: column">
+<div role="tablist" style="display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid #e9edf2; flex: none"><button class="tab on" data-act="tab" data-v="chat">Chat</button><button class="tab" data-act="tab" data-v="plan">Plan <span class="cap" data-id="plantab"></span></button><button class="tab" data-act="tab" data-v="ai">Assistant</button></div>
+
+<div data-panel="chat" style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+<div style="flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="cap" style="text-align: center">Maya edited · 42 added, 11 cut · <button class="lnk" data-act="doc" data-v="compare">Compare</button></div>
+<div><div class="cap">Maya · 9:16 PM</div><div class="bub" style="background: #f1f3f6; margin-top: 2px">I added the part about my thumb. Is the ending too quiet?</div></div>
+<div style="display: flex; flex-direction: column; align-items: flex-end"><div class="cap">You · 9:21 PM</div><div class="bub" style="background: #11284b; color: #fff; margin-top: 2px">The thumb line works. Quiet is fine, but tell us what you do differently now.</div><div class="cap" style="margin-top: 2px">Seen 9:22 PM</div></div>
+<div class="card"><div class="cap">Review · sent by you, 8:05 AM · 5 comments, 3 suggested edits</div><div style="margin: 4px 0 8px">Look these over before Thursday.</div><div style="display: flex; gap: 3px"><div style="flex: 3; height: 4px; border-radius: 2px; background: #28765d"></div><div style="flex: 5; height: 4px; border-radius: 2px; background: #e6ebf1"></div></div><div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px"><span class="cap">3 of 8 handled</span><button class="lnk cap" style="color: #355e91">Open</button></div></div>
+</div>
+<div class="cap" style="padding: 8px 16px; border-top: 1px solid #e9edf2; display: flex; justify-content: space-between; align-items: center"><span data-id="unsent">1 comment and 2 suggested edits not sent yet</span><button class="lnk" style="font-weight: 500">Send review</button></div>
+<div style="padding: 0 16px 16px; display: flex; gap: 8px"><input aria-label="Message" placeholder="Message Maya about this essay" style="flex: 1; min-width: 0; height: 32px; border: 1px solid #aab4c2; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px"><button class="sm fill">Send</button></div>
+</div>
+
+<div data-panel="plan" hidden style="flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px">
+<div data-id="planblank" style="display: flex; flex-direction: column; gap: 20px">
+<div><div class="sec">No plan yet</div><div style="margin-top: 4px; color: #3d4b5f">Write down what this essay should do, in your own words. The assistant turns it into a summary and a checklist, and tracks the draft against it.</div><button class="sm fill" data-act="doc" data-v="plan" style="margin-top: 12px">Write the plan</button></div>
+<div style="display: flex; flex-direction: column; gap: 10px; opacity: .9"><div class="cap">Summary</div><div style="height: 8px; width: 100%; border-radius: 4px; background: #eef1f5"></div><div style="height: 8px; width: 72%; border-radius: 4px; background: #eef1f5"></div><div class="cap" style="margin-top: 8px">Progress</div><div style="height: 4px; border-radius: 2px; background: #eef1f5"></div><div style="height: 8px; width: 64%; border-radius: 4px; background: #eef1f5"></div><div style="height: 8px; width: 52%; border-radius: 4px; background: #eef1f5"></div><div style="height: 8px; width: 58%; border-radius: 4px; background: #eef1f5"></div><div class="cap" style="margin-top: 8px">Next step</div><div style="height: 8px; width: 80%; border-radius: 4px; background: #eef1f5"></div></div>
+<div><div class="sec">Last 14 days</div><div class="cap" style="margin-top: 4px">3 edits · last night, 42 words added</div></div>
+</div>
+<div data-id="planbuilding" hidden class="cap" style="display: flex; align-items: center; gap: 8px"><span class="dot" style="background: #355e91"></span>Reading your plan and the draft…</div>
+<div data-id="planbuilt" hidden style="display: flex; flex-direction: column; gap: 20px">
+
+<div><div style="display: flex; justify-content: space-between; align-items: center"><span class="sec">The plan</span><button class="sm q" data-act="doc" data-v="plan" style="height: 24px; padding: 0 6px">Edit plan</button></div>
+<div style="margin-top: 4px">An essay about learning by taking things apart: the repair stall, her grandfather's radio, and what Maya does differently now. The ending is still open.</div>
+<div class="cap" style="margin-top: 4px">Built by the assistant from your plan · <span data-id="plansaved">saved just now</span> · checked against the draft</div></div>
+<div><div style="display: flex; justify-content: space-between"><span class="sec">Progress</span><span class="cap">2 of 4 in the draft</span></div>
+<div style="display: flex; gap: 3px; margin: 8px 0"><div style="flex: 1; height: 4px; border-radius: 2px; background: #28765d"></div><div style="flex: 1; height: 4px; border-radius: 2px; background: #28765d"></div><div style="flex: 1; height: 4px; border-radius: 2px; background: #e6ebf1"></div><div style="flex: 1; height: 4px; border-radius: 2px; background: #e6ebf1"></div></div>
+<div class="row"><span class="dot" style="background: #28765d"></span><button class="lnk" data-act="peek" style="flex: 1; text-align: left; color: #151e2d">The repair stall and Mr. Liao</button><span class="cap" style="color: #28765d">In the draft</span></div>
+<div class="row"><span class="dot" style="background: #28765d"></span><button class="lnk" data-act="peek" style="flex: 1; text-align: left; color: #151e2d">Her grandfather's radio</button><span class="cap" style="color: #28765d">In the draft</span></div>
+<div class="row"><span class="dot" style="border: 1px solid #7f8ca0; box-sizing: border-box"></span><span style="flex: 1">What she does differently now</span><span class="cap">Not yet</span></div>
+<div class="row" style="border-bottom: 1px solid #e9edf2"><span class="dot" style="border: 1px solid #7f8ca0; box-sizing: border-box"></span><button class="lnk" data-act="peek" style="flex: 1; text-align: left; color: #151e2d">The PA system, as an ending</button><span class="cap">Not yet</span></div>
+<div class="cap" style="margin-top: 8px">Set aside: the robotics trophy · <button class="lnk" data-act="doc" data-v="plan">Open the plan</button></div></div>
+<div style="display: flex; justify-content: space-between; gap: 8px; white-space: nowrap"><div><div class="cap">Words</div><div class="sec">139 / 650</div></div><div><div class="cap">Due · 27 days</div><div class="sec">Jan 1</div></div><div><div class="cap">Last edit</div><div class="sec">Last night</div></div></div>
+<div style="border-left: 2px solid #956118; padding-left: 10px"><div class="sec">Next step <span class="cap" style="font-weight: 400; color: #956118">· Maya · due Tue</span></div><div>Rewrite the ending: what do you do differently now?</div></div>
+<div><div class="sec">Last 14 days</div>
+<div style="position: relative; height: 20px; margin-top: 8px"><div style="position: absolute; left: 0; right: 0; top: 9px; height: 1px; background: #c9d1dc"></div>
+<button data-act="doc" data-v="compare" title="Nov 22" style="position: absolute; left: 6%; top: 6px; width: 8px; height: 8px; border-radius: 4px; background: #355e91; border: none; padding: 0"></button>
+<button data-act="doc" data-v="compare" title="Nov 30 · Sent to Ms. Alvarez" style="position: absolute; left: 58%; top: 4px; width: 12px; height: 12px; border-radius: 6px; background: #fff; border: 2px solid #355e91; padding: 0"></button>
+<button data-act="doc" data-v="compare" title="Dec 3" style="position: absolute; left: 82%; top: 6px; width: 8px; height: 8px; border-radius: 4px; background: #355e91; border: none; padding: 0"></button>
+<button data-act="doc" data-v="compare" title="Dec 4" style="position: absolute; left: 90%; top: 6px; width: 8px; height: 8px; border-radius: 4px; background: #11284b; border: none; padding: 0"></button></div>
+<div class="cap" style="display: flex; justify-content: space-between; margin-top: 4px"><span>Nov 21</span><span>Today</span></div></div>
+<div class="cap">Only you see this: on Nov 30, 380 words arrived in one edit.</div>
+</div>
+</div>
+
+<div data-panel="ai" hidden style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+<div style="flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="cap">Working on this essay · the same assistant as on Today</div>
+<div class="bub" style="background: #f1f3f6; align-self: flex-end">We need more content. What could she add?</div>
+<div>Two things from Maya's stories that this draft does not use yet:</div>
+<div style="border-top: 1px solid #e9edf2; padding-top: 10px"><button class="lnk sec" data-act="peek">Fixed the school PA system</button><div class="cap" style="margin: 2px 0 4px">The same habit, somewhere nobody thanked her. It could be the ending.</div><div class="cap" style="display: flex; gap: 12px"><button class="lnk">Send to chat</button><button class="lnk">Add to the plan</button></div></div>
+<div style="border-top: 1px solid #e9edf2; padding-top: 10px"><button class="lnk sec" data-act="peek">Quit robotics club in 10th grade</button><div class="cap" style="margin: 2px 0 4px">A contrast: a team that built to win, not to understand.</div><div class="cap" style="display: flex; gap: 12px"><button class="lnk">Send to chat</button><button class="lnk">Add to the plan</button></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px"><button class="sm" style="height: 28px; border-radius: 999px">Does this answer the prompt?</button><button class="sm" style="height: 28px; border-radius: 999px">What is missing from the plan?</button><button class="sm" style="height: 28px; border-radius: 999px">What changed since I last read it?</button><button class="sm" style="height: 28px; border-radius: 999px">Where is the length?</button></div>
+</div>
+<div class="cap" style="padding: 0 16px 8px">The assistant never writes essay text.</div>
+<div style="padding: 0 16px 16px"><input aria-label="Ask the assistant" placeholder="Ask about this essay" style="width: 100%; box-sizing: border-box; height: 32px; border: 1px solid #aab4c2; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px"></div>
+</div>
+</aside>
+</div>
+
+<aside data-id="peek" hidden style="position: absolute; top: 0; right: 0; bottom: 0; width: 480px; background: #fff; border-left: 1px solid #d9dfe7; box-shadow: -12px 0 32px rgba(17,40,75,.12); display: flex; flex-direction: column">
+<div style="height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 20px; border-bottom: 1px solid #e9edf2"><span class="cap">Story</span><span style="flex: 1"></span><button class="sm q">Open</button><button class="sm" data-act="peekclose">Close</button></div>
+<div style="flex: 1; overflow: auto; padding: 24px 28px">
+<div style="font-family: Manrope, sans-serif; font-size: 18px; font-weight: 600; color: #11284b" data-id="peektitle">Saturdays at the repair stall</div>
+<div class="cap" style="margin: 4px 0 16px">From the <span class="lnk">Sep 14 meeting</span> · Maya can see this</div>
+<div class="paper" contenteditable="true"><p>Since ninth grade Maya has spent Saturdays at a radio and appliance repair stall near the night market. She started by sweeping. Mr. Liao, the owner, let her solder after about three months.</p><p>She says the thing she likes is that a broken radio "is honest about what is wrong with it".</p></div>
+<div class="sec" style="margin-top: 20px">Used in</div>
+<div class="row"><span class="lnk" style="flex: 1">Personal statement</span><span class="cap" style="color: #28765d">In the draft</span></div>
+<div class="row" style="border-bottom: 1px solid #e9edf2"><span class="lnk" style="flex: 1">A community you belong to · Westmark</span><span class="cap">Planned</span></div>
+</div>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+const q = (root, s) => root.querySelector(s);
+const all = (root, s) => Array.prototype.slice.call(root.querySelectorAll(s));
+const count = (root) => {
+  const paper = q(root, '[data-id="paper"]'); if (!paper) return;
+  const clone = paper.cloneNode(true);
+  all(clone, '.ins').forEach((n) => n.remove());
+  const text = clone.innerText || '';
+  const words = (text.trim().match(/\S+/g) || []).length;
+  const sel = String((paper.ownerDocument.defaultView.getSelection && paper.ownerDocument.defaultView.getSelection()) || '');
+  const selWords = (sel.trim().match(/\S+/g) || []).length;
+  const c = q(root, '[data-id="count"]');
+  if (c) {const LIMIT = 650, over = words - LIMIT, col = over > 0 ? '#956118' : (words >= LIMIT * 0.9 ? '#28765d' : '#355e91');
+  c.innerHTML = selWords > 0 ? '<span style="color:#11284b;font-weight:500">' + selWords + '</span> selected of ' + words : '<span style="font-weight:500;color:' + (over > 0 ? '#956118' : '#11284b') + '">' + words + '</span> / ' + LIMIT + ' words' + (over > 0 ? ' <span style="color:#956118">· ' + over + ' over</span>' : '');
+  const f = q(root, '[data-id="fill"]'); if (f) { f.style.width = Math.min(100, Math.round(100 * words / LIMIT)) + '%'; f.style.background = col; }
+  const tr = q(root, '[data-id="tracker"]'); if (tr) tr.title = text.replace(/\n/g, '').length.toLocaleString() + ' characters · ' + Math.max(0, LIMIT - words) + ' words left';
+  }
+  const h = q(root, '[data-id="hwords"]'); if (h) h.textContent = words + ' / 650';
+};
+const unsent = (root, d) => {
+  const u = q(root, '[data-id="unsent"]'); if (!u) return;
+  root._c = (root._c == null ? 1 : root._c) + (d || 0);
+  const s = all(root, '[data-id="paper"] .ins').map((n) => n.getAttribute('data-s')).filter((v, i, a) => a.indexOf(v) === i).length;
+  u.textContent = root._c + (root._c === 1 ? ' comment' : ' comments') + ' and ' + s + ' suggested ' + (s === 1 ? 'edit' : 'edits') + ' not sent yet';
+};
+const wire = (root) => {
+  if (root._wired) return; root._wired = true; root._mode = 's';
+  const paper = q(root, '[data-id="paper"]'); const doc = root.ownerDocument;
+  root.addEventListener('mousedown', (ev) => { if (ev.target.closest && ev.target.closest('[data-keep]')) ev.preventDefault(); });
+  paper.addEventListener('input', () => { count(root); const s = q(root, '[data-id="save"]'); if (s) { s.textContent = 'Saving…'; clearTimeout(root._t); root._t = setTimeout(() => { s.textContent = 'Saved to Google Docs'; }, 700); } });
+  doc.addEventListener('selectionchange', () => count(root));
+  paper.addEventListener('beforeinput', (ev) => {
+    if (root._mode !== 's' || ev.inputType !== 'insertText' || !ev.data) return;
+    const sel = doc.defaultView.getSelection(); if (!sel.rangeCount) return;
+    const r = sel.getRangeAt(0); if (!r.collapsed) return;
+    const host = r.startContainer.parentElement;
+    if (host && host.classList.contains('ins')) return;
+    ev.preventDefault();
+    const span = doc.createElement('span'); span.className = 'ins'; span.setAttribute('data-s', 'n' + Date.now()); span.textContent = ev.data;
+    r.insertNode(span); const nr = doc.createRange(); nr.setStart(span.firstChild, span.firstChild.length); nr.collapse(true); sel.removeAllRanges(); sel.addRange(nr);
+    count(root); unsent(root, 0);
+  });
+};
+const click = (e) => {
+  const t = e && e.target; if (!t || !t.closest) return;
+  const ne = e.nativeEvent || e; if (ne._seen) return; ne._seen = true;
+  const root = t.closest('[data-proto]'); if (!root) return;
+  wire(root);
+  const pop = q(root, '[data-id="pop"]');
+  const mark = t.closest('.ins, .del, .cm');
+  if (mark && mark.closest('[data-id="paper"]')) {
+    root._cur = mark; pop.hidden = false; pop.style.top = Math.max(0, mark.offsetTop - 8) + 'px';
+    const isC = mark.classList.contains('cm');
+    q(root, '[data-id="popwho"]').textContent = isC ? 'Ms. Alvarez · comment' : 'Ms. Alvarez · suggested edit';
+    q(root, '[data-id="poptext"]').textContent = isC ? 'This is the heart of it. Can the ending come back to this line?' : (mark.classList.contains('del') ? 'Remove "' : 'Add "') + mark.textContent.slice(0, 60) + (mark.textContent.length > 60 ? '…"' : '"');
+    q(root, '[data-id="saved"]').hidden = !isC; all(pop, 'button')[0].textContent = isC ? 'Resolve' : 'Accept'; all(pop, 'button')[1].textContent = isC ? 'Reply' : 'Reject';
+    return;
+  }
+  const b = t.closest('[data-act]'); if (!b) { if (!t.closest('[data-id="pop"]')) pop.hidden = true; return; }
+  const act = b.getAttribute('data-act'), v = b.getAttribute('data-v');
+  if (act === 'saveplan') { all(root, '[data-view]').forEach((p) => { p.hidden = p.getAttribute('data-view') !== 'draft'; }); all(root, '[data-panel]').forEach((p) => { p.hidden = p.getAttribute('data-panel') !== 'plan'; }); all(root, '[data-act="tab"]').forEach((x) => x.classList.toggle('on', x.getAttribute('data-v') === 'plan')); q(root, '[data-id="rail"]').hidden = false;
+    q(root, '[data-id="planstate"]').textContent = 'Saved just now'; q(root, '[data-id="planblank"]').hidden = true; q(root, '[data-id="planbuilt"]').hidden = true; q(root, '[data-id="planbuilding"]').hidden = false;
+    root.ownerDocument.defaultView.setTimeout(() => { q(root, '[data-id="planbuilding"]').hidden = true; q(root, '[data-id="planbuilt"]').hidden = false; q(root, '[data-id="plantab"]').textContent = '2/4'; }, 1400); }
+  if (act === 'suggest') { const pg = q(root, '[data-id="planpage"]'), d = root.ownerDocument.createElement('div'); d.className = 'ai';
+    d.innerHTML = v === 'stories' ? '<b>From her stories</b><br>Saturdays at the repair stall. Her grandfather\u2019s radio. Fixed the school PA system the night before graduation.' : v === 'missing' ? '<b>Assistant</b><br>The plan has no ending yet, and nothing about what Maya does differently now.' : '<b>From the Nov 30 meeting and her activities list</b><br>She learns by taking things apart: the repair stall with Mr. Liao, four Saturdays on one capacitor. Translating at the clinic is strong but is a different essay.';
+    pg.appendChild(d); const p = root.ownerDocument.createElement('p'); p.innerHTML = '<br>'; pg.appendChild(p); q(root, '[data-id="planstate"]').textContent = 'Not saved'; }
+  if (act === 'tab') { all(root, '[data-panel]').forEach((p) => { p.hidden = p.getAttribute('data-panel') !== v; }); all(root, '[data-act="tab"]').forEach((x) => x.classList.toggle('on', x === b)); }
+  if (act === 'doc') { all(root, '[data-view]').forEach((p) => { p.hidden = p.getAttribute('data-view') !== v; }); all(root, '.seg [data-act="doc"]').forEach((x) => x.classList.toggle('on', x.getAttribute('data-v') === v)); }
+  if (act === 'modemenu') { root._mode = root._mode === 's' ? 'e' : 's'; q(root, '[data-id="modelabel"]').textContent = root._mode === 's' ? 'Suggesting' : 'Editing'; q(root, '[data-id="modedot"]').style.background = root._mode === 's' ? '#355e91' : '#28765d'; }
+  if (act === 'linked') { const l = q(root, '[data-id="linked"]'); l.hidden = !l.hidden; }
+  if (act === 'hl') { q(root, '[data-id="paper"]').focus(); root.ownerDocument.execCommand('hiliteColor', false, '#ffe58a'); }
+  if (act === 'cmd') { q(root, '[data-id="paper"]').focus(); root.ownerDocument.execCommand(v); count(root); }
+  if (act === 'comment') {
+    const doc = root.ownerDocument, sel = doc.defaultView.getSelection();
+    if (sel.rangeCount && !sel.isCollapsed && q(root, '[data-id="paper"]').contains(sel.anchorNode)) {
+      try { const s = doc.createElement('span'); s.className = 'cm'; sel.getRangeAt(0).surroundContents(s); sel.removeAllRanges(); unsent(root, 1); s.click(); } catch (err) {}
+    }
+  }
+  if (act === 'accept' || act === 'reject') {
+    const m = root._cur; if (m) {
+      if (m.classList.contains('cm')) { if (act === 'accept') { m.replaceWith.apply(m, Array.prototype.slice.call(m.childNodes)); } }
+      else { const id = m.getAttribute('data-s'); all(root, '[data-id="paper"] [data-s="' + id + '"]').forEach((n) => { const keep = (act === 'accept') === n.classList.contains('ins'); if (keep) n.replaceWith.apply(n, Array.prototype.slice.call(n.childNodes)); else n.remove(); }); }
+      root._cur = null; pop.hidden = true; count(root); unsent(root, 0);
+    }
+  }
+  if (act === 'check') { const on = root.classList.toggle('chk'); b.style.background = on ? '#e8eff8' : 'none'; q(root, '[data-id="checknote"]').hidden = !on; }
+  if (act === 'peek') { q(root, '[data-id="linked"]').hidden = true; q(root, '[data-id="peektitle"]').textContent = b.textContent; q(root, '[data-id="peek"]').hidden = false; }
+  if (act === 'peekclose') q(root, '[data-id="peek"]').hidden = true;
+  if (act === 'rail') { const r = q(root, '[data-id="rail"]'); r.hidden = !r.hidden; }
+};
+return { click };
+}
+}
+</script>
+</body>
+</html>
