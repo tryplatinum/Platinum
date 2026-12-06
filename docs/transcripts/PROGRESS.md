@@ -146,3 +146,23 @@ Branch `feat/transcripts`, from main at 29dfc14. One phase per agent. Each phase
 **Not verified.** No browser run; the Drive folder names and download menu wording on a real account; decoding a real hour-long Meet MP4 (phase 5's memory note applies).
 
 **Left.** Phases 8 and 9. Phase 9: add `MEET_RECORDINGS` to docs/OVERVIEW.md's settings and CLICK_THROUGH steps (a Meet meeting that ended → Get the Meet recording → Add the recording).
+
+## Phase 8: status, announcement and the screens around it (done, commit 8edf7e9)
+
+**Done.**
+- `shared/transcriptView.ts` (pure): `shownTranscript`/`byMeeting` (one per meeting: under way, else ready, else newest failure; cancelled/replaced never; `zoom_cloud` failed `consent`/`too_large` left to the Zoom row), state words, `SOURCE_LABEL`, `CAPTURE_LABEL` ("Counselor's side only" = `recorder` + `mic`), `failedLine`, `canRetry` (owner or maker, failed < 24 h, not consent/too_large/no_audio/expired, not a text file), `canDelete` (owner or maker), `transcriptsWaiting` (Inbox), `readyLine`/`readyCountLine` (first name or count only), `clockText`, `lengthText`, `searchSegments`/`markMatches`, `compactTranscript` (no times, speaker runs joined, middle cut with a mark under `MAX_TEXT_CHARS`).
+- Server: `server/transcribe/announce.ts` writes the Activity line "Transcript ready for Kevin's meeting" (actor `system`, no text; none for `paste`) after the last part (`job.ts`) and after a transcript file (`upload.ts`). New action `transcript_delete` on `/api/documents` (`transcriptDelete` in `server/transcribe/recorder.ts`): owner or maker, firm-filtered, row deleted, audio removed and `recordings_to_remove` drained; 30/hour; in `docs/access.json`/`ACCESS.md`.
+- Browser: `src/services/transcripts.ts` `useTranscripts` (summaries without text, read on app load, focus, every 15 s while one is under way; refreshed after rec_start, uploads, paste, driveTranscription), `readTranscript`, `readyTranscriptOf`, `deleteTranscript`, `dismissTranscript` (device key `platinum.transcripts.dismissed.`, in the inventory). `retryTranscript` in `services/recorder.ts`.
+- Screens: `src/components/meeting/Transcript.tsx`: BriefCard "Transcript" row (Checking…, None yet + Add, Recording/Uploading/Transcribing, Ready with source/length/side-only + Open transcript + Draft follow-ups, Failed with reason + Retry + Add), Today's schedule one-liner (`TranscriptStatus`), a Transcript line on a held meeting's record (MeetingReport, UndraftedMeeting), `TranscriptModal` (segments with times and speakers, search with marks and count, source/capture/length/ready, loading, read failure with Try again, offline note, Delete transcript with confirm). `src/components/inbox/TranscriptsReady.tsx`: rows above the Inbox list on All (Draft follow-ups, Open, Not now), counted in the sidebar badge; Today's briefing line "N transcripts ready for follow-ups" → Inbox.
+- Draft follow-ups: `draftFromTranscript` (meetingDrafting.ts) logs a still-scheduled meeting as held (`completeMeeting`, same as Log a meeting), then `draftMeetingNow(..., 'transcript')`; `work()` uses the compact transcript for that request when asked or when the meeting has no notes (so "Try again" works). Nothing copied into `meetings.transcript`; the assistant has no new tool or access. UndraftedMeeting offers drafting when there are no notes but a ready transcript.
+- Checks: 22 new in `scripts/test-recorder.ts` (delete rules incl. another firm and RECORDING off, Activity line without text and none for paste, every view decision). All six checks pass.
+
+**Decisions.**
+- `transcript_delete` is allowed with RECORDING off (a firm can always remove what it kept); every other action keeps the switch.
+- The Inbox's transcript rows are their own list above the drafts (like "On their way"), not InboxContents rows: they need no approval and come from a separate store. "Not now" is remembered on this device only (no migration in this phase); a row also leaves when its meeting has drafts or after 14 days.
+- "Draft follow-ups" on a scheduled meeting marks it held on its day (or today), since the review lives on held meetings.
+- The Meet row still shows after a ready transcript (phase 7's note); not changed.
+
+**Not verified.** No browser run (no Supabase settings in this worktree), so 390 px / desktop / dark were checked only by using existing tokens (contrast check passes) and wrapping layouts; the a11y and contrast scripts pass.
+
+**Left.** Phase 9 (scripts/test-transcripts.ts, cohesion answers, OVERVIEW/CLICK_THROUGH/Legal, private brief). Click-through for phase 8: a ready transcript → Activity line, Inbox row, Today line → Draft follow-ups → review; Open → search → Delete as maker, refused as a colleague.
