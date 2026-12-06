@@ -237,6 +237,20 @@ const consent = (extra: Record<string, unknown> = {}) => {
   check('…a member cannot add to them, nor set them', (await refused(owner, `select public.add_transcript_ai_units($1, 1)`, [second])) !== undefined && (await refused(owner, `update public.meeting_transcripts set ai_units = 0 where id = $1`, [second])) !== undefined)
   check('…a member (owner or counselor) cannot read the column', (await refused(counselor, `select ai_units from public.meeting_transcripts where id = $1`, [second]))?.code === '42501' && (await refused(owner, `select ai_units from public.meeting_transcripts where id = $1`, [second]))?.code === '42501' && (await refused(counselor, `select * from public.meeting_transcripts where id = $1`, [second]))?.code === '42501')
   check('…but still reads every other column', ((await as(counselor, `select id, firm_id, student_id, meeting_id, source, status, capture, language, body, segments, audio_seconds, parts, consent_ticked, created_by, created_at, ready_at, failed_at, error_code, condensed, agreements, draft_status, drafted_at, draft_error from public.meeting_transcripts where id = $1`, [second])).rows.length) === 1)
+  // Every column of meeting_transcripts is either granted to members or listed here as owner-only.
+  // A new column left out of migration 22's column grant fails here, by name, instead of members silently losing it.
+  const OWNER_ONLY_COLUMNS = ['ai_units']
+  const tableColumns = (await service<{ c: string }>(`select column_name c from information_schema.columns where table_schema = 'public' and table_name = 'meeting_transcripts' order by ordinal_position`)).rows.map((r) => r.c)
+  const memberColumns = (await service<{ c: string }>(`select a.attname c from pg_attribute a where a.attrelid = 'public.meeting_transcripts'::regclass and a.attnum > 0 and not a.attisdropped and has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT') order by a.attname`)).rows.map((r) => r.c)
+  const lists = `members' allowed columns: [${memberColumns.join(', ')}]; owner-only: [${OWNER_ONLY_COLUMNS.join(', ')}]`
+  check('meeting_transcripts has columns to check', tableColumns.length > 20 && memberColumns.length > 20, tableColumns.length > 20 && memberColumns.length > 20 ? '' : lists)
+  for (const column of tableColumns) {
+    const member = memberColumns.includes(column)
+    const ownerOnly = OWNER_ONLY_COLUMNS.includes(column)
+    check(`meeting_transcripts.${column} is in exactly one of members' allowed columns or owner-only`, member !== ownerOnly, member === ownerOnly ? `${column} is ${member ? 'in both' : 'in neither'}. ${lists}` : '')
+  }
+  for (const column of OWNER_ONLY_COLUMNS) check(`owner-only meeting_transcripts.${column} still exists`, tableColumns.includes(column), tableColumns.includes(column) ? '' : lists)
+
   // An older transcript of the firm (ready 8 days ago) is not in the week.
   const older = ((await service<{ id: string }>(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status, body, ready_at, created_by) values ($1, $2, $3, 'paste', 'replaced', 'Older.', now() - interval '8 days', $4) returning id`, [firm, student, meeting, counselor])).rows[0] as { id: string }).id
   check('…counted on a replaced transcript too', ((await addUnits(older, 30)).rows[0] as { total: number }).total === 30)
