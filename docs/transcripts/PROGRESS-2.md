@@ -221,3 +221,10 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 - Q25. Show transcript drafting's units separately in the AI usage line? Recommended yes, a follow-up (R3).
 
 **Left.** Nothing in the brief's phases. Before turning it on: push `…000021` and `…000022`, set `DRAFTS_SINCE` to the deploy day, run the live click-through (part 1's steps, then 80–91), privacy review and William's sign-off.
+
+## Follow-up 1: DRAFTS_SINCE as a server setting (done, commit 710bb05)
+
+- `DRAFTS_SINCE` (YYYY-MM-DD, UTC) is read only in `server/env.ts` (`env.draftsSince()`, `draftsSinceOf`); the constant is gone from `queue.ts`. Unset or not a real day ("2026-13-40", "yesterday", 30 February, a time): `queueDrafting` and `queueMissed` (so the app-load sweep and the run's own sweep) queue nothing, and `transcriptDraftRun`/`Retry`/`Family` answer 503 `not_configured` naming the setting, never a value.
+- `/api/health` `settings.transcriptDrafts`: true only with `RECORDING=on` and a real day. `.env.example`, `docs/DEPLOY.md`, `docs/access.json`/`ACCESS.md` (six settings). check:bundle picks the name up from `setting('DRAFTS_SINCE')`.
+- Checks: `test-transcript-drafts` (+15: parse, queue and sweep unset/invalid/set, the three actions refused then drafted once set), `test-health` (+8). `test-transcripts`, `test-uploads`, `test-zoom-recordings` set the day.
+- Note: with the setting unset, a "Draft follow-ups" press on a ready transcript also goes through the server engine and is refused; set it before turning RECORDING on.
