@@ -242,3 +242,86 @@ export function elapsedText(ms: number): string {
   const s = String(total % 60).padStart(2, '0')
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
 }
+
+// ── The call's audio ────────────────────────────────────────────────────────
+// "Add the call's audio" asks the browser's share picker for a tab (its audio),
+// or a window or the entire screen with system audio (the Zoom desktop app plays
+// through the computer, not a tab). Only the audio is kept: the video track is
+// read for what was shared, then stopped. Tab and system both store
+// capture 'mic_and_tab'; nothing shared with sound keeps 'mic'.
+
+/** What the share gave back: no audio, a tab's audio, or the computer's (system) audio. */
+export type CallAudioShared = 'none' | 'tab' | 'system'
+
+/** The banner and help line. */
+export const CALL_AUDIO_HELP = 'Share the call’s tab, or your entire screen with system audio (needed for the Zoom app)'
+/** Where the share picker cannot give audio (Safari, Firefox). */
+export const CALL_AUDIO_UNSUPPORTED = 'Use Chrome or Edge to record the call’s audio'
+/** Under the indicator when the share came back without sound. */
+export const CALL_AUDIO_NOT_SHARED = 'The call’s audio wasn’t shared: the transcript will have your side only.'
+
+/** The live indicator's words for each outcome. */
+export const CALL_AUDIO_INDICATOR: Record<CallAudioShared, string> = {
+  none: 'Mic',
+  tab: 'Mic + tab audio',
+  system: 'Mic + computer audio',
+}
+
+/** The stored capture for each outcome: the existing two values, no new one. */
+export const captureForCallAudio = (shared: CallAudioShared): 'mic' | 'mic_and_tab' => (shared === 'none' ? 'mic' : 'mic_and_tab')
+
+/**
+ * The options for getDisplayMedia, typed here because the DOM types may lack
+ * some keys (windowAudio, surfaceSwitching). Always the same object: a browser
+ * ignores a key it does not know, so no capability check is needed for them.
+ */
+export interface CallAudioOptions {
+  video: true
+  audio: true
+  systemAudio: 'include'
+  windowAudio: 'system'
+  selfBrowserSurface: 'exclude'
+  surfaceSwitching: 'include'
+}
+
+/** The parts of navigator.mediaDevices the gate and the options read. */
+export interface DisplayMediaLike {
+  getDisplayMedia?: unknown
+  getSupportedConstraints?: () => object
+}
+
+function supportedOf(media: DisplayMediaLike | undefined): Record<string, unknown> {
+  if (!media || typeof media.getSupportedConstraints !== 'function') return {}
+  try {
+    return { ...media.getSupportedConstraints() } as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+export function callAudioOptions(): CallAudioOptions {
+  return { video: true, audio: true, systemAudio: 'include', windowAudio: 'system', selfBrowserSurface: 'exclude', surfaceSwitching: 'include' }
+}
+
+/**
+ * Whether to offer "Add the call's audio": getDisplayMedia exists and the
+ * browser reports systemAudio or suppressLocalAudioPlayback (Chrome, Edge,
+ * Brave and other Chromium). No browser-name sniffing.
+ */
+export function callAudioPossible(media: DisplayMediaLike | undefined): boolean {
+  if (!media || typeof media.getDisplayMedia !== 'function') return false
+  const s = supportedOf(media)
+  return s.systemAudio === true || s.suppressLocalAudioPlayback === true
+}
+
+/**
+ * What was captured: none without an audio track; else the video track's
+ * displaySurface (read before it is stopped) decides, browser = tab, monitor or
+ * window = system; without it, an audio label naming "system" is system, else tab.
+ */
+export function callAudioShared(input: { audioTracks: number; displaySurface?: string; audioLabel?: string }): CallAudioShared {
+  if (input.audioTracks < 1) return 'none'
+  if (input.displaySurface === 'browser') return 'tab'
+  if (input.displaySurface === 'monitor' || input.displaySurface === 'window') return 'system'
+  return /system/i.test(input.audioLabel ?? '') ? 'system' : 'tab'
+}
