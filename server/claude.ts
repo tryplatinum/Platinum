@@ -136,7 +136,7 @@ const HINT_WORDS: readonly [RegExp, string][] = [
   [/\boneOf\b/, 'oneOf'], [/\$ref\b/, 'ref'], [/\$defs\b|\bdefinitions\b/, 'defs'], [/\badditionalProperties\b/, 'additionalProperties'],
   [/\brequired\b/, 'required'], [/\benum\b/, 'enum'], [/\bconst\b/, 'const'], [/\brecursi/i, 'recursive'],
   // The schema's size
-  [/too complex|complexity/i, 'too_complex'], [/\bunion/i, 'union'], [/\boptional\b/i, 'optional'], [/\bnest|depth/i, 'depth'], [/\bschema\b/i, 'schema'],
+  [/too complex|complexity/i, 'too_complex'], [/grammar/i, 'grammar'], [/too large/i, 'too_large'], [/\bunion/i, 'union'], [/\boptional\b/i, 'optional'], [/\bnest|depth/i, 'depth'], [/\bschema\b/i, 'schema'],
   // Request parameters
   [/\bmax_tokens\b/, 'max_tokens'], [/\beffort\b/, 'effort'], [/\bthinking\b/, 'thinking'], [/\bbudget_tokens\b/, 'budget_tokens'],
   [/\bmodel\b/, 'model'], [/\bfallbacks?\b/, 'fallbacks'], [/\bbetas?\b|anthropic-beta/, 'beta'], [/\boutput_config\b/, 'output_config'],

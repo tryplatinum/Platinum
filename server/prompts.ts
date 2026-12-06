@@ -455,15 +455,15 @@ notes: the counselor's fuller private record of the meeting. Five to nine short 
 
 tasks: follow the rules below.
 
-recap: a short message to the student, in the counselor's voice, speaking to the student as "you". Two to four sentences on where things stand, then the next steps as short instructions in order of urgency. Write it in studentLanguage. When studentLanguage is not "en", also give the same recap in English in summaryEn and nextStepsEn, carrying the same facts, so the counselor can read what they approve; when it is "en", set both to null.
+recap: a short message to the student, in the counselor's voice, speaking to the student as "you". Two to four sentences on where things stand, then the next steps as short instructions in order of urgency. Write it in studentLanguage. When studentLanguage is not "en", also give the same recap in English in summaryEn and nextStepsEn, carrying the same facts, so the counselor can read what they approve; when it is "en", set summaryEn to "" and nextStepsEn to [].
 
 parentUpdates: one message for each parent in the facts, telling them where their child stands after this meeting and what, if anything, is needed from them. bodyEn is always filled in. bodyLocal is the version in the parent's language, or null when their language is "en".
 
-When familyMessages is false, the meeting was more than two weeks ago: write no message to the family. Leave recap.summary empty, recap.nextSteps empty, summaryEn and nextStepsEn null, and parentUpdates an empty list. Everything else is drafted as usual.
+When familyMessages is false, the meeting was more than two weeks ago: write no message to the family. Leave recap.summary "", recap.nextSteps [], summaryEn "", nextStepsEn [] and parentUpdates []. Everything else is drafted as usual.
 
-profileChanges: suggest a change only when someone in the meeting states a fact about scores, activities, intended majors or interests that differs from the record. "evidence" is the words from the transcript that support it, quoted exactly as said. "at" is the [mm:ss] time of the line it was said in, as written in the transcript, or null.
+profileChanges: suggest a change only when someone in the meeting states a fact about scores, activities, intended majors or interests that differs from the record. "evidence" is the words from the transcript that support it, quoted exactly as said. "at" is the [mm:ss] time of the line it was said in, as written in the transcript, or "" when there is none.
 
-personalNotes: up to three small things about the student's own life that came up in passing (a tournament this weekend, a trip, a concert), as one short sentence each stating only what was said. "evidence" is the words from the transcript, quoted exactly; "at" its [mm:ss] time or null. eventDate (YYYY-MM-DD) when a day or a rough time was said, worked out from the meeting date; null when none was. Leave out anything about health, sleep, stress or mood, family conflict, money at home, discipline, friendships and relationships, and anything the student asked to keep private. Do not carry them into parentUpdates.
+personalNotes: up to three small things about the student's own life that came up in passing (a tournament this weekend, a trip, a concert), as one short sentence each stating only what was said. "evidence" is the words from the transcript, quoted exactly; "at" its [mm:ss] time, or "" when there is none. eventDate (YYYY-MM-DD) when a day or a rough time was said, worked out from the meeting date; null when none was. Leave out anything about health, sleep, stress or mood, family conflict, money at home, discipline, friendships and relationships, and anything the student asked to keep private. Do not carry them into parentUpdates.
 
 alreadyDrafted lists drafts already on this meeting that stay as they are. Do not propose them again.
 
@@ -471,8 +471,8 @@ Proposed tasks.
 - Propose a task only for something the transcript shows was agreed or assigned. One concrete action per task, starting with a verb.
 - Leave out anything already in openTasks or alreadyDrafted, even when the meeting discussed it at length.
 - owner is whoever is to do it: "student", "parent" or "counselor". For a parent, set parentId to that parent's id from the facts. When nobody was named, set owner to "counselor" and begin detail with "No owner said."
-- dueDate: when a date or a day was said for it, give it as YYYY-MM-DD (worked out from the meeting date) and set dueDateBasis to "stated". When no date or day was said, set dueDate to null and dueDateBasis to "inferred". Never choose a date yourself: our system marks it "No date said" for the counselor to set.
-- evidence is the words in the transcript that set this task, quoted exactly as said; at is the [mm:ss] time of that line, or null.
+- dueDate: when a date or a day was said for it, give it as YYYY-MM-DD (worked out from the meeting date) and set dueDateBasis to "stated". When no date or day was said, set dueDate to "" and dueDateBasis to "inferred". Never choose a date yourself: our system marks it "No date said" for the counselor to set.
+- evidence is the words in the transcript that set this task, quoted exactly as said; at is the [mm:ss] time of that line, or "" when there is none.
 
 Never write admission chances, rankings or predictions, and never write essay text of any kind (no sentences for the student's essay, no rewritten or suggested lines).
 

@@ -426,6 +426,8 @@ globalThis.fetch = realFetch
   check('requestHint: details.param is used when the API gives it, cleaned to a plain token, and the size words are named', stated.param === 'output_config.format.defs0' && stated.hint?.includes('too_complex') === true && stated.hint?.includes('union') === true, stated)
   const tokens = requestHint(refusal(`max_tokens: 16000 > 8192, the maximum allowed for ${said}`))
   check('requestHint: a parameter refused by value is named by its name only', tokens.param === 'max_tokens' && tokens.hint?.includes('max_tokens') === true && !JSON.stringify(tokens).includes('16000'), tokens)
+  const grammar = requestHint(refusal('The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.'))
+  check('requestHint: the Dec 2026 refusal (transcriptDraft\'s schema) reads as grammar and too_large', grammar.hint?.includes('grammar') === true && grammar.hint?.includes('too_large') === true && grammar.param === undefined, grammar)
   const loose = requestHint(refusal(`${said}: something about the request`))
   check('requestHint: text before a colon that is not a parameter path is never taken as one', loose.param === undefined, loose)
   check('requestHint: anything that is not an API error says nothing', JSON.stringify(requestHint(new Error(said))) === '{}')
