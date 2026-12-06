@@ -136,6 +136,12 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
   contact_consents: () => ({ contact_kind: 'student', parent_id: null, agreed_by: 'self' }),
+  // The essay workspace (20261215000021). A link is an essay that uses a story; a held comment has no Google id.
+  workspace_links: () => ({ from_kind: 'essay', to_kind: 'story', relation: 'uses' }),
+  essay_review_items: () => ({ kind: 'comment', comment: 'Be specific.', replacement: null, place: 'held', google_id: null }),
+  essay_comments: () => ({ review_id: null }),
+  student_stories: () => ({ source: 'counselor', meeting_id: null }),
+  saved_comments: (f) => ({ user_id: f.owner }),
 }
 
 /** The row a foreign key points at, for this firm (or the shared row). */
@@ -322,7 +328,7 @@ for (const who of [asOwner(A), asCounselor(A)]) {
 const PERSONAL: Record<string, true> = {
   counselor_profiles: true, counselor_touches: true, observations: true, google_connections: true, zoom_connections: true,
   phone_devices: true, phone_setup_codes: true, phone_send_jobs: true, phone_job_events: true,
-  agent_threads: true, agent_messages: true,
+  agent_threads: true, agent_messages: true, saved_comments: true,
 }
 // Tables with a user column that are not one person's own: the column records who did something.
 const SHARED_WITH_A_USER_COLUMN = new Set([
@@ -503,6 +509,8 @@ const CALLS: Record<string, Call> = {
   add_essay_version: async ({ other }) => [fails('add_essay_version refuses another firm’s essay', await one(asOwner(A), `select public.add_essay_version(null, $1, 'Text', 1, 'counselor', $2)`, [other.rows.documents.id, other.rows.documents.current_version_id ?? null]))],
   set_document_shared: async ({ other }) => [fails('set_document_shared refuses another firm’s document', await one(asOwner(A), `select public.set_document_shared($1, true)`, [other.rows.documents.id]))],
   set_essay_comment_resolved: async ({ other }) => [fails('set_essay_comment_resolved refuses another firm’s comment', await one(asOwner(A), `select public.set_essay_comment_resolved($1, true)`, [other.rows.essay_comments.id]))],
+  add_essay_version_rich: async ({ other }) => [fails('add_essay_version_rich refuses another firm’s essay', await one(asOwner(A), `select public.add_essay_version_rich(null, $1, 'Text', null, 1, 'counselor', $2)`, [other.rows.documents.id, other.rows.documents.current_version_id ?? null]))],
+  name_essay_version: async ({ other }) => [fails('name_essay_version refuses another firm’s version', await one(asOwner(A), `select public.name_essay_version($1, 'Mine')`, [other.rows.essay_versions.id]))],
   mark_essay_seen: async ({ other }) => [fails('mark_essay_seen refuses another firm’s essay', await one(asOwner(A), `select public.mark_essay_seen($1, null)`, [other.rows.documents.id]))],
   mark_student_messages_read: async ({ other }) => {
     const r = await one<{ v: number }>(asOwner(A), `select public.mark_student_messages_read($1) v`, [other.rows.students.id])

@@ -1,5 +1,41 @@
 # Build log
 
+## Essay workspace (branch `essay-workspace`, from `main` at `29dfc14`)
+
+One lead and a team of agents, in six phases. This entry is updated at the end of every phase so another agent can carry on. Nothing here was pushed to the database: migration `20261215000021_essay_workspace.sql` is NOT pushed. Not run: `test:ai`, `test:agent`, `test:isolation`, anything with `ALLOW_LINKED_WRITES`.
+
+**The reference** is `design/reference/essay-workspace/` (four mock pages and a README), brought in from the branch `claude/project-thread-98cj2y` as the first commit.
+
+**The dependency.** William said yes in this session to the open-source core of Tiptap. On the registry on 2026-12-05 every `@tiptap/*` package to be used is 3.35.1 and MIT. It is installed in Phase 2, not before.
+
+**Google's current API, read on 2026-12-05** (developers.google.com/workspace/docs/api): a write lands as suggestions with `writeControl.writeMode: SUGGEST`; comments are `insertComment`, and reply, resolve and reopen are `addCommentReply`; `acceptSuggestion` and `rejectSuggestion` exist; `documents.get` returns comments and suggestion threads with `commentsViewMode=COMMENTS_VIEW_MODE_INCLUDED` (which needs `suggestionsViewMode=SUGGESTIONS_INLINE` and `includeTabsContent=true`); `requiredRevisionId` answers 400 when the doc moved on; limits are 300 reads and 60 writes a minute for one user, 3,000 and 600 for the project. Comments made through the Drive API are not shown anchored in Docs, so comments go through the Docs API. Google's pages do not say whether a second account under `drive.file` can open a doc the first account's app created without the file picker: that is tried in Phase 2.
+
+### Phase 1. Contracts, the migration, links and sizes (lead alone) — done
+
+- **Migration** `20261215000021_essay_workspace.sql`, add only (the remote list ended at `20261215000020` on 2026-12-05, read with `npx supabase migration list --remote`, read only). `documents`: `google_doc_owner`, `google_doc_revision`, `google_doc_checked_at`, `essay_prompt_kind`, `essay_limit_unit`, and `essay_deadline` (see decisions). `essay_versions`: source also `google`, `body_rich`, `name`; functions `add_essay_version_rich` and `name_essay_version`. New tables `student_stories`, `essay_plans`, `essay_points`, `saved_comments`, `workspace_links`, `essay_reviews`, `essay_review_items`. `essay_comments.review_id` (a chat message can point at a review). `tasks.essay_id`. `agent_proposals` accepts the kinds `plan_note`, `essay_chat`, `essay_step`, `story`, `follow_up`. `agent_messages.essay_id` (a message keeps the mode it was sent in).
+- **Who writes.** Members read the new tables for their firm (the essay ones as the essay itself may be read). Plans, points, stories, links and reviews are written by the server only, after reading as the caller; so a member cannot set the assistant's marks, the built summary or a Google column by hand. `saved_comments` is a member's own, by row level security. Students reach nothing directly.
+- **Contracts** `shared/essayWorkspace.ts`: the editor's document (`EssayDoc`: paragraphs with runs, and locked blocks, each with where it sat in the Google Doc), `cleanText` (open insertions out, open deletions in), the Docs write requests Platinum ever sends, the plan, points, the build's output and result, stories, link groups, reviews and their items, the queue item, the five stages and `essayStage`, the address helpers (`readPeek`, `readCompare`), and the signatures for Workers A to D. `shared/essayWrite.ts`: the write guard `assertOwnWrite` and `assertSilentShare`.
+- **Links** `server/essays/links.ts`: `linksFor(viewer, kind, id)` for a member (their own client) and, narrowed, for a student; `addLink`, `removeLink`. Route actions `links`, `link_add`, `link_remove` on `POST /api/documents` (no new route file: the twelve-function limit).
+- **Sizes** `control-sm` in `src/index.css`; `size="sm"` on `Button`, `LinkButton`, `IconButton`, `SegmentedControl`, `FilterChips`, `Tabs`. `Layout.tsx`: on `/app/students/:id/essays/:id` and `/app/students/:id/stories/:id` the sidebar is a 56px strip of icons and the page is not held to 1040px. No other screen changed: `test-screens`, `test-a11y` and `check-contrast` pass untouched (the segmented control's pinned class string is kept as it was).
+- **The switch** `ESSAY_DOCS` in `server/env.ts` (`platform.essayDocs()`, on only when exactly `on`), `.env.example`, and `SERVER_ENV` in `vite.config.ts`.
+- **Checks** `scripts/test-essay-workspace.ts` (58, in `test:notes`): the write guard, the clean text, the address, the stage, links in both directions and narrowed for a student. `test-access` (2,015) and `test-isolation-offline` (1,253) know the new tables and functions. `docs/access.json` and `docs/ACCESS.md` have every new table, function and route action. `database.types.ts` by hand.
+- **Decisions.**
+  - *The next step is a task.* `tasks.essay_id` (one added column, a trigger keeps it to an essay of the same student), so reminders and Today already know it. The store's whole-row task save never sends the column, so the app works without the migration; the server sets it when a step is made.
+  - *The stage mapping from PR 81's status values* (`essayStage` in `shared/essayWorkspace.ts`): no text and no plan page → Not started; no text and a plan page with content → Planning; `final`, `submitted` → Final; `revising`, `waiting_on_student` → Revising; `not_started`, `drafting`, `needs_feedback` with text → Drafting. Whose turn: `waiting_on_student` → the student, `needs_feedback` → the counselor.
+  - *`essay_prompt` was already a column*, so none was added. *`essay_deadline` was added* though the prompt's column list does not name it: `New essay` asks for a deadline, and an essay with no college (the Common App personal statement) had nowhere to keep one.
+  - *A removed point stays as a row* (`essay_points.removed_at`), so a later build does not bring it back.
+  - *An essay's chat is PR 81's unanchored `essay_comments`*, so the review card is a comment row with `review_id`.
+  - *Server actions live on `POST /api/documents`* (members) and `POST /api/student` (students).
+
+### Deviations (what was designed, what was built, why) — kept up to date
+
+1. **Filter chips.** The mock draws `All`, `Needs you`… as rounded pills; "Sizes" says a pill is used for one thing only, whose turn it is. Built: the app's text chips (`FilterChips size="sm"`), because the prompt decides rules and a second pill shape would break that one.
+2. **The page's margin.** "Sizes" gives 56 + 1064 + 320 at 1440px (no margin); the mock has an 8px margin at the top and right. Built: the app's own 12px page margin, as on every other screen, so the middle is 1052px at 1440px.
+
+### What is left
+
+Phases 2 to 6. The essay route still renders PR 81's editor (inside the new folded layout) until Phase 2 replaces it. The Styleguide section for the compact tier is added as its pieces are built.
+
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 
 One commit each, on top of brief D (8bbe11e). Migrations 19 and 20 are still not on the database and were edited in place. No db:push, nothing with ALLOW_LINKED_WRITES, no test:ai or test:agent, no push.

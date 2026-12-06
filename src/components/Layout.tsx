@@ -58,6 +58,16 @@ interface Place {
   count?: number
 }
 
+/**
+ * An essay or a story open on its own page. The sidebar folds to a 56px strip
+ * of icons there, and the page is not held to the 1040px content width: the
+ * document gets the room.
+ */
+export const isDocumentPage = (pathname: string): boolean => /^\/app\/students\/[^/]+\/(essays|stories)\/[^/]+\/?$/.test(pathname)
+
+/** A place in the folded sidebar: its icon, and its name on hover and to a screen reader. */
+const STRIP_ROW = 'relative flex size-8 shrink-0 items-center justify-center rounded-control pointer-coarse:size-11'
+
 const isAt = (pathname: string, place: Place) => (place.end ? pathname === place.to || pathname === `${place.to}/` : pathname === place.to || pathname.startsWith(`${place.to}/`))
 
 /** A row of the sidebar. The open page is in the heading colour and has the dot beside it; nothing is filled. */
@@ -154,6 +164,7 @@ export function CounselorLayout() {
   const marker = useMarker(rail, '[aria-current="page"]', `${location.pathname}${laptop}`)
   // On a narrow screen the open assistant is a dialog: the page behind it is out of reach.
   const covered = panel.open && !laptop
+  const documentPage = isDocumentPage(location.pathname)
 
   // A plain press goes with the page transition; a press that asks for a new tab is left to the browser.
   const onGo = (to: string, e: MouseEvent) => {
@@ -202,7 +213,37 @@ export function CounselorLayout() {
         Skip to the page
       </a>
 
-      {laptop && (
+      {laptop && documentPage && (
+        <nav aria-label="Main" data-sidebar data-folded className="sticky top-0 flex h-dvh w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto px-3 py-4">
+          <Link to="/app/today" onClick={(e) => onGo('/app/today', e)} aria-label="Today" title="Platinum" className={cx(STRIP_ROW, 'mb-3')}>
+            <Logo variant="symbol" width={28} />
+          </Link>
+          <button type="button" data-search-row onClick={openCommandBar} aria-label="Search or do" title={`Search or do (${MOD_KEY}K)`} aria-keyshortcuts="Meta+K Control+K" className={cx(STRIP_ROW, 'text-muted hover:bg-surface-2 hover:text-heading')}>
+            <Search {...ICON} />
+          </button>
+          {places.map((p) => {
+            const active = isAt(location.pathname, p)
+            return (
+              <Link key={p.to} to={p.to} data-nav aria-current={active ? 'page' : undefined} aria-label={p.label} title={(p.count ?? 0) > 0 ? `${p.label} · ${p.count} to review` : p.label} onClick={(e) => onGo(p.to, e)} className={cx(STRIP_ROW, active ? 'bg-accent-soft text-heading' : 'text-muted hover:bg-surface-2 hover:text-heading')}>
+                <p.icon {...ICON} />
+                {(p.count ?? 0) > 0 && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />}
+              </Link>
+            )
+          })}
+          <button type="button" aria-label="More" title="More" {...opensMenu((el) => setMenu({ kind: 'more', at: under(el) }))} aria-expanded={menu?.kind === 'more'} className={cx(STRIP_ROW, 'text-muted hover:bg-surface-2 hover:text-heading')}>
+            <Ellipsis {...ICON} />
+          </button>
+          <div className="mt-auto flex flex-col items-center gap-1 pt-4">
+            <button type="button" id="assistant-button" aria-label="Assistant" title={aiTitle ?? `Assistant (${MOD_KEY}J)`} aria-expanded={panel.open} aria-controls="agent-panel" aria-keyshortcuts="Meta+J Control+J" onClick={panel.toggle} className={cx(STRIP_ROW, panel.open ? 'text-heading' : 'text-muted hover:bg-surface-2 hover:text-heading')}>
+              <Spark size={16} />
+            </button>
+            <button type="button" data-account aria-label="Account" title={first} {...opensMenu((el) => setMenu({ kind: 'account', at: above(el) }))} aria-expanded={menu?.kind === 'account'} className={STRIP_ROW}>
+              <Portrait name={data.firm.counselorName} id={email || data.firm.counselorName} size={28} />
+            </button>
+          </div>
+        </nav>
+      )}
+      {laptop && !documentPage && (
         <nav aria-label="Main" data-sidebar className="sticky top-0 flex h-dvh w-[232px] shrink-0 flex-col overflow-y-auto p-5 pr-4">
           <Link to="/app/today" onClick={(e) => onGo('/app/today', e)} className="flex shrink-0 items-center rounded-control" aria-label="Today">
             <Logo width={132} />
@@ -271,10 +312,16 @@ export function CounselorLayout() {
         id="main"
         tabIndex={-1}
         inert={covered}
-        className="page relative min-w-0 flex-1 px-5 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 focus:outline-none max-lg:min-h-dvh max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14"
+        data-document-page={documentPage || undefined}
+        className={cx(
+          'page relative min-w-0 flex-1 focus:outline-none max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3',
+          documentPage
+            ? 'flex flex-col overflow-hidden max-lg:h-dvh max-lg:pb-[calc(56px+env(safe-area-inset-bottom))] lg:h-[calc(100dvh-24px)]'
+            : 'px-5 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 max-lg:min-h-dvh lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pb-16 lg:pt-12 xl:px-14',
+        )}
       >
         {/* On a phone New and Search sit at the top right of every page, beside its title. */}
-        {!laptop && (
+        {!laptop && !documentPage && (
           <div data-page-quick className="absolute right-2 top-4 z-10 flex items-center">
             <IconButton label="New" data-new {...opensMenu((el) => setMenu({ kind: 'new', at: under(el) }))} aria-expanded={menu?.kind === 'new'} className="h-11 w-11">
               <Plus {...NAV_ICON} />
@@ -284,14 +331,23 @@ export function CounselorLayout() {
             </IconButton>
           </div>
         )}
-        <div className="page-content flex max-w-[1040px] flex-col gap-8">
-          {/* A new page rises in. Filters and tabs change only the query, and do not. */}
-          <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
+        {documentPage ? (
+          // A document fills the page: its own header, toolbar, column and rail, each scrolling on its own.
+          <div key={location.pathname} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <PageBoundary>
               <Outlet />
             </PageBoundary>
           </div>
-        </div>
+        ) : (
+          <div className="page-content flex max-w-[1040px] flex-col gap-8">
+            {/* A new page rises in. Filters and tabs change only the query, and do not. */}
+            <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
+              <PageBoundary>
+                <Outlet />
+              </PageBoundary>
+            </div>
+          </div>
+        )}
       </main>
 
       {/* The student opened beside the list. The assistant takes its place when both would be open. */}

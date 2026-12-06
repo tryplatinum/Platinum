@@ -54,6 +54,7 @@ export const SETTINGS = {
   GOOGLE_FAKE: { secret: false, about: 'Local work only: 1 swaps Google for an invented Drive.' },
   GOOGLE_FAKE_STATE: { secret: false, about: 'Local work only: a JSON file that changes the invented Drive.' },
   GOOGLE_SYNC_BATCH: { secret: false, about: 'At most this many files per Drive sync call.' },
+  ESSAY_DOCS: { secret: false, about: 'on makes a new essay a Google Doc in the counselor’s own Drive, written through Platinum’s editor. Anything else: essays are kept in Platinum.' },
   MEET_LINKS: { secret: false, about: 'on adds a Google Meet link to a meeting’s event on the counselor’s own Google Calendar.' },
   ZOOM_LINKS: { secret: false, about: 'on lets a counselor connect their own Zoom account. Off by default.' },
   ZOOM_CLIENT_ID: { secret: false, about: 'Zoom OAuth client id.' },
@@ -202,6 +203,8 @@ export const env = {
   },
   /** Exactly on. Off by default, and then no Meet is ever asked for and the calendar event is written as before. */
   meetLinks: () => setting('MEET_LINKS') === 'on',
+  /** Exactly on. Off by default, and then an essay is kept in Platinum and no doc is ever made, read or written. */
+  essayDocs: () => setting('ESSAY_DOCS') === 'on',
 
   /** Exactly on. Off by default, and then every Zoom action is refused and the screen shows nothing. */
   zoomLinks: () => setting('ZOOM_LINKS') === 'on',

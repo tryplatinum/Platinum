@@ -52,7 +52,7 @@ interface EssayRow {
 const ESSAY_COLUMNS = 'id, name, target, essay_prompt, word_limit, status, type_id, current_version_id'
 
 /** The student's shared essays, in open folders. */
-async function sharedEssays(db: Db, link: Link, essayId?: string): Promise<EssayRow[]> {
+export async function sharedEssays(db: Db, link: Link, essayId?: string): Promise<EssayRow[]> {
   let query = mine(link, db.from('documents').select(ESSAY_COLUMNS)).eq('kind', 'essay').eq('shared_with_student', true)
   if (essayId) query = query.eq('id', essayId)
   const [essays, folders] = await Promise.all([query.order('seq').limit(LIST_MAX), foldersOf(db, link.firmId)])

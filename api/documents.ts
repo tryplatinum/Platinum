@@ -10,6 +10,10 @@
 // Each action's body is checked against its own schema before anything runs:
 // an unknown action or an unknown key is refused.
 //
+// The essay workspace's actions are here too (an essay is a document): what
+// each does lives in server/essays/. They read as the caller and write with
+// the service role only after that read has shown the caller may.
+//
 // File contents never pass through here on upload: the browser sends a file
 // straight to storage. Nothing here logs file contents, signed URLs or keys.
 
@@ -27,6 +31,9 @@ import {
   type DeleteScope,
 } from '../server/documentSorting.js'
 import { HttpError, failure, member, ok, route, type Member } from '../server/http.js'
+import { LinkError, addLink, linksFor, removeLink } from '../server/essays/links.js'
+import { serviceClient } from '../server/supabase.js'
+import { LINK_KINDS, LINK_RELATIONS } from '../shared/essayWorkspace.js'
 
 export const config = { maxDuration: 60 }
 
@@ -39,6 +46,7 @@ const MAX_BODY_BYTES = 20_000
 const id = z.uuid()
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const title = z.string().max(400)
+const end = z.object({ kind: z.enum(LINK_KINDS), id })
 
 const BODIES = {
   /** Makes the row a file is uploaded against. The browser then sends the file straight to storage. */
@@ -56,6 +64,11 @@ const BODIES = {
   delete: z.object({ action: z.literal('delete'), documentId: id.optional(), studentId: id.optional(), firm: z.literal(true).optional() }),
   /** Finishes files whose background sorting was cut off, and returns the rows asked about. */
   settle: z.object({ action: z.literal('settle'), ids: z.array(id).max(500).optional() }),
+  /** Everything linked to an essay or a story, in both directions, in named groups. */
+  links: z.object({ action: z.literal('links'), kind: z.enum(LINK_KINDS), id }),
+  /** Links two of one student's documents. */
+  link_add: z.object({ action: z.literal('link_add'), from: end, to: end, relation: z.enum(LINK_RELATIONS) }),
+  link_remove: z.object({ action: z.literal('link_remove'), linkId: id }),
 }
 type Action = keyof typeof BODIES
 
@@ -68,6 +81,12 @@ const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) 
   open: (caller, body) => openDocument(caller, body),
   delete: (caller, body) => deleteStoredFiles(caller, deleteScope(body)),
   settle: (caller, body) => settleFiles(caller, body),
+  links: (caller, body) => linksFor({ kind: 'member', firmId: caller.firmId, client: caller.client }, body.kind, body.id),
+  link_add: (caller, body) => addLink({ firmId: caller.firmId, userId: caller.userId, client: caller.client, service: serviceClient() }, body),
+  link_remove: async (caller, body) => {
+    await removeLink({ firmId: caller.firmId, client: caller.client, service: serviceClient() }, body.linkId)
+    return { removed: true }
+  },
 }
 
 function deleteScope(body: { documentId?: string; studentId?: string; firm?: true }): DeleteScope {
@@ -88,7 +107,11 @@ export const POST = route(
       invalid: ['bad_request', 'Unknown action.'],
       notConfigured: ['not_configured', 'The server has no Supabase settings, so it cannot check who is asking.'],
     },
-    errors: (error) => (error instanceof FileError ? failure(error.status, 'refused', error.message) : undefined),
+    errors: (error) => {
+      if (error instanceof FileError) return failure(error.status, 'refused', error.message)
+      if (error instanceof LinkError) return failure(error.code === 'not_found' ? 404 : error.code === 'refused' ? 400 : 500, error.code === 'database' ? 'server_error' : error.code, error.message)
+      return undefined
+    },
   },
   async (ctx) => {
     const caller = await member(ctx, { perUser: MAX_PER_USER, userKey: 'documents', unauthorized: 'Sign in again to work with files.' })

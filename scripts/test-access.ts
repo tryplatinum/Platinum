@@ -190,6 +190,12 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // A member writes only as a counselor.
   student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
+  // The essay workspace (20261215000021). A link is an essay that uses a story; a held comment has no Google id.
+  workspace_links: () => ({ from_kind: 'essay', to_kind: 'story', relation: 'uses' }),
+  essay_review_items: () => ({ kind: 'comment', comment: 'Be specific.', replacement: null, place: 'held', google_id: null }),
+  essay_comments: () => ({ review_id: null }),
+  student_stories: () => ({ source: 'counselor', meeting_id: null }),
+  saved_comments: () => ({ user_id: owner }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
   if (fk.refSchema === 'auth') return { id: owner }
@@ -227,7 +233,7 @@ for (const t of order) {
 check('every table has a seeded row to try each cell on', unseeded.length === 0, unseeded.join(' | '))
 
 // A second row of each personal table, the counselor's own, and a file in a folder only the owner may open.
-const USER_COL: Record<string, string> = { counselor_profiles: 'user_id', counselor_touches: 'user_id', observations: 'user_id', agent_threads: 'counselor_id' }
+const USER_COL: Record<string, string> = { counselor_profiles: 'user_id', counselor_touches: 'user_id', observations: 'user_id', agent_threads: 'counselor_id', saved_comments: 'user_id' }
 const mine: Record<string, Record<string, unknown>> = {}
 function copyOf(t: string, row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row }
@@ -273,9 +279,15 @@ const closedEssayRows: Record<string, Record<string, unknown>> = {}
   const version = { ...copyOf('essay_versions', seeded.essay_versions), document_id: closedFile.id }
   const v = insertSql('essay_versions', version)
   closedEssayRows.essay_versions = (await service(v.sql, v.params)).rows[0] as Record<string, unknown>
-  for (const t of ['essay_comments', 'essay_views'] as const) {
+  for (const t of ['essay_comments', 'essay_views', 'essay_plans', 'essay_points', 'essay_reviews', 'essay_review_items'] as const) {
     if (!seeded[t]) continue
-    const row = { ...copyOf(t, seeded[t]), document_id: closedFile.id, ...(t === 'essay_comments' ? { version_id: closedEssayRows.essay_versions.id, start_offset: 0, end_offset: 0, quote: '' } : { last_seen_version_id: closedEssayRows.essay_versions.id, viewer_user: owner }) }
+    const own: Record<string, unknown> =
+      t === 'essay_comments' ? { version_id: closedEssayRows.essay_versions.id, start_offset: 0, end_offset: 0, quote: '' }
+      : t === 'essay_views' ? { last_seen_version_id: closedEssayRows.essay_versions.id, viewer_user: owner }
+      : t === 'essay_plans' || t === 'essay_points' ? { checked_version_id: null }
+      : t === 'essay_review_items' ? { review_id: null }
+      : {}
+    const row = { ...copyOf(t, seeded[t]), document_id: closedFile.id, ...own }
     const ins = insertSql(t, row)
     closedEssayRows[t] = (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
   }
@@ -421,6 +433,8 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),
   revoke_invitation: (w) => q1(w, `select public.revoke_invitation($1)`, [seeded.invitations.id]),
   save_changes: (w) => q1(w, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb) v`, [firm]),
+  add_essay_version_rich: (w) => q1(w, `select public.add_essay_version_rich(null, $1, 'A new text.', '{"blocks":[]}'::jsonb, 3, 'counselor', (select current_version_id from public.documents where id = $1)) v`, [seeded.documents.id]),
+  name_essay_version: (w) => q1(w, `select coalesce(public.name_essay_version($1, 'Sent to the counselor'), 'named') v`, [seeded.essay_versions.id]),
   mark_essay_seen: (w) => q1(w, `select public.mark_essay_seen($1, null) v`, [seeded.documents.id]),
   mark_student_messages_read: (w) => q1(w, `select public.mark_student_messages_read($1) v`, [seeded.students.id]),
   set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
