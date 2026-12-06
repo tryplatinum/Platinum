@@ -55,3 +55,27 @@ Branch `feat/transcripts`, from main at 29dfc14. One phase per agent. Each phase
 - `transcript_retry` (phase 4/5) should check `parts` is not null (audio still there).
 
 **Left.** Phase 4 also owns: "recording row with no slice for 15 min → transcribing" (needs slice times), headers for microphone/display-capture. Phases 4 to 9.
+
+## Phase 4: the browser recorder (done, commit 1d59b82)
+
+**Done.**
+- `shared/recorder.ts`: the pure decisions, for phase 9: `shouldArm` (server on, the counselor's auto_record, scheduled, start reached and not 10 minutes past nor past its end, consent and no opt-out, no transcript recording/transcribing/ready, not declined here, not busy, no other tab), `meetingToArm`, `whyNoRecording`, `countdownLeft`, `lockState`/`leaseFor`/`readLease` (lease 15 s, renewed every 5 s), `nextSlice`/`partFull`/`sliceName`/`parseSliceName`/`partsSummary`/`partsFromNames`, `autoStop` (end + 15 min; silence warn 9, stop 10; unknown level never stops), `rms`, `storedAudioType`, `elapsedText`.
+- `server/transcribe/recorder.ts` + `api/documents.ts`: `rec_status`, `rec_auto`, `rec_start` (consent checked, `parts: []`, unique index → "already being recorded"), `rec_chunk` (maker only, status recording, part ≤ 99, slice ≤ 29, ≤ 25 MB, firm's waiting audio ≤ 500 MB from storage's listing, signed upload URL with upsert), `rec_finish` (parts, `audio_seconds`, `capture` when the call's audio was added; no slices → cancelled), `rec_cancel` (maker), `transcribe` (any member, one part), `transcript_retry` (owner or maker; refused once `parts` is null), `transcripts_sweep`. Extra per-person limits per action (`ACTION_LIMITS`). RECORDING off → 409 `recording_off` (status and sweep answer "off"). All in `docs/access.json`/`ACCESS.md`.
+- Closed tab: `finishAbandoned` (in `transcripts_sweep` on app load and in `dispatchFirm`) moves a `recording` row older than 15 min whose newest slice (storage's `updated_at`/`created_at`) is older than 15 min to `transcribing`, parts read from slice names (seconds 0, so Groq's duration is used); none → cancelled.
+- `src/services/recorder.ts` (zustand `useRecorder`): arming every 15 s and on focus in any counselor page (mounted in `Layout`), countdown, lock (localStorage lease + BroadcastChannel), getUserMedia, `rec_start`, MediaRecorder WebM/Opus else MP4 at 32 kbps, 60-s slices, a new part every 10 min of recorded time, uploads with backoff and a "not being saved" warning past 5 queued, Pause/Resume, Stop (last slice, drain ≤ 30 s, `rec_finish`, then `transcribe` until ready/failed, waiting on `retryAfter`), "Add the call's audio" (getDisplayMedia, Chrome/Edge desktop only; mixed with the mic in an AudioContext never connected to the speakers; starts a new part), lost microphone → Resume, pagehide flush (best effort), beforeunload warning while recording. On load, `transcripts_sweep` and drives any transcript still waiting.
+- Screens: `RecorderBar` (top of every page), `RecordingFact` (BriefCard "Recording" row: Record, "Starts by itself at…", or why it is off with a link to consent), `RecordButton` on Today's schedule, phone line, Settings › You "Start recording automatically when a meeting starts", student Profile "Recording consent" (`#recording-consent`; method, day, Remove, "No recording for this family"; saved through `set_recording_consent`, store updated with `absorb`). `Student.recordingConsent` read in `shared/caseload.ts`.
+- Notice line (en, zh-Hans, zh-Hant) `RECORDED_LINE` when RECORDING is on, the scheduling counselor's auto_record is on and consent is on record.
+- Headers: `microphone=(self)`, `display-capture=(self)` in vercel.json and public/_headers; check-headers requires exactly that.
+- Checks: `scripts/test-recorder.ts` (67, in `test:notes`); test-notices' "no sound" allows the recorder's AudioContext but no `.destination`/play; device-data inventory has the two new keys. All six checks pass.
+
+**Decisions.**
+- Meetings have no counselor column, so any member with auto_record on and the app open may arm for any of the firm's meetings; the server's one-recording-per-meeting index makes the second one "already being recorded" (blocked bar). Recommend a later `meetings.counselor_id` (question for Aaron).
+- "Cancel" in the countdown = no automatic start for that meeting on this device (Record stays); "Don't record this meeting" = the card says so and offers "Record anyway". Both kept per firm and person (`platinum.recorder.declined.`).
+- An auto-started AudioContext may stay suspended until a click; then the silence rule is off (never a false stop) until the first click.
+- A pause longer than 15 minutes lets the sweep finish the recording; the next slice is then refused (409) and the bar ends quietly.
+- The consent record has no column for which family member agreed; it shows method, day and the member who recorded it.
+- The tab-audio banner is shown only for meetings with a video link, in Chrome/Edge on a computer; skipped → "Your microphone only" line (phase 8 shows "Counselor's side only" on the transcript).
+
+**Not verified.** No real microphone, browser recording, Supabase signed upload or Groq call was made; joined WebM/MP4 slices decoding at Groq is still unverified (PLAN 8).
+
+**Left.** Phases 5 to 9. Phase 8 shows transcript states on the card (only "Recording now" exists today). Phase 9: more checks of the browser engine if wanted.
