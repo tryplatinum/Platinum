@@ -166,3 +166,47 @@ Branch `feat/transcripts`, from main at 29dfc14. One phase per agent. Each phase
 **Not verified.** No browser run (no Supabase settings in this worktree), so 390 px / desktop / dark were checked only by using existing tokens (contrast check passes) and wrapping layouts; the a11y and contrast scripts pass.
 
 **Left.** Phase 9 (scripts/test-transcripts.ts, cohesion answers, OVERVIEW/CLICK_THROUGH/Legal, private brief). Click-through for phase 8: a ready transcript → Activity line, Inbox row, Today line → Draft follow-ups → review; Open → search → Delete as maker, refused as a colleague.
+
+## Phase 9: tests, cohesion and close-out (done, commit b5bb8ae)
+
+**Done.**
+- New `scripts/test-transcripts.ts` (49 checks, in `test:notes` after `test-uploads.ts`): every transcript action through `POST /api/documents` itself (no sign-in 401; a student sign-in refused; an unknown field such as `firmId` refused on every action; non-uuid ids, out-of-range numbers and wrong types refused; an unknown action and `constructor` refused; a 20 KB body refused on every action but the paste; a paste of 24,000 Chinese characters gets through the door, one over the limit does not); `RECORDING` unset, `off`, `ON`, `1`, `true`: every action 409 `recording_off` and nothing written, status and sweep say off, Delete still works; consent, opt-out and another firm through the route; a whole recording `rec_start` → three slices → `rec_finish` → `transcribe` ×2 → ready with the invented Groq (times run on across parts, audio deleted, `parts` null, no text in the answer, Activity line with the first name only, nothing outside reached); Delete by another firm, a colleague, the maker, the owner; from the source: assistant files (`server/agent`, `api/agent.ts`, `api/ai.ts`, `server/claude.ts`, `server/prompts.ts`, `server/essays`) and the student side (`api/student.ts`, `server/studentLink.ts`, `server/student`) never touch transcripts or the bucket, `server/transcribe` never reaches a transport/outbox/dispatcher and its only URL is Groq's, the browser only uploads to `recordings` with a signed ticket; no log line holds words, names, paths or tokens.
+- `docs/OVERVIEW.md` sections 5 (Meeting transcripts row; Meetings row no longer says "No recording"), 8 (who reads, writes, retries, deletes; service role row), 9 (`/api/documents` transcript actions, `/api/zoom` recordings actions, Groq and the `recordings` bucket as outside services), 10 (`meeting_transcripts`, `recordings_to_remove`, consent columns, `auto_record`, bucket, `set_recording_consent`, `ready_transcript`), 12 (`RECORDING`, `GROQ_API_KEY`, `GROQ_FAKE`, `ZOOM_RECORDINGS`, `MEET_RECORDINGS`, recording `ZOOM_FAKE_STATE`s), 13 (test:notes row), 14 (`…000021` **Not pushed**).
+- `docs/CLICK_THROUGH.md` "Meeting transcripts", steps 66 to 79 (consent, automatic recording, tab audio, Stop, open and search, Draft follow-ups, upload, Zoom, Meet (phase 7's note), failure and Retry, Delete, opt-out, phone), and one line under "If something is off".
+- `docs/BUILD_LOG.md` phase 9 entry with the cohesion answers and a **For William** list (Groq receiving minors' voices, the Zoom recording scope, the `recordings` bucket, the consent fields, the header change).
+- `src/screens/Legal.tsx` (`/privacy`): Groq under "Who handles it for us" (with a blank for its terms), the transcript under "What is sent to the AI" (only on Draft follow-ups), and a draft section "Meeting recordings and transcripts" (consent, the countdown, Groq, audio deleted after transcription or 24 h after a failure, who reads and deletes, export, students do not see transcripts).
+- Private brief `~/Documents/platinum-private/2026-12-06-transcripts-part1.md` (commits, the platform-chat list, security notes, questions Q1 to Q14 with answers, live click-through).
+
+**Where each item of the brief's phase 9 test list is checked.**
+| Brief item | Where |
+| --- | --- |
+| Every action's checks: another firm | test-transcripts (route), test-recorder, test-uploads, test-transcribe, test-zoom-recordings, test-isolation-offline, test-consent-db |
+| …another student (a student's sign-in, the student side) | test-transcripts (student sign-in refused; student code reads no transcript), test-access (students have no grant) |
+| …consent rules | test-transcripts, test-recorder (start), test-uploads (start, tick, opt-out, paste), test-transcribe (consent at transcribe), test-zoom-recordings (no consent, opt-out, consent later), test-recorder (arming) |
+| …size and type checks | test-transcripts (route schemas, body caps), test-recorder (slice, 25 MB, 500 MB), test-uploads (kinds by first bytes, 24 MB, 2 MB, 1 GB, 2 h, 500 MB), test-transcribe (24 MB part, 2 MB file, 400,000 chars), test-zoom-recordings (too large) |
+| …switches off means nothing runs | test-transcripts (every action through the route), test-recorder, test-uploads, test-transcribe (`RECORDING`), test-zoom-recordings (`ZOOM_RECORDINGS`), test-uploads (`MEET_RECORDINGS`), test-safe-defaults (`GROQ_FAKE`) |
+| Groq fake: chunks merged, 429 retry, failure keeps audio 24 h then deletes | test-transcribe |
+| normalize for each format | test-transcribe (.txt, .vtt, .srt, .docx, paste, audio) |
+| prompt's vocabulary and script choice | test-transcribe |
+| audio deleted after success | test-transcribe, test-transcripts, test-uploads, test-zoom-recordings |
+| nothing of the transcript in any log line | test-transcripts, test-transcribe, test-recorder, test-uploads, test-zoom-recordings |
+| export includes transcripts, never audio | test-export |
+| deletion removes them | test-integrity (student, firm), test-consent-db (firm, audio noted), test-transcribe (firm folder), test-recorder and test-transcripts (Delete transcript) |
+| Recorder pure functions: arming, countdown and Cancel, tab lock, chunk scheduling, auto-stop | test-recorder |
+
+**Cohesion questions, answered with evidence.**
+- *Where a counselor looks:* the meeting view's Transcript, Recording, Zoom and Meet rows (`src/components/meeting/*`), Today's schedule line and briefing line (`src/lib/briefing.ts`), the Inbox rows (`TranscriptsReady.tsx`, counted in the badge), Activity (`announce.ts`), the student's Profile for consent. Checked: test-recorder (view decisions, Inbox, lines), test-transcripts (Activity line).
+- *The assistant:* no new tool or access (test-transcripts' source check). Only "Draft follow-ups", pressed by the counselor, sends the compact transcript through today's meeting drafting.
+- *Nothing sent outside Platinum:* no transport, outbox or dispatcher call in `server/transcribe` (test-transcripts); the only outside address is Groq's; Zoom is GET only (test-zoom-recordings); Meet fetches nothing. The meeting notice's recording line is text in a message that is approved as before.
+- *Roles, export, delete:* members read, server writes (test-consent-db, test-access); Retry and Delete for owner or maker (test-recorder, test-transcripts); `transcripts.csv` without audio (test-export); deletion (test-integrity, test-consent-db).
+- *Empty firm, phone, failures:* with no meetings nothing arms and the Transcript row says "None yet" (phase 8); phone line and no decode over 300 MB on a phone (phases 4, 5); Failed with reason and Retry, Groq busy stays Transcribing (test-transcribe, test-recorder). Not seen in a browser.
+
+**Decisions.**
+- The brief's `scripts/test-transcripts.ts` covers what the four earlier scripts did not (the route itself, end to end, and the source checks) rather than repeating them; the table above says where the rest lives.
+- Settings are trimmed when read, so `RECORDING="on "` counts as on (same as every setting); the test uses `ON`, `1`, `true` as "not exactly on".
+- The test resets the in-memory rate limiter between sections (the per-person limits are test-front-door's subject).
+- The "already being recorded" 409 rests on the partial unique index; it is checked on PGlite (test-consent-db), not through the in-memory stand-in.
+
+**Not verified.** No browser, microphone, Groq, Zoom recording or Meet download was used in any phase.
+
+**Left (part 1 is done on the branch).** Push `…000021` (one person, after review); the live click-through (private brief); questions Q1 to Q14 in the private brief, chiefly `meetings.counselor_id`, whether Zoom replaces a mic-only transcript, the Groq plan, real-browser decode memory and Meet MP4 decode, joined slices at Groq; the privacy review and William's sign-off before `RECORDING=on` with real families. Part 2 (automatic drafting) on a later branch.
