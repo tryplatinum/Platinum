@@ -18,24 +18,25 @@ export type Database = {
         Row: {
           actor: string
           actor_user: string | null
-          kind: string | null
           at: string
           created_at: string
           firm_id: string
           id: string
+          kind: string | null
           seq: number
           student_id: string | null
           text: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           actor: string
           actor_user?: string | null
-          kind?: string | null
           at?: string
           created_at?: string
           firm_id: string
           id?: string
+          kind?: string | null
           seq?: number
           student_id?: string | null
           text: string
@@ -44,11 +45,11 @@ export type Database = {
         Update: {
           actor?: string
           actor_user?: string | null
-          kind?: string | null
           at?: string
           created_at?: string
           firm_id?: string
           id?: string
+          kind?: string | null
           seq?: number
           student_id?: string | null
           text?: string
@@ -73,7 +74,7 @@ export type Database = {
       }
       agent_messages: {
         Row: {
-          content: Json
+          content: NonNullable<Json>
           created_at: string
           firm_id: string
           id: string
@@ -82,8 +83,9 @@ export type Database = {
           role: string
           thread_id: string
         }
+        ComputedFields: never
         Insert: {
-          content: Json
+          content: NonNullable<Json>
           created_at?: string
           firm_id: string
           id?: string
@@ -93,7 +95,7 @@ export type Database = {
           thread_id: string
         }
         Update: {
-          content?: Json
+          content?: NonNullable<Json>
           created_at?: string
           firm_id?: string
           id?: string
@@ -127,13 +129,14 @@ export type Database = {
           firm_id: string
           id: string
           kind: string
-          payload: Json
+          payload: NonNullable<Json>
           rationale: string
-          sources: Json
+          sources: NonNullable<Json>
           status: string
           student_id: string
           thread_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           decided_at?: string | null
@@ -141,9 +144,9 @@ export type Database = {
           firm_id: string
           id?: string
           kind: string
-          payload: Json
+          payload: NonNullable<Json>
           rationale?: string
-          sources?: Json
+          sources?: NonNullable<Json>
           status?: string
           student_id: string
           thread_id: string
@@ -155,9 +158,9 @@ export type Database = {
           firm_id?: string
           id?: string
           kind?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           rationale?: string
-          sources?: Json
+          sources?: NonNullable<Json>
           status?: string
           student_id?: string
           thread_id?: string
@@ -196,6 +199,7 @@ export type Database = {
           title: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           counselor_id: string
           created_at?: string
@@ -237,6 +241,7 @@ export type Database = {
           day: string
           firm_id: string
         }
+        ComputedFields: never
         Insert: {
           calls?: number
           day: string
@@ -250,6 +255,39 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "agent_usage_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_usage: {
+        Row: {
+          assistant_calls: number
+          day: string
+          firm_id: string
+          units: number
+          who: string
+        }
+        ComputedFields: never
+        Insert: {
+          assistant_calls?: number
+          day: string
+          firm_id: string
+          units?: number
+          who: string
+        }
+        Update: {
+          assistant_calls?: number
+          day?: string
+          firm_id?: string
+          units?: number
+          who?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_usage_firm_id_fkey"
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "firms"
@@ -287,7 +325,7 @@ export type Database = {
           sat_math_50: number | null
           sat_math_75: number | null
           search_text: string
-          sources: Json
+          sources: NonNullable<Json>
           state: string | null
           test_policy: string | null
           test_policy_code: number | null
@@ -297,6 +335,7 @@ export type Database = {
           unitid: number
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           act_25?: number | null
           act_50?: number | null
@@ -326,7 +365,7 @@ export type Database = {
           sat_math_50?: number | null
           sat_math_75?: number | null
           search_text?: string
-          sources?: Json
+          sources?: NonNullable<Json>
           state?: string | null
           test_policy?: string | null
           test_policy_code?: number | null
@@ -365,7 +404,7 @@ export type Database = {
           sat_math_50?: number | null
           sat_math_75?: number | null
           search_text?: string
-          sources?: Json
+          sources?: NonNullable<Json>
           state?: string | null
           test_policy?: string | null
           test_policy_code?: number | null
@@ -384,7 +423,7 @@ export type Database = {
           draft_id: string
           firm_id: string
           fit: string
-          fit_basis: Json
+          fit_basis: NonNullable<Json>
           fit_set_by: string
           id: string
           kept: boolean
@@ -393,13 +432,14 @@ export type Database = {
           unitid: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           ai_explained?: boolean
           created_at?: string
           draft_id: string
           firm_id: string
           fit: string
-          fit_basis?: Json
+          fit_basis?: NonNullable<Json>
           fit_set_by?: string
           id?: string
           kept?: boolean
@@ -414,7 +454,7 @@ export type Database = {
           draft_id?: string
           firm_id?: string
           fit?: string
-          fit_basis?: Json
+          fit_basis?: NonNullable<Json>
           fit_set_by?: string
           id?: string
           kept?: boolean
@@ -457,13 +497,14 @@ export type Database = {
           firm_id: string
           id: string
           note: string | null
-          preferences: Json
+          preferences: NonNullable<Json>
           seq: number
           source: Json | null
           status: string
           student_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approved_at?: string | null
           approved_by?: string | null
@@ -473,7 +514,7 @@ export type Database = {
           firm_id: string
           id?: string
           note?: string | null
-          preferences?: Json
+          preferences?: NonNullable<Json>
           seq?: number
           source?: Json | null
           status?: string
@@ -489,7 +530,7 @@ export type Database = {
           firm_id?: string
           id?: string
           note?: string | null
-          preferences?: Json
+          preferences?: NonNullable<Json>
           seq?: number
           source?: Json | null
           status?: string
@@ -520,6 +561,7 @@ export type Database = {
           credential_level: number
           unitid: number
         }
+        ComputedFields: never
         Insert: {
           cip_code: string
           cip_title: string
@@ -560,6 +602,7 @@ export type Database = {
           student_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deadline?: string | null
@@ -635,6 +678,7 @@ export type Database = {
           withdrawn_by: string | null
           wording_version: string
         }
+        ComputedFields: never
         Insert: {
           agreed_by: string
           agreed_on: string
@@ -676,18 +720,18 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "contact_consents_parent_id_fkey"
-            columns: ["parent_id"]
-            isOneToOne: false
-            referencedRelation: "parents"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "contact_consents_firm_id_student_id_fkey"
             columns: ["firm_id", "student_id"]
             isOneToOne: false
             referencedRelation: "students"
             referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "contact_consents_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "parents"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -701,6 +745,7 @@ export type Database = {
           note: string | null
           value: string
         }
+        ComputedFields: never
         Insert: {
           added_at?: string
           added_by?: string | null
@@ -731,29 +776,33 @@ export type Database = {
       }
       counselor_profiles: {
         Row: {
+          auto_record: boolean
           created_at: string
           firm_id: string
-          learned: Json
+          learned: NonNullable<Json>
           learned_at: string | null
-          stated: Json
+          stated: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
+          auto_record?: boolean
           created_at?: string
           firm_id: string
-          learned?: Json
+          learned?: NonNullable<Json>
           learned_at?: string | null
-          stated?: Json
+          stated?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
         Update: {
+          auto_record?: boolean
           created_at?: string
           firm_id?: string
-          learned?: Json
+          learned?: NonNullable<Json>
           learned_at?: string | null
-          stated?: Json
+          stated?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -761,7 +810,7 @@ export type Database = {
           {
             foreignKeyName: "counselor_profiles_firm_id_user_id_fkey"
             columns: ["firm_id", "user_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "firm_members"
             referencedColumns: ["firm_id", "user_id"]
           },
@@ -776,6 +825,7 @@ export type Database = {
           student_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           count?: number
           day: string
@@ -794,18 +844,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "counselor_touches_firm_id_user_id_fkey"
-            columns: ["firm_id", "user_id"]
-            isOneToOne: false
-            referencedRelation: "firm_members"
-            referencedColumns: ["firm_id", "user_id"]
-          },
-          {
             foreignKeyName: "counselor_touches_firm_id_student_id_fkey"
             columns: ["firm_id", "student_id"]
             isOneToOne: false
             referencedRelation: "students"
             referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "counselor_touches_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
           },
         ]
       }
@@ -815,17 +865,18 @@ export type Database = {
           actor_kind: string
           actor_user: string | null
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           document_id: string
           firm_id: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_kind: string
           actor_user?: string | null
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           document_id: string
           firm_id: string
           id?: string
@@ -835,7 +886,7 @@ export type Database = {
           actor_kind?: string
           actor_user?: string | null
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           document_id?: string
           firm_id?: string
           id?: string
@@ -862,6 +913,7 @@ export type Database = {
           sensitivity: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           created_at?: string
@@ -942,6 +994,7 @@ export type Database = {
           url: string | null
           word_limit: number | null
         }
+        ComputedFields: never
         Insert: {
           added_by: string
           added_on?: string
@@ -1045,6 +1098,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "documents_current_version_fkey"
+            columns: ["firm_id", "current_version_id"]
+            isOneToOne: false
+            referencedRelation: "essay_versions"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
             foreignKeyName: "documents_firm_id_fkey"
             columns: ["firm_id"]
             isOneToOne: false
@@ -1099,6 +1159,7 @@ export type Database = {
           student_id: string
           version_id: string
         }
+        ComputedFields: never
         Insert: {
           author_student_id?: string | null
           author_user?: string | null
@@ -1164,42 +1225,6 @@ export type Database = {
           },
         ]
       }
-      essay_views: {
-        Row: {
-          document_id: string
-          firm_id: string
-          id: string
-          last_seen_at: string
-          last_seen_version_id: string | null
-          student_id: string
-          viewer_kind: string
-          viewer_student_id: string | null
-          viewer_user: string | null
-        }
-        Insert: {
-          document_id: string
-          firm_id: string
-          id?: string
-          last_seen_at?: string
-          last_seen_version_id?: string | null
-          student_id: string
-          viewer_kind: string
-          viewer_student_id?: string | null
-          viewer_user?: string | null
-        }
-        Update: {
-          document_id?: string
-          firm_id?: string
-          id?: string
-          last_seen_at?: string
-          last_seen_version_id?: string | null
-          student_id?: string
-          viewer_kind?: string
-          viewer_student_id?: string | null
-          viewer_user?: string | null
-        }
-        Relationships: []
-      }
       essay_versions: {
         Row: {
           author_student_id: string | null
@@ -1213,6 +1238,7 @@ export type Database = {
           student_id: string
           word_count: number
         }
+        ComputedFields: never
         Insert: {
           author_student_id?: string | null
           author_user?: string | null
@@ -1261,6 +1287,72 @@ export type Database = {
           },
         ]
       }
+      essay_views: {
+        Row: {
+          document_id: string
+          firm_id: string
+          id: string
+          last_seen_at: string
+          last_seen_version_id: string | null
+          student_id: string
+          viewer_kind: string
+          viewer_student_id: string | null
+          viewer_user: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          document_id: string
+          firm_id: string
+          id?: string
+          last_seen_at?: string
+          last_seen_version_id?: string | null
+          student_id: string
+          viewer_kind: string
+          viewer_student_id?: string | null
+          viewer_user?: string | null
+        }
+        Update: {
+          document_id?: string
+          firm_id?: string
+          id?: string
+          last_seen_at?: string
+          last_seen_version_id?: string | null
+          student_id?: string
+          viewer_kind?: string
+          viewer_student_id?: string | null
+          viewer_user?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "essay_views_firm_id_document_id_fkey"
+            columns: ["firm_id", "document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "essay_views_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "essay_views_firm_id_last_seen_version_id_fkey"
+            columns: ["firm_id", "last_seen_version_id"]
+            isOneToOne: false
+            referencedRelation: "essay_versions"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "essay_views_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
       firm_members: {
         Row: {
           created_at: string
@@ -1271,6 +1363,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name: string
@@ -1310,6 +1403,7 @@ export type Database = {
           updated_at: string
           weekly_text_day: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           default_video_provider?: string
@@ -1344,6 +1438,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           connected_at?: string
           firm_id: string
@@ -1376,156 +1471,6 @@ export type Database = {
           },
         ]
       }
-      invitations: {
-        Row: {
-          accepted_at: string | null
-          accepted_by: string | null
-          created_at: string
-          created_by: string | null
-          email: string
-          expires_at: string
-          firm_id: string
-          id: string
-          kind: string
-          revoked_at: string | null
-          student_id: string | null
-          token_hash: string
-        }
-        Insert: {
-          accepted_at?: string | null
-          accepted_by?: string | null
-          created_at?: string
-          created_by?: string | null
-          email: string
-          expires_at?: string
-          firm_id: string
-          id?: string
-          kind: string
-          revoked_at?: string | null
-          student_id?: string | null
-          token_hash: string
-        }
-        Update: {
-          accepted_at?: string | null
-          accepted_by?: string | null
-          created_at?: string
-          created_by?: string | null
-          email?: string
-          expires_at?: string
-          firm_id?: string
-          id?: string
-          kind?: string
-          revoked_at?: string | null
-          student_id?: string | null
-          token_hash?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "invitations_firm_id_fkey"
-            columns: ["firm_id"]
-            isOneToOne: false
-            referencedRelation: "firms"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "invitations_firm_id_student_id_fkey"
-            columns: ["firm_id", "student_id"]
-            isOneToOne: false
-            referencedRelation: "students"
-            referencedColumns: ["firm_id", "id"]
-          },
-        ]
-      }
-      meetings: {
-        Row: {
-          agenda: Json | null
-          ai: Json | null
-          brief: Json | null
-          created_at: string
-          date: string
-          duration_min: number
-          firm_id: string
-          google_event_id: string | null
-          google_sync: string | null
-          id: string
-          location: string | null
-          recap: Json | null
-          seq: number
-          status: string
-          student_id: string
-          time: string
-          title: string
-          transcript: string | null
-          updated_at: string
-          video_external_id: string | null
-          video_link: string | null
-          video_provider: string | null
-        }
-        Insert: {
-          agenda?: Json | null
-          ai?: Json | null
-          brief?: Json | null
-          created_at?: string
-          date: string
-          duration_min?: number
-          firm_id: string
-          google_event_id?: string | null
-          google_sync?: string | null
-          id?: string
-          location?: string | null
-          recap?: Json | null
-          seq?: number
-          status: string
-          student_id: string
-          time: string
-          title: string
-          transcript?: string | null
-          updated_at?: string
-          video_external_id?: string | null
-          video_link?: string | null
-          video_provider?: string | null
-        }
-        Update: {
-          agenda?: Json | null
-          ai?: Json | null
-          brief?: Json | null
-          created_at?: string
-          date?: string
-          duration_min?: number
-          firm_id?: string
-          google_event_id?: string | null
-          google_sync?: string | null
-          id?: string
-          location?: string | null
-          recap?: Json | null
-          seq?: number
-          status?: string
-          student_id?: string
-          time?: string
-          title?: string
-          transcript?: string | null
-          updated_at?: string
-          video_external_id?: string | null
-          video_link?: string | null
-          video_provider?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "meetings_firm_id_fkey"
-            columns: ["firm_id"]
-            isOneToOne: false
-            referencedRelation: "firms"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "meetings_firm_id_student_id_fkey"
-            columns: ["firm_id", "student_id"]
-            isOneToOne: false
-            referencedRelation: "students"
-            referencedColumns: ["firm_id", "id"]
-          },
-        ]
-      }
       inbound_messages: {
         Row: {
           attachments: number
@@ -1543,6 +1488,7 @@ export type Database = {
           seen_at: string | null
           student_id: string
         }
+        ComputedFields: never
         Insert: {
           attachments?: number
           body: string
@@ -1599,6 +1545,272 @@ export type Database = {
           },
         ]
       }
+      invitations: {
+        Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          created_at: string
+          created_by: string | null
+          email: string
+          expires_at: string
+          firm_id: string
+          id: string
+          kind: string
+          revoked_at: string | null
+          student_id: string | null
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          email: string
+          expires_at?: string
+          firm_id: string
+          id?: string
+          kind: string
+          revoked_at?: string | null
+          student_id?: string | null
+          token_hash: string
+        }
+        Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          email?: string
+          expires_at?: string
+          firm_id?: string
+          id?: string
+          kind?: string
+          revoked_at?: string | null
+          student_id?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invitations_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invitations_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      meeting_transcripts: {
+        Row: {
+          agreements: Json | null
+          ai_units: number
+          audio_seconds: number | null
+          body: string | null
+          capture: string | null
+          condensed: string | null
+          consent_ticked: boolean
+          created_at: string
+          created_by: string | null
+          draft_error: string | null
+          draft_status: string | null
+          drafted_at: string | null
+          error_code: string | null
+          failed_at: string | null
+          firm_id: string
+          id: string
+          language: string | null
+          meeting_id: string
+          parts: Json | null
+          ready_at: string | null
+          segments: Json | null
+          source: string
+          status: string
+          student_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          agreements?: Json | null
+          ai_units?: number
+          audio_seconds?: number | null
+          body?: string | null
+          capture?: string | null
+          condensed?: string | null
+          consent_ticked?: boolean
+          created_at?: string
+          created_by?: string | null
+          draft_error?: string | null
+          draft_status?: string | null
+          drafted_at?: string | null
+          error_code?: string | null
+          failed_at?: string | null
+          firm_id: string
+          id?: string
+          language?: string | null
+          meeting_id: string
+          parts?: Json | null
+          ready_at?: string | null
+          segments?: Json | null
+          source: string
+          status: string
+          student_id: string
+        }
+        Update: {
+          agreements?: Json | null
+          ai_units?: number
+          audio_seconds?: number | null
+          body?: string | null
+          capture?: string | null
+          condensed?: string | null
+          consent_ticked?: boolean
+          created_at?: string
+          created_by?: string | null
+          draft_error?: string | null
+          draft_status?: string | null
+          drafted_at?: string | null
+          error_code?: string | null
+          failed_at?: string | null
+          firm_id?: string
+          id?: string
+          language?: string | null
+          meeting_id?: string
+          parts?: Json | null
+          ready_at?: string | null
+          segments?: Json | null
+          source?: string
+          status?: string
+          student_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_meeting_id_fkey"
+            columns: ["firm_id", "meeting_id"]
+            isOneToOne: false
+            referencedRelation: "meetings"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      meetings: {
+        Row: {
+          agenda: Json | null
+          ai: Json | null
+          brief: Json | null
+          counselor_id: string | null
+          created_at: string
+          date: string
+          duration_min: number
+          firm_id: string
+          google_event_id: string | null
+          google_sync: string | null
+          id: string
+          location: string | null
+          recap: Json | null
+          seq: number
+          status: string
+          student_id: string
+          time: string
+          title: string
+          transcript: string | null
+          updated_at: string
+          video_external_id: string | null
+          video_link: string | null
+          video_provider: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          agenda?: Json | null
+          ai?: Json | null
+          brief?: Json | null
+          counselor_id?: string | null
+          created_at?: string
+          date: string
+          duration_min?: number
+          firm_id: string
+          google_event_id?: string | null
+          google_sync?: string | null
+          id?: string
+          location?: string | null
+          recap?: Json | null
+          seq?: number
+          status: string
+          student_id: string
+          time: string
+          title: string
+          transcript?: string | null
+          updated_at?: string
+          video_external_id?: string | null
+          video_link?: string | null
+          video_provider?: string | null
+        }
+        Update: {
+          agenda?: Json | null
+          ai?: Json | null
+          brief?: Json | null
+          counselor_id?: string | null
+          created_at?: string
+          date?: string
+          duration_min?: number
+          firm_id?: string
+          google_event_id?: string | null
+          google_sync?: string | null
+          id?: string
+          location?: string | null
+          recap?: Json | null
+          seq?: number
+          status?: string
+          student_id?: string
+          time?: string
+          title?: string
+          transcript?: string | null
+          updated_at?: string
+          video_external_id?: string | null
+          video_link?: string | null
+          video_provider?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meetings_counselor_fkey"
+            columns: ["firm_id", "counselor_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
+          },
+          {
+            foreignKeyName: "meetings_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meetings_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
       message_drafts: {
         Row: {
           approval: Json | null
@@ -1621,6 +1833,7 @@ export type Database = {
           untranslated: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approval?: Json | null
           batch_id: string
@@ -1691,7 +1904,7 @@ export type Database = {
         Row: {
           created_at: string
           decided_at: string | null
-          fact: Json
+          fact: NonNullable<Json>
           firm_id: string
           id: string
           key: string
@@ -1701,10 +1914,11 @@ export type Database = {
           student_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           decided_at?: string | null
-          fact?: Json
+          fact?: NonNullable<Json>
           firm_id: string
           id?: string
           key: string
@@ -1717,7 +1931,7 @@ export type Database = {
         Update: {
           created_at?: string
           decided_at?: string | null
-          fact?: Json
+          fact?: NonNullable<Json>
           firm_id?: string
           id?: string
           key?: string
@@ -1729,18 +1943,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "observations_firm_id_user_id_fkey"
-            columns: ["firm_id", "user_id"]
-            isOneToOne: false
-            referencedRelation: "firm_members"
-            referencedColumns: ["firm_id", "user_id"]
-          },
-          {
             foreignKeyName: "observations_firm_id_student_id_fkey"
             columns: ["firm_id", "student_id"]
             isOneToOne: false
             referencedRelation: "students"
             referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "observations_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
           },
         ]
       }
@@ -1771,12 +1985,13 @@ export type Database = {
           status: string
           student_id: string
           task_id: string | null
+          to_address_hash: string | null
           to_kind: string
           to_name: string
-          to_address_hash: string | null
           trigger: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approval?: Json | null
           approved_at?: string | null
@@ -1803,9 +2018,9 @@ export type Database = {
           status?: string
           student_id: string
           task_id?: string | null
+          to_address_hash?: string | null
           to_kind: string
           to_name: string
-          to_address_hash?: string | null
           trigger: string
           updated_at?: string
         }
@@ -1835,9 +2050,9 @@ export type Database = {
           status?: string
           student_id?: string
           task_id?: string | null
+          to_address_hash?: string | null
           to_kind?: string
           to_name?: string
-          to_address_hash?: string | null
           trigger?: string
           updated_at?: string
         }
@@ -1885,6 +2100,7 @@ export type Database = {
           updated_at: string
           wechat_id: string | null
         }
+        ComputedFields: never
         Insert: {
           channel: string
           created_at?: string
@@ -1942,7 +2158,7 @@ export type Database = {
       }
       personal_notes: {
         Row: {
-          approval: Json
+          approval: NonNullable<Json>
           created_at: string
           event_date: string | null
           event_date_approx: boolean
@@ -1954,10 +2170,11 @@ export type Database = {
           student_id: string
           text: string
           updated_at: string
-          uses: Json
+          uses: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
-          approval: Json
+          approval: NonNullable<Json>
           created_at?: string
           event_date?: string | null
           event_date_approx?: boolean
@@ -1969,10 +2186,10 @@ export type Database = {
           student_id: string
           text: string
           updated_at?: string
-          uses?: Json
+          uses?: NonNullable<Json>
         }
         Update: {
-          approval?: Json
+          approval?: NonNullable<Json>
           created_at?: string
           event_date?: string | null
           event_date_approx?: boolean
@@ -1984,7 +2201,7 @@ export type Database = {
           student_id?: string
           text?: string
           updated_at?: string
-          uses?: Json
+          uses?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -2028,6 +2245,7 @@ export type Database = {
           revoked_at: string | null
           wake_email: string
         }
+        ComputedFields: never
         Insert: {
           counselor_id: string
           created_at?: string
@@ -2083,6 +2301,7 @@ export type Database = {
           late: boolean
           to_status: string
         }
+        ComputedFields: never
         Insert: {
           actor: string
           actor_id?: string | null
@@ -2129,6 +2348,7 @@ export type Database = {
           status: string
           to_phone: string
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           claim_id?: string | null
@@ -2188,6 +2408,7 @@ export type Database = {
           notice_shown: boolean
           used_at: string | null
         }
+        ComputedFields: never
         Insert: {
           code_hash: string
           counselor_id: string
@@ -2221,10 +2442,81 @@ export type Database = {
         ]
       }
       rate_limits: {
-        Row: { hits: number; key: string; window_start: string }
-        Insert: { hits?: number; key: string; window_start: string }
-        Update: { hits?: number; key?: string; window_start?: string }
+        Row: {
+          hits: number
+          key: string
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          hits?: number
+          key: string
+          window_start: string
+        }
+        Update: {
+          hits?: number
+          key?: string
+          window_start?: string
+        }
         Relationships: []
+      }
+      recordings_to_remove: {
+        Row: {
+          firm_id: string
+          id: number
+          noted_at: string
+          prefix: string
+        }
+        ComputedFields: never
+        Insert: {
+          firm_id: string
+          id?: number
+          noted_at?: string
+          prefix: string
+        }
+        Update: {
+          firm_id?: string
+          id?: number
+          noted_at?: string
+          prefix?: string
+        }
+        Relationships: []
+      }
+      reminder_edits: {
+        Row: {
+          body: NonNullable<Json>
+          edited_at: string
+          edited_by: string | null
+          firm_id: string
+          reminder_key: string
+          rule_text_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: NonNullable<Json>
+          edited_at?: string
+          edited_by?: string | null
+          firm_id: string
+          reminder_key: string
+          rule_text_hash: string
+        }
+        Update: {
+          body?: NonNullable<Json>
+          edited_at?: string
+          edited_by?: string | null
+          firm_id?: string
+          reminder_key?: string
+          rule_text_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reminder_edits_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       reminder_rules: {
         Row: {
@@ -2236,6 +2528,7 @@ export type Database = {
           rule: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           days: number
@@ -2264,41 +2557,6 @@ export type Database = {
           },
         ]
       }
-      reminder_edits: {
-        Row: {
-          body: Json
-          edited_at: string
-          edited_by: string | null
-          firm_id: string
-          reminder_key: string
-          rule_text_hash: string
-        }
-        Insert: {
-          body: Json
-          edited_at?: string
-          edited_by?: string | null
-          firm_id: string
-          reminder_key: string
-          rule_text_hash: string
-        }
-        Update: {
-          body?: Json
-          edited_at?: string
-          edited_by?: string | null
-          firm_id?: string
-          reminder_key?: string
-          rule_text_hash?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "reminder_edits_firm_id_fkey"
-            columns: ["firm_id"]
-            isOneToOne: false
-            referencedRelation: "firms"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       reminder_skips: {
         Row: {
           dedupe_key: string
@@ -2308,6 +2566,7 @@ export type Database = {
           skipped_by: string | null
           until: string | null
         }
+        ComputedFields: never
         Insert: {
           dedupe_key: string
           firm_id: string
@@ -2356,6 +2615,7 @@ export type Database = {
           subject: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approval?: Json | null
           body_en: string
@@ -2423,9 +2683,25 @@ export type Database = {
         ]
       }
       stored_files_to_remove: {
-        Row: { firm_id: string; id: number; noted_at: string; path: string }
-        Insert: { firm_id: string; id?: number; noted_at?: string; path: string }
-        Update: { firm_id?: string; id?: number; noted_at?: string; path?: string }
+        Row: {
+          firm_id: string
+          id: number
+          noted_at: string
+          path: string
+        }
+        ComputedFields: never
+        Insert: {
+          firm_id: string
+          id?: number
+          noted_at?: string
+          path: string
+        }
+        Update: {
+          firm_id?: string
+          id?: number
+          noted_at?: string
+          path?: string
+        }
         Relationships: []
       }
       student_account_consents: {
@@ -2439,6 +2715,7 @@ export type Database = {
           student_id: string
           wording_version: string
         }
+        ComputedFields: never
         Insert: {
           at?: string
           by_user: string
@@ -2479,6 +2756,7 @@ export type Database = {
           student_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           disabled_at?: string | null
@@ -2537,12 +2815,13 @@ export type Database = {
           progress_done: number
           progress_total: number
           removed_here_count: number
-          skipped: Json
+          skipped: NonNullable<Json>
           status: string
           student_id: string
-          sync_state: Json
+          sync_state: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           drive_folder_id: string
@@ -2558,10 +2837,10 @@ export type Database = {
           progress_done?: number
           progress_total?: number
           removed_here_count?: number
-          skipped?: Json
+          skipped?: NonNullable<Json>
           status?: string
           student_id: string
-          sync_state?: Json
+          sync_state?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
@@ -2579,10 +2858,10 @@ export type Database = {
           progress_done?: number
           progress_total?: number
           removed_here_count?: number
-          skipped?: Json
+          skipped?: NonNullable<Json>
           status?: string
           student_id?: string
-          sync_state?: Json
+          sync_state?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: [
@@ -2614,6 +2893,7 @@ export type Database = {
           token_hash: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -2666,6 +2946,7 @@ export type Database = {
           read_by_student_at: string | null
           student_id: string
         }
+        ComputedFields: never
         Insert: {
           author_kind: string
           author_user?: string | null
@@ -2705,11 +2986,18 @@ export type Database = {
             referencedRelation: "students"
             referencedColumns: ["firm_id", "id"]
           },
+          {
+            foreignKeyName: "student_messages_proposal_id_fkey"
+            columns: ["proposal_id"]
+            isOneToOne: false
+            referencedRelation: "agent_proposals"
+            referencedColumns: ["id"]
+          },
         ]
       }
       students: {
         Row: {
-          activities: Json
+          activities: NonNullable<Json>
           archived: boolean
           city: string
           counselor_notes: string
@@ -2721,24 +3009,31 @@ export type Database = {
           gpa_weighted: number | null
           grad_year: number
           id: string
-          interests: Json
+          interests: NonNullable<Json>
           language: string
           last_name: string
           local_name: string | null
-          majors: Json
+          majors: NonNullable<Json>
           onboarded_on: string
           parent_copy: string
           phone: string | null
           preferred_channel: string | null
-          report_settings: Json
+          recording_consent_at: string | null
+          recording_consent_by: string | null
+          recording_consent_method: string | null
+          recording_consent_parent_id: string | null
+          recording_consent_party: string | null
+          recording_opt_out: boolean
+          report_settings: NonNullable<Json>
           school: string
           seq: number
-          tests: Json
+          tests: NonNullable<Json>
           updated_at: string
           weekly_text: boolean
         }
+        ComputedFields: never
         Insert: {
-          activities?: Json
+          activities?: NonNullable<Json>
           archived?: boolean
           city?: string
           counselor_notes?: string
@@ -2750,24 +3045,30 @@ export type Database = {
           gpa_weighted?: number | null
           grad_year: number
           id?: string
-          interests?: Json
+          interests?: NonNullable<Json>
           language?: string
           last_name: string
           local_name?: string | null
-          majors?: Json
+          majors?: NonNullable<Json>
           onboarded_on?: string
           parent_copy?: string
           phone?: string | null
           preferred_channel?: string | null
-          report_settings?: Json
+          recording_consent_at?: string | null
+          recording_consent_by?: string | null
+          recording_consent_method?: string | null
+          recording_consent_parent_id?: string | null
+          recording_consent_party?: string | null
+          recording_opt_out?: boolean
+          report_settings?: NonNullable<Json>
           school?: string
           seq?: number
-          tests?: Json
+          tests?: NonNullable<Json>
           updated_at?: string
           weekly_text?: boolean
         }
         Update: {
-          activities?: Json
+          activities?: NonNullable<Json>
           archived?: boolean
           city?: string
           counselor_notes?: string
@@ -2779,19 +3080,25 @@ export type Database = {
           gpa_weighted?: number | null
           grad_year?: number
           id?: string
-          interests?: Json
+          interests?: NonNullable<Json>
           language?: string
           last_name?: string
           local_name?: string | null
-          majors?: Json
+          majors?: NonNullable<Json>
           onboarded_on?: string
           parent_copy?: string
           phone?: string | null
           preferred_channel?: string | null
-          report_settings?: Json
+          recording_consent_at?: string | null
+          recording_consent_by?: string | null
+          recording_consent_method?: string | null
+          recording_consent_parent_id?: string | null
+          recording_consent_party?: string | null
+          recording_opt_out?: boolean
+          report_settings?: NonNullable<Json>
           school?: string
           seq?: number
-          tests?: Json
+          tests?: NonNullable<Json>
           updated_at?: string
           weekly_text?: boolean
         }
@@ -2803,12 +3110,19 @@ export type Database = {
             referencedRelation: "firms"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "students_recording_consent_parent_fkey"
+            columns: ["firm_id", "id", "recording_consent_parent_id"]
+            isOneToOne: false
+            referencedRelation: "parents"
+            referencedColumns: ["firm_id", "student_id", "id"]
+          },
         ]
       }
       tasks: {
         Row: {
           approval: Json | null
-          attachments: Json
+          attachments: NonNullable<Json>
           category: string
           completed_by: string | null
           completed_on: string | null
@@ -2831,9 +3145,10 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           approval?: Json | null
-          attachments?: Json
+          attachments?: NonNullable<Json>
           category: string
           completed_by?: string | null
           completed_on?: string | null
@@ -2858,7 +3173,7 @@ export type Database = {
         }
         Update: {
           approval?: Json | null
-          attachments?: Json
+          attachments?: NonNullable<Json>
           category?: string
           completed_by?: string | null
           completed_on?: string | null
@@ -2897,6 +3212,13 @@ export type Database = {
             referencedColumns: ["firm_id", "id"]
           },
           {
+            foreignKeyName: "tasks_firm_id_template_id_fkey"
+            columns: ["firm_id", "template_id"]
+            isOneToOne: false
+            referencedRelation: "templates"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
             foreignKeyName: "tasks_meeting_id_fkey"
             columns: ["meeting_id"]
             isOneToOne: false
@@ -2915,7 +3237,7 @@ export type Database = {
       templates: {
         Row: {
           archived: boolean
-          content: Json
+          content: NonNullable<Json>
           created_at: string
           created_by: string | null
           firm_id: string
@@ -2925,9 +3247,10 @@ export type Database = {
           seq: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean
-          content: Json
+          content: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           firm_id: string
@@ -2939,7 +3262,7 @@ export type Database = {
         }
         Update: {
           archived?: boolean
-          content?: Json
+          content?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           firm_id?: string
@@ -2978,6 +3301,7 @@ export type Database = {
           used_note: Json | null
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           approval?: Json | null
           body?: string
@@ -3041,6 +3365,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           connected_at?: string
           firm_id: string
@@ -3063,7 +3388,7 @@ export type Database = {
           {
             foreignKeyName: "zoom_connections_firm_id_user_id_fkey"
             columns: ["firm_id", "user_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "firm_members"
             referencedColumns: ["firm_id", "user_id"]
           },
@@ -3074,7 +3399,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      delete_firm: { Args: { confirm_name: string }; Returns: undefined }
       accept_counselor_invitation: {
         Args: { display_name: string; hash: string; person: string }
         Returns: Json
@@ -3083,16 +3407,50 @@ export type Database = {
         Args: { age_version: string; hash: string; person: string }
         Returns: Json
       }
+      add_draft_to_college_list: { Args: { draft: string }; Returns: number }
       add_essay_version: {
-        Args: { p_body: string; p_document: string; p_expected: string | null; p_id: string | null; p_source: string; p_word_count: number }
+        Args: {
+          p_body: string
+          p_document: string
+          p_expected: string
+          p_id: string
+          p_source: string
+          p_word_count: number
+        }
         Returns: Json
       }
-      add_draft_to_college_list: { Args: { draft: string }; Returns: number }
+      add_transcript_ai_units: {
+        Args: { p_transcript: string; p_units: number }
+        Returns: number
+      }
       apply_changes: {
         Args: { changes: Json; firm: string }
         Returns: undefined
       }
       cancel_message: { Args: { id: string }; Returns: Json }
+      claim_invitation_: {
+        Args: { hash: string; person: string; wanted: string }
+        Returns: {
+          accepted_at: string | null
+          accepted_by: string | null
+          created_at: string
+          created_by: string | null
+          email: string
+          expires_at: string
+          firm_id: string
+          id: string
+          kind: string
+          revoked_at: string | null
+          student_id: string | null
+          token_hash: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invitations"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       claim_phone_send_job: {
         Args: { device: string }
         Returns: {
@@ -3125,6 +3483,7 @@ export type Database = {
         Args: { decision: string; proposal: string }
         Returns: boolean
       }
+      delete_firm: { Args: { confirm_name: string }; Returns: undefined }
       document_is_owner_only: {
         Args: {
           file_status: string
@@ -3140,6 +3499,10 @@ export type Database = {
         Args: { payload: Json; proposal: string }
         Returns: boolean
       }
+      end_membership_: {
+        Args: { actor: string; firm: string; member: string }
+        Returns: Json
+      }
       file_document: {
         Args: {
           action?: string
@@ -3150,33 +3513,6 @@ export type Database = {
           type: string
         }
         Returns: undefined
-      }
-      is_firm_member: { Args: { firm: string }; Returns: boolean }
-      is_firm_owner: { Args: { firm: string }; Returns: boolean }
-      log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }
-      mark_reply_seen: { Args: { reply: string }; Returns: undefined }
-      mark_student_messages_read: { Args: { p_student: string }; Returns: number }
-      mark_essay_seen: { Args: { p_document: string; p_version: string | null }; Returns: string }
-      set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
-      set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }
-      owner_only_file_count: {
-        Args: { firm: string; students?: string[] }
-        Returns: number
-      }
-      path_uuid: { Args: { path: string; segment: number }; Returns: string }
-      queue_message: { Args: { payload: Json; p_meeting_id?: string }; Returns: Json }
-      record_touches: { Args: { touches: Json }; Returns: number }
-      save_changes: {
-        Args: { firm: string; changes: Json; messages?: Json }
-        Returns: Json
-      }
-      take_rate_limit: {
-        Args: { max_hits: number; rate_key: string; window_seconds: number }
-        Returns: boolean
-      }
-      reserve_agent_call: {
-        Args: { day_limit: number; firm: string }
-        Returns: boolean
       }
       invite_counselor: {
         Args: { email: string; replace?: string; token_hash: string }
@@ -3192,25 +3528,100 @@ export type Database = {
         }
         Returns: Json
       }
-      leave_firm: { Args: never; Returns: Json }
+      is_firm_member: { Args: { firm: string }; Returns: boolean }
+      is_firm_owner: { Args: { firm: string }; Returns: boolean }
+      leave_firm: { Args: Record<PropertyKey, never>; Returns: Json }
+      log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }
+      mark_essay_seen: {
+        Args: { p_document: string; p_version: string }
+        Returns: string
+      }
+      mark_reply_seen: { Args: { reply: string }; Returns: undefined }
+      mark_student_messages_read: {
+        Args: { p_student: string }
+        Returns: number
+      }
+      member_name_: { Args: { firm: string; person: string }; Returns: string }
       member_removal_summary: { Args: { member: string }; Returns: Json }
-      remove_member: { Args: { member: string }; Returns: Json }
+      owner_only_file_count: {
+        Args: { firm: string; students?: string[] }
+        Returns: number
+      }
+      path_uuid: { Args: { path: string; segment: number }; Returns: string }
+      queue_message: {
+        Args: { p_meeting_id?: string; payload: Json }
+        Returns: Json
+      }
+      ready_transcript: {
+        Args: {
+          p_body: string
+          p_language: string
+          p_seconds: number
+          p_segments: Json
+          p_transcript: string
+        }
+        Returns: string
+      }
       record_export: { Args: { student?: string }; Returns: undefined }
+      record_touches: { Args: { touches: Json }; Returns: number }
+      remove_member: { Args: { member: string }; Returns: Json }
       rename_self: { Args: { display_name: string }; Returns: undefined }
+      reserve_agent_call: {
+        Args: { day_limit: number; firm: string }
+        Returns: boolean
+      }
       revoke_invitation: { Args: { invitation: string }; Returns: undefined }
+      save_changes: {
+        Args: { changes: Json; firm: string; messages?: Json }
+        Returns: Json
+      }
+      save_transcript_drafts: {
+        Args: {
+          p_agreements: Json
+          p_ai: Json
+          p_complete_meeting: boolean
+          p_meeting_updated_at: string
+          p_recap: Json
+          p_transcript: string
+        }
+        Returns: Json
+      }
+      seed_document_types: { Args: { firm: string }; Returns: undefined }
+      set_document_shared: {
+        Args: { p_document: string; p_shared: boolean }
+        Returns: boolean
+      }
+      set_essay_comment_resolved: {
+        Args: { p_comment: string; p_resolved: boolean }
+        Returns: string
+      }
       set_member_role: {
         Args: { member: string; new_role: string }
         Returns: undefined
+      }
+      set_recording_consent: {
+        Args: {
+          p_at: string
+          p_method: string
+          p_opt_out: boolean
+          p_parent: string
+          p_party: string
+          p_student: string
+        }
+        Returns: Json
       }
       set_student_account_disabled: {
         Args: { disabled: boolean; student: string }
         Returns: undefined
       }
+      stored_file_is_readable: {
+        Args: { document: string; firm: string }
+        Returns: boolean
+      }
       student_grade: {
         Args: { grad_year: number; on_day?: string }
         Returns: number
       }
-      seed_document_types: { Args: { firm: string }; Returns: undefined }
       student_link_write: {
         Args: {
           p_activity: string
@@ -3219,6 +3630,34 @@ export type Database = {
           p_patch: Json
           p_student: string
           p_task: string
+        }
+        Returns: undefined
+      }
+      take_ai_budget: {
+        Args: {
+          assistant: boolean
+          assistant_limit: number
+          firm: string
+          firm_limit: number
+          share_percent: number
+          units: number
+          who: string
+        }
+        Returns: boolean
+      }
+      take_rate_limit: {
+        Args: { max_hits: number; rate_key: string; window_seconds: number }
+        Returns: boolean
+      }
+      transcript_agreements_valid: { Args: { p: Json }; Returns: boolean }
+      transcript_ai_units_week: { Args: { p_firm: string }; Returns: Json }
+      write_line_: {
+        Args: {
+          firm: string
+          line: string
+          line_kind: string
+          person: string
+          student: string
         }
         Returns: undefined
       }
