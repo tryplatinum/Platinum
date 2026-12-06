@@ -53,7 +53,7 @@ import type { ISODate } from '../../src/lib/dates.js'
 import type { MeetingAI, Recap, Student } from '../../src/types.js'
 import { takeAi, type AiWho } from '../aiBudget.js'
 import { AiError, runFeature } from '../claude.js'
-import { MissingSetting, env } from '../env.js'
+import { env } from '../env.js'
 import { firmToday } from '../firmTime.js'
 import { log } from '../log.js'
 import { profileBlock, profileFor } from '../profilePrompt.js'
@@ -143,8 +143,6 @@ interface MeetingRow {
 function needOn(): void {
   if (!env.recording()) throw new HttpError(409, 'recording_off', 'Recording is off on this server.')
   if (!serviceConfigured()) throw new HttpError(503, 'not_configured', 'The server cannot draft from transcripts right now.')
-  // No day from which to draft (DRAFTS_SINCE unset or not a real date): nothing is drafted. Names the setting, never a value.
-  if (!env.draftsSince()) throw new MissingSetting(['DRAFTS_SINCE'])
 }
 
 /** Adds units to the transcript's ai_units. Never fails a run: an error is logged as a code. */
@@ -266,7 +264,7 @@ export async function transcriptDraftRun(caller: DraftCaller, input: { transcrip
   needOn()
   const db = draftDeps.service()
   const deadline = started + RUN_BUDGET_MS
-  if (!input.transcriptId) await queueMissed(db, caller.firmId)
+  if (!input.transcriptId) await queueMissed(db, caller.firmId, draftDeps.now())
   const row = await claim(db, caller.firmId, input.transcriptId, draftDeps.now())
   if (!row) return idle(db, caller.firmId, input.transcriptId)
   const claimedAt = row.drafted_at as string

@@ -3034,7 +3034,7 @@
       "student_account": "allowed",
       "student_link": "allowed",
       "anonymous": "allowed",
-      "note": "No sign-in. Answers only whether the database can be reached, six yes-or-no settings, and the commit; no name, value or row."
+      "note": "No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row."
     },
     "POST /api/phone status": {
       "owner": "allowed",

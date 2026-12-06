@@ -31,7 +31,6 @@ process.env.VITE_SUPABASE_URL = FAKE_SUPABASE_URL
 process.env.VITE_SUPABASE_ANON_KEY = 'anon'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
 process.env.RECORDING = 'on'
-process.env.DRAFTS_SINCE = '2026-12-01'
 process.env.PLATINUM_DEV_SERVER = '1'
 process.env.GROQ_FAKE = '1'
 for (const name of ['VERCEL', 'VERCEL_ENV', 'NODE_ENV', 'GROQ_API_KEY', 'ZOOM_RECORDINGS', 'MEET_RECORDINGS']) delete process.env[name]

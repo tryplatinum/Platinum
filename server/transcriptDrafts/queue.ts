@@ -14,19 +14,18 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '../../src/lib/database.types.js'
-import { env } from '../env.js'
 import { log } from '../log.js'
 
 type Db = SupabaseClient<Database>
 
-// Transcripts ready before automatic drafting shipped are not drafted in bulk
-// on the first load: they keep part 1's "Draft follow-ups" (PLAN-2 Q8). The
-// day is the DRAFTS_SINCE setting (server/env.ts); with it unset or not a real
-// date, nothing here queues anything.
+// The sweep looks back only this many hours (a rolling window, PROGRESS-2
+// follow-up 4). An older ready transcript that was never queued is never
+// drafted automatically: it keeps part 1's "Draft follow-ups" press (PLAN-2 Q8).
+// Queueing when a transcript becomes ready (queueDrafting) has no window.
+export const DRAFT_SWEEP_HOURS = 48
 
 /** Queues drafting for one ready transcript of this firm, once. Answers whether this call queued it. */
 export async function queueDrafting(db: Db, firmId: string, transcriptId: string): Promise<boolean> {
-  if (!env.draftsSince()) return false
   try {
     const { data, error } = await db
       .from('meeting_transcripts')
@@ -48,12 +47,11 @@ export async function queueDrafting(db: Db, firmId: string, transcriptId: string
   }
 }
 
-/** The sweep: queues this firm's ready transcripts that were missed (ready since DRAFTS_SINCE, never queued). Answers how many. */
-export async function queueMissed(db: Db, firmId: string, limit = 20): Promise<number> {
-  const since = env.draftsSince()
-  if (!since) return 0
+/** The sweep: queues this firm's ready transcripts that were missed (ready within the last DRAFT_SWEEP_HOURS, never queued). Answers how many. */
+export async function queueMissed(db: Db, firmId: string, now = Date.now(), limit = 20): Promise<number> {
+  const since = new Date(now - DRAFT_SWEEP_HOURS * 60 * 60 * 1000).toISOString()
   try {
-    const { data, error } = await db.from('meeting_transcripts').select('id').eq('firm_id', firmId).eq('status', 'ready').is('draft_status', null).gt('ready_at', since).order('ready_at').limit(limit)
+    const { data, error } = await db.from('meeting_transcripts').select('id').eq('firm_id', firmId).eq('status', 'ready').is('draft_status', null).gte('ready_at', since).order('ready_at').limit(limit)
     if (error || !data?.length) return 0
     let queued = 0
     for (const row of data) if (await queueDrafting(db, firmId, row.id)) queued++
