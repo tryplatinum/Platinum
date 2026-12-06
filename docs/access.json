@@ -2412,7 +2412,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Records or takes back a family’s consent to recording, and the opt-out, for a student of the caller’s firm. The caller is recorded as the member who took it."
+      "note": "Records or takes back a family’s consent to recording, who agreed (one of the student’s own parents or guardians, or the student at 18 or over), and the opt-out, for a student of the caller’s firm. The caller is recorded as the member who took it."
     },
     "meeting_transcript_written_": {
       "owner": "internal",
@@ -2436,7 +2436,7 @@
       "student_account": "internal",
       "student_link": "internal",
       "anonymous": "refused",
-      "note": "Keeps a student’s recording consent and opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger)."
+      "note": "Keeps a student’s recording consent, who agreed and the opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger)."
     }
   },
   "routes": {

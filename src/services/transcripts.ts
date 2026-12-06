@@ -13,7 +13,7 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { onDeviceCleared, scopedKey } from '../lib/deviceData'
 import { useStore } from '../store/store'
-import { TRANSCRIPT_COLUMNS, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod } from '../../shared/transcripts'
+import { TRANSCRIPT_COLUMNS, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod, type RecordingConsentParty } from '../../shared/transcripts'
 import { byMeeting, type TranscriptSummary } from '../../shared/transcriptView'
 import { callDocuments } from './files'
 
@@ -64,12 +64,20 @@ export async function meetingsWithTranscript(firmId: string, meetingIds: readonl
  * undefined removes the consent. Answers the saved consent, or throws with a
  * sentence fit to show.
  */
-export async function saveRecordingConsent(studentId: string, input: { method?: RecordingConsentMethod; at?: string; optOut: boolean }): Promise<RecordingConsent | undefined> {
-  const { data, error } = await supabase.rpc('set_recording_consent', { p_student: studentId, p_method: input.method ?? null, p_at: input.method ? (input.at ?? null) : null, p_opt_out: input.optOut })
-  if (error) throw new Error(/not in your firm|future|written, verbal/i.test(error.message) ? error.message : 'Recording consent was not saved. Check your connection and try again.')
-  const row = (data ?? {}) as { recording_consent_at?: string | null; recording_consent_by?: string | null; recording_consent_method?: string | null; recording_opt_out?: boolean }
+export async function saveRecordingConsent(studentId: string, input: { method?: RecordingConsentMethod; at?: string; party?: RecordingConsentParty; parentId?: string; optOut: boolean }): Promise<RecordingConsent | undefined> {
+  const agreed = Boolean(input.method)
+  const { data, error } = await supabase.rpc('set_recording_consent', {
+    p_student: studentId,
+    p_method: input.method ?? null,
+    p_at: agreed ? (input.at ?? null) : null,
+    p_opt_out: input.optOut,
+    p_party: agreed ? (input.party ?? null) : null,
+    p_parent: agreed && input.party !== 'student_adult' ? (input.parentId ?? null) : null,
+  })
+  if (error) throw new Error(/not in your firm|future|written, verbal|who agreed|parent of this student/i.test(error.message) ? error.message : 'Recording consent was not saved. Check your connection and try again.')
+  const row = (data ?? {}) as { recording_consent_at?: string | null; recording_consent_by?: string | null; recording_consent_method?: string | null; recording_consent_party?: string | null; recording_consent_parent_id?: string | null; recording_opt_out?: boolean }
   if (!row.recording_consent_at && !row.recording_opt_out) return undefined
-  return { at: row.recording_consent_at ?? undefined, by: row.recording_consent_by ?? undefined, method: (row.recording_consent_method ?? undefined) as RecordingConsentMethod | undefined, optOut: Boolean(row.recording_opt_out) }
+  return { at: row.recording_consent_at ?? undefined, by: row.recording_consent_by ?? undefined, method: (row.recording_consent_method ?? undefined) as RecordingConsentMethod | undefined, party: (row.recording_consent_party ?? undefined) as RecordingConsentParty | undefined, parentId: row.recording_consent_parent_id ?? undefined, optOut: Boolean(row.recording_opt_out) }
 }
 
 // ── What each meeting's card shows ──────────────────────────────────────────

@@ -510,7 +510,7 @@ const CALLS: Record<string, Call> = {
     return [{ name: 'mark_student_messages_read marks nothing of another firm’s', pass: !r.ok || r.value?.v === 0 }]
   },
   set_recording_consent: async ({ other }) => {
-    const r = await one(asOwner(A), `select public.set_recording_consent($1, 'written', null, false)`, [other.rows.students.id])
+    const r = await one(asOwner(A), `select public.set_recording_consent($1, 'written', null, false, 'student_adult', null)`, [other.rows.students.id])
     const kept = (await service(`select recording_consent_at from public.students where id = $1`, [other.rows.students.id])).rows[0] as { recording_consent_at: string | null }
     return [fails('set_recording_consent refuses another firm’s student', r), { name: '…and that student’s consent is unchanged', pass: kept.recording_consent_at === null }]
   },

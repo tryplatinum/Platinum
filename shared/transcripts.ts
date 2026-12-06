@@ -24,11 +24,14 @@ export const TRANSCRIPT_STATUSES = ['recording', 'uploading', 'transcribing', 'r
 export const TRANSCRIPT_CAPTURES = ['mic', 'mic_and_tab'] as const
 export const TRANSCRIPT_ERRORS = ['groq_failed', 'too_large', 'no_audio', 'consent', 'expired', 'unreadable'] as const
 export const RECORDING_CONSENT_METHODS = ['written', 'verbal', 'email'] as const
+/** Who agreed: a parent or a guardian (one of the student's parents rows), or the student, 18 or over. */
+export const RECORDING_CONSENT_PARTIES = ['parent', 'guardian', 'student_adult'] as const
 
 export type TranscriptSource = (typeof TRANSCRIPT_SOURCES)[number]
 export type TranscriptStatus = (typeof TRANSCRIPT_STATUSES)[number]
 export type TranscriptCapture = (typeof TRANSCRIPT_CAPTURES)[number]
 export type RecordingConsentMethod = (typeof RECORDING_CONSENT_METHODS)[number]
+export type RecordingConsentParty = (typeof RECORDING_CONSENT_PARTIES)[number]
 
 const stamp = z.string().refine((value) => !Number.isNaN(Date.parse(value)))
 
@@ -132,8 +135,15 @@ export interface RecordingConsent {
   /** The member who recorded it. Set by the database, never sent. */
   by?: string
   method?: RecordingConsentMethod
+  /** Who agreed. Always set with consent on record. */
+  party?: RecordingConsentParty
+  /** The parent or guardian who agreed; empty for the student at 18 or over, or once that parent is deleted. */
+  parentId?: string
   optOut: boolean
 }
+
+/** The party a parents row gives: a Guardian is 'guardian', a Mother or Father 'parent'. */
+export const consentPartyOf = (relationship: string): RecordingConsentParty => (relationship === 'Guardian' ? 'guardian' : 'parent')
 
 /** Recording arms, and audio is transcribed, only with consent on record and no opt-out. */
 export const recordingAllowed = (consent: RecordingConsent | undefined): boolean => Boolean(consent && consent.at && consent.method && !consent.optOut)

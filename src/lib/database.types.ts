@@ -2820,6 +2820,8 @@ export type Database = {
           recording_consent_at: string | null
           recording_consent_by: string | null
           recording_consent_method: string | null
+          recording_consent_parent_id: string | null
+          recording_consent_party: string | null
           recording_opt_out: boolean
           last_name: string
           local_name: string | null
@@ -2853,6 +2855,8 @@ export type Database = {
           recording_consent_at?: string | null
           recording_consent_by?: string | null
           recording_consent_method?: string | null
+          recording_consent_parent_id?: string | null
+          recording_consent_party?: string | null
           recording_opt_out?: boolean
           last_name: string
           local_name?: string | null
@@ -2886,6 +2890,8 @@ export type Database = {
           recording_consent_at?: string | null
           recording_consent_by?: string | null
           recording_consent_method?: string | null
+          recording_consent_parent_id?: string | null
+          recording_consent_party?: string | null
           recording_opt_out?: boolean
           last_name?: string
           local_name?: string | null
@@ -3266,7 +3272,7 @@ export type Database = {
       set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
       set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }
       set_recording_consent: {
-        Args: { p_student: string; p_method: string | null; p_at: string | null; p_opt_out: boolean }
+        Args: { p_student: string; p_method: string | null; p_at: string | null; p_opt_out: boolean; p_party: string | null; p_parent: string | null }
         Returns: Json
       }
       ready_transcript: {

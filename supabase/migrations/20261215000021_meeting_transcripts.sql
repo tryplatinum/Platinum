@@ -16,8 +16,10 @@
 --                         the `recordings` bucket and forgets the note, like
 --                         stored_files_to_remove for documents.
 --   students              recording consent: when, by whom (always the member
---                         who recorded it, never from a request), how, and a
---                         family's opt-out, which wins over consent. Changed
+--                         who recorded it, never from a request), how, who
+--                         agreed (a parent or guardian of the student, or the
+--                         student at 18 or over), and a family's opt-out,
+--                         which wins over consent. Changed
 --                         only through set_recording_consent(); a saved
 --                         students row keeps them as they are.
 --   counselor_profiles    auto_record, the member's own switch "Start
@@ -206,8 +208,21 @@ alter table public.students add column recording_consent_at timestamptz;
 alter table public.students add column recording_consent_by uuid references auth.users (id) on delete set null;
 alter table public.students add column recording_consent_method text check (recording_consent_method in ('written', 'verbal', 'email'));
 alter table public.students add column recording_opt_out boolean not null default false;
+-- Who agreed: a parent or a guardian (one of this student's parents rows), or
+-- the student, 18 or over. The parent is kept by id; if that parent row is
+-- deleted the party stays and the id empties.
+alter table public.students add column recording_consent_party text check (recording_consent_party in ('parent', 'guardian', 'student_adult'));
+alter table public.students add column recording_consent_parent_id uuid;
 alter table public.students add constraint students_recording_consent_whole
-  check ((recording_consent_at is null) = (recording_consent_method is null));
+  check ((recording_consent_at is null) = (recording_consent_method is null)
+     and (recording_consent_at is null) = (recording_consent_party is null));
+alter table public.students add constraint students_recording_consent_parent_party
+  check (recording_consent_parent_id is null or recording_consent_party in ('parent', 'guardian'));
+-- The parent who agreed is a parent of this student, in this firm.
+alter table public.parents add constraint parents_firm_student_id_key unique (firm_id, student_id, id);
+alter table public.students add constraint students_recording_consent_parent_fkey
+  foreign key (firm_id, id, recording_consent_parent_id) references public.parents (firm_id, student_id, id)
+  on delete set null (recording_consent_parent_id);
 
 -- The store saves a whole students row without these columns, which would
 -- empty them. For a signed-in person they keep their value on every save and
@@ -225,11 +240,15 @@ begin
       new.recording_consent_at := null;
       new.recording_consent_by := null;
       new.recording_consent_method := null;
+      new.recording_consent_party := null;
+      new.recording_consent_parent_id := null;
       new.recording_opt_out := coalesce(new.recording_opt_out, false);
     else
       new.recording_consent_at := old.recording_consent_at;
       new.recording_consent_by := old.recording_consent_by;
       new.recording_consent_method := old.recording_consent_method;
+      new.recording_consent_party := old.recording_consent_party;
+      new.recording_consent_parent_id := old.recording_consent_parent_id;
       new.recording_opt_out := old.recording_opt_out;
     end if;
   end if;
@@ -244,10 +263,12 @@ create trigger students_keep_recording_consent before insert or update on public
 
 -- Records a family's consent to recording, or takes it back, and the opt-out.
 -- A member of the student's firm. p_method null means no consent on record;
--- p_at is when they agreed (null: now), never in the future. The member who
--- calls is recorded as recording_consent_by. Answers the four values and the
+-- p_at is when they agreed (null: now), never in the future. p_party is who
+-- agreed: 'parent' or 'guardian' with p_parent one of this student's parents,
+-- or 'student_adult' (the student, 18 or over) with no parent. The member who
+-- calls is recorded as recording_consent_by. Answers the six values and the
 -- student's new updated_at, which the page's next save of the student expects.
-create function public.set_recording_consent(p_student uuid, p_method text, p_at timestamptz, p_opt_out boolean)
+create function public.set_recording_consent(p_student uuid, p_method text, p_at timestamptz, p_opt_out boolean, p_party text, p_parent uuid)
 returns jsonb
 language plpgsql
 security definer
@@ -262,12 +283,28 @@ begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  select x.id, x.firm_id into s from public.students x where x.id = p_student for update;
+  select x.id, x.firm_id, x.recording_consent_party as party, x.recording_consent_parent_id as parent_id into s
+    from public.students x where x.id = p_student for update;
   if s.id is null or not public.is_firm_member(s.firm_id) then
     raise exception 'That student is not in your firm.' using errcode = '42501';
   end if;
   if p_method is not null and p_method not in ('written', 'verbal', 'email') then
     raise exception 'Consent is written, verbal or by email.' using errcode = '22023';
+  end if;
+  if p_method is not null then
+    if p_party is null or p_party not in ('parent', 'guardian', 'student_adult') then
+      raise exception 'Say who agreed: a parent, a guardian, or the student at 18 or over.' using errcode = '22023';
+    end if;
+    if p_party = 'student_adult' and p_parent is not null then
+      raise exception 'Say who agreed: a parent, a guardian, or the student at 18 or over.' using errcode = '22023';
+    end if;
+    -- The party on record kept as it is (its parent since deleted, say) when
+    -- only the opt-out changes.
+    if p_party in ('parent', 'guardian') and not (p_party = s.party and p_parent is null and s.parent_id is null) and (p_parent is null or not exists (
+      select 1 from public.parents pa where pa.id = p_parent and pa.firm_id = s.firm_id and pa.student_id = s.id
+    )) then
+      raise exception 'Choose a parent of this student.' using errcode = '22023';
+    end if;
   end if;
   agreed := case when p_method is null then null else coalesce(p_at, now()) end;
   if agreed is not null and (agreed > now() + interval '1 day' or agreed < timestamptz '2000-01-01') then
@@ -277,12 +314,16 @@ begin
      set recording_consent_at = agreed,
          recording_consent_by = case when agreed is null then null else caller end,
          recording_consent_method = p_method,
+         recording_consent_party = case when agreed is null then null else p_party end,
+         recording_consent_parent_id = case when agreed is null or p_party = 'student_adult' then null else p_parent end,
          recording_opt_out = coalesce(p_opt_out, false)
    where x.id = s.id
   returning jsonb_build_object(
     'recording_consent_at', x.recording_consent_at,
     'recording_consent_by', x.recording_consent_by,
     'recording_consent_method', x.recording_consent_method,
+    'recording_consent_party', x.recording_consent_party,
+    'recording_consent_parent_id', x.recording_consent_parent_id,
     'recording_opt_out', x.recording_opt_out,
     'updated_at', x.updated_at)
   into answer;
@@ -290,8 +331,8 @@ begin
 end
 $$;
 
-revoke all on function public.set_recording_consent(uuid, text, timestamptz, boolean) from public, anon;
-grant execute on function public.set_recording_consent(uuid, text, timestamptz, boolean) to authenticated, service_role;
+revoke all on function public.set_recording_consent(uuid, text, timestamptz, boolean, text, uuid) from public, anon;
+grant execute on function public.set_recording_consent(uuid, text, timestamptz, boolean, text, uuid) to authenticated, service_role;
 
 -- ── The counselor's own switch ─────────────────────────────────────────────
 

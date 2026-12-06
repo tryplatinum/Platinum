@@ -429,7 +429,7 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
   set_essay_comment_resolved: (w) => q1(w, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id]),
   set_member_role: (w) => q1(w, `select public.set_member_role($1, 'owner')`, [counselor]),
-  set_recording_consent: (w) => q1(w, `select public.set_recording_consent($1, 'written', null, false) v`, [seeded.students.id]),
+  set_recording_consent: (w) => q1(w, `select public.set_recording_consent($1, 'written', null, false, 'student_adult', null) v`, [seeded.students.id]),
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
   student_grade: (w) => q1(w, `select public.student_grade(2027, current_date) v`),

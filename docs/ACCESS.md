@@ -239,10 +239,10 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `version_move_keeps_updated_at_` | database | database | database | database | — | Keeps an essay's updated_at when only its current version moves, so a counselor's open page is not refused as out of date by a student's save (a trigger). |
 | `student_message_proposal_` | database | database | database | database | — | A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger). |
 | `ready_transcript` | server | server | server | server | — | Makes a transcript ready with its text and marks the meeting’s older ready transcript replaced, in one call. Called by the server after transcription. |
-| `set_recording_consent` | yes | yes | — | — | — | Records or takes back a family’s consent to recording, and the opt-out, for a student of the caller’s firm. The caller is recorded as the member who took it. |
+| `set_recording_consent` | yes | yes | — | — | — | Records or takes back a family’s consent to recording, who agreed (one of the student’s own parents or guardians, or the student at 18 or over), and the opt-out, for a student of the caller’s firm. The caller is recorded as the member who took it. |
 | `meeting_transcript_written_` | database | database | database | database | — | Checks a transcript’s meeting is the same student’s, and keeps its firm, student, meeting, source and maker unchanged (a trigger). |
 | `note_recording_removal_` | database | database | database | database | — | Notes a deleted transcript’s audio prefix for the server to remove (a trigger). |
-| `students_keep_recording_consent_` | database | database | database | database | — | Keeps a student’s recording consent and opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger). |
+| `students_keep_recording_consent_` | database | database | database | database | — | Keeps a student’s recording consent, who agreed and the opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger). |
 
 ## Tables
 

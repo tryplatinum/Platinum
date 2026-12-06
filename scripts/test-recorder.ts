@@ -266,6 +266,14 @@ check('off: the switch cannot be turned on', await throwsLike(() => S.recAuto(me
 check('off: status says off; the sweep does nothing', JSON.stringify(await S.recStatus(me)) === '{"on":false,"autoRecord":false,"meet":false}' && JSON.stringify(await S.transcriptsSweep(me)) === '{"on":false,"waiting":[]}')
 process.env.RECORDING = 'on'
 
+// ── Who agreed to recording ─────────────────────────────────────────────────
+
+{
+  const T = await import('../shared/transcripts.js')
+  check('a guardian on file agrees as a guardian; a mother or father as a parent', T.consentPartyOf('Guardian') === 'guardian' && T.consentPartyOf('Mother') === 'parent' && T.consentPartyOf('Father') === 'parent')
+  check('the parties are a parent, a guardian, or the student at 18 or over', JSON.stringify(T.RECORDING_CONSENT_PARTIES) === '["parent","guardian","student_adult"]')
+}
+
 check('no log line holds a path, a name or a token', !lines.some((l) => l.includes(F.meeting) || /Kevin|Ardent|chunk-|fake-upload-token/.test(l)), lines.find((l) => /Kevin|chunk-|token/.test(l)) ?? '')
 
 print(failed === 0 ? `\nAll ${count} recorder checks passed.` : `\n${failed} of ${count} recorder checks FAILED.`)

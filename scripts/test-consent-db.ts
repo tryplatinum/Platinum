@@ -129,22 +129,43 @@ const consent = (extra: Record<string, unknown> = {}) => {
 {
   // The counselor left above; they join again for these checks and go at the end.
   await db.query(`insert into public.firm_members (firm_id, user_id, role, display_name) values ($1, $2, 'counselor', 'Dana Whitlock')`, [firm, counselor])
-  const consentOf = async () => (await service<{ at: string | null; by: string | null; method: string | null; opt_out: boolean }>(`select recording_consent_at at, recording_consent_by by, recording_consent_method method, recording_opt_out opt_out from public.students where id = $1`, [student])).rows[0]
-  const set = (who: string, method: string | null, at: string | null, optOut: boolean) => refused(who, `select public.set_recording_consent($1, $2, $3, $4)`, [student, method, at, optOut])
+  const consentOf = async () => (await service<{ at: string | null; by: string | null; method: string | null; party: string | null; parent_id: string | null; opt_out: boolean }>(`select recording_consent_at at, recording_consent_by by, recording_consent_method method, recording_consent_party party, recording_consent_parent_id parent_id, recording_opt_out opt_out from public.students where id = $1`, [student])).rows[0]
+  const set = (who: string, method: string | null, at: string | null, optOut: boolean, party: string | null = method ? 'parent' : null, parentId: string | null = method && party !== 'student_adult' ? parent : null) =>
+    refused(who, `select public.set_recording_consent($1, $2, $3, $4, $5, $6)`, [student, method, at, optOut, party, parentId])
   check('a student starts with no recording consent and no opt-out', (await consentOf()).at === null && (await consentOf()).opt_out === false)
-  check('a counselor records verbal consent', (await set(counselor, 'verbal', '2026-12-01T10:00:00Z', false)) === undefined)
+  check('a counselor records verbal consent from the student’s mother', (await set(counselor, 'verbal', '2026-12-01T10:00:00Z', false)) === undefined)
   const given = await consentOf()
   check('…recorded as given by that counselor, on that day, verbally', given.by === counselor && given.method === 'verbal' && given.at !== null)
+  check('…with the mother as the party who agreed', given.party === 'parent' && given.parent_id === parent)
   check('consent is written, verbal or by email only', (await set(counselor, 'nodded', null, false))?.code === '22023')
   check('consent cannot be dated in the future', (await set(counselor, 'written', '2099-01-01T00:00:00Z', false))?.code === '22023')
   check('another firm’s owner cannot set it', (await set(otherOwner, 'written', null, false))?.code === '42501')
+  check('consent needs who agreed', (await set(counselor, 'written', null, false, null, null))?.code === '22023')
+  check('…a party of parent, guardian or the adult student only', (await set(counselor, 'written', null, false, 'neighbor', null))?.code === '22023')
+  check('…a parent party needs a parent', (await set(counselor, 'written', null, false, 'parent', null))?.code === '22023')
+  check('…and that parent is this student’s, not another family’s', (await set(counselor, 'written', null, false, 'parent', otherParent))?.code === '22023')
+  check('…the adult student names no parent', (await set(counselor, 'written', null, false, 'student_adult', parent))?.code === '22023')
+  check('the student, 18 or over, can be the one who agreed', (await set(counselor, 'written', null, false, 'student_adult')) === undefined && (await consentOf()).party === 'student_adult' && (await consentOf()).parent_id === null)
+  check('the database refuses a parent id with the adult student as party', (await refusal(() => service(`update public.students set recording_consent_parent_id = $1 where id = $2`, [parent, student]))) !== undefined)
+  check('…and a parent of another student', (await refusal(() => service(`update public.students set recording_consent_party = 'parent', recording_consent_parent_id = $1 where id = $2`, [otherParent, student]))) !== undefined)
+  await set(counselor, 'verbal', '2026-12-01T10:00:00Z', false)
   // A whole-row save of the student (what the store sends) leaves consent as it is.
   await as(owner, `update public.students set first_name = 'Emily', recording_consent_at = null, recording_consent_method = null, recording_consent_by = null, recording_opt_out = true where id = $1`, [student])
   const kept = await consentOf()
   check('saving the student row keeps consent and opt-out as they were', kept.by === counselor && kept.method === 'verbal' && kept.opt_out === false)
   const named = await refused(owner, `insert into public.students (id, firm_id, first_name, last_name, grad_year, recording_consent_at, recording_consent_method, recording_consent_by) values ($1, $2, 'Ivy', 'Lin', 2028, now(), 'written', $3)`, [randomUUID(), firm, counselor])
   check('a new student row from a browser cannot carry consent in someone’s name', named === undefined && (await n(`select count(*)::int n from public.students where first_name = 'Ivy' and recording_consent_at is null and recording_consent_by is null`)) === 1)
-  check('the opt-out is recorded, and taking consent back clears who and how', (await set(owner, null, null, true)) === undefined && (await consentOf()).opt_out === true && (await consentOf()).by === null && (await consentOf()).method === null)
+  check('the opt-out is recorded, and taking consent back clears who and how', (await set(owner, null, null, true)) === undefined && (await consentOf()).opt_out === true && (await consentOf()).by === null && (await consentOf()).method === null && (await consentOf()).party === null && (await consentOf()).parent_id === null)
+  // A guardian who agreed and is later deleted: the party stays, the id empties,
+  // and the opt-out can still be changed without choosing again.
+  const guardian = randomUUID()
+  await service(`insert into public.parents (id, firm_id, student_id, name, relationship, language, channel, email) values ($1, $2, $3, 'Rowan Ellery', 'Guardian', 'en', 'email', 'rowan@example.com')`, [guardian, firm, student])
+  check('a guardian of the student can be the one who agreed', (await set(owner, 'email', null, false, 'guardian', guardian)) === undefined && (await consentOf()).parent_id === guardian)
+  await service(`delete from public.parents where id = $1`, [guardian])
+  const orphan = await consentOf()
+  check('deleting that guardian keeps the consent and the party, and empties the id', orphan.method === 'email' && orphan.party === 'guardian' && orphan.parent_id === null)
+  check('…and the opt-out still changes without choosing again', (await set(owner, 'email', orphan.at, true, 'guardian', null)) === undefined && (await consentOf()).opt_out === true)
+  check('…but new consent from a parent needs a parent', (await set(owner, 'email', null, false, 'parent', null))?.code === '22023')
   await set(owner, 'written', null, false)
 
   // Transcripts: members read them, nobody writes them from a browser, one ready per meeting.
