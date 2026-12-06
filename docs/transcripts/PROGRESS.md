@@ -34,3 +34,24 @@ Branch `feat/transcripts`, from main at 29dfc14. One phase per agent. Each phase
 - The 500 MB per-firm cap is the server's (`FIRM_RECORDINGS_BYTES`); the PGlite storage stand-in has no sizes.
 
 **Left for phase 3.** Remove `recordings` objects: drain `recordings_to_remove` (next to `removeLeftBehind` in `server/account.ts`/`documentSorting.ts`), delete the firm's `recordings/firm/` prefix in `deleteFirm`, and the audio after ready/cancel/24 h. Then phases 4 to 9.
+
+## Phase 3: transcription service, server (done, commit 5b645a1)
+
+**Done.** `server/transcribe/`:
+- `groq.ts`: `transcribe(parts, { prompt, languageHint }, offset)` → standard transcript plus each part's seconds. `whisper-large-v3-turbo`, `verbose_json`, segment times, temperature 0; one request per part of at most 24 MB (larger refused as `too_large`, never cut); part k's times move on by the browser's measured seconds, else Groq's `duration`, else the last segment's end. `timedFetch(GROQ_CALL_MS = 40 s)`; 429 and 5xx tried twice more (1 s, 3 s, or `retry-after` up to 5 s); three 429s end as `rate_limited` with the wait. `sniffAudio` (WebM, Ogg, MP4/M4A, WAV, MP3). `groqFakeMode()` refuses `GROQ_FAKE=1` on a deployment or outside `npm run dev`.
+- `fake.ts`: the invented Groq (answers like verbose_json, times from the audio's size).
+- `prompt.ts`: the brief's sentence (Traditional, or Simplified per Q5's rule) plus names: student (both scripts), parents, counselor, school, colleges. Cautious count (3 a CJK character, 1 per 3 others) under 200 tokens, vocabulary dropped from the end. Terms are one line, ≤ 60 characters, no links.
+- `normalize.ts`: `fromAudio`, `fromPaste`, `fromTranscriptFile` (.txt, .vtt and .srt with times and speakers, .docx through the new `docxFullText` in `server/fileText.ts`; 2 MB cap; type by name and first bytes). Control characters stripped, NFC, 400,000 characters with a "[Transcript shortened]" mark.
+- `job.ts`: `transcribeNextPart(db, firm, transcript)`: one part per call (slices joined), consent checked first (none: `failed`/`consent`, audio removed at once, nothing sent), segments merged, after the last part `ready_transcript()` then audio removed. Final failure: `failed`, `failed_at`, code; audio kept 24 h. 429: stays `transcribing` with `retryAfter`. `cancelTranscript`. Refused unless `RECORDING=on`.
+- `audio.ts`: paths, recursive listing, `removeTranscriptAudio`, `removeRecordingsLeftBehind` (drains `recordings_to_remove`, this firm's prefixes only, never a row still there), `sweepRecordings` (ready/replaced/cancelled, failed > 24 h, and the notes), `removeFirmRecordings`.
+- Wired: `dispatchFirm` runs `sweepRecordings` (the app calls dispatch on load; errors logged, never block sends). `deleteFirm` removes `recordings/<firm>/` before `delete_firm` and drains the notes after.
+- Settings `RECORDING`, `GROQ_API_KEY`, `GROQ_FAKE` in `server/env.ts`, `.env.example`, `vite.config.ts`'s `SERVER_ENV`. Checks: new `scripts/test-transcribe.ts` (70 checks, in `test:notes`), `test-safe-defaults` (GROQ_FAKE), `test-reliability` (Groq through the time limit, fits the 60-s routes), `fakeSupabase` answers storage `list`. All six checks pass.
+
+**Decisions.**
+- **Contract for phases 4 and 5: a row that may hold audio (or a stored transcript file) has `parts` set** (`[]` at `rec_start`/upload start). The server sets `parts` to null once its audio is gone, and the sweep only looks at rows with `parts` set.
+- No route action yet: phases 4/5 add `transcribe`, `rec_cancel`, `transcript_retry` etc. to `api/documents.ts` (+ `docs/access.json`) calling `transcribeNextPart`/`cancelTranscript`. The sweep needs no action of its own (it rides on dispatch).
+- No `language` is sent to Groq for a meeting (mixed languages; a wrong hint translates). The detected language heard longest is kept.
+- A Groq timeout is a final failure (`groq_failed`, retry possible for 24 h); only 429 is "later".
+- `transcript_retry` (phase 4/5) should check `parts` is not null (audio still there).
+
+**Left.** Phase 4 also owns: "recording row with no slice for 15 min → transcribing" (needs slice times), headers for microphone/display-capture. Phases 4 to 9.
