@@ -18,7 +18,7 @@ Money and time are worked out by code. No model is asked anything here. Money is
 
 ### Meetings become hours
 
-When a meeting has ended and was not cancelled, it becomes one entry to confirm: its student, its counselor, the service "Meeting" and its booked length. The counselor is the person who scheduled the meeting.
+When a meeting has ended and was not cancelled, it becomes one entry to confirm: its student, its counselor, the service "Meeting" and its booked length. The counselor is the person who scheduled the meeting. A meeting made before billing was added, or made by the assistant, goes to the firm's earliest owner.
 
 Entries are made when Platinum opens and when Billing opens. Opening it again never makes a second entry for the same meeting. Meetings from more than 14 days before the firm first opened Billing are left out.
 
@@ -30,7 +30,7 @@ Each entry under "To confirm" has a length with − and +, then **Confirm** and 
 
 - − and + move the length by the firm's rounding step (Setup, "Round time to").
 - **Confirm** saves the entry at the length shown.
-- **Confirm all 5** confirms every entry in the list at once.
+- **Confirm all 5** confirms every entry in the list at once. An entry whose day has not come (its meeting was moved later) is left waiting; confirmed alone, it is refused as "Log time" refuses such a day.
 - **Skip** keeps the entry but never shows or bills it. The meeting is left as it was.
 
 A counselor confirms only their own entries. An owner can confirm anyone's. An owner's Hours tab has **Mine** and **Everyone**.
@@ -87,12 +87,14 @@ The firm keeps the plans it sells (Setup, "Plans you sell"). Each student has at
 
 | Kind | What it holds | A confirmed billable hour | What is invoiced |
 | --- | --- | --- | --- |
-| Hourly | An optional plan rate | Becomes an amount | Confirmed, not yet invoiced hours through the end of last month |
+| Hourly | An optional plan rate | Becomes an amount | Confirmed, not yet invoiced hours of the plan through the end of last month |
 | Prepaid hours | Hours, a price, an optional rate for extra hours, an optional expiry | Lowers the hours left | The package when the plan starts; extra hours if the firm bills them |
 | Fixed package | A price, payment dates and amounts | Is tracked, bills nothing | Each payment when its date is within 14 days |
 | Monthly retainer | A monthly price, hours a month | Lowers this month's hours | The fee each month; extra hours if billed |
 
 Hours left is never stored. It is worked out each time: the plan's hours minus the confirmed billable hours in the plan's period. A package's period runs from its start to its expiry. A retainer's is the current month, and unused hours do not carry over.
+
+Hours worked under one plan are never billed by another. When **Change plan** gives a plan another kind, or a new plan replaces an earlier one (**Renew package**, or a plan chosen again), the plan counts hours only from that day, whatever its start date says: the hours before stay with the plan that was in force. A student's first plan counts every hour from its start.
 
 When a package runs out, Setup says what happens: bill extra hours at the hourly rate, or track them and bill nothing until the package is renewed.
 
@@ -118,7 +120,7 @@ Code works out what is due from confirmed hours and each plan's dates. Each row 
 
 ### Drafts
 
-A draft can be edited (its lines and its due date) and deleted. Deleting a draft gives its entries back, so they show again in Ready to invoice.
+A draft can be edited (its lines and its due date) and deleted. Its total must stay above $0: a draft of $0 is neither saved nor approved ("An invoice needs a total above $0."). Deleting a draft gives its entries back, so they show again in Ready to invoice.
 
 ### Approve and send
 
@@ -139,10 +141,10 @@ An invoice, and a note to the payer, writes no line in Activity: not when it is 
 | Draft | Not approved yet, or its send was undone |
 | Sending | Waiting in the outbox |
 | Sent | The email went out |
-| Part paid | Some of it is paid |
-| Paid | Payments reach the total |
+| Part paid | Some of it is paid, also when its send failed |
+| Paid | Payments reach the total, also when its send failed |
 | Overdue | Past its due date with money still owed |
-| Not sent | The send failed. It may still have reached the family, so it never becomes a draft again. Void it (while nothing is paid on it), or record a payment |
+| Not sent | The send failed and nothing is paid on it. It may still have reached the family, so it never becomes a draft again; it may not have, so it never becomes Overdue. Void it, or record a payment |
 | Void | Voided |
 
 ### Void
@@ -234,7 +236,7 @@ All in one migration, `supabase/migrations/20261215000022_billing.sql`. It only 
 | `billing_settings` | One row per firm: rounding, low-hours level, what happens at zero, terms, pay text, the three visibility switches, the two capture switches, sign-out limits, the invoice counter | Members (the counter and pay text through functions only) | Owner (never the counter) |
 | `billing_services` | Name, billable, order, archived | Members | Owner |
 | `time_entries` | Student, counselor, service, date, minutes, note, source, meeting or calendar event, state, billable, flags. Never a rate | Members | Functions only |
-| `student_plans` | Student, kind, name, minutes, period start, expiry, payer, active | Members | Owner |
+| `student_plans` | Student, kind, name, minutes, period start, the day it took its kind (`kind_since`), expiry, payer, active | Members | Owner |
 | `student_plan_terms` | A plan's price, rate and payment dates | Owner | Owner |
 | `plan_templates` | The plans the firm sells, with prices | Owner | Owner |
 | `billing_rates` | Rate by counselor and by service | Owner | Owner |
@@ -255,8 +257,8 @@ Every table and function is in `docs/access.json`.
 
 Each checks the caller's firm and role itself.
 
-- Hours: `sync_meeting_entries`, `confirm_time_entries`, `confirm_meeting_entry`, `skip_time_entry`, `log_time`, `edit_time_entry` (never once invoiced, never to a day that has not come; a counselor only their own).
-- Plans: `save_student_plan` (a plan and its terms in one transaction).
+- Hours: `sync_meeting_entries`, `confirm_time_entries` (never for a day that has not come), `confirm_meeting_entry`, `skip_time_entry`, `log_time`, `edit_time_entry` (never once invoiced, never to a day that has not come; a counselor only their own).
+- Plans: `save_student_plan` (a plan and its terms in one transaction; it sets `kind_since` when a plan replaces another or changes kind).
 - Reading: `billing_overview`, everything Billing shows for the person asking.
 - Invoices: `draft_invoice`, `save_invoice_draft`, `delete_invoice_draft`, `approve_invoice`, `void_invoice`, `record_payment`, `revoke_invoice_link`.
 - The parent's page: `invoice_page`, called only by the server with the hash of the secret. The parent's link: `invoice_link_for_send`, called only by the dispatcher as it sends the invoice's email.

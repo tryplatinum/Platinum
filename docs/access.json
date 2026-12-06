@@ -1756,7 +1756,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "A student’s plan (kind, name, minutes, payer), with no money in it. Every member reads it; an owner writes it. One active plan per student (migration 20261215000022)."
+      "note": "A student’s plan (kind, name, minutes, payer, and kind_since: the day it took its kind, from which alone it counts hours), with no money in it. Every member reads it; an owner writes it. One active plan per student (migration 20261215000022)."
     },
     "billing_rates": {
       "select": {
@@ -2761,7 +2761,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "A member confirms their own to_confirm entries; an owner anyone’s. Freezes the rate."
+      "note": "A member confirms their own to_confirm entries; an owner anyone’s. Freezes the rate. Never an entry whose day has not come: left out, or refused when it is the only one asked for."
     },
     "confirm_meeting_entry": {
       "owner": "allowed",
@@ -2817,7 +2817,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Owner only, while the invoice is a draft with no payment. PT409 on a newer row."
+      "note": "Owner only, while the invoice is a draft with no payment and its total stays above $0. PT409 on a newer row."
     },
     "delete_invoice_draft": {
       "owner": "allowed",
@@ -2833,7 +2833,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Owner only. Numbers the invoice, revokes its earlier links and queues its email through queue_message, with the {{invoice_link}} placeholder and never a link: the dispatcher makes the link when it sends."
+      "note": "Owner only, for a total above $0. Numbers the invoice, revokes its earlier links and queues its email through queue_message, with the {{invoice_link}} placeholder and never a link: the dispatcher makes the link when it sends."
     },
     "void_invoice": {
       "owner": "allowed",
@@ -3025,7 +3025,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Owner only. Saves a student’s plan and its terms in one transaction; a new plan becomes the only active one; PT409 on a newer row."
+      "note": "Owner only. Saves a student’s plan and its terms in one transaction; a new plan becomes the only active one; a plan that replaces another, or changes kind, counts hours from today (kind_since); PT409 on a newer row."
     },
     "billing_template_payments_ok_": {
       "owner": "harmless",

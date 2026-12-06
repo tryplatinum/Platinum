@@ -184,8 +184,16 @@ export const StudentPlan = z.object({
   name: z.string().trim().min(1).max(120),
   /** A package's minutes, or a retainer's minutes a month. */
   includedMinutes: z.number().int().min(0).optional(),
-  /** The day the plan started. A package's balance counts from here. */
+  /** The day the plan started. A package's balance counts from here (never before kindSince). */
   periodStart: day,
+  /**
+   * The day this plan became the student's plan with its kind, when it
+   * replaced another plan or its kind was changed: the database sets it,
+   * never a person. The plan counts and bills hours only from the later of
+   * this and periodStart, so hours worked under one plan are never billed by
+   * another. Absent for a student's first plan.
+   */
+  kindSince: day.optional(),
   /** A package's last day, when it has one. */
   expiresOn: day.optional(),
   /** The parent the invoices go to. */
@@ -231,9 +239,10 @@ export type BillingRates = z.infer<typeof BillingRates>
  * outbox, `sent` once the outbox sent it, `overdue` past the due date with
  * money still owing, `part_paid` and `paid` from the payments. An approved
  * invoice whose message was undone is a `draft` again, with the number it
- * was given. One whose message failed is `failed` ("Not sent"): it may have
- * reached the family, so it is never a draft again; it is voided and drafted
- * anew.
+ * was given. One whose message failed is `failed` ("Not sent") while nothing
+ * is paid on it: it may have reached the family, so it is never a draft
+ * again, and it may not have, so it is never `overdue`; it is voided and
+ * drafted anew. Payments win over a failed send: `paid` or `part_paid`.
  */
 export const INVOICE_STATUSES = ['draft', 'sending', 'failed', 'sent', 'overdue', 'part_paid', 'paid', 'void'] as const
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
@@ -319,7 +328,7 @@ export const PaymentInput = z.object({ cents: cents.min(1), paidOn: day, method:
 export type PaymentInput = z.infer<typeof PaymentInput>
 
 /** Choosing or changing a student's plan (owner). */
-export const PlanInput = StudentPlan.omit({ id: true, updatedAt: true, active: true }).extend({ templateId: id.optional() })
+export const PlanInput = StudentPlan.omit({ id: true, updatedAt: true, active: true, kindSince: true }).extend({ templateId: id.optional() })
 export type PlanInput = z.infer<typeof PlanInput>
 
 /** One answer shape for every write: done, or one plain sentence. `stale` is a save over a newer row. */
@@ -424,6 +433,9 @@ const lastMonthEnd = (today: string) => addDays(monthStart(today), -1)
 const later = (a: string, b: string) => (a > b ? a : b)
 const within = (date: string, period: { from: string; to?: string }) => date >= period.from && (period.to === undefined || date <= period.to)
 
+/** The first day whose hours are the plan's: its start, or the day it took its kind when that is later. */
+const startOf = (plan: StudentPlan) => later(plan.periodStart, plan.kindSince ?? plan.periodStart)
+
 /** Whether an entry counts against its student's plan: confirmed or invoiced, and billable. */
 const counted = (e: TimeEntry, studentId: string) => e.studentId === studentId && e.billable && (e.state === 'confirmed' || e.state === 'invoiced')
 const hasMinutes = (plan: StudentPlan) => plan.kind === 'hours_package' || plan.kind === 'retainer'
@@ -438,7 +450,7 @@ const byOrder = (a: TimeEntry, b: TimeEntry) =>
 
 /** The days that count for an entry's extra minutes: the package's period, or the retainer month that holds the entry. */
 const extraPeriod = (entry: TimeEntry, plan: StudentPlan, today: string) =>
-  plan.kind === 'retainer' ? { from: later(monthStart(entry.date), plan.periodStart), to: monthEnd(entry.date) } : periodOf(plan, today)
+  plan.kind === 'retainer' ? { from: later(monthStart(entry.date), startOf(plan)), to: monthEnd(entry.date) } : periodOf(plan, today)
 
 /** The minutes counted in the entry's period up to and including it, in order; undefined when it does not count there. */
 function usedThrough(entry: TimeEntry, plan: StudentPlan, entries: TimeEntry[], today: string): number | undefined {
@@ -527,11 +539,13 @@ export function amount(entry: TimeEntry, ctx: BillingContext, minutes?: number):
  * The days a plan's balance counts: a package from its start to its expiry
  * (open-ended without one); a retainer the calendar month that holds `today`
  * (never before the plan's start); an hourly or fixed plan from its start.
+ * "Its start" is never before `kindSince`.
  */
 export function periodOf(plan: StudentPlan, today: string): { from: string; to?: string } {
-  if (plan.kind === 'hours_package') return plan.expiresOn ? { from: plan.periodStart, to: plan.expiresOn } : { from: plan.periodStart }
-  if (plan.kind === 'retainer') return { from: later(monthStart(today), plan.periodStart), to: monthEnd(today) }
-  return { from: plan.periodStart }
+  const from = startOf(plan)
+  if (plan.kind === 'hours_package') return plan.expiresOn ? { from, to: plan.expiresOn } : { from }
+  if (plan.kind === 'retainer') return { from: later(monthStart(today), from), to: monthEnd(today) }
+  return { from }
 }
 /** Minutes used: every `confirmed` or `invoiced`, billable entry of the plan's student dated inside the plan's period. */
 export function usedOn(plan: StudentPlan, entries: TimeEntry[], today: string): number {
@@ -649,8 +663,8 @@ export function invoiceStatus(input: { stored: 'draft' | 'approved' | 'void'; ou
   if (stored === 'void') return 'void'
   if (stored === 'draft') return 'draft'
   if (outbox === 'cancelled') return 'draft'
-  if (outbox === 'failed') return 'failed'
   if (totalCents > 0 && paidCents >= totalCents) return 'paid'
+  if (outbox === 'failed') return paidCents > 0 ? 'part_paid' : 'failed'
   if (outbox === undefined || outbox === 'queued' || outbox === 'sending') return 'sending'
   if (dueOn !== undefined && dueOn < today && totalCents - paidCents > 0) return 'overdue'
   if (paidCents > 0) return 'part_paid'
@@ -671,6 +685,7 @@ function entryLine(entry: TimeEntry, ctx: BillingContext, extra?: number): Invoi
 /**
  * What is due for one plan today, oldest first. An item is left out when a
  * non-void invoice of the plan already has its key.
+ * Only entries dated from the plan's start, never before its kindSince, are the plan's.
  *   hourly         confirmed, billable entries dated through the end of last month → `hours:<last month>`
  *   hours_package  the price, once → `package`; with whenOut `bill`, extra minutes through the end of last month → `extra:<last month>`
  *   fixed          each payment due within 14 days of today (or earlier) → `payment:<n>`
@@ -690,8 +705,9 @@ export function dueFor(plan: StudentPlan, ctx: BillingContext): DueItem[] {
   const lastMonth = monthName(through)
   const thisMonth = monthName(today)
   const taken = new Set((ctx.invoices ?? []).filter((i) => i.planId === plan.id && i.status !== 'void' && i.dueKey).map((i) => i.dueKey))
-  // Entries a due item may bill: confirmed (not yet invoiced), billable, of the plan's student, from the plan's start through the end of last month.
-  const open = ctx.entries.filter((e) => e.state === 'confirmed' && e.billable && e.studentId === plan.studentId && e.date >= plan.periodStart && e.date <= through).sort(byOrder)
+  // Entries a due item may bill: confirmed (not yet invoiced), billable, of the plan's student, from the plan's start (never before
+  // kindSince: hours worked under an earlier plan or kind are never this plan's) through the end of last month.
+  const open = ctx.entries.filter((e) => e.state === 'confirmed' && e.billable && e.studentId === plan.studentId && e.date >= startOf(plan) && e.date <= through).sort(byOrder)
 
   const items: DueItem[] = []
   const push = (key: string, about: string, sub: string, lines: InvoiceLine[], dueOn = termsDue) => {
@@ -735,7 +751,7 @@ export function dueFor(plan: StudentPlan, ctx: BillingContext): DueItem[] {
     })
   } else {
     pushExtra('month')
-    if (plan.priceCents !== undefined && plan.periodStart <= monthEnd(today)) {
+    if (plan.priceCents !== undefined && startOf(plan) <= monthEnd(today)) {
       const included = plan.includedMinutes
       push(`retainer:${today.slice(0, 7)}`, `${thisMonth} retainer`, `${plan.name} · ${thisMonth}`, [
         included === undefined ? { label: `${plan.name}, ${thisMonth}`, cents: plan.priceCents } : { label: `${plan.name}, ${thisMonth}`, detail: `${plural(included / 60, 'hour', 'hours')} included`, cents: plan.priceCents },

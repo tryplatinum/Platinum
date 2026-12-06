@@ -106,6 +106,7 @@ export function paperOf(i: Invoice, names: { firmName: string; studentName: stri
     issuedOn: i.issuedOn,
     dueOn: i.dueOn,
     paid: i.status === 'paid',
+    voided: i.status === 'void',
     lines: i.lines.map((l) => ({ label: l.label, ...(l.detail ? { detail: l.detail } : {}), cents: l.cents })),
     totalCents: invoiceTotal(i),
     paidCents: invoicePaid(i),

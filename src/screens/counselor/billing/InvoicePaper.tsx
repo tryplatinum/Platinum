@@ -26,6 +26,8 @@ export interface InvoicePaperProps {
   dueOn?: string
   /** The last row reads "Paid" instead of "Due". */
   paid: boolean
+  /** A void invoice (the owner's window only): the last row reads "Void" instead of "Due". */
+  voided?: boolean
   lines: InvoicePaperLine[]
   totalCents: number
   /** What was paid so far, in whole cents. With some paid and some still owed, the last rows read the total, what was paid, and what is still due. */
@@ -48,7 +50,7 @@ export function partPaid({ paid, paidCents = 0, totalCents }: Pick<InvoicePaperP
   return !paid && paidCents > 0 && paidCents < totalCents
 }
 
-export function InvoicePaper({ firmName, number, payerName, studentName, issuedOn, dueOn, paid, lines, totalCents, paidCents = 0, payText, hoursLeft }: InvoicePaperProps) {
+export function InvoicePaper({ firmName, number, payerName, studentName, issuedOn, dueOn, paid, voided, lines, totalCents, paidCents = 0, payText, hoursLeft }: InvoicePaperProps) {
   const dates = paperDates(issuedOn, dueOn)
   // The rows over the last one: the total and what was paid, in the lines' own row classes.
   const above = partPaid({ paid, paidCents, totalCents })
@@ -85,7 +87,7 @@ export function InvoicePaper({ firmName, number, payerName, studentName, issuedO
             </tr>
           ))}
           <tr>
-            <td className="text-letter py-3 font-semibold text-heading">{paid ? 'Paid' : 'Due'}</td>
+            <td className="text-letter py-3 font-semibold text-heading">{paid ? 'Paid' : voided ? 'Void' : 'Due'}</td>
             <td className="text-letter py-3 text-right font-semibold text-heading">{money(above.length ? totalCents - paidCents : totalCents)}</td>
           </tr>
         </tbody>

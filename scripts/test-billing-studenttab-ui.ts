@@ -50,6 +50,10 @@ for (const words of [
   check(`the copy is there: “${words}”`, source.includes(words))
 for (const cls of ['sideWidth={340}', 'w-[84px]', 'w-[72px]', 'w-[112px]', 'min-h-14', 'flex min-h-14 items-center gap-4 border-b border-line py-2', 'flex min-h-12 items-center gap-3 border-b border-line hover:bg-surface-2', 'flex flex-wrap items-end justify-between gap-4'])
   check(`the class is there: ${cls}`, source.includes(cls))
+// No numeral breaks at any width: the hours left and the hours tracked stay on one line.
+check('the hours numerals never break (whitespace-nowrap on both)', code.includes("<span className={cx('text-numeral whitespace-nowrap', left < 0") && code.includes('<span className="text-numeral whitespace-nowrap">{hours(tracked)}</span>') && !/className="text-numeral"/.test(code))
+// An hourly plan with no rate of its own reads "By rate", as Setup's plan row does, never "$0 an hour".
+check('a plan with no price and no rate reads “By rate” under Price', code.includes(": plan.rateCents ? `${money(plan.rateCents)} an hour` : 'By rate'") && !code.includes('money(plan.rateCents ?? 0)} an hour`, hide: !amounts }'))
 check('money is not formatted by hand', !/\/\s*100\b/.test(code) && !code.includes('toLocaleString') && !/`\$\$\{/.test(code))
 check('no prototype data, no literal counselor', !/from ['"][./]*data['"]/.test(source) && !/['"]u['"]/.test(code))
 check('the invoice link opens the invoice by id', source.includes('/app/billing?tab=invoices&invoice=${encodeURIComponent(i.id)}'))

@@ -286,7 +286,8 @@ group('1. The sums, pure')
   eq('invoiceStatus: void, whatever else', st({ stored: 'void', paidCents: 1000 }), 'void')
   eq('invoiceStatus: a stored draft', st({ stored: 'draft', outbox: undefined }), 'draft')
   eq('invoiceStatus: approved, its message undone: a draft again', [st({ outbox: 'cancelled' }), st({ outbox: 'cancelled', paidCents: 1000 })], ['draft', 'draft'])
-  eq('invoiceStatus: its message failed: failed (“Not sent”), never a draft, paid or not', [st({ outbox: 'failed' }), st({ outbox: 'failed', paidCents: 400 }), st({ outbox: 'failed', paidCents: 1000 }), st({ outbox: 'failed', dueOn: '2026-12-01' })], ['failed', 'failed', 'failed', 'failed'])
+  eq('invoiceStatus: its message failed, nothing paid: failed (“Not sent”), never a draft, never overdue', [st({ outbox: 'failed' }), st({ outbox: 'failed', dueOn: '2026-12-01' })], ['failed', 'failed'])
+  eq('invoiceStatus: payments win over a failed send: paid in full is paid, some paid is part paid (past due too)', [st({ outbox: 'failed', paidCents: 1000 }), st({ outbox: 'failed', paidCents: 400 }), st({ outbox: 'failed', paidCents: 400, dueOn: '2026-12-01' })], ['paid', 'part_paid', 'part_paid'])
   eq('invoiceStatus: paid in full is paid, even while its message waits', [st({ paidCents: 1000 }), st({ paidCents: 1000, outbox: 'queued' })], ['paid', 'paid'])
   eq('invoiceStatus: waiting in the outbox: sending', [st({ outbox: undefined }), st({ outbox: 'queued' }), st({ outbox: 'sending' })], ['sending', 'sending', 'sending'])
   eq('invoiceStatus: sent', st({}), 'sent')
@@ -332,6 +333,23 @@ group('1. The sums, pure')
   eq('dueFor: another plan’s invoice does not take it', dueFor(sophiaPlan, { ...sc, invoices: [invoiceOf({ planId: 'other', dueKey: 'hours:2026-11' })] }).map((d) => d.key), ['hours:2026-11'])
   eq('dueFor: a total of 0 is left out (no rate anywhere)', dueFor(P({ id: 'p0', studentId: 'sS', periodStart: '2026-09-09' }), { ...sc, plans: [P({ id: 'p0', studentId: 'sS', periodStart: '2026-09-09' })] }), [])
   eq('dueFor: a counselor’s context (no rates, no prices) has nothing due', dueFor(P({ studentId: 'sS' }), ctx({ entries: nov })), [])
+
+  // Hours worked under one plan are never billed by another: a plan counts hours only from its kindSince.
+  {
+    const was = P({ id: 'ks', studentId: 'sS', rateCents: 18500, periodStart: '2026-09-09' })
+    const keys = (plan: StudentPlan, c: BillingContext) => dueFor(plan, c).map((d) => [d.key, d.entryIds])
+    eq('kindSince: a package changed to hourly today, same start: none of the hours before the change are due', keys({ ...was, kindSince: TODAY }, { ...sc, plans: [{ ...was, kindSince: TODAY }] }), [])
+    eq('kindSince: changed on Nov 15: only the hours from that day on are due', keys({ ...was, kindSince: '2026-11-15' }, sc), [['hours:2026-11', ['e14', 'e13']]])
+    eq('kindSince: on or before the start changes nothing', [keys({ ...was, kindSince: '2026-09-09' }, sc), keys({ ...was, kindSince: '2026-01-01' }, sc)], [keys(was, sc), keys(was, sc)])
+    const pkg2 = P({ id: 'kp', kind: 'hours_package', includedMinutes: 600, periodStart: '2026-09-01', priceCents: 195000, rateCents: 20000 })
+    const pkgE2 = [E('k1', { date: '2026-10-01', minutes: 500 }), E('k2', { date: '2026-11-10', minutes: 200, state: 'invoiced' }), E('k3', { date: '2026-11-20', minutes: 120 })]
+    const left = (plan: StudentPlan) => [minutesLeft(plan, pkgE2, TODAY), periodOf(plan, TODAY).from]
+    eq('kindSince: a package’s balance counts only from it (an hourly plan changed to a package on Nov 15)', [left(pkg2), left({ ...pkg2, kindSince: '2026-11-15' })], [[-220, '2026-09-01'], [480, '2026-11-15']])
+    eq('kindSince: …and its extra hours too', [keys(pkg2, ctx({ plans: [pkg2], entries: pkgE2 })), keys({ ...pkg2, kindSince: '2026-11-15' }, ctx({ plans: [pkg2], entries: pkgE2 }))], [[['package', []], ['extra:2026-11', ['k3']]], [['package', []]]])
+    const rt2 = P({ id: 'kr', kind: 'retainer', includedMinutes: 60, priceCents: 50000, periodStart: '2026-06-01', rateCents: 20000 })
+    const rtE2 = [E('q1', { date: '2026-11-05', minutes: 60 }), E('q2', { date: '2026-11-20', minutes: 90 })]
+    eq('kindSince: a retainer’s month starts no earlier than it', [extraMinutes(rtE2[1], rt2, rtE2, TODAY), extraMinutes(rtE2[1], { ...rt2, kindSince: '2026-11-15' }, rtE2, TODAY)], [90, 30])
+  }
 
   const pk = P({ id: 'pk1', kind: 'hours_package', name: '20-hour senior package', includedMinutes: 1200, priceCents: 380000, rateCents: 20000 })
   const pkE = [E('n1', { minutes: 1150, date: '2026-09-01' }), E('n2', { minutes: 90, date: '2026-11-10', serviceId: 'essay' }), E('n3', { minutes: 30, date: '2026-11-20', serviceId: 'family' }), E('n4', { minutes: 30, date: '2026-12-02' })]
@@ -755,6 +773,95 @@ group('2. The database gives the same answers as the sums')
   ])
 }
 {
+  // Hours worked under one plan are never billed by another. The reviewer's probe first: a 10-hour package invoiced
+  // at its price, then changed to Hourly with the same start. Then the same rule for a later change of kind (kind_since
+  // moved back to the 15th of last month, as if the change was made then), a plan chosen afresh after an earlier one,
+  // and a student's first plan, which keeps every hour from its start.
+  const f = await makeFirm('Plan Change Counseling')
+  await setRate(f, { counselor: f.counselor }, 16000)
+  const planNow = async (id: string) => (await overviewOf(f.owner)).plans.find((p) => p.id === id) as StudentPlan
+  const change = async (id: string, patch: Record<string, unknown>) => {
+    const p = await planNow(id)
+    return v1<string>(f.owner, 'select public.save_student_plan($1::jsonb, $2) v', [JSON.stringify({ id, studentId: p.studentId, kind: p.kind, name: p.name, includedMinutes: p.includedMinutes, periodStart: p.periodStart, expiresOn: p.expiresOn, payerParentId: p.payerParentId, priceCents: p.priceCents, rateCents: p.rateCents, payments: p.payments, ...patch }), p.updatedAt])
+  }
+  const choose = (s: { id: string; parent: string }, spec: Record<string, unknown>) => v1<string>(f.owner, 'select public.save_student_plan($1::jsonb) v', [JSON.stringify({ studentId: s.id, payerParentId: s.parent, ...spec })])
+  const kindSince = async (id: string) => (await svc('select kind_since::text k from public.student_plans where id = $1', [id]))[0]?.k ?? null
+
+  // Zed: the probe.
+  const zed = await addStudent(f, 'Zed', 'Ashworth')
+  const zedPlan = await choose(zed, { kind: 'hours_package', name: '10-hour package', includedMinutes: 600, periodStart: dayIn(f.L2, 1), priceCents: 195000, rateCents: 18500 })
+  eq('a student’s first plan has no kind_since: it counts every hour from its start', await kindSince(zedPlan), null)
+  await log(f, f.counselor, zed.id, 'Meeting', dayIn(f.L, 4), 60)
+  await log(f, f.counselor, zed.id, 'Essay review', dayIn(f.L, 9), 60)
+  const zedPackage = await draft(f, zedPlan, 'package')
+  await approve(f, zedPackage)
+  const zedLeft = minutesLeft(await planNow(zedPlan), (await overviewOf(f.owner)).entries, f.today)
+  eq('(the package’s balance before any change: 8 hours left)', zedLeft, 480)
+  await change(zedPlan, { name: 'Renamed package' })
+  eq('a change that keeps the kind keeps kind_since, and the package’s balance', [await kindSince(zedPlan), minutesLeft(await planNow(zedPlan), (await overviewOf(f.owner)).entries, f.today)], [null, 480])
+  await change(zedPlan, { kind: 'hourly', name: 'Hourly', includedMinutes: undefined, priceCents: undefined })
+  eq('changing the kind sets kind_since to the firm’s today', [await kindSince(zedPlan), (await planNow(zedPlan)).kindSince], [f.today, f.today])
+  const zedProbe = await probe(f.owner, 'select public.draft_invoice($1, $2) v', [zedPlan, `hours:${f.L}`])
+  ok('the probe: a package invoiced at its price, then changed to Hourly with the same start: draft_invoice refuses the hours before the change', !zedProbe.ok && zedProbe.message === 'Nothing is due for that.', zedProbe.ok ? 'it drafted them again' : zedProbe.message)
+
+  // Yan: a package changed to Hourly on the 15th of last month. Only the hours from then are the hourly plan's.
+  const yan = await addStudent(f, 'Yan', 'Bexley')
+  const yanPlan = await choose(yan, { kind: 'hours_package', name: '10-hour package', includedMinutes: 600, periodStart: dayIn(f.L2, 1), priceCents: 195000, rateCents: 18500 })
+  await approve(f, await draft(f, yanPlan, 'package'))
+  await log(f, f.counselor, yan.id, 'Meeting', dayIn(f.L, 5), 60) // under the package
+  await change(yanPlan, { kind: 'hourly', name: 'Hourly', includedMinutes: undefined, priceCents: undefined })
+  await svc('update public.student_plans set kind_since = $2 where id = $1', [yanPlan, dayIn(f.L, 15)])
+  const yanAfter = await log(f, f.counselor, yan.id, 'Essay review', dayIn(f.L, 20), 45) // under the hourly plan
+
+  // Xia: hourly changed to a 1-hour package on the 15th of last month; the hours before were hourly, never the package's.
+  const xia = await addStudent(f, 'Xia', 'Corrigan')
+  const xiaPlan = await choose(xia, { kind: 'hourly', name: 'Hourly', periodStart: dayIn(f.L2, 1), rateCents: 18500 })
+  await log(f, f.counselor, xia.id, 'Meeting', dayIn(f.L2, 10), 120)
+  await log(f, f.counselor, xia.id, 'Meeting', dayIn(f.L, 3), 60)
+  await change(xiaPlan, { kind: 'hours_package', name: '1-hour package', includedMinutes: 60, priceCents: 30000, rateCents: 20000 })
+  await svc('update public.student_plans set kind_since = $2 where id = $1', [xiaPlan, dayIn(f.L, 15)])
+  await log(f, f.counselor, xia.id, 'Essay review', dayIn(f.L, 18), 90)
+
+  // Vic: hourly changed to a retainer on the 10th of last month: that month's minutes count from the 10th.
+  const vic = await addStudent(f, 'Vic', 'Dunholm')
+  const vicPlan = await choose(vic, { kind: 'hourly', name: 'Hourly', periodStart: dayIn(f.L2, 1), rateCents: 18500 })
+  await log(f, f.counselor, vic.id, 'Meeting', dayIn(f.L, 5), 60)
+  await change(vicPlan, { kind: 'retainer', name: 'Monthly retainer', includedMinutes: 60, priceCents: 50000, rateCents: 20000 })
+  await svc('update public.student_plans set kind_since = $2 where id = $1', [vicPlan, dayIn(f.L, 10)])
+  await log(f, f.counselor, vic.id, 'Meeting', dayIn(f.L, 12), 90)
+
+  // Wim: a plan chosen afresh, same start, after an hourly plan whose hours were never invoiced: those hours stay the old plan's.
+  const wim = await addStudent(f, 'Wim', 'Eyre')
+  const wimOld = await choose(wim, { kind: 'hourly', name: 'Hourly', periodStart: dayIn(f.L2, 1), rateCents: 18500 })
+  await log(f, f.counselor, wim.id, 'Meeting', dayIn(f.L, 6), 60)
+  const wimPlan = await choose(wim, { kind: 'hourly', name: 'Hourly', periodStart: dayIn(f.L2, 1), rateCents: 20000 })
+  eq('a plan chosen afresh after an earlier one gets kind_since today; the earlier one stops being active', [await kindSince(wimPlan), (await planNow(wimOld)).active], [f.today, false])
+
+  // Una: a first plan, chosen today with an earlier start, bills the hours since its start as before.
+  const una = await addStudent(f, 'Una', 'Fairleigh')
+  await log(f, f.counselor, una.id, 'Meeting', dayIn(f.L, 7), 60)
+  const unaPlan = await choose(una, { kind: 'hourly', name: 'Hourly', periodStart: dayIn(f.L2, 1), rateCents: 18500 })
+
+  const drafted = await sameAnswers(f, [
+    { label: 'plan change: Zed (package changed to hourly today)', planId: zedPlan, keys: [] },
+    { label: 'plan change: Yan (package changed to hourly on the 15th)', planId: yanPlan, keys: [`hours:${f.L}`] },
+    { label: 'plan change: Xia (hourly changed to a package on the 15th)', planId: xiaPlan, keys: ['package', `extra:${f.L}`] },
+    { label: 'plan change: Vic (hourly changed to a retainer on the 10th)', planId: vicPlan, keys: [`extra:${f.L}`, `retainer:${f.T}`] },
+    { label: 'plan change: Wim (a plan chosen afresh after another)', planId: wimPlan, keys: [] },
+    { label: 'plan change: Una (a first plan with an earlier start)', planId: unaPlan, keys: [`hours:${f.L}`] },
+  ], false)
+  const yanInv = await invoiceIn(f, drafted.get(`${yanPlan} hours:${f.L}`) ?? '')
+  eq('plan change: the hours confirmed after the change are billed once, and only they', yanInv.lines.map((l) => [l.entryId, l.detail]), [[yanAfter.id, '0.75 h at $185']])
+  eq('…and not again', refused(await probe(f.owner, 'select public.draft_invoice($1, $2) v', [yanPlan, `hours:${f.L}`])), true)
+  eq('plan change: Xia’s extra is the 30 minutes past the package after the change only', (await invoiceIn(f, drafted.get(`${xiaPlan} extra:${f.L}`) ?? '')).lines.map((l) => l.detail), ['0.5 h extra at $200'])
+  eq('plan change: Vic’s extra counts the month from the change', (await invoiceIn(f, drafted.get(`${vicPlan} extra:${f.L}`) ?? '')).lines.map((l) => l.detail), ['0.5 h extra at $200'])
+  const left = await v1<{ leftMinutes: number } | null>('service', 'select public.student_hours_left($1, $2) v', [f.id, xia.id]).catch(() => 'off')
+  ok('(student_hours_left is off for this firm, as by default)', left === null)
+  await svc('update public.billing_settings set students_see_hours = true where firm_id = $1', [f.id])
+  const after = await overviewOf(f.owner)
+  eq('plan change: student_hours_left is minutesLeft from kind_since', (await v1<{ leftMinutes: number }>('service', 'select public.student_hours_left($1, $2) v', [f.id, xia.id]))?.leftMinutes, minutesLeft(after.plans.find((p) => p.id === xiaPlan) as StudentPlan, after.entries, after.today))
+}
+{
   // An invoice's status, from its stored parts, through its life.
   const f = await makeFirm('Status Way Counseling')
   const mo = await addStudent(f, 'Mo', 'Galloway')
@@ -788,10 +895,13 @@ group('2. The database gives the same answers as the sums')
   await same('its message failed: failed (“Not sent”), not a draft', three, 'failed')
   ok('status: a failed invoice is not a draft: save_invoice_draft and delete_invoice_draft refuse it', refused(await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [three])) && refused(await probe(f.owner, 'select public.delete_invoice_draft($1) v', [three])))
   ok('status: …its parent page still answers', (await page(a3.hash))?.invoice.number === a3.number)
+  await svc('update public.invoices set due_on = $2 where id = $1', [three, addDays(f.today, -1)])
+  await same('its message failed and it is past due: still failed, never overdue (it may not have reached the family)', three, 'failed')
   await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [three, JSON.stringify({ cents: 1000, paidOn: f.today, method: 'zelle' })])
-  await same('a failed invoice takes a payment and stays failed', three, 'failed')
+  await same('a failed invoice takes a payment: part paid (payments win over a failed send), not overdue', three, 'part_paid')
   ok('status: …and, with a payment on it, cannot be voided', refused(await probe(f.owner, 'select public.void_invoice($1) v', [three])))
-  await same('…so it stays failed', three, 'failed')
+  await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [three, JSON.stringify({ cents: 299000, paidOn: f.today, method: 'zelle' })])
+  await same('the probe: a failed invoice paid in full is paid', three, 'paid')
   const again = await approve(f, two)
   eq('status: approving the undone one again keeps its number', again.number, a2.number)
   await svc(`update public.outbox set status = 'failed' where id = $1`, [again.outboxId])
@@ -1070,6 +1180,44 @@ group('4. Invoices’ rules')
   const ud = await draft(f, await addPlan(f, uli, { kind: 'fixed', name: 'Comprehensive', start: dayIn(f.L2, 1), price: 100, payments: [{ due: f.today, cents: 100 }] }), 'payment:1')
   const noEmail = await probe(f.owner, 'select public.approve_invoice($1, $2::jsonb, now()) v', [ud, JSON.stringify({ ...MESSAGE, channel: 'text', toName: 'Mara Ponder' })])
   ok('approve_invoice refuses a payer with no email address (it never sends by text)', refused(noEmail) && (await svc('select number from public.invoices where id = $1', [ud]))[0].number === null)
+}
+
+{
+  // A waiting entry whose meeting moved to a day that has not come is never confirmed.
+  const f = await makeFirm('Moved Day Counseling')
+  const ada = await addStudent(f, 'Ada', 'Greaves')
+  const moved = await meeting(f, f.counselor, ada.id, addDays(f.today, -2), '10:00', 30)
+  const stays = await meeting(f, f.counselor, ada.id, addDays(f.today, -3), '10:00', 45)
+  await v1(f.counselor, 'select public.sync_meeting_entries() v')
+  await svc('update public.meetings set date = $2 where id = $1', [moved, addDays(f.today, 3)])
+  await v1(f.counselor, 'select public.sync_meeting_entries() v')
+  const entryOf = async (m: string) => (await svc('select id, state, date::text d from public.time_entries where meeting_id = $1', [m]))[0] as { id: string; state: string; d: string }
+  const ahead = await entryOf(moved)
+  eq('(sync moved the waiting entry to its meeting’s new day)', [ahead.state, ahead.d], ['to_confirm', addDays(f.today, 3)])
+  const alone = await probe(f.counselor, 'select public.confirm_time_entries($1::jsonb) v', [JSON.stringify([{ id: ahead.id, minutes: 30 }])])
+  ok('confirm_time_entries refuses an entry whose day has not come, alone, with log_time’s words and 22023', !alone.ok && alone.code === '22023' && alone.message === 'Time can’t be logged for a day that hasn’t come yet.', alone.ok ? 'it ran' : `${alone.code} ${alone.message}`)
+  const owners = await probe(f.owner, 'select public.confirm_time_entries($1::jsonb) v', [JSON.stringify([{ id: ahead.id, minutes: 30 }])])
+  ok('…for an owner too', !owners.ok && owners.code === '22023')
+  const both = await v1<TimeEntry[]>(f.counselor, 'select public.confirm_time_entries($1::jsonb) v', [JSON.stringify([{ id: ahead.id, minutes: 30 }, { id: (await entryOf(stays)).id, minutes: 45 }])])
+  eq('…and among others leaves it out: the others are confirmed, it stays waiting and is not answered', [both.map((e) => e.meetingId), (await entryOf(stays)).state, (await entryOf(moved)).state], [[stays], 'confirmed', 'to_confirm'])
+}
+{
+  // A total of $0 is neither saved on a draft nor approved.
+  const f = await makeFirm('Zero Total Counseling')
+  const bo = await addStudent(f, 'Bo', 'Harker')
+  const plan = await addPlan(f, bo, { kind: 'hourly', name: 'Hourly', start: dayIn(f.L2, 1), rate: 18500 })
+  await log(f, f.counselor, bo.id, 'Meeting', dayIn(f.L, 5), 60)
+  const d = await draft(f, plan, `hours:${f.L}`)
+  const inv = await invoiceIn(f, d)
+  const zero = await probe(f.owner, 'select public.save_invoice_draft($1, $2::jsonb, null, $3) v', [d, JSON.stringify(inv.lines.map((l) => ({ ...l, cents: 0 }))), inv.updatedAt])
+  ok('save_invoice_draft refuses lines edited to $0, in words', !zero.ok && zero.code === '22023' && zero.message === 'An invoice needs a total above $0.', zero.ok ? 'it saved' : `${zero.code} ${zero.message}`)
+  const none = await probe(f.owner, `select public.save_invoice_draft($1, '[]'::jsonb, null, $2) v`, [d, inv.updatedAt])
+  ok('…and no lines at all', !none.ok && none.message === 'An invoice needs a total above $0.', none.ok ? 'it saved' : none.message)
+  ok('…and still saves a total above $0', (await probe(f.owner, 'select public.save_invoice_draft($1, $2::jsonb, null, $3) v', [d, JSON.stringify(inv.lines.map((l) => ({ ...l, cents: 1 }))), inv.updatedAt])).ok)
+  await svc('update public.invoice_lines set cents = 0 where invoice_id = $1', [d])
+  const now = await invoiceIn(f, d)
+  const approveZero = await probe(f.owner, 'select public.approve_invoice($1, $2::jsonb, $3) v', [d, JSON.stringify({ ...MESSAGE, toName: now.payerName }), now.updatedAt])
+  ok('approve_invoice refuses a draft whose total is $0, in the same words, and gives no number', !approveZero.ok && approveZero.message === 'An invoice needs a total above $0.' && (await svc('select number from public.invoices where id = $1', [d]))[0].number === null, approveZero.ok ? 'it approved' : approveZero.message)
 }
 
 // ── 5. A counselor's token reads no money ───────────────────────────────────
@@ -1464,6 +1612,71 @@ group('7. The preview backend holds the same rules')
   const po = (await priced.overview()) as BillingOverview
   eq('with prices on, the counselor reads rates and invoices but never templates or the pay text (as billing_overview answers)', [po.amounts, po.rates !== undefined, po.invoices !== undefined, po.templates === undefined, po.settings.payText === undefined], [true, true, true, true, true])
   eq('…and is still refused every owner write', await ownerOnly(priced), [])
+
+  {
+    // As save_student_plan: hours worked under one plan are never billed by another.
+    const b = previewBillingBackend({ role: 'owner', empty: false, students, today })
+    const view = async () => (await b.overview()) as BillingOverview
+    const chloe = (await view()).plans.find((p) => p.id === 'plan-chloe') as StudentPlan
+    const chloeHours = (await view()).entries.filter((e) => e.studentId === chloe.studentId && e.state === 'confirmed' && e.date < `${today.slice(0, 7)}-01`)
+    ok('(Chloe’s package, invoiced at its price, has confirmed hours from before this month)', chloeHours.length > 0 && Boolean((await view()).invoices?.some((i) => i.planId === chloe.id && i.dueKey === 'package')))
+    const saved = await b.savePlan({ id: chloe.id, updatedAt: chloe.updatedAt, studentId: chloe.studentId, kind: 'hourly', name: 'Hourly', periodStart: chloe.periodStart, payerParentId: chloe.payerParentId, rateCents: 18500 })
+    const afterChange = await view()
+    const changed = afterChange.plans.find((p) => p.id === chloe.id) as StudentPlan
+    eq('preview: the probe: Chloe’s package changed to Hourly with the same start gets kindSince today, and none of her hours are ready to invoice', [saved.ok, changed.kind, changed.kindSince, dueFor(changed, ctxOf(afterChange)).map((d) => d.key)], [true, 'hourly', today, []])
+    ok('preview: …and draftInvoice refuses them', !(await b.draftInvoice(chloe.id, `hours:${addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7)}`)).ok)
+    const renamed = await b.savePlan({ id: chloe.id, updatedAt: changed.updatedAt, studentId: chloe.studentId, kind: 'hourly', name: 'Hourly, renamed', periodStart: chloe.periodStart, payerParentId: chloe.payerParentId, rateCents: 18500 })
+    eq('preview: a change that keeps the kind keeps kindSince', [renamed.ok, (await view()).plans.find((p) => p.id === chloe.id)?.kindSince], [true, today])
+    const kevin = (await view()).plans.find((p) => p.id === 'plan-kevin') as StudentPlan
+    const leftBefore = minutesLeft(kevin, (await view()).entries, today)
+    ok('preview: a package never changed keeps its balance and has no kindSince', kevin.kindSince === undefined && leftBefore === 195)
+    await b.savePlan({ studentId: kevin.studentId, kind: 'hours_package', name: '20-hour senior package', includedMinutes: 1200, periodStart: kevin.periodStart, payerParentId: kevin.payerParentId, priceCents: 380000, rateCents: 20000 })
+    const fresh = planOf(kevin.studentId, (await view()).plans) as StudentPlan
+    eq('preview: a plan chosen afresh after an earlier one counts from today: the earlier plan’s hours are not its', [fresh.id !== kevin.id, fresh.kindSince, minutesLeft(fresh, (await view()).entries, today)], [true, today, 1200])
+  }
+  {
+    // As billing_invoice_status_: payments win over a failed send.
+    const b = previewBillingBackend({ role: 'owner', empty: false, students, today })
+    const emily = ((await b.overview()) as BillingOverview).invoices?.find((i) => i.id === 'inv-draft-emily') as Invoice
+    const a = await b.approveInvoice(emily.id, { body: 'Invoice {number}: {{invoice_link}}' }, emily.updatedAt)
+    b.messageUndone(a.ok ? a.value.outboxId : '', 'failed')
+    const status = async () => ((await b.overview()) as BillingOverview).invoices?.find((i) => i.id === emily.id)?.status
+    const shown = [await status()]
+    await b.recordPayment(emily.id, { cents: 100000, paidOn: today, method: 'zelle' })
+    shown.push(await status())
+    await b.recordPayment(emily.id, { cents: 200000, paidOn: today, method: 'zelle' })
+    shown.push(await status())
+    eq('preview: a failed send reads Not sent, then Part paid, then Paid once paid in full', shown, ['failed', 'part_paid', 'paid'])
+  }
+  {
+    // As save_invoice_draft: a total of $0 is refused, in the database's words.
+    const b = previewBillingBackend({ role: 'owner', empty: false, students, today })
+    const emily = ((await b.overview()) as BillingOverview).invoices?.find((i) => i.id === 'inv-draft-emily') as Invoice
+    const zero = await b.saveDraft(emily.id, emily.lines.map((l) => ({ ...l, cents: 0 })), emily.dueOn, emily.updatedAt)
+    const none = await b.saveDraft(emily.id, [], emily.dueOn, emily.updatedAt)
+    eq('preview: saveDraft refuses a total of $0 (and no lines), as save_invoice_draft', [zero.ok ? '' : zero.message, none.ok ? '' : none.message], ['An invoice needs a total above $0.', 'An invoice needs a total above $0.'])
+    ok('preview: …and still saves one above $0', (await b.saveDraft(emily.id, emily.lines, emily.dueOn, emily.updatedAt)).ok)
+  }
+  {
+    // As confirm_time_entries: an entry whose day has not come is left out, and refused alone.
+    const realNow = Date.now
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const at = new Date(realNow() + 2 * 60_000)
+    const local = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+    const meetings: Meeting[] = [{ id: 'preview-ahead', title: 'Check-in', status: 'scheduled', studentId: sid('Kevin'), date: local, time: `${pad(at.getHours())}:${pad(at.getMinutes())}`, durationMin: 1 }]
+    // The page's day is the one before the meeting's, so its entry's day has not come.
+    const b = previewBillingBackend({ role: 'owner', empty: false, students, today: addDays(local, -1), meetings: () => meetings })
+    Date.now = () => realNow() + 10 * 60_000
+    try {
+      await b.syncMeetings()
+    } finally {
+      Date.now = realNow
+    }
+    const ahead = b.inspect().entries.find((e) => e.meetingId === 'preview-ahead') as TimeEntry
+    const alone = await b.confirm([{ id: ahead?.id ?? '', minutes: 30 }])
+    const both = await b.confirm([{ id: ahead?.id ?? '', minutes: 30 }, { id: 'e1', minutes: 45 }])
+    eq('preview: confirm refuses an entry whose day has not come alone, and leaves it out among others', [ahead?.state, alone.ok ? '' : alone.message, both.ok, b.inspect().entries.find((e) => e.id === ahead?.id)?.state, b.inspect().entries.find((e) => e.id === 'e1')?.state], ['to_confirm', 'Hours are logged for today or a day before.', true, 'to_confirm', 'confirmed'])
+  }
 }
 
 // ── 8. Source rules ─────────────────────────────────────────────────────────

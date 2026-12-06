@@ -216,7 +216,7 @@ export default function BillingTab({ student }: { student: Student }) {
                   <p className="text-caption text-muted">{planCaption(plan)}</p>
                   {left !== undefined && cap !== undefined ? (
                     <p className="mt-1 flex items-baseline gap-2">
-                      <span className={cx('text-numeral', left < 0 ? 'text-bad' : low && 'text-warn')}>{left < 0 ? hours(-left) : hours(left)}</span>
+                      <span className={cx('text-numeral whitespace-nowrap', left < 0 ? 'text-bad' : low && 'text-warn')}>{left < 0 ? hours(-left) : hours(left)}</span>
                       <span className="text-label text-muted">
                         {left < 0 ? 'over' : 'left'} of {hours(cap)}
                         {plan.kind === 'retainer' && ' this month'}
@@ -224,7 +224,7 @@ export default function BillingTab({ student }: { student: Student }) {
                     </p>
                   ) : (
                     <p className="mt-1 flex items-baseline gap-2">
-                      <span className="text-numeral">{hours(tracked)}</span>
+                      <span className="text-numeral whitespace-nowrap">{hours(tracked)}</span>
                       <span className="text-label text-muted">{plan.kind === 'fixed' ? 'tracked, not billed' : 'this term'}</span>
                       {amounts && plan.kind === 'fixed' && view.perHourCents !== undefined && <span className="text-caption text-muted">· works out to {money(view.perHourCents)}/h</span>}
                     </p>
@@ -252,7 +252,7 @@ export default function BillingTab({ student }: { student: Student }) {
                   { label: 'Plan', value: plan.name },
                   { label: 'Bills to', value: payer ? `${payer.name} (${RELATIONSHIP[payer.relationship]})` : '—' },
                   { label: 'Since', value: shortDay(plan.periodStart) },
-                  { label: 'Price', value: plan.priceCents ? `${money(plan.priceCents)}${plan.kind === 'retainer' ? ' a month' : ''}` : `${money(plan.rateCents ?? 0)} an hour`, hide: !amounts },
+                  { label: 'Price', value: plan.priceCents ? `${money(plan.priceCents)}${plan.kind === 'retainer' ? ' a month' : ''}` : plan.rateCents ? `${money(plan.rateCents)} an hour` : 'By rate', hide: !amounts },
                   { label: 'Extra hours', value: `${money(plan.rateCents ?? 0)} an hour`, hide: !amounts || plan.kind !== 'hours_package' },
                 ]}
               />

@@ -208,6 +208,9 @@ function ctx(entries: TimeEntry[], invoices: Invoice[], today = '2026-12-06'): B
   check('unpaid: exactly as before, the lines then Due $600', JSON.stringify(unpaid) === JSON.stringify(['Monthly retainer, December 4 hours included $600', 'Due $600']), JSON.stringify(unpaid))
   const full = rows(ui.paperOf(invoice({ status: 'paid', lines, payments: [pay(20000), pay(40000)] }), { firmName: 'F', studentName: 'S', payText: '' }))
   check('paid in full: exactly as before, the lines then Paid $600', JSON.stringify(full) === JSON.stringify(['Monthly retainer, December 4 hours included $600', 'Paid $600']), JSON.stringify(full))
+  const voidPaper = ui.paperOf(invoice({ status: 'void', lines }), { firmName: 'F', studentName: 'S', payText: '' })
+  const voidMarkup = renderToStaticMarkup(createElement(InvoicePaper, voidPaper))
+  check('a void invoice’s paper ends “Void $600”, never “Due”, in the last row’s classes', JSON.stringify(rows(voidPaper).slice(-1)) === JSON.stringify(['Void $600']) && voidMarkup.includes('<tr><td class="text-letter py-3 font-semibold text-heading">Void</td><td class="text-letter py-3 text-right font-semibold text-heading">$600</td></tr>'), JSON.stringify(rows(voidPaper)))
 }
 
 // Under 640px a "Ready to invoice" row wraps so the student's name is whole; at 1440px it is the design's ROW.

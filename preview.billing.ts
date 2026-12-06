@@ -100,6 +100,8 @@ const OWNER_ONLY = 'Only an owner can do that.'
 const NOT_YOURS = 'You can change only your own hours.'
 const STALE = 'Someone else changed this just before you.'
 const FUTURE_DAY = 'Hours are logged for today or a day before.'
+/** As save_invoice_draft and approve_invoice. */
+const ZERO_TOTAL = 'An invoice needs a total above $0.'
 /** As invoice_link_for_send: a family's link works for 90 days from the send. */
 const LINK_DAYS = 90
 
@@ -461,6 +463,11 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
         if (!e) return refuse('That entry is not there any more.')
         if (!mayChange(e)) return refuse(NOT_YOURS)
         if (e.state !== 'to_confirm') return refuse('That entry is already confirmed.')
+        // As confirm_time_entries: an entry whose day has not come is left out, and refused when it is the only one asked for.
+        if (e.date > today) {
+          if (list.length === 1) return refuse(FUTURE_DAY)
+          continue
+        }
         if (!isMinutes(minutes)) return refuse(`An entry is at least ${ENTRY_MIN_MINUTES} minutes.`)
         found.push([e, minutes])
       }
@@ -603,7 +610,10 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       if (id && (!old || old.studentId !== s.id)) return refuse('That plan is not there any more.')
       // As save_student_plan: a change over a newer save is refused.
       if (old?.updatedAt && updatedAt && old.updatedAt > updatedAt) return refuse(STALE, true)
-      const next: PlanRow = { ...read.data, id: old?.id ?? newId('plan'), active: true, updatedAt: stamp() }
+      // As save_student_plan: a plan that replaces another, or whose kind changes, counts hours from today at the earliest.
+      const earlier = plans.filter((p) => p.studentId === s.id)
+      const kindSince = old ? (old.kind !== read.data.kind ? later(today, old.kindSince ?? today) : old.kindSince) : earlier.length ? earlier.reduce((d, p) => later(d, p.kindSince ?? d), today as string) : undefined
+      const next: PlanRow = { ...read.data, ...(kindSince ? { kindSince } : {}), id: old?.id ?? newId('plan'), active: true, updatedAt: stamp() }
       // The student's other active plan stops being the one that counts.
       plans = [...plans.map((p) => (p.studentId === s.id && p.active && p.id !== next.id ? { ...p, active: false, updatedAt: stamp() } : p)).filter((p) => p.id !== next.id), next]
       return ok()
@@ -646,6 +656,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       const named = lines.flatMap((l) => (l.entryId ? [l.entryId] : []))
       // One line per entry, and only the entries this draft already holds.
       if (new Set(named).size !== named.length || named.some((e) => !had.has(e))) return refuse('Each entry can be on one line of one invoice.')
+      if (lines.reduce((n, l) => n + l.cents, 0) <= 0) return refuse(ZERO_TOTAL)
       release([...had].filter((e) => !named.includes(e)))
       setInvoice({ ...i, lines: read.map((r, n) => ({ ...r.data!, id: r.data!.id ?? lines[n].id ?? newId('line') })), dueOn: dueOn ?? i.dueOn, updatedAt: stamp() })
       return ok()
@@ -670,6 +681,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       if (shownStatus(i) !== 'draft') return refuse('This invoice was already approved.')
       if (i.updatedAt !== updatedAt) return refuse(STALE, true)
       if (!i.lines.length) return refuse('An invoice needs at least one line.')
+      if (invoiceTotal(i) <= 0) return refuse(ZERO_TOTAL)
       const payer = options.students.find((s) => s.id === i.studentId)?.parents.find((p) => p.id === i.payerParentId)
       if (!i.payerParentId || !payer) return refuse('Choose who pays on the student’s plan first.')
       if (!payer.email?.trim()) return refuse('Add an email address for the payer first. An invoice goes by email.')

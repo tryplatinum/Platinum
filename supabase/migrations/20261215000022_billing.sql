@@ -26,7 +26,8 @@
 --
 -- Nothing is counted or billed twice: one entry per meeting, one per calendar
 -- event per counselor, one invoice line per entry, one live invoice per plan
--- and due key, each held by a unique index.
+-- and due key, each held by a unique index. And hours worked under one plan
+-- are never billed by another: a plan counts hours only from its kind_since.
 --
 -- Time entries and invoices are written only through the functions below,
 -- each of which checks the caller's firm and role itself. An invoice goes out
@@ -167,6 +168,13 @@ create table public.student_plans (
   -- A package's minutes, or a retainer's minutes a month. Minutes left is never stored.
   included_minutes integer check (included_minutes >= 0),
   period_start date not null,
+  -- The day this row became the student's plan with its kind, when that was
+  -- after the student had a plan before: save_student_plan sets it to the
+  -- firm's today when it replaces a plan or changes a plan's kind. Null for a
+  -- student's first plan. Hours count for this plan (balance, hourly hours,
+  -- extra hours) only from greatest(period_start, kind_since), so hours worked
+  -- under one plan are never billed by another.
+  kind_since date,
   expires_on date,
   payer_parent_id uuid references public.parents (id) on delete set null,
   template_id uuid,
@@ -863,8 +871,9 @@ $$;
 
 -- The part of a confirmed or invoiced entry past its plan's minutes
 -- (extraMinutes()): the period's counted entries are walked in order of date,
--- start time (none last), created_at, id. A package's period is its start to
--- its expiry; a retainer's is the month that holds the entry. 0 for an hourly
+-- start time (none last), created_at, id. A package's period is its start
+-- (never before its kind_since) to its expiry; a retainer's is the month that
+-- holds the entry, from the same day at the earliest. 0 for an hourly
 -- or fixed plan, or an entry that does not count.
 create function public.billing_extra_minutes_(p_entry uuid, p_plan uuid)
 returns integer
@@ -887,10 +896,10 @@ begin
     return 0;
   end if;
   if p.kind = 'retainer' then
-    period_from := greatest(date_trunc('month', e.date)::date, p.period_start);
+    period_from := greatest(date_trunc('month', e.date)::date, p.period_start, p.kind_since);
     period_to := (date_trunc('month', e.date) + interval '1 month - 1 day')::date;
   else
-    period_from := p.period_start;
+    period_from := greatest(p.period_start, p.kind_since);
     period_to := p.expires_on;
   end if;
   if e.date < period_from or (period_to is not null and e.date > period_to) then
@@ -938,9 +947,12 @@ as $$
     when i.status = 'void' then 'void'
     when i.status = 'draft' then 'draft'
     when o.status = 'cancelled' then 'draft'
-    -- A send that failed or was cut off may still have reached the family: never a draft again.
-    when o.status = 'failed' then 'failed'
+    -- Payments win over a failed send: paid in full is Paid, some paid is Part paid.
     when t.total > 0 and t.paid >= t.total then 'paid'
+    when o.status = 'failed' and t.paid > 0 then 'part_paid'
+    -- A send that failed or was cut off may still have reached the family: never a draft again.
+    -- Nor Overdue: it may never have reached them.
+    when o.status = 'failed' then 'failed'
     when o.status is null or o.status in ('queued', 'sending') then 'sending'
     when i.due_on is not null and i.due_on < today and t.total - t.paid > 0 then 'overdue'
     when t.paid > 0 then 'part_paid'
@@ -1223,7 +1235,10 @@ $$;
 
 -- Confirms entries: [{id, minutes}]. Each must be to_confirm in the caller's
 -- firm; a counselor confirms only their own, an owner anyone's. The rate is
--- frozen. One already confirmed (or invoiced) is left as it is. Answers the entries.
+-- frozen. One already confirmed (or invoiced) is left as it is. One whose day
+-- has not come (a meeting moved later) is left out, neither confirmed nor
+-- answered; when it is the only entry asked for, it is refused as log_time
+-- refuses one. Answers the entries.
 create function public.confirm_time_entries(p_entries jsonb)
 returns jsonb
 language plpgsql
@@ -1260,6 +1275,12 @@ begin
     end if;
     if e.state = 'skipped' then
       raise exception 'That entry was skipped.' using errcode = '22023';
+    end if;
+    if e.state = 'to_confirm' and e.date > public.billing_today_(e.firm_id) then
+      if jsonb_array_length(p_entries) = 1 then
+        raise exception 'Time can’t be logged for a day that hasn’t come yet.' using errcode = '22023';
+      end if;
+      continue;
     end if;
     if e.state = 'to_confirm' then
       new_minutes := coalesce(new_minutes, e.minutes);
@@ -1543,7 +1564,10 @@ $$;
 -- templateId?, priceCents?, rateCents?, payments?}. With an id, that plan and
 -- its terms change, refused with PT409 when the plan changed after
 -- p_updated_at (then required). Without one, the student's other plans stop
--- being active and the new plan is the active one. The student, the payer
+-- being active and the new plan is the active one. A plan that replaces
+-- another, and a plan whose kind changes, get kind_since: the firm's today
+-- (never before an earlier plan's kind_since), so the hours before it stay
+-- with the plan that was in force. The student, the payer
 -- (a parent of that student) and the template must be of the caller's firm.
 -- Owner only. Answers the plan's id. The direct owner policies on
 -- student_plans and student_plan_terms stay as they are.
@@ -1569,6 +1593,7 @@ declare
   rate integer;
   pays jsonb := coalesce(p -> 'payments', '[]'::jsonb);
   existing public.student_plans;
+  since date;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '28000';
@@ -1628,13 +1653,18 @@ begin
     if date_trunc('milliseconds', existing.updated_at) > p_updated_at then
       raise exception 'Someone else changed this plan just before you.' using errcode = 'PT409';
     end if;
+    -- A change of kind keeps the days before it with the plan as it was.
     update public.student_plans x set kind = plan_kind, name = plan_name, included_minutes = included, period_start = starts,
-      expires_on = expires, payer_parent_id = payer, template_id = template
+      expires_on = expires, payer_parent_id = payer, template_id = template,
+      kind_since = case when existing.kind <> plan_kind then greatest(public.billing_today_(firm), existing.kind_since) else existing.kind_since end
     where x.id = v_plan;
   else
+    -- A plan that follows another counts from today at the earliest: the days before stay with the earlier plan.
+    since := case when exists (select 1 from public.student_plans x where x.student_id = student and x.firm_id = firm)
+                  then greatest(public.billing_today_(firm), (select max(x.kind_since) from public.student_plans x where x.student_id = student and x.firm_id = firm)) end;
     update public.student_plans x set active = false where x.student_id = student and x.firm_id = firm and x.active;
-    insert into public.student_plans (firm_id, student_id, kind, name, included_minutes, period_start, expires_on, payer_parent_id, template_id, active)
-    values (firm, student, plan_kind, plan_name, included, starts, expires, payer, template, true)
+    insert into public.student_plans (firm_id, student_id, kind, name, included_minutes, period_start, kind_since, expires_on, payer_parent_id, template_id, active)
+    values (firm, student, plan_kind, plan_name, included, starts, since, expires, payer, template, true)
     returning id into v_plan;
   end if;
 
@@ -1697,7 +1727,7 @@ begin
                          from public.time_entries e where e.firm_id = firm and e.state <> 'skipped'), '[]'::jsonb),
     'plans', coalesce((select jsonb_agg(jsonb_build_object(
                          'id', p.id, 'studentId', p.student_id, 'kind', p.kind, 'name', p.name, 'includedMinutes', p.included_minutes,
-                         'periodStart', p.period_start, 'expiresOn', p.expires_on, 'payerParentId', p.payer_parent_id, 'active', p.active,
+                         'periodStart', p.period_start, 'kindSince', p.kind_since, 'expiresOn', p.expires_on, 'payerParentId', p.payer_parent_id, 'active', p.active,
                          'updatedAt', p.updated_at,
                          'priceCents', case when amounts then t.price_cents end,
                          'rateCents', case when amounts then t.rate_cents end,
@@ -1731,6 +1761,7 @@ $$;
 -- Drafts the invoice for one thing due on a plan (dueFor() in
 -- shared/billing.ts): hours:<last month>, package, payment:<n>,
 -- retainer:<this month>, extra:<last month>. Each entry line locks its entry.
+-- Hours count only from greatest(period_start, kind_since).
 -- Refused for a plan that is not active, when a live invoice of the plan
 -- already has that key, or when nothing is due for it. Owner only. Answers
 -- the new invoice's id.
@@ -1791,7 +1822,7 @@ begin
     for e in
       select x.id, x.date, x.minutes, s.name service from public.time_entries x join public.billing_services s on s.id = x.service_id
       where x.firm_id = p.firm_id and x.student_id = p.student_id and x.state = 'confirmed' and x.billable
-        and x.date >= p.period_start and x.date <= through
+        and x.date >= greatest(p.period_start, p.kind_since) and x.date <= through
       order by x.date, coalesce(x.start_time, '99:99') collate "C", x.created_at, x.id::text collate "C"
       for update of x
     loop
@@ -1816,7 +1847,7 @@ begin
     for e in
       select x.id, x.date, s.name service from public.time_entries x join public.billing_services s on s.id = x.service_id
       where x.firm_id = p.firm_id and x.student_id = p.student_id and x.state = 'confirmed' and x.billable
-        and x.date >= p.period_start and x.date <= through
+        and x.date >= greatest(p.period_start, p.kind_since) and x.date <= through
       order by x.date, coalesce(x.start_time, '99:99') collate "C", x.created_at, x.id::text collate "C"
       for update of x
     loop
@@ -1847,7 +1878,7 @@ begin
     end if;
 
   elsif p_key = 'retainer:' || to_char(today, 'YYYY-MM') and p.kind = 'retainer' and t.price_cents is not null
-        and p.period_start <= (date_trunc('month', today) + interval '1 month - 1 day')::date then
+        and greatest(p.period_start, p.kind_since) <= (date_trunc('month', today) + interval '1 month - 1 day')::date then
     lines := jsonb_build_array(jsonb_build_object(
       'label', p.name || ', ' || this_month,
       'detail', case when p.included_minutes is null then null
@@ -1898,7 +1929,7 @@ $$;
 -- Saves an edited draft: its lines ([{label, detail?, cents, entryId?}]) and
 -- its due date. An entry line that was dropped gives its entry back
 -- (confirmed again); an entryId may only be one this draft already held.
--- Owner only; refused with PT409 when the invoice changed after p_updated_at,
+-- The total must be above $0. Owner only; refused with PT409 when the invoice changed after p_updated_at,
 -- and for an invoice that has a payment on it. Answers the invoice.
 create function public.save_invoice_draft(p_invoice uuid, p_lines jsonb, p_due_on date, p_updated_at timestamptz)
 returns jsonb
@@ -1942,6 +1973,9 @@ begin
       raise exception 'Each line needs a label and an amount.' using errcode = '22023';
     end if;
   end loop;
+  if coalesce((select sum((l ->> 'cents')::bigint) from jsonb_array_elements(p_lines) l), 0) <= 0 then
+    raise exception 'An invoice needs a total above $0.' using errcode = '22023';
+  end if;
 
   select coalesce(array_agg(l.time_entry_id), '{}') into held from public.invoice_lines l where l.invoice_id = inv.id and l.time_entry_id is not null;
   select coalesce(array_agg((l ->> 'entryId')::uuid), '{}') into kept from jsonb_array_elements(p_lines) l where l ? 'entryId';
@@ -2005,8 +2039,8 @@ $$;
 -- "{number}" in the body is replaced by the number. The body carries the
 -- placeholder {{invoice_link}}, never a link: the dispatcher makes the
 -- parent's link when it sends (invoice_link_for_send). Nothing is sent here:
--- the outbox, its 10 second undo and the dispatcher do that. Owner only;
--- PT409 on a newer row.
+-- the outbox, its 10 second undo and the dispatcher do that. A total of $0
+-- is refused. Owner only; PT409 on a newer row.
 create function public.approve_invoice(p_invoice uuid, p_message jsonb, p_updated_at timestamptz)
 returns jsonb
 language plpgsql
@@ -2037,6 +2071,9 @@ begin
   end if;
   if not exists (select 1 from public.invoice_lines l where l.invoice_id = inv.id) then
     raise exception 'An invoice needs at least one line.' using errcode = '22023';
+  end if;
+  if (select coalesce(sum(l.cents), 0) from public.invoice_lines l where l.invoice_id = inv.id) <= 0 then
+    raise exception 'An invoice needs a total above $0.' using errcode = '22023';
   end if;
   if inv.payer_parent_id is null or not exists (select 1 from public.parents x where x.id = inv.payer_parent_id and x.student_id = inv.student_id) then
     raise exception 'Choose who pays on the student’s plan first.' using errcode = '22023';
@@ -2334,10 +2371,10 @@ begin
    where x.firm_id = inv.firm_id and x.student_id = inv.student_id and x.active and x.kind in ('hours_package', 'retainer');
   if p.id is not null then
     if p.kind = 'retainer' then
-      period_from := greatest(date_trunc('month', today)::date, p.period_start);
+      period_from := greatest(date_trunc('month', today)::date, p.period_start, p.kind_since);
       period_to := (date_trunc('month', today) + interval '1 month - 1 day')::date;
     else
-      period_from := p.period_start;
+      period_from := greatest(p.period_start, p.kind_since);
       period_to := p.expires_on;
     end if;
     select coalesce(sum(x.minutes), 0) into used from public.time_entries x
@@ -2486,10 +2523,10 @@ begin
   end if;
   today := public.billing_today_(p_firm);
   if p.kind = 'retainer' then
-    period_from := greatest(date_trunc('month', today)::date, p.period_start);
+    period_from := greatest(date_trunc('month', today)::date, p.period_start, p.kind_since);
     period_to := (date_trunc('month', today) + interval '1 month - 1 day')::date;
   else
-    period_from := p.period_start;
+    period_from := greatest(p.period_start, p.kind_since);
     period_to := p.expires_on;
   end if;
   select coalesce(sum(x.minutes), 0) into used from public.time_entries x
