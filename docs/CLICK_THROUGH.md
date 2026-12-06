@@ -202,6 +202,39 @@ Needs migrations `20261215000019_essay_core` and `20261215000020_essay_thread` o
 65. **Former counselor.** Remove a counselor who commented on the essay (Settings → People).
     *Afterwards:* their comments stay, signed "Former counselor", in the thread and in Download my data (`essay-comments.csv`). `files.csv` has a "Shared with the student" column.
 
+## Meeting transcripts
+
+Needs migration `20261215000021_meeting_transcripts` on the database, `RECORDING=on` and `GROQ_API_KEY` on the deployment (or `GROQ_FAKE=1` under `npm run dev`, which writes invented words). Steps 74 and 75 also need `ZOOM_RECORDINGS=on` or `MEET_RECORDINGS=on`. Use invented students only: a real family's voice must not be recorded until the privacy review. Kevin Zhang (invented) is the student; you play both sides of the meeting. Nothing in these steps sends anything outside Platinum except the audio to Groq.
+
+66. **No consent, no recording.** Schedule a meeting with Kevin for a few minutes from now and open it.
+    *Afterwards:* the Recording row says recording is off until the family's consent is on record, with a link. Add a recording or transcript says audio needs consent; a transcript file asks for the tick.
+67. **Record consent.** Follow the link (Kevin's Profile, Recording consent). Choose Verbal, today, Save.
+    *Afterwards:* Verbal and today's date, "Recorded by you.", with Remove and "No recording for this family". The meeting's Recording row now offers Record.
+68. **Automatic recording. (live)** Settings › You: turn on "Start recording automatically when a meeting starts". Stay on any page until the meeting's time.
+    *Afterwards:* a bar "Recording Kevin's meeting in 5" counts down with Cancel and "Don't record this meeting"; at 0 the browser asks for the microphone once, then "Recording" with the elapsed time, Pause and Stop. Open Platinum in a second tab: it does not start a second recording.
+69. **The call's audio. (live, Chrome or Edge on a computer)** On a meeting with a video link, press "Add the call's audio" in the bar and pick the meeting's tab with "Share tab audio".
+    *Afterwards:* the banner "Add the call’s audio for a full transcript." goes away. Skipping it leaves "Your microphone only: …" in the bar.
+70. **Stop.** Talk for a minute, press Stop.
+    *Afterwards:* the meeting card says Transcribing, then Ready (seconds with `GROQ_FAKE`, about a minute live). Activity has "Transcript ready for Kevin's meeting" (no words of it); the Inbox has a "Transcript ready" row with Draft follow-ups; Today's briefing has "1 transcript ready for follow-ups". A microphone-only recording says "Counselor's side only".
+71. **Open and search.** Open transcript. Type a word you said.
+    *Afterwards:* segments with times, the matches marked and counted; the source (Recorded in Platinum) and length at the top.
+72. **Draft follow-ups.** In the Inbox row press Draft follow-ups.
+    *Afterwards:* the meeting is marked held and the review opens with drafts from the transcript, as after Log a meeting. Nothing is sent until you approve, as always. The Inbox row leaves.
+73. **Upload a file.** On another of Kevin's meetings press Add a recording or transcript and choose a short `.vtt` or `.txt` of invented words; then try an `.m4a` voice memo.
+    *Afterwards:* the text file is Ready at once with its times; the audio goes Uploading, Transcribing, Ready. A PDF is refused before anything is sent. A file over the stated size is refused with the reason.
+74. **Zoom cloud recording. (live, `ZOOM_RECORDINGS=on`, a paid Zoom account with cloud recording and "audio only" on)** Settings › Connectors › Zoom: turn on "Fetch my Zoom cloud recordings" and accept Zoom's screen. Hold a short Zoom meeting Platinum made for Kevin, recorded to the cloud. After it ends and Zoom has processed it, open Today.
+    *Afterwards:* the meeting's "Zoom recording" row says it was fetched, and the transcript is Ready. Nothing in your Zoom account changed. Without consent the row says a recording is there and why it was not fetched.
+75. **Meet recording. (live, `MEET_RECORDINGS=on`, a Workspace plan that records)** On an ended Meet meeting press Get the Meet recording.
+    *Afterwards:* the steps (organizer's Drive › Google Meet), Open Google Drive, and Add the recording. Download the MP4 and add it: only its sound is uploaded and the transcript becomes Ready. Note how long a one-hour file takes and whether the tab slowed.
+76. **Failure and Retry.** With `GROQ_API_KEY` wrong (or Groq unreachable), stop a short recording.
+    *Afterwards:* Failed with the reason and Retry. Put the key right and press Retry: Ready. A colleague who did not make it sees no Retry.
+77. **Delete.** Open the transcript and press Delete transcript, then confirm. Sign in as a counselor colleague and try on one you did not make.
+    *Afterwards:* yours is gone from the card, the Inbox and Today; the colleague has no Delete on yours. Download my data has `transcripts.csv` with the text of the remaining ones and no audio.
+78. **Opt-out.** On Kevin's Profile tick "No recording for this family".
+    *Afterwards:* no countdown, no Record, no audio upload, no Zoom fetch for his meetings; pasted notes are not kept as a transcript.
+79. **Phone.** Open a meeting on a phone at 390 px.
+    *Afterwards:* Record says locking the screen or leaving the page stops the recording; the transcript view reads without sideways scrolling.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.
@@ -212,4 +245,5 @@ Needs migrations `20261215000019_essay_core` and `20261215000020_essay_thread` o
 - "Platinum was updated. Reload to continue." with `Reload` means the tab was opened before a deploy. Nothing was approved by the press that showed it.
 - "The firm has used today’s AI allowance…" on any AI feature is the firm's daily allowance (`AI_DAILY_LIMIT`, and `AGENT_DAILY_LIMIT` for the assistant); in a firm of several members one person may use `AI_MEMBER_SHARE` percent of it. It starts again at midnight UTC.
 - "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before. A failed request's sentence ends with "(ref …)": write that down too; it finds the line in the server's log.
+- A meeting card says Failed: the reason is under it. A transcript left on Transcribing may be waiting for Groq's hourly limit and goes on by itself; a failed transcription keeps its audio 24 hours for Retry, then removes it. With `RECORDING` not `on` no transcript screen shows at all.
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.
