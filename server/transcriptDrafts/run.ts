@@ -11,6 +11,9 @@
 //                          load. With every tab closed nothing runs.
 //   transcriptDraftRetry   failed or skipped_budget → queued (Try again,
 //                          Draft follow-ups after the allowance came back).
+//                          With force ("Draft again from the transcript"):
+//                          claimed and run at once on a meeting drafted from
+//                          notes, adding the transcript's drafts beside them.
 //   transcriptDraftFamily  "Draft messages too": the recap and parent updates
 //                          a run left out (an old meeting, essay text), added
 //                          where the meeting has none.
@@ -54,7 +57,7 @@ import { serviceClient, serviceConfigured } from '../supabase.js'
 import { HttpError } from '../http.js'
 import { keepAgreements } from './agreements.js'
 import { condenseTranscript, saveCondensed } from './condense.js'
-import { addFamilyMessages, existingOf, keptFrom, keptTitles, mergeDrafts, type Existing } from './merge.js'
+import { addFamilyMessages, existingOf, keptFrom, keptTitles, mergeDrafts, notesAsKept, type Existing } from './merge.js'
 import { queueMissed } from './queue.js'
 import { oldMeeting, shapeTranscriptDrafts } from './shape.js'
 
@@ -251,7 +254,7 @@ export async function transcriptDraftRun(caller: DraftCaller, input: { transcrip
   const claimedAt = row.drafted_at as string
   const answer = (state: DraftAnswer['state'], extra: Partial<DraftAnswer> = {}): DraftAnswer => ({ state, transcriptId: row.id, meetingId: row.meeting_id, ...extra })
   try {
-    return await runJob(caller, db, row, claimedAt, deadline, answer)
+    return await runJob(caller, db, row, deadline, answer, { put: (status, code) => release(db, row, claimedAt, status, code) })
   } catch (error) {
     const code = errorCode(error)
     log.error('transcript drafting failed', { code }, error instanceof AiError ? undefined : error)
@@ -269,20 +272,35 @@ async function idle(db: Db, firmId: string, transcriptId: string | undefined): P
   return { state: status ?? 'idle', transcriptId: data.id, meetingId: data.meeting_id, ...(data.draft_error ? { error: data.draft_error } : {}) }
 }
 
-async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt: string, deadline: number, answer: (state: DraftAnswer['state'], extra?: Partial<DraftAnswer>) => DraftAnswer): Promise<DraftAnswer> {
+/** Where the row goes when a run stops short of drafts: queued, failed or skipped_budget (a forced run puts it back as it was). */
+type Put = (status: 'queued' | 'failed' | 'skipped_budget', code?: string) => Promise<void>
+
+async function runJob(
+  caller: DraftCaller,
+  db: Db,
+  row: TranscriptRow,
+  deadline: number,
+  answer: (state: DraftAnswer['state'], extra?: Partial<DraftAnswer>) => DraftAnswer,
+  { put, force = false }: { put: Put; force?: boolean },
+): Promise<DraftAnswer> {
   const today = await draftDeps.today(caller.firmId)
   let meeting = await readMeeting(db, caller.firmId, row.meeting_id)
   if (!meeting) {
-    await release(db, row, claimedAt, 'failed', 'meeting_gone')
+    await put('failed', 'meeting_gone')
     return answer('failed', { error: 'meeting_gone' })
   }
   if (meeting.date > today) {
-    await release(db, row, claimedAt, 'failed', 'future')
+    await put('failed', 'future')
     return answer('failed', { error: 'future' })
   }
 
-  // Drafts the counselor made from their notes are theirs: no model call, the transcript is marked done.
-  let existing = existingOf(asMeeting(meeting))
+  // "Draft again from the transcript" (force): drafts from notes are read as if a run had written them, with no
+  // fingerprints, so under the merge rule every one of them stays and only new drafts are added.
+  const existingNow = (m: MeetingRow): Existing => {
+    const found = existingOf(asMeeting(m))
+    return force && found.kind === 'notes' ? notesAsKept(asMeeting(m)) : found
+  }
+  let existing = existingNow(meeting)
   const who: AiWho = meeting.counselor_id ?? row.created_by ?? 'server'
   const condensed = await condenseTranscript(
     { firmId: caller.firmId, body: row.body, segments: segmentsOf(row.segments), capture: row.capture as TranscriptCapture | null, condensed: row.condensed },
@@ -293,7 +311,7 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
   // Drafts the counselor made from their notes are theirs: no draft call, only "what was agreed", and the transcript is marked done.
   if (existing.kind === 'notes') {
     if (condensed.state === 'stopped' && condensed.reason === 'time') {
-      await release(db, row, claimedAt, 'queued')
+      await put('queued')
       return answer('queued')
     }
     const agreements = condensed.state === 'ready' ? await agreementsFor(caller.firmId, who, row, meeting, { text: sourceText(condensed.text), condensed: condensed.condensed }) : undefined
@@ -303,17 +321,17 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
   }
 
   if (condensed.state === 'stopped') {
-    await release(db, row, claimedAt, condensed.reason === 'budget' ? 'skipped_budget' : 'queued')
+    await put(condensed.reason === 'budget' ? 'skipped_budget' : 'queued')
     return answer(condensed.reason === 'budget' ? 'skipped_budget' : 'queued')
   }
   if (deadline - draftDeps.now() < DRAFT_MIN_LEFT_MS) {
-    await release(db, row, claimedAt, 'queued')
+    await put('queued')
     return answer('queued')
   }
 
   const record = await draftDeps.record(caller, row.student_id, today)
   if (!record) {
-    await release(db, row, claimedAt, 'failed', 'student_gone')
+    await put('failed', 'student_gone')
     return answer('failed', { error: 'student_gone' })
   }
   const essays = await draftDeps.essays(caller, row.student_id)
@@ -324,7 +342,7 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
 
   // One unit before the call.
   if (!(await draftDeps.take(caller.firmId, who))) {
-    await release(db, row, claimedAt, 'skipped_budget')
+    await put('skipped_budget')
     return answer('skipped_budget')
   }
   const source = sourceText(condensed.text)
@@ -366,25 +384,36 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
     const again = await readMeeting(db, caller.firmId, row.meeting_id)
     if (!again) break
     meeting = again
-    existing = existingOf(asMeeting(meeting))
+    existing = existingNow(meeting)
     if (existing.kind === 'notes') {
       const left = await save(db, row.id, meeting, null, undefined, agreements)
       return left === 'saved' ? answer('ready', { drafted: false }) : answer('idle')
     }
   }
-  await release(db, row, claimedAt, 'failed', 'meeting_changed')
+  await put('failed', 'meeting_changed')
   return answer('failed', { error: 'meeting_changed' })
 }
 
 // ── Try again ───────────────────────────────────────────────────────────────
 
-/** A failed or skipped transcript back in the queue. The page then runs it. */
-export async function transcriptDraftRetry(caller: DraftCaller, input: { transcriptId: string }): Promise<DraftAnswer> {
+/**
+ * A failed or skipped transcript back in the queue. The page then runs it.
+ *
+ * With `force` ("Draft again from the transcript", on a meeting drafted from
+ * the counselor's notes): the row is claimed and run here, in this request,
+ * with the notes drafts read as kept under the merge rule (notesAsKept), so
+ * the run adds the transcript's drafts beside them. Every other rule of a run
+ * holds. A forced run that stops short (time, allowance, a failure) puts the
+ * row back as it was, so a later ordinary run never drafts over the notes;
+ * the answer says why, and the page may press again.
+ */
+export async function transcriptDraftRetry(caller: DraftCaller, input: { transcriptId: string; force?: boolean }, started = draftDeps.now()): Promise<DraftAnswer> {
   needOn()
   const db = draftDeps.service()
-  const { data, error } = await db.from('meeting_transcripts').select('id, meeting_id, status, draft_status').eq('firm_id', caller.firmId).eq('id', input.transcriptId).maybeSingle()
+  const { data, error } = await db.from('meeting_transcripts').select('id, meeting_id, status, draft_status, drafted_at, draft_error').eq('firm_id', caller.firmId).eq('id', input.transcriptId).maybeSingle()
   if (error) throw new Error(`reading the transcript failed: ${error.code ?? 'unknown'}`)
   if (!data || data.status !== 'ready') throw new HttpError(404, 'not_found', 'That transcript is not here.')
+  if (input.force) return forcedRun(caller, db, data, started)
   if (data.draft_status === null || data.draft_status === 'failed' || data.draft_status === 'skipped_budget') {
     const moved = await db
       .from('meeting_transcripts')
@@ -403,6 +432,44 @@ export async function transcriptDraftRetry(caller: DraftCaller, input: { transcr
     return { state: 'queued', transcriptId: data.id, meetingId: data.meeting_id }
   }
   return { state: data.draft_status as DraftAnswer['state'], transcriptId: data.id, meetingId: data.meeting_id }
+}
+
+/** "Draft again from the transcript": claims the row from where it stands (not while a run holds it) and runs it with force. */
+async function forcedRun(
+  caller: DraftCaller,
+  db: Db,
+  was: { id: string; meeting_id: string; draft_status: string | null; drafted_at: string | null; draft_error: string | null },
+  started: number,
+): Promise<DraftAnswer> {
+  if (was.draft_status === 'queued' || was.draft_status === 'drafting') throw new HttpError(409, 'drafting', 'Drafting from this transcript is already under way.')
+  const stamp = new Date(draftDeps.now()).toISOString()
+  let take = db.from('meeting_transcripts').update({ draft_status: 'drafting', drafted_at: stamp, draft_error: null }).eq('id', was.id).eq('firm_id', caller.firmId).eq('status', 'ready')
+  take = was.draft_status === null ? take.is('draft_status', null) : take.eq('draft_status', was.draft_status)
+  take = was.drafted_at === null ? take.is('drafted_at', null) : take.eq('drafted_at', was.drafted_at)
+  const taken = await take.select(TRANSCRIPT_READ)
+  if (taken.error) throw new Error(`claiming the transcript failed: ${taken.error.code ?? 'unknown'}`)
+  const row = taken.data?.[0] as unknown as TranscriptRow | undefined
+  if (!row) throw new HttpError(409, 'conflict', 'This transcript changed just now. Try again.')
+  // Back as it was before the press, only while this run still holds it.
+  const putBack = async (): Promise<void> => {
+    const { error } = await db
+      .from('meeting_transcripts')
+      .update({ draft_status: was.draft_status, drafted_at: was.drafted_at, draft_error: was.draft_error })
+      .eq('id', row.id)
+      .eq('firm_id', caller.firmId)
+      .eq('draft_status', 'drafting')
+      .eq('drafted_at', stamp)
+    if (error) log.error('drafting state not saved', { code: error.code ?? 'unknown' })
+  }
+  const answer = (state: DraftAnswer['state'], extra: Partial<DraftAnswer> = {}): DraftAnswer => ({ state, transcriptId: row.id, meetingId: row.meeting_id, ...extra })
+  try {
+    return await runJob(caller, db, row, started + RUN_BUDGET_MS, answer, { put: putBack, force: true })
+  } catch (error) {
+    const code = errorCode(error)
+    log.error('transcript drafting failed', { code, kind: 'force' }, error instanceof AiError ? undefined : error)
+    await putBack()
+    return answer('failed', { error: code })
+  }
 }
 
 // ── Draft messages too ──────────────────────────────────────────────────────

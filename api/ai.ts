@@ -77,12 +77,12 @@ export const POST = route(
       const parsed = TRANSCRIPT_DRAFT_INPUTS[body.feature].safeParse(body.input)
       if (!parsed.success) throw new HttpError(400, 'bad_request', `The request for ${body.feature} is missing or has an invalid field.`)
       await limit(ctx, `transcript-drafts:${caller.userId}`, DRAFT_RUNS_PER_USER)
-      const input = parsed.data as Record<string, string>
+      const input = parsed.data as Record<string, string> & { force?: true }
       const answer =
         body.feature === 'transcriptDraftRun'
           ? await transcriptDraftRun(caller, { transcriptId: input.transcriptId })
           : body.feature === 'transcriptDraftRetry'
-            ? await transcriptDraftRetry(caller, { transcriptId: input.transcriptId })
+            ? await transcriptDraftRetry(caller, { transcriptId: input.transcriptId, ...(input.force ? { force: true } : {}) })
             : await transcriptDraftFamily(caller, { meetingId: input.meetingId })
       return ok({ ok: true, feature: body.feature, draft: answer, model: modelName() })
     }

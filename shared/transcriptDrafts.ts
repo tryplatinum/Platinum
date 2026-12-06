@@ -14,8 +14,12 @@ const id = z.string().regex(/^[0-9a-f-]{36}$/i)
 export const TRANSCRIPT_DRAFT_INPUTS = {
   /** Claims and runs one drafting job of the caller's firm: this transcript's, else the oldest. */
   transcriptDraftRun: z.object({ transcriptId: id.optional() }),
-  /** Failed, or skipped for the allowance: queued again (then run). */
-  transcriptDraftRetry: z.object({ transcriptId: id }),
+  /**
+   * Failed, or skipped for the allowance: queued again (then run). With
+   * `force` ("Draft again from the transcript", a meeting drafted from notes):
+   * run now, adding the transcript's drafts beside the counselor's own.
+   */
+  transcriptDraftRetry: z.object({ transcriptId: id, force: z.literal(true).optional() }),
   /** "Draft messages too": the recap and parent updates a run left out. */
   transcriptDraftFamily: z.object({ meetingId: id }),
 } as const

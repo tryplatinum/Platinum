@@ -8,14 +8,15 @@
 //     file, a paste on Log a meeting) asks at once;
 //   - the 15-second transcript poll asks while one is queued, or its claim
 //     was left by a tab that closed (services/transcripts.ts);
-//   - "Draft follow-ups", Try again and "Draft messages too" ask and wait.
+//   - "Draft follow-ups", Try again, "Draft messages too" and "Draft again
+//     from the transcript" ask and wait.
 //
 // One request at a time in this tab, and a lease in localStorage so two tabs
 // of the same person do not both drive. When drafts are written, the firm's
 // data is read again quietly so the meeting's review and the Inbox show them.
 // Nothing here writes a meeting or reads a transcript's text.
 
-import type { DraftAnswer } from '../../shared/transcriptDrafts'
+import { draftErrorLine, type DraftAnswer } from '../../shared/transcriptDrafts'
 import { useStore } from '../store/store'
 import { AiFailure, AiUnavailable, callTranscriptDrafts } from './aiClient'
 import { refreshTranscripts } from './transcripts'
@@ -109,6 +110,29 @@ export async function retryDrafting(transcriptId: string): Promise<void> {
   } catch (error) {
     if (error instanceof AiFailure || error instanceof AiUnavailable) throw new Error(error.message, { cause: error })
     throw new Error('The drafts were not written. Check your connection and try again.', { cause: error })
+  } finally {
+    void refreshTranscripts()
+  }
+}
+
+/**
+ * "Draft again from the transcript" on a meeting drafted from the counselor's
+ * notes: the server adds the transcript's drafts beside the notes drafts
+ * (transcriptDraftRetry with force). A long transcript can take more than one
+ * request; each one goes on from what the last saved. Throws a sentence fit to show.
+ */
+export async function draftAgainFromTranscript(transcriptId: string): Promise<void> {
+  const ends = Date.now() + WAIT_MS
+  try {
+    let answer = await callTranscriptDrafts('transcriptDraftRetry', { transcriptId, force: true })
+    while (answer.state === 'queued' && Date.now() < ends) answer = await callTranscriptDrafts('transcriptDraftRetry', { transcriptId, force: true })
+    if (answer.state === 'ready') return await showDrafted()
+    if (answer.state === 'skipped_budget') throw new Error('The firm has used today’s AI allowance. Try again tomorrow.')
+    if (answer.state === 'failed') throw new Error(`${draftErrorLine(answer.error)} The drafts here are unchanged.`)
+    throw new Error('The assistant took too long to answer. The drafts here are unchanged.')
+  } catch (error) {
+    if (error instanceof AiFailure || error instanceof AiUnavailable) throw new Error(error.message, { cause: error })
+    throw error instanceof Error ? error : new Error('The drafts were not written. Check your connection and try again.', { cause: error })
   } finally {
     void refreshTranscripts()
   }

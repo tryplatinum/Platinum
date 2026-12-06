@@ -25,7 +25,7 @@ import { CHANNEL_LABEL, LANGUAGE_NATIVE } from '../../lib/language'
 import { nextPressKeepsTheRest } from '../../lib/notify'
 import { recapNotice } from '../../lib/undoSend'
 import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
-import { draftFamilyMessages } from '../../services/transcriptDrafts'
+import { draftAgainFromTranscript, draftFamilyMessages } from '../../services/transcriptDrafts'
 import { useMeetingTranscript } from '../../services/transcripts'
 import { useData, useStore } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Language, Meeting, ProfileChange, Review, Student } from '../../types'
@@ -33,7 +33,8 @@ import { canDeliver, sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
-import { TranscriptLine, TranscriptTime } from './Transcript'
+import { useRecordingStatus } from './Recorder'
+import { TranscriptLine, TranscriptTime, useViewer } from './Transcript'
 import { WhatWasAgreed } from './WhatWasAgreed'
 import { MOD_KEY, reducedMotion } from '../motion'
 import { ApprovalStamp, Button, DecisionBar, Empty, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
@@ -311,6 +312,7 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
       )}
       {busy && <Thinking label="Reading the notes…" />}
       {ai?.auto && !ai.auto.notesRedraft && <AutoDraftsNote meeting={meeting} />}
+      {ai && (!ai.auto || ai.auto.notesRedraft) && !busy && <NotesDraftsNote meeting={meeting} />}
 
       {parts.map((part) => (
         <PartRow key={part.key} part={part} open={open.has(part.key)} onToggle={(to) => toggle(part.key, to)} onApprove={() => approvePart(part)} onSeen={part.sends ? () => markSeen(part.key) : undefined} />
@@ -827,6 +829,48 @@ function AutoDraftsNote({ meeting }: { meeting: Meeting }) {
           Draft messages too
         </Button>
       )}
+      {said && (
+        <span role="alert" className="text-bad">
+          {said}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Drafts the counselor made from their notes, on a meeting that also has a
+ * ready transcript: "Draft again from the transcript" adds the transcript's
+ * follow-ups beside them (transcriptDraftRetry with force). Shown to the
+ * firm's counselors only, while recording is on; asked first.
+ */
+function NotesDraftsNote({ meeting }: { meeting: Meeting }) {
+  const transcript = useMeetingTranscript(meeting.id)
+  const status = useRecordingStatus()
+  const { role } = useViewer()
+  const confirm = useConfirm()
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string>()
+  if (!role || !status?.on || transcript?.status !== 'ready') return null
+  const again = async () => {
+    const yes = await confirm({
+      title: 'Draft again from the transcript?',
+      body: 'The assistant reads the meeting’s transcript and adds follow-up drafts from it: tasks, notes for the profile, the recap and parent updates where there are none yet. What you already changed or approved stays as it is, and a task you already have is not added twice. Nothing is sent: every new draft waits here for you.',
+      action: 'Draft again',
+    })
+    if (!yes) return
+    setBusy(true)
+    setSaid(undefined)
+    draftAgainFromTranscript(transcript.id)
+      .catch((error: unknown) => setSaid(error instanceof Error ? error.message : 'The drafts were not written.'))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div data-notes-drafts className="text-caption flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 text-muted">
+      <span>Drafted from your notes.</span>
+      <Button variant="text" busy={busy} onClick={() => void again()}>
+        Draft again from the transcript
+      </Button>
       {said && (
         <span role="alert" className="text-bad">
           {said}

@@ -647,6 +647,53 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
   check('notes drafts: left as they are, no draft call, the transcript marked done, no "ready" line', left.state === 'ready' && left.drafted === false && JSON.stringify(mRow(M8).ai) === JSON.stringify(notesAi) && modelAsked.length === 0 && announced.length === 0)
   check('…but what was agreed is still listed from the transcript (one call)', agreementsAsked.length === 1 && (tRow(T8).agreements as unknown[] | null)?.length === 2)
 
+  // ── "Draft again from the transcript" (Q23): force on a meeting drafted from notes ──
+  {
+    fresh()
+    const plainTask = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ id, title, detail: '', category: 'planning', owner: 'counselor', dueDate: '2026-12-20', review: 'pending', ...extra })
+    const approvedTask = plainTask('n-task-1', 'Call the registrar', { review: 'approved', approval: { by: 'Odessa', at: '2026-12-05T12:00:00Z' } })
+    const editedTask = plainTask('n-task-2', 'Draft the essay outline (mine)', { original: 'Draft the essay outline' })
+    const sameTitleTask = plainTask('n-task-3', '  book the CAMPUS   visit ')
+    const discardedChange = { id: 'n-change-1', kind: 'sat', label: 'SAT score', from: '1480', to: '1500', review: 'dismissed' }
+    const notesRecap = { summary: 'From my notes, for Ines.', nextSteps: ['Send the list'], review: 'approved', approval: { by: 'Odessa', at: '2026-12-05T12:00:00Z' } }
+    const notesOnly = { ...notesAi, draftTasks: [approvedTask, editedTask, sameTitleTask], profileChanges: [discardedChange] }
+    const Mf = meeting('2026-12-04', { ai: notesOnly, recap: notesRecap, status: 'completed' })
+    const Tf = transcript(Mf)
+    await run(Tf)
+    check('force: before the press, the notes drafts were left alone (ready, nothing drafted)', tRow(Tf).draft_status === 'ready' && JSON.stringify(aiOf(Mf)) === JSON.stringify(notesOnly) && modelAsked.length === 0)
+    const without = await transcriptDraftRetry(caller, { transcriptId: Tf })
+    check('…without force, Try again on that row changes nothing: it answers ready, nothing queued or drafted', without.state === 'ready' && tRow(Tf).draft_status === 'ready' && modelAsked.length === 0 && JSON.stringify(aiOf(Mf)) === JSON.stringify(notesOnly))
+    const forced = await transcriptDraftRetry(caller, { transcriptId: Tf, force: true })
+    const got = aiOf(Mf)
+    check('…with force: drafted from the transcript in the same request, one draft call, the drafts name the transcript, one "ready" line', forced.state === 'ready' && forced.drafted === true && modelAsked.length === 1 && got.auto?.transcriptId === Tf && !got.auto?.notesRedraft && announced.length === 1 && tRow(Tf).draft_status === 'ready', forced)
+    check('…the transcript’s drafts are added', got.draftTasks.some((t) => t.title === 'Send the activity list to Ms. Marlow') && got.parentUpdates.length > 0 && got.profileChanges.some((c) => c.to === '1520'))
+    check('…the approved task, the edited task, the discarded change, the approved recap and the notes stay exactly as they were', JSON.stringify(got.draftTasks.slice(0, 3)) === JSON.stringify([approvedTask, editedTask, sameTitleTask]) && JSON.stringify(got.profileChanges[0]) === JSON.stringify(discardedChange) && JSON.stringify(recapOf(Mf)) === JSON.stringify(notesRecap) && JSON.stringify(got.notes) === JSON.stringify(notesAi.notes))
+    check('…a task with the same title (case and spaces aside) is not repeated, nor an open task', got.draftTasks.filter((t) => /campus\s+visit/i.test(t.title)).length === 1 && !got.draftTasks.some((t) => t.title === 'Finish the Common App activities'), got.draftTasks.map((t) => t.title))
+    check('…the model was told what is already drafted', ['Call the registrar', 'Draft the essay outline (mine)', 'book the CAMPUS'].every((x) => modelAsked[0]?.alreadyDrafted.some((a) => a.includes(x))) === true)
+    check('…the notes drafts carry no fingerprint, so a later transcript never replaces them', [approvedTask.id, editedTask.id, sameTitleTask.id, discardedChange.id, 'notes', 'recap'].every((k) => got.auto?.fingerprints[k] === undefined))
+    check('…every new draft is pending and nothing reaches the outbox', got.draftTasks.slice(3).every((t) => t.review === 'pending') && got.parentUpdates.every((u) => u.review === 'pending' && !u.approval) && db.table('outbox').length === 0)
+
+    // Refused where it cannot run, and put back when it stops short.
+    fresh()
+    const Mr = meeting('2026-12-04', { ai: notesOnly, status: 'completed' })
+    const Tr = transcript(Mr, { status: 'replaced', draft_status: null })
+    check('force on a transcript that is not ready (replaced) is not found, nothing drafted', await transcriptDraftRetry(caller, { transcriptId: Tr, force: true }).then(() => false, (e: { status?: number }) => e.status === 404) && modelAsked.length === 0 && JSON.stringify(aiOf(Mr)) === JSON.stringify(notesOnly))
+    const Tq2 = transcript(Mr, { draft_status: 'queued' })
+    check('…force while drafting is queued or under way is refused (409), the row unchanged', await transcriptDraftRetry(caller, { transcriptId: Tq2, force: true }).then(() => false, (e: { status?: number }) => e.status === 409) && tRow(Tq2).draft_status === 'queued' && modelAsked.length === 0)
+    check('…force on another firm’s transcript is not found', await transcriptDraftRetry({ ...caller, firmId: F.other }, { transcriptId: Tf, force: true }).then(() => false, (e: { status?: number }) => e.status === 404))
+    tRow(Tq2).status = 'replaced'
+    const Tb2 = transcript(Mr, { draft_status: 'ready', drafted_at: '2026-12-05T10:05:00.000Z' })
+    units = 0
+    const unpaid = await transcriptDraftRetry(caller, { transcriptId: Tb2, force: true })
+    check('…allowance used up: skipped_budget answered, no draft call, the row put back as it was, the meeting untouched', unpaid.state === 'skipped_budget' && modelAsked.length === 0 && tRow(Tb2).draft_status === 'ready' && tRow(Tb2).drafted_at === '2026-12-05T10:05:00.000Z' && JSON.stringify(aiOf(Mr)) === JSON.stringify(notesOnly), unpaid)
+    units = Infinity
+    modelFails = true
+    const broke2 = await transcriptDraftRetry(caller, { transcriptId: Tb2, force: true })
+    check('…a model failure: failed answered with a code, the row put back as it was (an ordinary run never drafts over the notes)', broke2.state === 'failed' && broke2.error === 'model_failed' && tRow(Tb2).draft_status === 'ready' && tRow(Tb2).draft_error === null && JSON.stringify(aiOf(Mr)) === JSON.stringify(notesOnly), broke2)
+    modelFails = false
+    check('…an ordinary run afterwards finds nothing to do', (await run()).state === 'idle' && JSON.stringify(aiOf(Mr)) === JSON.stringify(notesOnly))
+  }
+
   // ── A transcript that replaces another (Zoom over microphone-only) ──
   fresh()
   const M9 = meeting('2026-12-04')
@@ -731,6 +778,14 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
     fresh()
     const back = await post({ feature: 'transcriptDraftRun', input: { transcriptId: Tq } }, 'counselor-token')
     check('…set again: the same transcript is drafted', back.status === 200 && back.json.draft?.state === 'ready' && Boolean(mRow(Mq).ai), back)
+    // "Draft again from the transcript" through the front door.
+    fresh()
+    const Mn = meeting('2026-12-04', { ai: notesAi, status: 'completed' })
+    const Tn = transcript(Mn, { draft_status: 'ready', drafted_at: '2026-12-05T10:05:00.000Z' })
+    check('…force must be true: force false is refused', (await post({ feature: 'transcriptDraftRetry', input: { transcriptId: Tn, force: false } }, 'counselor-token')).status === 400 && modelAsked.length === 0)
+    check('…another firm’s member cannot force it', (await post({ feature: 'transcriptDraftRetry', input: { transcriptId: Tn, force: true } }, 'their-token')).status === 404 && modelAsked.length === 0)
+    const again = await post({ feature: 'transcriptDraftRetry', input: { transcriptId: Tn, force: true } }, 'counselor-token')
+    check('…a member forces it: drafted, the answer carries no draft or transcript text', again.status === 200 && again.json.draft?.state === 'ready' && aiOf(Mn).auto?.transcriptId === Tn && !JSON.stringify(again.json).includes('activity list'), again)
   }
 
   // ── Phase 5: what was agreed ──

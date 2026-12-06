@@ -9,7 +9,9 @@
 //   when it was written (an edit that keeps no `original`). Touched drafts
 //   stay exactly as they are, and the new run is told not to repeat them.
 // - Drafts the counselor made from their notes (ai without ai.auto): never
-//   touched. The run writes no drafts at all.
+//   touched. The run writes no drafts at all, unless the counselor presses
+//   "Draft again from the transcript" (notesAsKept): then all of them stay
+//   and the run adds its drafts beside them.
 
 import type { DraftParentUpdate, DraftPersonalNote, DraftTask, MeetingAI, MeetingAutoDrafts, ProfileChange, Recap } from '../../src/types.js'
 import type { MeetingDrafts } from '../../src/lib/meetingDrafts.js'
@@ -49,7 +51,19 @@ export function existingOf(meeting: { ai?: MeetingAI | null; recap?: Recap | nul
   return { kind: 'auto', ai: ai as MeetingAI & { auto: MeetingAutoDrafts }, recap: meeting.recap ?? undefined }
 }
 
-const untouchedItem = (item: Item, prints: Record<string, string>): boolean =>
+/**
+ * "Draft again from the transcript" on a meeting drafted from the counselor's
+ * notes: the notes drafts read as if a run had written them, with no
+ * fingerprints. Under the merge rule nothing without a fingerprint can be
+ * shown untouched, so every one of them stays (and the model is told about
+ * them); the run only adds drafts, and no task with a title already there.
+ */
+export function notesAsKept(meeting: { ai?: MeetingAI | null; recap?: Recap | null }): Existing {
+  if (!meeting.ai) return { kind: 'none' }
+  return { kind: 'auto', ai: { ...meeting.ai, auto: { transcriptId: '', at: '', fingerprints: {} } }, recap: meeting.recap ?? undefined }
+}
+
+const untouchedItem =(item: Item, prints: Record<string, string>): boolean =>
   item.review === 'pending' && !item.approval && !('original' in item && item.original) && prints[item.id] !== undefined && prints[item.id] === fingerprint(item)
 
 /** What stays of the drafts on a meeting when a new automatic run writes: the touched ones. */
