@@ -259,9 +259,25 @@ const ALLOWED: Record<string, RegExp> = {
   'api/ai.ts': /^import \{ transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun \} from '\.\.\/server\/transcriptDrafts\/run\.js'$/m,
   'server/agent/brief.ts': /^import \{ readAgreements \} from '\.\.\/transcriptDrafts\/agreements\.js'$/m,
 }
+// Phase 6: the assistant's transcript tools live in exactly one file, server/agent/transcriptTools.ts (search_transcripts,
+// get_transcript_excerpt, list_meeting_agreements and the 12-word copy check). It is the only assistant file that may
+// touch transcripts, and it may only read them, as the counselor, inside the firm. tools.ts and toolDefinitions.ts reach
+// it through one import each, which names nothing of the transcripts themselves.
+const TRANSCRIPT_TOOLS_FILE = join('server', 'agent', 'transcriptTools.ts')
 const sourceOf = (f: string) => readFileSync(f, 'utf8').replace(ALLOWED[f] ?? /$^/, '')
-const assistant = [...files('server/agent'), 'api/agent.ts', 'api/ai.ts', 'server/claude.ts', 'server/prompts.ts', ...files('server/essays')]
-check('the assistant’s tools, prompts and routes do not read transcripts (api/ai.ts only through automatic drafting)', assistant.every((f) => !TOUCH.test(sourceOf(f))), assistant.filter((f) => TOUCH.test(sourceOf(f))))
+const assistant = [...files('server/agent').filter((f) => f !== TRANSCRIPT_TOOLS_FILE), 'api/agent.ts', 'api/ai.ts', 'server/claude.ts', 'server/prompts.ts', ...files('server/essays')]
+{
+  const own = readFileSync(TRANSCRIPT_TOOLS_FILE, 'utf8')
+  const code = own.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+  check('server/agent/transcriptTools.ts is the one assistant file that reads transcripts, and it exists', /\.from\('meeting_transcripts'\)/.test(code))
+  check('…it reads only: no insert, update, upsert, delete, database function or storage', !/\.(insert|update|upsert|delete|rpc)\(|\.storage\b/.test(code))
+  check('…only with the counselor’s own client, always inside the firm', !/ctx\.service|serviceClient|service_role/.test(code) && (code.match(/\.from\('meeting_transcripts'\)/g) ?? []).length === (code.match(/\.from\('meeting_transcripts'\)[\s\S]{0,120}?\.eq\('firm_id', ctx\.firmId\)/g) ?? []).length)
+  check('…never the condensed notes, the audio or the recordings bucket, and never a transport, the outbox or a send', !/condensed|RECORDINGS_BUCKET|['"]recordings['"]|transcribe\/|transcriptDrafts\/|transport|outbox|dispatch|queue_message|sendMessage/i.test(code))
+  check('…and it logs nothing itself', !/\blog\.|console\./.test(code))
+  const importers = files('server').concat(files('api')).filter((f) => f !== TRANSCRIPT_TOOLS_FILE && /from '[^']*transcriptTools\.js'/.test(readFileSync(f, 'utf8')))
+  check('…reached only from server/agent/tools.ts and server/agent/toolDefinitions.ts', importers.sort().join() === [join('server', 'agent', 'toolDefinitions.ts'), join('server', 'agent', 'tools.ts')].sort().join(), importers)
+}
+check('the assistant’s tools, prompts and routes do not read transcripts (api/ai.ts only through automatic drafting; the assistant only through transcriptTools.ts)', assistant.every((f) => !TOUCH.test(sourceOf(f))), assistant.filter((f) => TOUCH.test(sourceOf(f))))
 check('…and brief.ts reaches only "what was agreed", through that one import, and that read takes the agreements column alone', ALLOWED['server/agent/brief.ts'].test(readFileSync('server/agent/brief.ts', 'utf8')) && (readFileSync('server/agent/brief.ts', 'utf8').match(/transcriptDrafts\//g) ?? []).length === 1 && /\.from\('meeting_transcripts'\)\.select\('agreements'\)/.test(readFileSync('server/transcriptDrafts/agreements.ts', 'utf8')) && (readFileSync('server/transcriptDrafts/agreements.ts', 'utf8').match(/\.from\(/g) ?? []).length === 1)
 check('…and api/ai.ts does reach automatic drafting through that one import', ALLOWED['api/ai.ts'].test(readFileSync('api/ai.ts', 'utf8')) && (readFileSync('api/ai.ts', 'utf8').match(/transcriptDrafts\//g) ?? []).length === 1)
 const draftFiles = files('server/transcriptDrafts')

@@ -2633,7 +2633,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Proposes only; nothing is written to a record or sent."
+      "note": "Proposes only; nothing is written to a record or sent. Its transcript tools (search_transcripts, get_transcript_excerpt, list_meeting_agreements) read meeting_transcripts with the caller’s own client inside the caller’s firm, locked to the thread’s student; at most 20 passages of 300 characters, an excerpt of 2 minutes and 3,000 characters; the text is wrapped as data. A message draft that repeats 12 or more words in a row from the student’s transcripts is refused."
     },
     "GET /api/ai": {
       "owner": "allowed",

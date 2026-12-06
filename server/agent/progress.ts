@@ -33,6 +33,9 @@ const TOOL_STEP: Record<string, string> = {
   list_essays: 'Checking essays…',
   list_templates: 'Reading templates…',
   list_calendar: 'Reading your calendar…',
+  search_transcripts: 'Searching transcripts…',
+  get_transcript_excerpt: 'Reading the transcript…',
+  list_meeting_agreements: 'Checking what was agreed…',
   prepare_meeting_brief: 'Preparing the brief…',
   essay_brainstorm: 'Brainstorming…',
 }
