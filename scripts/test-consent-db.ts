@@ -200,8 +200,17 @@ const consent = (extra: Record<string, unknown> = {}) => {
   const bucket = (await service<{ public: boolean; file_size_limit: number }>(`select public, file_size_limit from storage.buckets where id = 'recordings'`)).rows[0]
   check('the recordings bucket is private, 25 MB an object', bucket?.public === false && Number(bucket?.file_size_limit) === 26214400)
   check('no storage policy lets a signed-in person reach it', (await n(`select count(*)::int n from pg_policies where schemaname = 'storage' and (qual like '%recordings%' or with_check like '%recordings%')`)) === 0)
+  // Whose meeting it is: the member who scheduled it.
+  const mine = randomUUID()
+  check('a counselor schedules a meeting in their own name', (await refused(counselor, `insert into public.meetings (id, firm_id, student_id, title, date, time, status, counselor_id) values ($1, $2, $3, 'Essay review', current_date, '15:00', 'scheduled', $4)`, [mine, firm, student, counselor])) === undefined)
+  check('a meeting cannot name a member of another firm', (await refused(owner, `insert into public.meetings (firm_id, student_id, title, date, time, status, counselor_id) values ($1, $2, 'Essay review', current_date, '15:00', 'scheduled', $3)`, [firm, student, otherOwner])) !== undefined)
+  check('a whole-row save naming the same counselor keeps it', (await refused(owner, `update public.meetings set title = 'Essay review, part 2', counselor_id = $1 where id = $2`, [counselor, mine])) === undefined && (await n(`select count(*)::int n from public.meetings where id = $1 and counselor_id = $2`, [mine, counselor])) === 1)
+  check('a save that leaves it out keeps it too', (await refused(owner, `update public.meetings set counselor_id = null where id = $1`, [mine])) === undefined && (await n(`select count(*)::int n from public.meetings where id = $1 and counselor_id = $2`, [mine, counselor])) === 1)
+  check('a meeting is not moved into another member’s name', (await refused(owner, `update public.meetings set counselor_id = $1 where id = $2`, [owner, mine]))?.code === '42501')
+  check('…by its own counselor either', (await refused(counselor, `update public.meetings set counselor_id = $1 where id = $2`, [owner, mine]))?.code === '42501')
   await service(`delete from public.firm_members where firm_id = $1 and user_id = $2`, [firm, counselor])
   check('a member who leaves takes their own recording switch, and the transcripts they made stay with the firm', (await n(`select count(*)::int n from public.counselor_profiles where user_id = $1`, [counselor])) === 0 && (await n(`select count(*)::int n from public.meeting_transcripts where created_by = $1`, [counselor])) > 0)
+  check('…and their meetings stay with the firm, with no counselor, so they never record by themselves', (await n(`select count(*)::int n from public.meetings where id = $1 and counselor_id is null`, [mine])) === 1)
 }
 
 // ── Deleting a firm ─────────────────────────────────────────────────────────

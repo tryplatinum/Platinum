@@ -50,6 +50,8 @@ export interface ArmMeeting {
   time: string
   durationMin: number
   status: 'scheduled' | 'completed'
+  /** The member who scheduled it. A meeting with none never arms by itself. */
+  counselorId?: string
 }
 
 /** A meeting's start and end, in the device's own time (the app reads meeting times as local). */
@@ -59,7 +61,7 @@ export function meetingWindow(m: Pick<ArmMeeting, 'date' | 'time' | 'durationMin
   return { start, end: start + Math.max(1, m.durationMin || 0) * 60_000 }
 }
 
-export type NoArm = 'off' | 'auto_off' | 'held' | 'not_now' | 'no_consent' | 'live' | 'declined' | 'busy' | 'other_tab'
+export type NoArm = 'off' | 'auto_off' | 'not_mine' | 'held' | 'not_now' | 'no_consent' | 'live' | 'declined' | 'busy' | 'other_tab'
 
 export interface ArmInput {
   now: number
@@ -67,6 +69,8 @@ export interface ArmInput {
   serverOn: boolean
   /** The counselor's own "Start recording automatically". */
   autoRecord: boolean
+  /** The signed-in member. Only the meeting's own counselor arms for it. */
+  me: string
   meeting: ArmMeeting
   consent: RecordingConsent | undefined
   /** A transcript of this meeting is already recording or ready. */
@@ -83,6 +87,7 @@ export interface ArmInput {
 export function shouldArm(input: ArmInput): { arm: true } | { arm: false; reason: NoArm } {
   if (!input.serverOn) return { arm: false, reason: 'off' }
   if (!input.autoRecord) return { arm: false, reason: 'auto_off' }
+  if (!input.meeting.counselorId || input.meeting.counselorId !== input.me) return { arm: false, reason: 'not_mine' }
   if (input.meeting.status !== 'scheduled') return { arm: false, reason: 'held' }
   const span = meetingWindow(input.meeting)
   if (!span || input.now < span.start || input.now > span.start + ARM_WINDOW_MS || input.now > span.end) return { arm: false, reason: 'not_now' }

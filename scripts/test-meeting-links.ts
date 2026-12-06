@@ -60,7 +60,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   check('a stored "Paste a link" reads as None', firmMeets('manual') === 'none' && firmMeets('google_meet') === 'google_meet' && firmMeets('none') === 'none')
   check('a firm’s default is none, manual, google_meet or zoom', JSON.stringify(FIRM_VIDEO_DEFAULTS) === '["none","manual","google_meet","zoom"]')
   check('each has a name a counselor reads', providerLabel('none') === 'None' && providerLabel('manual') === 'Paste a link' && providerLabel('google_meet') === 'Google Meet' && providerLabel('zoom') === 'Zoom')
-  const meeting = meetingFrom({ id: 'm', firm_id: 'f', student_id: 's', seq: 1, title: 't', date: '2026-12-10', time: '16:00', duration_min: 45, location: null, status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, created_at: '', updated_at: '', video_link: LINK, video_provider: 'manual', video_external_id: null })
+  const meeting = meetingFrom({ id: 'm', firm_id: 'f', student_id: 's', seq: 1, title: 't', date: '2026-12-10', time: '16:00', duration_min: 45, location: null, status: 'scheduled', transcript: null, agenda: null, brief: null, ai: null, recap: null, google_event_id: null, google_sync: null, created_at: '', updated_at: '', video_link: LINK, video_provider: 'manual', video_external_id: null, counselor_id: null })
   check('a meeting row is read with its link and provider', meeting.videoLink === LINK && meeting.videoProvider === 'manual')
   check('a provider the app does not know is read as none', meetingFrom({ id: 'm', video_provider: 'skype' } as never).videoProvider === undefined)
   check('a meeting from before the migration (no video columns) reads with no link', meetingFrom({ id: 'm', title: 't' } as never).videoLink === undefined)
@@ -89,7 +89,7 @@ const opens = (text: string) => [LINK, '/j/', '8551234567', 'Q1w2e3r4Passcode'].
   check('the student’s page has "Schedule a meeting" beside "Log a meeting", opening this dialog for that student', src('src/screens/counselor/StudentPage.tsx').includes("<Button onClick={() => setModal('schedule')}>Schedule a meeting</Button>") && src('src/screens/counselor/StudentPage.tsx').includes("{modal === 'schedule' && <MeetingFormModal studentId={student.id} onClose={() => setModal(undefined)} />}"))
   check('the meeting’s dialog from the Calendar is titled "<student’s full name>: <about>"', src('src/components/meeting/MeetingPeek.tsx').includes('title={`${fullName(student)}: ${meetingName(meeting)}`}'))
   const meetings = src('src/lib/meetings.ts')
-  check('scheduleMeeting and changeMeeting still refuse a link that fails the rule, for one a provider writes later', meetings.includes('addMeeting(checkedLink(meeting))') && meetings.includes('updateMeeting(id, checkedLink(patch))') && meetings.includes('validateVideoLink(fields.videoLink)'))
+  check('scheduleMeeting and changeMeeting still refuse a link that fails the rule, for one a provider writes later', meetings.includes('addMeeting(checkedLink({ ...meeting, counselorId }))') && meetings.includes('updateMeeting(id, checkedLink(patch))') && meetings.includes('validateVideoLink(fields.videoLink)'))
   check('a link alone does not touch the calendar event', /const ON_THE_CALENDAR = \['title', 'date', 'time', 'durationMin', 'location'\] as const/.test(meetings))
 }
 

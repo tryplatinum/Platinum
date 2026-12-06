@@ -155,6 +155,8 @@ export const meetingFrom = (r: Row<'meetings'>): Meeting => ({
   videoLink: u(r.video_link ?? null),
   videoProvider: (VIDEO_PROVIDERS as readonly (string | null | undefined)[]).includes(r.video_provider) ? (r.video_provider as VideoProvider) : undefined,
   videoExternalId: u(r.video_external_id ?? null),
+  // Absent before migration 20261215000021: no counselor, nothing arms by itself.
+  counselorId: u(r.counselor_id ?? null),
 })
 
 export const collegeFrom = (r: Row<'colleges'>): CollegeApp => ({

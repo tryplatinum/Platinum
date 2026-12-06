@@ -109,7 +109,7 @@ const NOW = Date.now()
 function meeting(id: string, student: string, hoursAgo: number, extra: Record<string, unknown> = {}) {
   const start = new Date(NOW - hoursAgo * 3_600_000 - 45 * 60_000)
   const iso = start.toISOString()
-  db.table('meetings').push({ id, firm_id: F.firm, student_id: student, title: 'Essay review', date: iso.slice(0, 10), time: iso.slice(11, 16), duration_min: 45, status: 'scheduled', video_link: 'https://us02web.zoom.us/j/9000000001', video_provider: 'zoom', video_external_id: `90000000${id.slice(-2).replace(/\D/g, '1')}1`, ...extra })
+  db.table('meetings').push({ id, firm_id: F.firm, student_id: student, title: 'Essay review', date: iso.slice(0, 10), time: iso.slice(11, 16), duration_min: 45, status: 'scheduled', video_link: 'https://us02web.zoom.us/j/9000000001', video_provider: 'zoom', video_external_id: `90000000${id.slice(-2).replace(/\D/g, '1')}1`, counselor_id: F.owner, ...extra })
 }
 meeting(M(1), F.consented, 1)
 meeting(M(2), F.noConsent, 2)
@@ -119,6 +119,11 @@ meeting(M(5), F.consented, 50)
 meeting(M(6), F.consented, 1, { video_provider: 'manual', video_external_id: null })
 meeting(M(7), F.theirStudent, 1, { firm_id: F.other })
 meeting(M(8), F.consented, 4)
+// A colleague's Zoom meeting, and one with no counselor: never the owner's to fetch.
+const COLLEAGUES = 'dddddddd-0000-4000-8000-0000000000f1'
+const NOBODYS = 'dddddddd-0000-4000-8000-0000000000f2'
+meeting(COLLEAGUES, F.consented, 1, { counselor_id: F.colleague, video_external_id: '90000007771' })
+meeting(NOBODYS, F.consented, 1, { counselor_id: null, video_external_id: '90000007781' })
 db.table('meeting_transcripts').push({ id: 'dddddddd-0000-4000-8000-0000000000e8', firm_id: F.firm, student_id: F.consented, meeting_id: M(8), source: 'recorder', status: 'ready', created_by: F.colleague, created_at: new Date(NOW - 3 * 3_600_000).toISOString(), parts: null, error_code: null })
 db.rpc('ready_transcript', (args) => {
   const row = db.table('meeting_transcripts').find((r) => r.id === args.p_transcript)
@@ -228,6 +233,8 @@ check('opted out: said so, nothing downloaded', stateOf(firstData, M(3)) === 'op
 check('a meeting not ended yet is not looked at', stateOf(firstData, M(4)) === undefined && !v2Calls().some((c) => c.path.includes('9000000041')))
 check('past 48 hours: "gave up", Zoom not asked', stateOf(firstData, M(5)) === 'gave_up')
 check('a meeting with no Zoom link of ours, another firm’s, or one with a transcript already: not listed', stateOf(firstData, M(6)) === undefined && stateOf(firstData, M(7)) === undefined && stateOf(firstData, M(8)) === undefined)
+check('a colleague’s Zoom meeting is not looked at with the owner’s connection', stateOf(firstData, COLLEAGUES) === undefined && !v2Calls().some((c) => c.path.includes('90000007771')) && zoomRows(COLLEAGUES).length === 0)
+check('…nor a meeting with no counselor', stateOf(firstData, NOBODYS) === undefined && !v2Calls().some((c) => c.path.includes('90000007781')) && zoomRows(NOBODYS).length === 0)
 const downloads = fakeZoomRecordingCalls().filter((c) => c.path.startsWith('/rec/download/'))
 check('one download, the audio-only file, never the video', downloads.length === 1 && downloads[0].path.includes('/audio-') && !fakeZoomRecordingCalls().some((c) => c.path.includes('/video-')))
 check('only GET was sent to Zoom’s API and files: nothing in Zoom changed or deleted', v2Calls().length > 0 && v2Calls().every((c) => c.method === 'GET'))

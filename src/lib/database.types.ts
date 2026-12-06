@@ -1528,6 +1528,7 @@ export type Database = {
         Row: {
           agenda: Json | null
           ai: Json | null
+          counselor_id: string | null
           brief: Json | null
           created_at: string
           date: string
@@ -1552,6 +1553,7 @@ export type Database = {
         Insert: {
           agenda?: Json | null
           ai?: Json | null
+          counselor_id?: string | null
           brief?: Json | null
           created_at?: string
           date: string
@@ -1576,6 +1578,7 @@ export type Database = {
         Update: {
           agenda?: Json | null
           ai?: Json | null
+          counselor_id?: string | null
           brief?: Json | null
           created_at?: string
           date?: string

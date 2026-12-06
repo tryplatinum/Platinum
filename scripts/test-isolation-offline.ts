@@ -330,6 +330,8 @@ const SHARED_WITH_A_USER_COLUMN = new Set([
   'firm_members', 'student_accounts', 'invitations', 'documents', 'document_events', 'activity', 'outbox', 'templates',
   'student_links', 'student_drive_folders', 'reminder_skips', 'agent_proposals', 'college_list_drafts', 'inbound_messages',
   'student_account_consents', 'meeting_transcripts',
+  // counselor_id names who scheduled the meeting; every member of the firm reads and works on it.
+  'meetings',
 ])
 {
   const userish = tables.filter((t) => columns[t].some((c) => /^(user_id|counselor_id|owner_user|created_by|approved_by|decided_by|linked_by|skipped_by|actor_user|uploaded_by_user|accepted_by|disabled_by|by_user)$/.test(c.name)))

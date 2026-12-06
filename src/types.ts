@@ -720,6 +720,8 @@ export interface Meeting {
   videoProvider?: VideoProvider
   /** The provider's own id for the meeting, once Meet or Zoom make links. */
   videoExternalId?: string
+  /** The member who scheduled it. Automatic recording and Zoom recording fetches are theirs only. Kept by the database on every later save. */
+  counselorId?: ID
 }
 
 // ── Parent reports, sending, reminders ──────────────────────────────────────

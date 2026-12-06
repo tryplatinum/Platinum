@@ -625,6 +625,7 @@ export async function armCheck(): Promise<void> {
     now,
     serverOn: true,
     autoRecord: true,
+    me: store.account.status === 'ready' ? store.account.userId : '',
     meeting: m,
     consent: students.get(m.studentId)?.recordingConsent,
     hasTranscript: false,

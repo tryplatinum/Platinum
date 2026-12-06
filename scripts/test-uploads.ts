@@ -85,6 +85,19 @@ check('mixdown: another rate is read by interpolation', down.length === 3 && dow
 const hour = U.decodeMemoryBytes(400 * MB, 3600, 2)
 check('memory for an hour of stereo from a 400 MB file is about 0.9 GB', hour > 850 * MB && hour < 900 * MB, hour / MB)
 check('the day a file was made, in local time', U.fileDay(new Date(2026, 11, 3, 15, 0).getTime()) === '2026-12-03' && U.fileDay(0) === undefined)
+{
+  const day = '2026-12-03'
+  const list = [
+    { id: 'colleague-early', date: day, time: '09:00', counselorId: 'counselor-omar' },
+    { id: 'mine-late', date: day, time: '17:00', counselorId: 'counselor-dana' },
+    { id: 'nobody', date: day, time: '08:00' },
+    { id: 'mine-early', date: day, time: '11:00', counselorId: 'counselor-dana' },
+    { id: 'other-day', date: '2026-12-04', time: '10:00', counselorId: 'counselor-dana' },
+  ]
+  const order = U.meetingsOfDay(list, day, 'counselor-dana').map((m) => m.id).join(',')
+  check('a dropped file offers that day’s meetings, the counselor’s own first, each in time order', order === 'mine-early,mine-late,nobody,colleague-early', order)
+  check('…and with nobody signed in, simply by time', U.meetingsOfDay(list, day, undefined).map((m) => m.id).join(',') === 'nobody,colleague-early,mine-early,mine-late')
+}
 
 // ── The server's actions ────────────────────────────────────────────────────
 

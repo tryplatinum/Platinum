@@ -359,7 +359,10 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   const providerActive = link === 'meet' || zoomWill
   // Recording will start by itself for this meeting: the notice says so (in the reader's language).
   const recordingStatus = useRecordingStatus()
-  const recorded = Boolean(recordingStatus?.on && recordingStatus.autoRecord && student && recordingAllowed(student.recordingConsent))
+  // Only the meeting's own counselor's browser records by itself: a new meeting is the caller's; an existing one is theirs if they scheduled it.
+  const me = useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
+  const mine = !meeting || (Boolean(meeting.counselorId) && meeting.counselorId === me)
+  const recorded = Boolean(recordingStatus?.on && recordingStatus.autoRecord && mine && student && recordingAllowed(student.recordingConsent))
   const previewMeeting = { ...when, videoLink: meeting?.videoLink ?? (pastedLink?.ok ? pastedLink.link : undefined) }
   const [cancelling, setCancelling] = useState(false)
 

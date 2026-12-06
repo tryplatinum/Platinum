@@ -201,8 +201,8 @@ export interface CheckOptions {
 }
 
 /**
- * Looks for this counselor's recordings of the firm's Zoom meetings that ended
- * in the last 48 hours, and fetches at most one. Answers where each of those
+ * Looks for this counselor's recordings of their own Zoom meetings (those
+ * whose counselor_id is theirs) that ended in the last 48 hours, and fetches at most one. Answers where each of those
  * meetings stands. `d` is the service-role client; every read and write is
  * filtered by the firm.
  */
@@ -220,6 +220,8 @@ export async function checkRecordings(d: Db, who: Who, options: CheckOptions = {
     .from('meetings')
     .select('id, student_id, date, time, duration_min, video_provider, video_external_id')
     .eq('firm_id', who.firmId)
+    // Only the caller's own meetings: Zoom is asked with their connection, about meetings they scheduled.
+    .eq('counselor_id', who.userId)
     .eq('video_provider', 'zoom')
     .gte('date', day(now - 4 * DAY_MS))
     .lte('date', day(now + DAY_MS))

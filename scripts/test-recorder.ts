@@ -55,9 +55,9 @@ const throwsLike = async (fn: () => Promise<unknown>, test: (e: unknown) => bool
 // ── Arming ──────────────────────────────────────────────────────────────────
 
 const consent = { at: '2026-11-01T12:00:00.000Z', method: 'written' as const, optOut: false }
-const meeting: import('../shared/recorder.js').ArmMeeting = { id: 'm1', date: '2026-12-07', time: '16:00', durationMin: 45, status: 'scheduled' }
+const meeting: import('../shared/recorder.js').ArmMeeting = { id: 'm1', date: '2026-12-07', time: '16:00', durationMin: 45, status: 'scheduled', counselorId: 'counselor-dana' }
 const start = R.meetingWindow(meeting)!.start
-const base = { now: start + 30_000, serverOn: true, autoRecord: true, meeting, consent, hasTranscript: false, declined: false, busy: false, otherTab: false }
+const base = { now: start + 30_000, serverOn: true, autoRecord: true, me: 'counselor-dana', meeting, consent, hasTranscript: false, declined: false, busy: false, otherTab: false }
 const why = (patch: Partial<typeof base>) => {
   const r = R.shouldArm({ ...base, ...patch })
   return r.arm ? 'arm' : r.reason
@@ -67,6 +67,12 @@ check('…and up to 10 minutes after it', why({ now: start + R.ARM_WINDOW_MS }) 
 check('…not before it starts', why({ now: start - 1 }) === 'not_now')
 check('the server switch off: never', why({ serverOn: false }) === 'off')
 check('the counselor’s switch off: never by itself', why({ autoRecord: false }) === 'auto_off')
+check('the meeting’s own counselor arms for it', why({}) === 'arm' && why({ me: 'counselor-dana' }) === 'arm')
+check('a colleague with automatic recording on does not arm for someone else’s meeting', why({ me: 'counselor-omar', autoRecord: true }) === 'not_mine')
+check('a meeting with no counselor never arms by itself', why({ meeting: { ...meeting, counselorId: undefined } }) === 'not_mine')
+check('…not even for a member with no id yet', why({ me: '', meeting: { ...meeting, counselorId: undefined } }) === 'not_mine')
+check('a colleague’s browser passes over their meeting and arms for its own', R.meetingToArm([meeting, { ...meeting, id: 'm2', counselorId: 'counselor-omar' }], (m) => ({ ...base, me: 'counselor-omar', meeting: m }))?.id === 'm2')
+check('…and finds nothing when none is theirs', R.meetingToArm([meeting], (m) => ({ ...base, me: 'counselor-omar', meeting: m })) === undefined)
 check('no consent on record: never', why({ consent: undefined }) === 'no_consent')
 check('consent without a method: never', why({ consent: { at: consent.at, optOut: false } as never }) === 'no_consent')
 check('an opt-out wins over consent', why({ consent: { ...consent, optOut: true } }) === 'no_consent')
@@ -129,7 +135,8 @@ db.table('students').push(
   { id: F.student, firm_id: F.firm, first_name: 'Kevin', last_name: 'Ardent', recording_consent_at: '2026-11-01T12:00:00.000Z', recording_consent_method: 'verbal', recording_opt_out: false },
   { id: F.noConsent, firm_id: F.firm, first_name: 'Ivy', last_name: 'Lark', recording_consent_at: null, recording_consent_method: null, recording_opt_out: false },
 )
-db.table('meetings').push({ id: F.meeting, firm_id: F.firm, student_id: F.student }, { id: F.bare, firm_id: F.firm, student_id: F.noConsent }, { id: F.theirs, firm_id: F.other, student_id: F.student })
+// F.meeting was scheduled by a colleague: the Record button (rec_start) works for any member of the firm.
+db.table('meetings').push({ id: F.meeting, firm_id: F.firm, student_id: F.student, counselor_id: 'eeeeeeee-0000-4000-8000-00000000c0de' }, { id: F.bare, firm_id: F.firm, student_id: F.noConsent }, { id: F.theirs, firm_id: F.other, student_id: F.student })
 const service = serviceClient()
 const me = { ok: true as const, userId: F.me, firmId: F.firm, role: 'counselor' as const, client: service }
 const colleague = { ...me, userId: F.colleague }
@@ -139,6 +146,7 @@ const refused = (status: number, code?: string) => (e: unknown) => e instanceof 
 check('start: refused without the family’s consent', await throwsLike(() => S.recStart(me, { meetingId: F.bare, capture: 'mic' }), refused(403, 'consent')))
 check('start: another firm’s meeting is not found', await throwsLike(() => S.recStart(me, { meetingId: F.theirs, capture: 'mic' }), refused(404)))
 const { transcriptId } = await S.recStart(me, { meetingId: F.meeting, capture: 'mic' })
+check('start: the Record button records a colleague’s meeting too', typeof transcriptId === 'string' && transcriptId.length > 0)
 const row = () => db.table('meeting_transcripts').find((r) => r.id === transcriptId)!
 check('start: a recording row, parts [] (it may hold audio), made by the caller', row().status === 'recording' && Array.isArray(row().parts) && (row().parts as unknown[]).length === 0 && row().created_by === F.me && row().source === 'recorder')
 

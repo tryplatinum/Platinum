@@ -113,7 +113,7 @@ export type StudentFields = Partial<Omit<Student, 'id' | 'parents' | 'onboardedO
 export type NewTask = Pick<Task, 'studentId' | 'title' | 'owner' | 'dueDate'> &
   Partial<Pick<Task, 'detail' | 'category' | 'ownerParentId' | 'expectsDocument'>>
 
-export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync' | 'videoLink' | 'videoProvider'>>
+export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync' | 'videoLink' | 'videoProvider' | 'counselorId'>>
 
 export type NewDocument = Pick<StudentDocument, 'studentId' | 'name' | 'kind' | 'addedBy'> &
   Partial<Omit<StudentDocument, 'id' | 'addedOn' | 'studentId' | 'name' | 'kind' | 'addedBy'>>

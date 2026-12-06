@@ -182,3 +182,13 @@ export function fileDay(lastModified: number): string | undefined {
   const d = new Date(lastModified)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+
+/**
+ * The meetings on `day` a dropped file may be from: the signed-in counselor's
+ * own first (those whose counselorId is `me`), then everyone else's, each in
+ * time order.
+ */
+export function meetingsOfDay<M extends { date: string; time: string; counselorId?: string }>(meetings: readonly M[], day: string, me: string | undefined): M[] {
+  const mine = (m: M) => (me && m.counselorId === me ? 0 : 1)
+  return meetings.filter((m) => m.date === day).sort((a, b) => mine(a) - mine(b) || a.time.localeCompare(b.time))
+}

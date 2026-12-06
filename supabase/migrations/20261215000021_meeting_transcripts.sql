@@ -22,6 +22,11 @@
 --                         which wins over consent. Changed
 --                         only through set_recording_consent(); a saved
 --                         students row keeps them as they are.
+--   meetings              counselor_id, the member who scheduled the meeting.
+--                         Automatic recording arms only in that member's
+--                         browser, and Zoom recordings are fetched only with
+--                         that member's connection. Kept as it is on every
+--                         later save; emptied if they leave the firm.
 --   counselor_profiles    auto_record, the member's own switch "Start
 --                         recording automatically when a meeting starts". The
 --                         row is already private to its member.
@@ -333,6 +338,45 @@ $$;
 
 revoke all on function public.set_recording_consent(uuid, text, timestamptz, boolean, text, uuid) from public, anon;
 grant execute on function public.set_recording_consent(uuid, text, timestamptz, boolean, text, uuid) to authenticated, service_role;
+
+-- ── Whose meeting it is ────────────────────────────────────────────────────
+
+-- The member who scheduled the meeting (the Schedule dialog, an approved
+-- assistant card, a linked Google event): the browser sets it to the caller.
+-- Null for meetings made before this, and when that member leaves the firm; a
+-- meeting with no counselor never arms by itself (the Record button still
+-- works for any member).
+alter table public.meetings add column counselor_id uuid;
+alter table public.meetings add constraint meetings_counselor_fkey
+  foreign key (firm_id, counselor_id) references public.firm_members (firm_id, user_id)
+  on delete set null (counselor_id);
+create index meetings_counselor_idx on public.meetings (firm_id, counselor_id) where counselor_id is not null;
+
+-- A whole-row save from a browser keeps the meeting's counselor as it is. A
+-- save naming another member is refused, so a meeting is never moved into
+-- someone else's name after it is made; a save that leaves it out (or a page
+-- still holding a counselor who has since left) keeps what is there. The
+-- server (service role) is not held.
+create function public.meetings_keep_counselor_()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user in ('authenticated', 'anon') and new.counselor_id is distinct from old.counselor_id then
+    if new.counselor_id is not null and old.counselor_id is not null then
+      raise exception 'A meeting stays with the counselor who scheduled it.' using errcode = '42501';
+    end if;
+    new.counselor_id := old.counselor_id;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.meetings_keep_counselor_() from public, anon, authenticated;
+
+create trigger meetings_keep_counselor before update on public.meetings
+  for each row execute function public.meetings_keep_counselor_();
 
 -- ── The counselor's own switch ─────────────────────────────────────────────
 

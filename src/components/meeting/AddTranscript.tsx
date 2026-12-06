@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { recordingAllowed } from '../../../shared/transcripts'
-import { UPLOAD_ACCEPT, UPLOAD_LIMITS_TEXT, fileDay, type UploadKind } from '../../../shared/uploads'
+import { UPLOAD_ACCEPT, UPLOAD_LIMITS_TEXT, fileDay, meetingsOfDay, type UploadKind } from '../../../shared/uploads'
 import { formatDateLong, formatTime, todayISO } from '../../lib/dates'
 import { findStudent, fullName } from '../../lib/derive'
 import { meetingName } from '../../lib/meetingName'
@@ -58,6 +58,7 @@ export function AddTranscriptModal({ meetingId, onClose }: { meetingId?: string;
   const data = useData()
   const toast = useToast()
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
+  const me = useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
   const [file, setFile] = useState<File>()
   const [kind, setKind] = useState<UploadKind>()
   const [problem, setProblem] = useState<string>()
@@ -75,7 +76,8 @@ export function AddTranscriptModal({ meetingId, onClose }: { meetingId?: string;
   const student = meeting ? findStudent(data, meeting.studentId) : undefined
   const consent = student?.recordingConsent
   const onRecord = recordingAllowed(consent)
-  const sameDay = data.meetings.filter((m) => m.date === day && findStudent(data, m.studentId)).sort((a, b) => a.time.localeCompare(b.time))
+  // The counselor's own meetings that day first, then colleagues'.
+  const sameDay = meetingsOfDay(data.meetings, day, me).filter((m) => findStudent(data, m.studentId))
 
   // A meeting with a transcript already: the new one replaces it.
   useEffect(() => {
@@ -169,6 +171,7 @@ export function AddTranscriptModal({ meetingId, onClose }: { meetingId?: string;
                       <input type="radio" name="meeting" checked={chosen === m.id} disabled={busy} onChange={() => setChosen(m.id)} />
                       <span className="min-w-0">
                         {formatTime(m.time)} · {s ? fullName(s) : ''} · {meetingName(m)}
+                        {me && m.counselorId === me ? <span className="text-muted"> · Yours</span> : null}
                       </span>
                     </label>
                   )

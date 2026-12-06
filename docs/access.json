@@ -2437,6 +2437,14 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Keeps a student’s recording consent, who agreed and the opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger)."
+    },
+    "meetings_keep_counselor_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a meeting’s counselor (who scheduled it) as it is when a signed-in person saves the row, and refuses a save that names another member (a trigger)."
     }
   },
   "routes": {

@@ -243,6 +243,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `meeting_transcript_written_` | database | database | database | database | — | Checks a transcript’s meeting is the same student’s, and keeps its firm, student, meeting, source and maker unchanged (a trigger). |
 | `note_recording_removal_` | database | database | database | database | — | Notes a deleted transcript’s audio prefix for the server to remove (a trigger). |
 | `students_keep_recording_consent_` | database | database | database | database | — | Keeps a student’s recording consent, who agreed and the opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger). |
+| `meetings_keep_counselor_` | database | database | database | database | — | Keeps a meeting’s counselor (who scheduled it) as it is when a signed-in person saves the row, and refuses a save that names another member (a trigger). |
 
 ## Tables
 

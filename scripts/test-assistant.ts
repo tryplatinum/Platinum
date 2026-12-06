@@ -519,6 +519,11 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   const meetings = readFileSync(`${root}/lib/meetings.ts`, 'utf8')
   check('…where making, changing and removing a meeting each run the calendar sync', /addMeeting\([\s\S]*syncMeetingToCalendar/.test(meetings) && /updateMeeting\([\s\S]*syncMeetingToCalendar/.test(meetings) && /deleteMeeting\([\s\S]*removeMeetingFromCalendar/.test(meetings))
   check('…and an approved meeting proposal schedules through it', /scheduleMeeting/.test(readFileSync(`${root}/store/store.ts`, 'utf8').split('approveAgentProposal: async')[1]?.split('discardAgentProposal')[0] ?? ''))
+  {
+    const meetings = readFileSync(`${root}/lib/meetings.ts`, 'utf8')
+    const body = meetings.split('export function scheduleMeeting')[1]?.split('\n}\n')[0] ?? ''
+    check('…which is the one the app provides, and it names the signed-in counselor as the meeting’s', /provideScheduleMeeting\(scheduleMeeting\)/.test(meetings) && /counselorId = account\.status === 'ready' \? account\.userId : undefined/.test(body) && /addMeeting\(checkedLink\(\{ \.\.\.meeting, counselorId \}\)\)/.test(body))
+  }
 }
 
 // ── In Postgres: the kinds the database takes, and owner-only files ─────────

@@ -190,6 +190,7 @@ const meetingRow = (m: Meeting): Out<'meetings'> => ({
   video_link: n(m.videoLink),
   video_provider: n(m.videoProvider),
   video_external_id: n(m.videoExternalId),
+  counselor_id: n(m.counselorId),
 })
 
 const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
