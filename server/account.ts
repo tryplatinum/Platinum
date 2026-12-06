@@ -20,6 +20,7 @@ import { disconnectMember as disconnectGoogle } from './google/connection.js'
 import { disconnectMember as disconnectZoom } from './zoom/connection.js'
 import { serviceClient, serviceConfigured, type Caller, type Person } from './supabase.js'
 import { deleteStoredFiles, removeLeftBehind } from './documentSorting.js'
+import { removeFirmRecordings, removeRecordingsLeftBehind } from './transcribe/audio.js'
 import { personMessage } from './http.js'
 import { log } from './log.js'
 
@@ -384,7 +385,7 @@ export const typedName = (typed: string, name: string) => typed.trim().toLocaleL
  * member, after typing the firm's name. In this order, so nothing is left that
  * only this server could have reached: the owner's Google and Zoom grants are revoked,
  * every stored file is removed (objects, then their rows), any object noted as
- * left behind goes too, and then the database deletes the firm in one
+ * left behind goes too, the firm's meeting audio goes, and then the database deletes the firm in one
  * statement: every table refers to it with on delete cascade (consents, phone
  * devices, assistant conversations, profiles and the rest). The sign-in is
  * kept: deleting the account is its own step.
@@ -403,8 +404,12 @@ export async function deleteFirm(caller: Member, confirm: string): Promise<void>
   await disconnectZoom({ userId: caller.userId, firmId: caller.firmId })
   await deleteStoredFiles(caller, { firm: true })
   if (serviceConfigured()) await removeLeftBehind(serviceClient(), caller.firmId).catch(() => [])
+  // Meeting audio waiting to be transcribed: the firm's whole recordings folder.
+  if (serviceConfigured()) await removeFirmRecordings(serviceClient(), caller.firmId).catch((error: unknown) => log.error('recordings not removed', {}, error))
   const { error } = await caller.client.rpc('delete_firm', { confirm_name: firm.data.name })
   refuse(error, 'deleting the firm')
+  // The notes the cascade just left for that audio, which is already gone.
+  if (serviceConfigured()) await removeRecordingsLeftBehind(serviceClient(), caller.firmId).catch(() => 0)
 }
 
 /**

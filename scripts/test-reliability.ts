@@ -10,6 +10,7 @@ import {
   AGENT_MIN_ROUND_MS,
   AGENT_TURN_MS,
   GOOGLE_CALL_MS,
+  GROQ_CALL_MS,
   MODEL_CLIENT,
   MODEL_TRANSLATE,
   READ_RETRY_DELAYS_MS,
@@ -130,6 +131,7 @@ check('one database call gives up inside the shortest route', SUPABASE_CALL_MS +
 check('one storage call gives up inside the routes that move files', STORAGE_CALL_MS < table.documents * 1000 && STORAGE_CALL_MS < table.student * 1000 && STORAGE_CALL_MS < table.google * 1000)
 check('one Google call gives up inside the routes that call Google', GOOGLE_CALL_MS < table.google * 1000 && GOOGLE_CALL_MS < table.dispatch * 1000)
 check('one Zoom call gives up inside its route', ZOOM_CALL_MS < table.zoom * 1000)
+check('one Groq call gives up inside the 60-second routes that transcribe', GROQ_CALL_MS < Math.min(table.documents, table.zoom, table.dispatch) * 1000)
 check('a model call and its one retry fit inside the 120-second routes', MODEL_CLIENT.timeout * (MODEL_CLIENT.maxRetries + 1) < Math.min(table.ai, table.agent, table.colleges) * 1000)
 check('translation fits inside its 60-second route, with no retry', MODEL_TRANSLATE.timeout < table.translate * 1000 && MODEL_TRANSLATE.maxRetries === 0)
 check("the assistant's whole turn ends inside its route", AGENT_TURN_MS < table.agent * 1000 && AGENT_MIN_ROUND_MS < AGENT_TURN_MS)
@@ -145,6 +147,7 @@ check('every Supabase client the server makes has the time limit', made > 0 && m
 check('no other file makes a Supabase client', server.filter((p) => p !== 'server/supabase.ts' && /createClient\(|createClient</.test(read(p))).length === 0)
 check('every call to Google goes through the time limit', /timedFetch\(GOOGLE_CALL_MS\)/.test(read('server/google/config.ts')))
 check('every call to Zoom goes through the time limit', /timedFetch\(ZOOM_CALL_MS\)/.test(read('server/zoom/config.ts')))
+check('every call to Groq goes through the time limit', /timedFetch\(GROQ_CALL_MS,/.test(read('server/transcribe/groq.ts')))
 const raw = server.filter((p) => !['server/timeouts.ts', 'server/google/config.ts', 'server/zoom/config.ts'].includes(p) && /(^|[^.\w])fetch\(/.test(read(p)))
 check('nothing else on the server calls fetch directly', raw.length === 0, raw)
 check("the assistant's rounds stop before the turn's time runs out", /turnEnds - Date\.now\(\) < AGENT_MIN_ROUND_MS/.test(read('server/agent/run.ts')) && /maxRetries: 0/.test(read('server/agent/run.ts')))

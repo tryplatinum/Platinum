@@ -79,7 +79,7 @@ for (const name of named.filter((n) => n !== 'testAccounts.ts')) {
 }
 
 // ── With no transport setting, nothing leaves ───────────────────────────────
-for (const name of ['TRANSPORT', 'TRANSPORT_EMAIL', 'TRANSPORT_TEXT', 'ALLOW_LOG_TRANSPORT', 'VERCEL', 'VERCEL_ENV', 'NODE_ENV', 'GOOGLE_FAKE', 'PHONE_WAKE_FAKE', 'ZOOM_FAKE', 'PLATINUM_DEV_SERVER']) delete process.env[name]
+for (const name of ['TRANSPORT', 'TRANSPORT_EMAIL', 'TRANSPORT_TEXT', 'ALLOW_LOG_TRANSPORT', 'VERCEL', 'VERCEL_ENV', 'NODE_ENV', 'GOOGLE_FAKE', 'PHONE_WAKE_FAKE', 'ZOOM_FAKE', 'GROQ_FAKE', 'PLATINUM_DEV_SERVER']) delete process.env[name]
 const { getTransport } = await import('../server/transport/index.js')
 const { LogTransport } = await import('../server/transport/log.js')
 const channels = ['email', 'text', 'wechat', 'line', undefined] as const
@@ -105,6 +105,7 @@ delete process.env.ALLOW_LOG_TRANSPORT
 const { fakeMode } = await import('../server/google/config.js')
 const { fakeMode: zoomFake } = await import('../server/zoom/config.js')
 const { wakeFake } = await import('../server/phoneGateway/wake.js')
+const { groqFakeMode: groqFake } = await import('../server/transcribe/groq.js')
 const throws = (fn: () => unknown) => {
   try {
     fn()
@@ -116,15 +117,17 @@ const throws = (fn: () => unknown) => {
 process.env.GOOGLE_FAKE = '1'
 process.env.PHONE_WAKE_FAKE = '1'
 process.env.ZOOM_FAKE = '1'
+process.env.GROQ_FAKE = '1'
 check('GOOGLE_FAKE=1 on a deployment refuses to run', throws(() => fakeMode()))
 check('PHONE_WAKE_FAKE=1 on a deployment refuses to run', throws(() => wakeFake()))
 check('ZOOM_FAKE=1 on a deployment refuses to run', throws(() => zoomFake()))
+check('GROQ_FAKE=1 on a deployment refuses to run', throws(() => groqFake()))
 delete process.env.VERCEL
 delete process.env.VERCEL_ENV
-check('…and outside the dev server too', throws(() => fakeMode()) && throws(() => wakeFake()) && throws(() => zoomFake()))
+check('…and outside the dev server too', throws(() => fakeMode()) && throws(() => wakeFake()) && throws(() => zoomFake()) && throws(() => groqFake()))
 process.env.PLATINUM_DEV_SERVER = '1'
-check('…they work only under npm run dev', fakeMode() === true && wakeFake() === true && zoomFake() === true)
-for (const name of ['GOOGLE_FAKE', 'PHONE_WAKE_FAKE', 'ZOOM_FAKE', 'PLATINUM_DEV_SERVER']) delete process.env[name]
+check('…they work only under npm run dev', fakeMode() === true && wakeFake() === true && zoomFake() === true && groqFake() === true)
+for (const name of ['GOOGLE_FAKE', 'PHONE_WAKE_FAKE', 'ZOOM_FAKE', 'GROQ_FAKE', 'PLATINUM_DEV_SERVER']) delete process.env[name]
 console.warn = quiet
 
 const agentClient = readFileSync(join(root, 'src/services/agentClient.ts'), 'utf8')

@@ -8,6 +8,7 @@ import type { ISODate } from './lib/dates'
 import type { DeliveryDetail } from '../shared/phoneGateway'
 import type { TemplateContent, TemplateKind } from '../shared/templates'
 import type { VideoProvider } from '../shared/meetingLinks'
+import type { RecordingConsent } from '../shared/transcripts'
 
 export type ID = string
 /** A moment, as an ISO string ending in Z. */
@@ -187,6 +188,8 @@ export interface Student {
   parentCopy?: ParentCopySetting
   /** Archived students keep their history but leave every list. */
   archived?: boolean
+  /** The family's consent to recording meetings. Changed only through set_recording_consent; never saved with the student. */
+  recordingConsent?: RecordingConsent
 }
 
 // ── Work ────────────────────────────────────────────────────────────────────
@@ -589,8 +592,14 @@ export interface DraftTask {
   owner: OwnerType
   ownerParentId?: ID
   dueDate: ISODate
-  /** 'inferred' when the AI chose the date because the notes gave none. */
-  dueDateBasis?: 'stated' | 'inferred'
+  /**
+   * 'inferred' when the AI chose the date because the notes gave none.
+   * 'unsaid' (drafts from a transcript): no date was said; `dueDate` is a
+   * placeholder our code chose, shown as "No date said" for the counselor to set.
+   */
+  dueDateBasis?: 'stated' | 'inferred' | 'unsaid'
+  /** Drafts from a transcript: seconds into the transcript where it was said, when known. */
+  at?: number
   review: Review
   approval?: Approval
   /** The title as it was drafted, kept from the first time the counselor changes it. Never shown or sent. */
@@ -611,6 +620,8 @@ export interface ProfileChange {
   to: string
   /** The sentence in the meeting that prompted this. */
   evidence: string
+  /** Drafts from a transcript: seconds into the transcript where it was said, when known. */
+  at?: number
   patch: ProfilePatch
   review: Review
   approval?: Approval
@@ -625,6 +636,8 @@ export interface DraftPersonalNote {
   eventDate?: ISODate
   /** True when the date is the AI's estimate of a loose phrase such as "next month". */
   eventDateApprox?: boolean
+  /** Drafts from a transcript: seconds into the transcript where it was said, when known. */
+  at?: number
   review: Review
   approval?: Approval
 }
@@ -642,8 +655,14 @@ export interface DraftParentUpdate {
 }
 
 export interface Recap {
+  /** In the student's language (`language`, English when absent). */
   summary: string
   nextSteps: string[]
+  /** Drafts from a transcript: the language the recap is written in. */
+  language?: Language
+  /** The same recap in English, for the counselor, when `language` is not English. Never sent. */
+  summaryEn?: string
+  nextStepsEn?: string[]
   /** The student sees the recap only once this is 'approved'. */
   review: Review
   approval?: Approval
@@ -678,6 +697,31 @@ export interface MeetingAI {
   /** Set once the question was answered, so it is asked once a meeting. */
   promisesAsked?: true
   source: AiSource
+  /**
+   * Set on drafts the server wrote by itself from a ready transcript
+   * (server/transcriptDrafts/run.ts). The database keeps them from a save by a
+   * page holding an older copy (meetings_keep_server_drafts), so every edit
+   * carries this unchanged.
+   */
+  auto?: MeetingAutoDrafts
+}
+
+/** Where a meeting's automatic drafts came from. */
+export interface MeetingAutoDrafts {
+  /** The transcript they were drafted from. */
+  transcriptId: ID
+  /** When the server wrote them (ISO time). A new run writes a new one. */
+  at: string
+  /**
+   * Messages to the family were left out: 'old_meeting' (more than 14 days
+   * before the run), 'essay_text' (a draft repeated the student's essay). The
+   * review offers "Draft messages too".
+   */
+  familyLeftOut?: 'old_meeting' | 'essay_text'
+  /** Each draft as written, by id ('notes' and 'recap' for those parts): a draft that no longer matches was edited. */
+  fingerprints: Record<string, string>
+  /** The counselor redrafted from their notes afterwards: these are no longer the transcript's drafts. */
+  notesRedraft?: true
 }
 
 /** The AI's part of a pre-meeting brief, kept on the meeting once prepared. */
@@ -717,6 +761,8 @@ export interface Meeting {
   videoProvider?: VideoProvider
   /** The provider's own id for the meeting, once Meet or Zoom make links. */
   videoExternalId?: string
+  /** The member who scheduled it. Automatic recording and Zoom recording fetches are theirs only. Kept by the database on every later save. */
+  counselorId?: ID
 }
 
 // ── Parent reports, sending, reminders ──────────────────────────────────────

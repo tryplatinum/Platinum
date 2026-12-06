@@ -22,6 +22,7 @@ import { CHANNEL_LABEL, LANGUAGE_NATIVE } from "../../../lib/language";
 import { useData, useStore } from "../../../store/store";
 import type { Channel, Language, Student } from "../../../types";
 import { ContactConsent } from '../../../components/ContactConsent';
+import { RecordingConsentSection } from '../../../components/student/RecordingConsent';
 import { downloadExport, sizeWords, storedBytes } from "../../../services/exportDownload";
 import { forStudent } from "../../../lib/exportData";
 import { recordExport } from "../../../data/repo";
@@ -311,6 +312,8 @@ export default function ProfileTab({ student }: { student: Student }) {
           <textarea className={textareaClass} rows={9} value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Your private notes" placeholder="Notes" />
         </Field>
       </Section>
+
+      <RecordingConsentSection student={student} />
 
       <ContactConsent title="Texts and stop list" contact={{ kind: "student", studentId: student.id, firstName: student.firstName, gradYear: student.gradYear, phone: student.phone, email: student.email }} />
 

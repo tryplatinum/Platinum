@@ -190,12 +190,15 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // A member writes only as a counselor.
   student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
-  // The essay workspace (20261215000021). A link is an essay that uses a story; a held comment has no Google id.
+  // The essay workspace (20261215000023). A link is an essay that uses a story; a held comment has no Google id.
   workspace_links: () => ({ from_kind: 'essay', to_kind: 'story', relation: 'uses' }),
   essay_review_items: () => ({ kind: 'comment', comment: 'Be specific.', replacement: null, place: 'held', google_id: null }),
   essay_comments: () => ({ review_id: null }),
   student_stories: () => ({ source: 'counselor', meeting_id: null }),
   saved_comments: () => ({ user_id: owner }),
+  recordings_to_remove: () => ({ prefix: `${firm}/${randomUUID()}/${randomUUID()}/` }),
+  // A transcript being recorded holds no text yet.
+  meeting_transcripts: () => ({ source: 'recorder', status: 'recording', capture: 'mic', body: null, ready_at: null, failed_at: null, error_code: null }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
   if (fk.refSchema === 'auth') return { id: owner }
@@ -243,7 +246,7 @@ function copyOf(t: string, row: Record<string, unknown>): Record<string, unknown
   for (const col of columns[t]) if ((checksOf[t] ?? []).some((d) => d.includes(col.name) && d.includes('{1,32}'))) out[col.name] = randomBytes(8).toString('hex')
   if (t === 'observations') out.key = `key-${randomUUID()}`
   // A numbered key is the database's to give.
-  if (t === 'stored_files_to_remove') delete out.id
+  if (t === 'stored_files_to_remove' || t === 'recordings_to_remove') delete out.id
   // A name unique in the firm (a folder, a template) gets one of its own.
   if ((t === 'document_types' || t === 'templates') && typeof out.name === 'string') out.name = `${out.name} ${randomUUID().slice(0, 8)}`
   return out
@@ -440,9 +443,11 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
   set_essay_comment_resolved: (w) => q1(w, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id]),
   set_member_role: (w) => q1(w, `select public.set_member_role($1, 'owner')`, [counselor]),
+  set_recording_consent: (w) => q1(w, `select public.set_recording_consent($1, 'written', null, false, 'student_adult', null) v`, [seeded.students.id]),
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
   student_grade: (w) => q1(w, `select public.student_grade(2027, current_date) v`),
+  transcript_ai_units_week: (w) => q1(w, `select public.transcript_ai_units_week($1) v`, [firm]),
 }
 /** "refused" also covers a call that runs and changes nothing (answers false, or no row). */
 const nothing = (o: Outcome<unknown>) => !o.ok || o.value === undefined || o.value === null || (typeof o.value === 'object' && Object.values(o.value as object).every((v) => v === false || v === null || v === 0))

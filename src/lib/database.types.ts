@@ -734,6 +734,7 @@ export type Database = {
       }
       counselor_profiles: {
         Row: {
+          auto_record: boolean
           created_at: string
           firm_id: string
           learned: Json
@@ -743,6 +744,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          auto_record?: boolean
           created_at?: string
           firm_id: string
           learned?: Json
@@ -752,6 +754,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          auto_record?: boolean
           created_at?: string
           firm_id?: string
           learned?: Json
@@ -1826,10 +1829,114 @@ export type Database = {
           },
         ]
       }
+      meeting_transcripts: {
+        Row: {
+          agreements: Json | null
+          ai_units: number
+          audio_seconds: number | null
+          body: string | null
+          capture: string | null
+          condensed: string | null
+          consent_ticked: boolean
+          created_at: string
+          created_by: string | null
+          draft_error: string | null
+          draft_status: string | null
+          drafted_at: string | null
+          error_code: string | null
+          failed_at: string | null
+          firm_id: string
+          id: string
+          language: string | null
+          meeting_id: string
+          parts: Json | null
+          ready_at: string | null
+          segments: Json | null
+          source: string
+          status: string
+          student_id: string
+        }
+        Insert: {
+          agreements?: Json | null
+          ai_units?: number
+          audio_seconds?: number | null
+          body?: string | null
+          capture?: string | null
+          condensed?: string | null
+          consent_ticked?: boolean
+          created_at?: string
+          created_by?: string | null
+          draft_error?: string | null
+          draft_status?: string | null
+          drafted_at?: string | null
+          error_code?: string | null
+          failed_at?: string | null
+          firm_id: string
+          id?: string
+          language?: string | null
+          meeting_id: string
+          parts?: Json | null
+          ready_at?: string | null
+          segments?: Json | null
+          source: string
+          status: string
+          student_id: string
+        }
+        Update: {
+          agreements?: Json | null
+          ai_units?: number
+          audio_seconds?: number | null
+          body?: string | null
+          capture?: string | null
+          condensed?: string | null
+          consent_ticked?: boolean
+          created_at?: string
+          created_by?: string | null
+          draft_error?: string | null
+          draft_status?: string | null
+          drafted_at?: string | null
+          error_code?: string | null
+          failed_at?: string | null
+          firm_id?: string
+          id?: string
+          language?: string | null
+          meeting_id?: string
+          parts?: Json | null
+          ready_at?: string | null
+          segments?: Json | null
+          source?: string
+          status?: string
+          student_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_meeting_id_fkey"
+            columns: ["firm_id", "meeting_id"]
+            isOneToOne: false
+            referencedRelation: "meetings"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_transcripts_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
       meetings: {
         Row: {
           agenda: Json | null
           ai: Json | null
+          counselor_id: string | null
           brief: Json | null
           created_at: string
           date: string
@@ -1854,6 +1961,7 @@ export type Database = {
         Insert: {
           agenda?: Json | null
           ai?: Json | null
+          counselor_id?: string | null
           brief?: Json | null
           created_at?: string
           date: string
@@ -1878,6 +1986,7 @@ export type Database = {
         Update: {
           agenda?: Json | null
           ai?: Json | null
+          counselor_id?: string | null
           brief?: Json | null
           created_at?: string
           date?: string
@@ -2616,6 +2725,12 @@ export type Database = {
         Update: { hits?: number; key?: string; window_start?: string }
         Relationships: []
       }
+      recordings_to_remove: {
+        Row: { firm_id: string; id: number; noted_at: string; prefix: string }
+        Insert: { firm_id: string; id?: number; noted_at?: string; prefix: string }
+        Update: { firm_id?: string; id?: number; noted_at?: string; prefix?: string }
+        Relationships: []
+      }
       reminder_rules: {
         Row: {
           created_at: string
@@ -3113,6 +3228,12 @@ export type Database = {
           id: string
           interests: Json
           language: string
+          recording_consent_at: string | null
+          recording_consent_by: string | null
+          recording_consent_method: string | null
+          recording_consent_parent_id: string | null
+          recording_consent_party: string | null
+          recording_opt_out: boolean
           last_name: string
           local_name: string | null
           majors: Json
@@ -3142,6 +3263,12 @@ export type Database = {
           id?: string
           interests?: Json
           language?: string
+          recording_consent_at?: string | null
+          recording_consent_by?: string | null
+          recording_consent_method?: string | null
+          recording_consent_parent_id?: string | null
+          recording_consent_party?: string | null
+          recording_opt_out?: boolean
           last_name: string
           local_name?: string | null
           majors?: Json
@@ -3171,6 +3298,12 @@ export type Database = {
           id?: string
           interests?: Json
           language?: string
+          recording_consent_at?: string | null
+          recording_consent_by?: string | null
+          recording_consent_method?: string | null
+          recording_consent_parent_id?: string | null
+          recording_consent_party?: string | null
+          recording_opt_out?: boolean
           last_name?: string
           local_name?: string | null
           majors?: Json
@@ -3554,6 +3687,14 @@ export type Database = {
       mark_essay_seen: { Args: { p_document: string; p_version: string | null }; Returns: string }
       set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
       set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }
+      set_recording_consent: {
+        Args: { p_student: string; p_method: string | null; p_at: string | null; p_opt_out: boolean; p_party: string | null; p_parent: string | null }
+        Returns: Json
+      }
+      ready_transcript: {
+        Args: { p_transcript: string; p_body: string; p_segments: Json | null; p_language: string | null; p_seconds: number | null }
+        Returns: string
+      }
       owner_only_file_count: {
         Args: { firm: string; students?: string[] }
         Returns: number
@@ -3561,6 +3702,18 @@ export type Database = {
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json; p_meeting_id?: string }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
+      add_transcript_ai_units: {
+        Args: { p_transcript: string; p_units: number }
+        Returns: number | null
+      }
+      transcript_ai_units_week: {
+        Args: { p_firm: string }
+        Returns: Json
+      }
+      save_transcript_drafts: {
+        Args: { p_transcript: string; p_meeting_updated_at: string | null; p_ai: Json | null; p_recap: Json | null; p_agreements: Json | null; p_complete_meeting: boolean }
+        Returns: Json
+      }
       save_changes: {
         Args: { firm: string; changes: Json; messages?: Json }
         Returns: Json
@@ -3601,6 +3754,7 @@ export type Database = {
         Args: { disabled: boolean; student: string }
         Returns: undefined
       }
+      transcript_agreements_valid: { Args: { p: Json }; Returns: boolean }
       student_grade: {
         Args: { grad_year: number; on_day?: string }
         Returns: number

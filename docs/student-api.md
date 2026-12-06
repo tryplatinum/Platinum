@@ -2,7 +2,7 @@
 
 For whoever builds the student phone app. A student with a sign-in gets exactly what their student link gets: one page of their own data, three writes on their own tasks, adding a file, the student platform (section 4b): the essays a counselor shared, the files they added or a counselor shared, and a conversation with the firm inside Platinum, and the essay workspace (section 4c): an essay's plan page and next step, the reviews sent on it, the stories the student may see, and what an essay or story is linked to. Nothing else is readable or writable. There is no AI anywhere on the student's side: no student request reaches a model.
 
-Status: built and checked offline (`npm run test:accounts`, `npm run test:accounts:db`, `npm run test:notes`). **It has not run against a real database or real Supabase Auth.** The migrations it needs (`20261208000001`, `20261209000001`, and for sections 4b and 4c `20261215000019`, `20261215000020` and `20261215000021`) are not pushed. No part of this has had a legal review; students are mostly minors.
+Status: built and checked offline (`npm run test:accounts`, `npm run test:accounts:db`, `npm run test:notes`). **It has not run against a real database or real Supabase Auth.** The migrations it needs (`20261208000001`, `20261209000001`, and for sections 4b and 4c `20261215000019`, `20261215000020` and `20261215000023`) are not pushed. No part of this has had a legal review; students are mostly minors.
 
 No secret appears in this document. The Supabase project URL and the anon key are public values (the web app ships them); the app must never hold the service role key.
 

@@ -104,7 +104,10 @@ const linkFrom = (r: Pick<Row<'student_links'>, 'id' | 'student_id' | 'created_a
 
 // ── App shapes → rows ───────────────────────────────────────────────────────
 
-const studentRow = (s: Student): Out<'students'> => ({
+// Recording consent and the opt-out are never sent: they change only through
+// set_recording_consent, and the database keeps them on every other save
+// (migration 20261215000021).
+const studentRow = (s: Student): Omit<Out<'students'>, 'recording_consent_at' | 'recording_consent_by' | 'recording_consent_method' | 'recording_consent_party' | 'recording_consent_parent_id' | 'recording_opt_out'> => ({
   id: s.id,
   first_name: s.firstName,
   last_name: s.lastName,
@@ -147,7 +150,7 @@ const parentRow = (p: Parent, studentId: ID): Out<'parents'> => ({
 })
 
 // The essay a task is the next step of is never sent: it is set once, by the server, when the step is made
-// (migration 20261215000021), and a database without that migration has no such column.
+// (migration 20261215000023), and a database without that migration has no such column.
 const taskRow = (t: Task): Omit<Out<'tasks'>, 'essay_id'> => ({
   id: t.id,
   student_id: t.studentId,
@@ -189,6 +192,7 @@ const meetingRow = (m: Meeting): Out<'meetings'> => ({
   video_link: n(m.videoLink),
   video_provider: n(m.videoProvider),
   video_external_id: n(m.videoExternalId),
+  counselor_id: n(m.counselorId),
 })
 
 const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
@@ -209,7 +213,7 @@ const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
 // through add_essay_version and set_document_shared, and the database keeps
 // them on every other save (migration 20261215000019).
 // The essay workspace's columns (the Google Doc's, the prompt kind, the limit's unit, the deadline) are never sent either:
-// the server sets them, and a database without migration 20261215000021 has none of them.
+// the server sets them, and a database without migration 20261215000023 has none of them.
 const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student' | 'google_doc_owner' | 'google_doc_revision' | 'google_doc_shared_with' | 'google_doc_checked_at' | 'essay_prompt_kind' | 'essay_limit_unit' | 'essay_deadline'> => ({
   id: d.id,
   student_id: d.studentId || null,

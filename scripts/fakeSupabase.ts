@@ -1,7 +1,7 @@
 // A small in-memory stand-in for Supabase's REST and storage endpoints, for
 // offline tests. It answers the requests supabase-js makes for plain table
 // reads and writes (eq, neq, is, not.is, in, lt, or, order, limit, upsert) and
-// for storing, reading and removing objects. It keeps rows in memory and knows
+// for storing, reading, listing and removing objects. It keeps rows in memory and knows
 // the unique rules the Google and phone features rely on. A test can also
 // register a database function (rpc) and say which access token is which
 // person, so identify() in server/supabase.ts works.
@@ -227,6 +227,23 @@ export function fakeSupabase() {
       const name = path.slice('sign/'.length)
       if (!objects.has(name)) return json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 404)
       return json({ signedURL: `/object/sign/${name}?token=fake` })
+    }
+    // A one-time signed upload URL (createSignedUploadUrl): supabase-js reads the token from it.
+    if (method === 'POST' && path.startsWith('upload/sign/')) return json({ url: `/object/${path}?token=fake-upload-token` })
+    // One folder's listing (list): its objects with an id, its folders without.
+    if (method === 'POST' && path.startsWith('list/')) {
+      const bucket = path.slice('list/'.length)
+      const { prefix = '', limit = 100, offset = 0 } = JSON.parse(String(init.body)) as { prefix?: string; limit?: number; offset?: number }
+      const base = `${bucket}/${prefix ? `${prefix.replace(/\/+$/, '')}/` : ''}`
+      const names = new Map<string, boolean>()
+      for (const key of [...objects.keys()].sort()) {
+        if (!key.startsWith(base)) continue
+        const rest = key.slice(base.length)
+        const slash = rest.indexOf('/')
+        if (slash < 0) names.set(rest, true)
+        else if (!names.has(rest.slice(0, slash))) names.set(rest.slice(0, slash), false)
+      }
+      return json([...names].slice(offset, offset + limit).map(([name, file]) => (file ? { name, id: randomUUID(), metadata: { size: objects.get(base + name)!.byteLength } } : { name, id: null, metadata: null })))
     }
     if (method === 'DELETE') {
       const { prefixes } = JSON.parse(String(init.body)) as { prefixes: string[] }

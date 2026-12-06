@@ -42,6 +42,12 @@ import { Peek } from './Peek'
 import { Portrait } from './Portrait'
 import { StudentColumn } from './StudentColumn'
 import { IconButton, cx, textSelectClass, usePageTitle, useToast } from './ui'
+import { RecorderBar } from './meeting/Recorder'
+import { startArming } from '../services/recorder'
+import { useZoomRecordingsCheck } from '../services/zoom'
+import { watchTranscripts } from '../services/transcripts'
+import { useDraftNotices, useTranscriptsWaiting } from './inbox/TranscriptsReady'
+import { draftNeedsPress } from '../../shared/transcriptView'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -117,6 +123,10 @@ export function CounselorLayout() {
   const panel = useAgentPanel()
   const laptop = useIsLaptop()
   const aiOff = useAiOff()
+  // Any open Platinum page can start a meeting's recording; one tab records at a time.
+  useEffect(() => startArming(), [])
+  // Zoom cloud recordings of meetings that ended (ZOOM_RECORDINGS; nothing unless the counselor turned it on).
+  useZoomRecordingsCheck()
   const { appearance } = useAppearance()
   const rail = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ kind: 'new' | 'more' | 'account'; at: ReturnType<typeof under> | ReturnType<typeof above> }>()
@@ -143,11 +153,18 @@ export function CounselorLayout() {
   useEffect(() => watchNoticing(), [])
   // Past midnight every page draws again with the new date. Nothing is saved by it.
   useEffect(() => watchDayChange(), [])
+  // Each meeting's transcript state (no text): on load, on focus, and every 15 seconds while one is under way.
+  const firmReady = useStore((s) => (s.account.status === 'ready' && s.mode === 'firm' ? s.account.firmId : undefined))
+  useEffect(() => (firmReady ? watchTranscripts() : undefined), [firmReady])
 
   // The only count in the navigation, so nothing is counted twice.
   // Student messages in Platinum nobody has read count too: they leave once their thread is opened.
   const inAppUnread = useUnreadInApp()
-  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread
+  // Ready transcripts waiting for follow-ups count too: they leave once their meeting has drafts.
+  const transcriptsWaiting = useTranscriptsWaiting().length
+  // Automatic drafting that failed or waits on the allowance needs a press (Try again, Draft follow-ups): it counts until pressed or put aside.
+  const draftsStuck = useDraftNotices().filter((n) => draftNeedsPress(n.kind)).length
+  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread + transcriptsWaiting + draftsStuck
   const places: Place[] = [
     { to: '/app/today', label: 'Today', icon: Sun },
     { to: '/app', label: 'Inbox', icon: Inbox, end: true, count: waiting },
@@ -333,14 +350,22 @@ export function CounselorLayout() {
           </div>
         )}
         {documentPage ? (
-          // A document fills the page: its own header, toolbar, column and rail, each scrolling on its own.
-          <div key={location.pathname} className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <PageBoundary>
-              <Outlet />
-            </PageBoundary>
-          </div>
+          <>
+            {/* The meeting recorder stays in reach on a document too; the holder takes no room while nothing is recording. */}
+            <div className="shrink-0 px-5 pt-3 empty:hidden">
+              <RecorderBar />
+            </div>
+            {/* A document fills the page: its own header, toolbar, column and rail, each scrolling on its own. */}
+            <div key={location.pathname} className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <PageBoundary>
+                <Outlet />
+              </PageBoundary>
+            </div>
+          </>
         ) : (
           <div className="page-content flex max-w-[1040px] flex-col gap-8">
+            {/* The meeting recorder: its countdown, then Recording with Pause and Stop, on every page. */}
+            <RecorderBar />
             {/* A new page rises in. Filters and tabs change only the query, and do not. */}
             <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
               <PageBoundary>

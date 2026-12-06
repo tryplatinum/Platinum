@@ -45,6 +45,7 @@ import { useGoogleStatus } from '../../services/google'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData } from '../../store/store'
 import type { ID } from '../../types'
+import { useZoomRecordingsCheck } from '../../services/zoom'
 
 /** Enough to clear a few before the first meeting, and no more than a screen. */
 const SHOWN = 3
@@ -68,6 +69,7 @@ export default function Today() {
   usePageTitle('Today')
   // Google Doc essays the student may have written in since anyone opened them: looked at in the background, never waited for.
   useEffect(() => checkEssayDocsOnce(), [])
+  useZoomRecordingsCheck()
   // J and K in the peek move through the students in the order Follow-ups lists them.
   usePeekList(chase.map((row) => row.student.id))
 

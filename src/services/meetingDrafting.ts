@@ -1,8 +1,14 @@
 // Writing the drafts from a saved meeting's notes, in a way a screen can
-// follow: it is under way, it produced drafts, or it could not.
+// follow: it is under way, it produced drafts, or it could not. A meeting
+// drafted from its ready transcript is drafted on the server instead
+// (services/transcriptDrafts.ts); this waits for it the same way.
 //
 // The meeting is saved before this is called and nothing here touches it
-// unless drafts come back. One request a meeting at a time; an answer that
+// unless drafts come back. A meeting with no notes is drafted from its ready
+// transcript, in compact form under the notes limit (shared/transcriptView.ts):
+// the same drafting call, given that text for this request only. The
+// transcript is never copied into the meeting's notes, so nothing else (the
+// assistant included) can read it from there. One request a meeting at a time; an answer that
 // arrives after the time limit, or after the counselor has begun reviewing
 // what is there, is dropped. The attempt is remembered on this device
 // (lib/drafting.ts) so a reload still says what happened.
@@ -15,7 +21,11 @@ import { notify } from '../lib/notify'
 import { whereNow } from '../lib/where'
 import { useStore } from '../store/store'
 import type { ID } from '../types'
+import { compactTranscript } from '../../shared/transcriptView'
+import { todayISO } from '../lib/dates'
 import { AiFailure, draftFromMeeting, draftTasksOnly } from './ai'
+import { readyTranscriptOf, refreshTranscripts, useTranscripts } from './transcripts'
+import { draftTranscriptNow } from './transcriptDrafts'
 
 const running = new Map<ID, Promise<boolean>>()
 
@@ -32,10 +42,15 @@ class TookTooLong extends Error {}
  * when drafts were stored. Never rejects: a failure is recorded for the
  * meeting's review to show, with "Try again".
  */
-export function draftMeetingNow(meetingId: ID, mode: DraftMode = 'full', /** True while the caller is waiting on screen and will open the review itself (Log meeting). */ waiting: () => boolean = () => false): Promise<boolean> {
+export function draftMeetingNow(
+  meetingId: ID,
+  mode: DraftMode = 'full',
+  /** True while the caller is waiting on screen and will open the review itself (Log meeting). */ waiting: () => boolean = () => false,
+  /** 'transcript': read the meeting's ready transcript even when it has notes ("Draft follow-ups" on a transcript). */ from?: 'transcript',
+): Promise<boolean> {
   const out = running.get(meetingId)
   if (out) return out
-  const attempt = work(meetingId, mode)
+  const attempt = work(meetingId, mode, from)
     .then((done) => {
       // Said only to a counselor who has gone to another page: on the review itself the drafts, or the sentence that they could not be written, are the sign.
       if (done === 'written' || done === 'failed') {
@@ -53,17 +68,39 @@ const studentOf = (meetingId: ID) => useStore.getState().data.meetings.find((m) 
 const nameOf = (meetingId: ID) => useStore.getState().data.students.find((s) => s.id === studentOf(meetingId))?.firstName ?? 'the student'
 
 /** `dropped`: a late answer the counselor's own decisions made unwanted. `gone`: the meeting is no longer there. */
-async function work(meetingId: ID, mode: DraftMode): Promise<'written' | 'failed' | 'dropped' | 'gone'> {
+async function work(meetingId: ID, mode: DraftMode, from?: 'transcript'): Promise<'written' | 'failed' | 'dropped' | 'gone'> {
   const { data } = useStore.getState()
-  const meeting = data.meetings.find((m) => m.id === meetingId)
-  const student = data.students.find((s) => s.id === meeting?.studentId)
-  if (!meeting || !student) return 'gone'
+  const found = data.meetings.find((m) => m.id === meetingId)
+  const student = data.students.find((s) => s.id === found?.studentId)
+  if (!found || !student) return 'gone'
   // Drafting again over drafts that are there: if it fails, those stay and nothing is remembered.
-  const again = Boolean(meeting.ai ?? meeting.recap)
+  const again = Boolean(found.ai ?? found.recap)
   const at = Date.now()
   writeAttempt(meetingId, { status: 'drafting', mode, at })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
+    // From a ready transcript, the drafts are written on the server (transcripts part 2): one engine, and the
+    // same drafts whether a press or the transcript becoming ready started them. "Tasks only" stays here.
+    if (mode === 'full' && (from === 'transcript' || !found.transcript?.trim())) {
+      if (!useTranscripts.getState().loaded) await refreshTranscripts()
+      const shown = useTranscripts.getState().byMeeting[meetingId]
+      if (shown?.status === 'ready') {
+        const answer = await Promise.race([
+          draftTranscriptNow(shown.id),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new TookTooLong()), limit)
+          }),
+        ])
+        writeAttempt(meetingId, undefined)
+        return answer.state === 'ready' && answer.drafted !== false ? 'written' : 'dropped'
+      }
+    }
+    // No notes, or asked for: the ready transcript, compact, for this request only.
+    let meeting = found
+    if (from === 'transcript' || !found.transcript?.trim()) {
+      const transcript = await readyTranscriptOf(meetingId).catch(() => undefined)
+      if (transcript) meeting = { ...found, transcript: compactTranscript(transcript) }
+    }
     const drafts = await Promise.race([
       mode === 'tasks' ? draftTasksOnly(data, meeting, student) : draftFromMeeting(data, meeting, student),
       new Promise<never>((_, reject) => {
@@ -112,4 +149,19 @@ export function useDrafting(meetingId: ID | undefined): DraftingState {
     return () => clearTimeout(timer)
   }, [endsAt])
   return state
+}
+
+/**
+ * "Draft follow-ups" on a ready transcript (Inbox, the transcript, the
+ * meeting): a meeting still on the schedule is logged as held first (on its
+ * day, never later than today), as Log a meeting does, so its review opens;
+ * then the drafts are written from the transcript. Resolves true when drafts
+ * were stored.
+ */
+export function draftFromTranscript(meetingId: ID): Promise<boolean> {
+  const store = useStore.getState()
+  const meeting = store.data.meetings.find((m) => m.id === meetingId)
+  if (!meeting) return Promise.resolve(false)
+  if (meeting.status === 'scheduled') store.completeMeeting(meetingId, '', meeting.date > todayISO() ? todayISO() : meeting.date)
+  return draftMeetingNow(meetingId, 'full', () => false, 'transcript')
 }

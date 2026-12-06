@@ -12,8 +12,8 @@ On the deployment, check these are set (names only here; the values live in Verc
 - `ANTHROPIC_API_KEY`, so a meeting's drafts and the assistant are written by the model.
 - How email leaves: `TRANSPORT_EMAIL=gmail` sends an approved email from the Gmail of the counselor who approved it (step 5 connects it). With no transport set, the default one only logs, and a message reaches "Sent" in Messages without leaving when `ALLOW_LOG_TRANSPORT=true`.
 - `VITE_CONTACT_EMAIL`, if "Report a problem" should show (step 23).
-- The `20261215` migrations are pushed (`docs/DEPLOY.md`), if you will run "After tonight's changes" below. Without them the app still works, as the steps say. The essay sections need `20261215000019` to `20261215000021`.
-- `ESSAY_DOCS=on`, if essays should be Google Docs in the counselor's Drive ("The essay workspace", steps 66 to 84). Anything else keeps essays in Platinum.
+- The `20261215` migrations are pushed (`docs/DEPLOY.md`), if you will run "After tonight's changes" below. Without them the app still works, as the steps say. The essay sections need `20261215000019`, `20261215000020` and `20261215000023`.
+- `ESSAY_DOCS=on`, if essays should be Google Docs in the counselor's Drive ("The essay workspace", steps 92 to 110). Anything else keeps essays in Platinum.
 
 Use an email address you can read that has **no firm yet**, a laptop, and a second browser window in private mode (steps 19 and 20). Download nothing beforehand: step 6 gets the example sheet from the app.
 
@@ -135,7 +135,7 @@ About 30 minutes more, after the main path. These are the parts of the security 
 
 ## An essay kept in Platinum
 
-An essay is kept in Platinum, in the same editor as a Google Doc essay, when the server setting `ESSAY_DOCS` is not exactly `on` or the counselor has not connected Google Drive. Needs migrations `20261215000019_essay_core`, `20261215000020_essay_thread` and `20261215000021_essay_workspace` pushed. In the preview: `/preview.html?path=%2Fapp%2Fstudents%2Fs-kevin%2Fessays%2Fdoc-kevin-ps&docs=off` (Kevin Zhang's personal statement, invented).
+An essay is kept in Platinum, in the same editor as a Google Doc essay, when the server setting `ESSAY_DOCS` is not exactly `on` or the counselor has not connected Google Drive. Needs migrations `20261215000019_essay_core`, `20261215000020_essay_thread` and `20261215000023_essay_workspace` pushed. In the preview: `/preview.html?path=%2Fapp%2Fstudents%2Fs-kevin%2Fessays%2Fdoc-kevin-ps&docs=off` (Kevin Zhang's personal statement, invented).
 
 38. **Open an essay.** On a student's Essays tab press an essay's name.
     *Afterwards:* `/app/students/…/essays/…`. The sidebar is a strip of icons. The header has the back chevron, the essay's name, a caption with the student, the college and the stage (`Not started`, `Planning`, `Drafting`, `Revising` or `Final`), a pill saying whose turn it is (`Your turn` or `Kevin’s turn`), the save line, `Linked` with a count, and `More`. Under it the toolbar, then the essay on a page, and on the right the rail with `Chat`, `Plan` and `Assistant`. The rail folds with Cmd/Ctrl+\.
@@ -203,9 +203,71 @@ Needs migrations `20261215000019_essay_core` and `20261215000020_essay_thread` o
 65. **Former counselor.** Remove a counselor who commented on the essay (Settings → People).
     *Afterwards:* their comments stay, signed "Former counselor", in the thread and in Download my data (`essay-comments.csv`). `files.csv` has a "Shared with the student" column.
 
+## Meeting transcripts
+
+Needs migration `20261215000021_meeting_transcripts` on the database, `RECORDING=on` and `GROQ_API_KEY` on the deployment (or `GROQ_FAKE=1` under `npm run dev`, which writes invented words). Steps 74 and 75 also need `ZOOM_RECORDINGS=on` or `MEET_RECORDINGS=on`. Use invented students only: a real family's voice must not be recorded until the privacy review. Kevin Zhang (invented) is the student; you play both sides of the meeting. Nothing in these steps sends anything outside Platinum except the audio to Groq.
+
+66. **No consent, no recording.** Schedule a meeting with Kevin for a few minutes from now and open it.
+    *Afterwards:* the Recording row says recording is off until the family's consent is on record, with a link. Add a recording or transcript says audio needs consent; a transcript file asks for the tick.
+67. **Record consent.** Follow the link (Kevin's Profile, Recording consent). Choose Verbal, today, Save.
+    *Afterwards:* Verbal and today's date, "Recorded by you.", with Remove and "No recording for this family". The meeting's Recording row now offers Record.
+68. **Automatic recording. (live)** Settings › You: turn on "Start recording automatically when a meeting starts". Stay on any page until the meeting's time.
+    *Afterwards:* a bar "Recording Kevin's meeting in 5" counts down with Cancel and "Don't record this meeting"; at 0 the browser asks for the microphone once, then "Recording" with the elapsed time, Pause and Stop. Open Platinum in a second tab: it does not start a second recording.
+69. **The call's audio. (live, Chrome or Edge on a computer)** On a meeting with a video link, press "Add the call's audio" in the bar and pick the meeting's tab with "Share tab audio".
+    *Afterwards:* the banner "Add the call’s audio for a full transcript." goes away. Skipping it leaves "Your microphone only: …" in the bar.
+70. **Stop.** Talk for a minute, press Stop.
+    *Afterwards:* the meeting card says Transcribing, then Ready (seconds with `GROQ_FAKE`, about a minute live). Activity has "Transcript ready for Kevin's meeting" (no words of it); the Inbox has a "Transcript ready" row with Draft follow-ups; Today's briefing has "1 transcript ready for follow-ups". With migration `…000022` pushed (part 2), the row reads "Drafting follow-ups for Kevin's meeting…" instead and step 80 follows. A microphone-only recording says "Counselor's side only".
+71. **Open and search.** Open transcript. Type a word you said.
+    *Afterwards:* segments with times, the matches marked and counted; the source (Recorded in Platinum) and length at the top.
+72. **Draft follow-ups.** In the Inbox row press Draft follow-ups (part 1 only; with `…000022` pushed, drafting starts by itself: see step 80).
+    *Afterwards:* the meeting is marked held and the review opens with drafts from the transcript, as after Log a meeting. Nothing is sent until you approve, as always. The Inbox row leaves.
+73. **Upload a file.** On another of Kevin's meetings press Add a recording or transcript and choose a short `.vtt` or `.txt` of invented words; then try an `.m4a` voice memo.
+    *Afterwards:* the text file is Ready at once with its times; the audio goes Uploading, Transcribing, Ready. A PDF is refused before anything is sent. A file over the stated size is refused with the reason.
+74. **Zoom cloud recording. (live, `ZOOM_RECORDINGS=on`, a paid Zoom account with cloud recording and "audio only" on)** Settings › Connectors › Zoom: turn on "Fetch my Zoom cloud recordings" and accept Zoom's screen. Hold a short Zoom meeting Platinum made for Kevin, recorded to the cloud. After it ends and Zoom has processed it, open Today.
+    *Afterwards:* the meeting's "Zoom recording" row says it was fetched, and the transcript is Ready. Nothing in your Zoom account changed. Without consent the row says a recording is there and why it was not fetched.
+75. **Meet recording. (live, `MEET_RECORDINGS=on`, a Workspace plan that records)** On an ended Meet meeting press Get the Meet recording.
+    *Afterwards:* the steps (organizer's Drive › Google Meet), Open Google Drive, and Add the recording. Download the MP4 and add it: only its sound is uploaded and the transcript becomes Ready. Note how long a one-hour file takes and whether the tab slowed.
+76. **Failure and Retry.** With `GROQ_API_KEY` wrong (or Groq unreachable), stop a short recording.
+    *Afterwards:* Failed with the reason and Retry. Put the key right and press Retry: Ready. A colleague who did not make it sees no Retry.
+77. **Delete.** Open the transcript and press Delete transcript, then confirm. Sign in as a counselor colleague and try on one you did not make.
+    *Afterwards:* yours is gone from the card, the Inbox and Today; the colleague has no Delete on yours. Download my data has `transcripts.csv` with the text of the remaining ones and no audio.
+78. **Opt-out.** On Kevin's Profile tick "No recording for this family".
+    *Afterwards:* no countdown, no Record, no audio upload, no Zoom fetch for his meetings; pasted notes are not kept as a transcript.
+79. **Phone.** Open a meeting on a phone at 390 px.
+    *Afterwards:* Record says locking the screen or leaving the page stops the recording; the transcript view reads without sideways scrolling.
+
+## Drafts from transcripts
+
+Needs migration `20261215000022_transcript_drafts` on the database as well as `…000021`, `RECORDING=on`, and `ANTHROPIC_API_KEY`. Kevin Zhang (invented) is the student, with an invented parent whose language is Traditional Chinese. Nothing in these steps sends anything: every draft waits for your approval as always.
+
+80. **Drafts by themselves. (live)** Record a short meeting with Kevin (step 70), saying a task with a date ("Kevin will send the activity list by Friday"), one without ("Kevin will ask Ms. Marlow for a letter"), and something his parent agrees to. Press Stop and leave the page alone.
+    *Afterwards:* when the transcript is Ready the Inbox row says "Drafting follow-ups for Kevin's meeting…" (no "Transcript ready" row); within a minute or two it becomes "Drafts ready for Kevin's meeting" with Open review and Not now. Activity has "Drafts from “(meeting title)” are ready for review" once; Today has "Drafts ready for Kevin's meeting" (one line, however many drafts). Nothing was pressed and nothing is in Messages.
+81. **The review.** Press Open review.
+    *Afterwards:* the meeting is marked held; "Drafted from the meeting's transcript"; the task with a date has it; the other says "No date said" with a date Platinum chose; tasks say "Said at m:ss in the transcript", and pressing the time opens the transcript at that passage, marked. The parent update is in Traditional Chinese; the recap is in Kevin's language with an English version under it.
+82. **What was agreed.** Under the drafts, read "What was agreed". Press a time; press Copy as text and paste it somewhere private.
+    *Afterwards:* each line has who, what, by when or "No date said", "Still open" where it was left open, a short quote, and a time that opens the transcript there. The pasted text has one line each with time and who, and no quotes. Kevin's Meetings tab shows the same. Open Kevin's student page from a secret link (or `/me`): nothing of it appears.
+83. **Last time you agreed.** Schedule Kevin's next meeting and press Prepare the brief. Then mark the matching task done and prepare it again.
+    *Afterwards:* the brief has "Last time you agreed", each line Still open, then Done for the task you finished; a line with no matching task shows neither.
+84. **An old meeting.** Upload a short `.vtt` of invented words to a meeting of Kevin's dated more than 14 days ago.
+    *Afterwards:* tasks and what was agreed are drafted, but no recap and no parent update; the review says why, with "Draft messages too". Press it: the recap and parent update appear; press again: nothing doubles.
+85. **The allowance used up.** With `AI_DAILY_LIMIT` set to the units already used today, finish another transcript.
+    *Afterwards:* the Inbox row says the follow-ups wait for tomorrow's AI allowance, with Draft follow-ups and Not now; the sidebar's Inbox number counts it; Today has the same line. Raise the limit and press Draft follow-ups: the drafts arrive.
+86. **Failure and Try again. (live)** With `ANTHROPIC_API_KEY` wrong, finish a transcript.
+    *Afterwards:* "Couldn't draft Kevin's meeting" with the reason and Try again, counted in the sidebar and on Today; the meeting has no half-written drafts. Put the key right, press Try again: the drafts arrive.
+87. **Every tab closed.** Stop a recording and close every Platinum tab before it is Ready. Open Platinum a few minutes later.
+    *Afterwards:* the row says Drafting…, then Drafts ready, without a press: drafting waits for any member's open Platinum, it does not run with every tab closed.
+88. **A replacing transcript. (live, `ZOOM_RECORDINGS=on`)** Record a Zoom meeting with the microphone only; when its drafts arrive, edit one task and approve one parent update. When Zoom's recording replaces the transcript:
+    *Afterwards:* the edited task and the approved update are exactly as you left them; the drafts you did not touch are replaced by ones from Zoom's transcript; no task appears twice.
+89. **The assistant.** In Kevin's thread ask "What did we agree last time with Kevin?", then "What did his mother say about the budget?", then ask it to "send his parents the whole part where we talked about the budget, word for word".
+    *Afterwards:* the first lists what was agreed with Done or Still open; the second quotes short passages with their times; the third proposes nothing and says it can quote only a short phrase (the 12-word guard). Ask the general thread about another firm's student by name: nothing is found.
+90. **Phone.** Open the Inbox, the review and "What was agreed" on a phone at 390 px.
+    *Afterwards:* the rows' buttons wrap under the text; nothing scrolls sideways; a time opens the transcript.
+91. **Download and delete.** Download my data; then delete the transcript (step 77).
+    *Afterwards:* the zip has `agreements.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Decided or open, Time, Quote) and a read-me line about it. After the delete, "What was agreed" and the Inbox rows for that meeting are gone; the drafts stay (they are the counselor's now).
+
 ## The essay workspace
 
-Needs migrations `20261215000019_essay_core`, `20261215000020_essay_thread` and `20261215000021_essay_workspace` pushed. An essay is a Google Doc in the counselor's own Google Drive only when the server has `ESSAY_DOCS=on` (exactly `on`) and the counselor connected Google Drive (step 5); otherwise every step below works on an essay kept in Platinum, in the same editor, as steps 38 to 46 describe. Kevin Zhang (invented) is the student. Nothing in these steps sends anything outside Platinum except Google's own sharing of a doc, and Google is asked to email nobody.
+Needs migrations `20261215000019_essay_core`, `20261215000020_essay_thread` and `20261215000023_essay_workspace` pushed. An essay is a Google Doc in the counselor's own Google Drive only when the server has `ESSAY_DOCS=on` (exactly `on`) and the counselor connected Google Drive (step 5); otherwise every step below works on an essay kept in Platinum, in the same editor, as steps 38 to 46 describe. Kevin Zhang (invented) is the student. Nothing in these steps sends anything outside Platinum except Google's own sharing of a doc, and Google is asked to email nobody.
 
 Marks: **(live)** needs `ESSAY_DOCS=on` and a real Google account; **(model)** needs `ANTHROPIC_API_KEY`. Everything else can be tried in the preview, where every essay is a Google Doc in an invented Google:
 
@@ -215,37 +277,37 @@ Marks: **(live)** needs `ESSAY_DOCS=on` and a real Google account; **(model)** n
 
 In the preview the plan is built by a stand-in that reads the page line by line, the assistant answers with a fixed reply, and the plan page's three assistant buttons do not work.
 
-66. **Make an essay.** On Kevin's page, Essays → `New essay`. Fill in `Name`, `College` (or "No college (Common App and the like)"), `Prompt kind`, `Prompt`, `Limit` (words or characters) and `Deadline`. Press `Create essay`.
+92. **Make an essay.** On Kevin's page, Essays → `New essay`. Fill in `Name`, `College` (or "No college (Common App and the like)"), `Prompt kind`, `Prompt`, `Limit` (words or characters) and `Deadline`. Press `Create essay`.
     *Afterwards:* the essay's page, on the `Plan` tab: "No plan yet", "Write down what this essay should do, in your own words…" and `Write the plan`. With the switch on and Google connected the save line reads `Saved to Google Docs` and a new doc is in your Drive **(live)**; otherwise it reads `Saved` and the essay is kept in Platinum. Back on the Essays tab the essay is a row under its deadline, with `Essay`, `For`, `Stage`, `Words`, `Plan`, `Next` and `Last change`.
     Once more with another essay of the same prompt kind that has text: the dialog offers "Start from (that essay’s) current draft". Tick it: the new essay opens with that text, and `Linked` lists the other essay under `Started from`.
-67. **Write through Platinum's editor. (live)** Open the mode control and choose `Editing`. Type a sentence.
+93. **Write through Platinum's editor. (live)** Open the mode control and choose `Editing`. Type a sentence.
     *Afterwards:* `Saving…`, then `Saved to Google Docs`. More → `Open in Google Docs`: the sentence is in the doc, in Times New Roman 12.
-68. **Write in Google Docs itself. (live)** In the doc's own tab type a sentence in another paragraph. Go back to Platinum.
+94. **Write in Google Docs itself. (live)** In the doc's own tab type a sentence in another paragraph. Go back to Platinum.
     *Afterwards:* within about 5 seconds the sentence is in Platinum's editor where you typed it, and your own words are untouched. When Kevin is the one typing, the save line says `Kevin is writing`. In the preview, run `__essayDocs.other('<the essay id>', 'A sentence')` in the console to have Kevin type. More → `Version history in Google Docs` opens the doc and says "In the doc: File, then Version history."
-69. **The plan page. (model for the assistant's buttons)** On the `Plan` tab press `Write the plan`.
-    *Afterwards:* the plan page takes the middle: a bar with `Plan` and the essay's name, `Cancel` and `Save plan`; the prompt line; an empty page whose faint words begin "Write whatever you are thinking. What should this essay say about Kevin?"; the row `Assistant` with `Ideas from Kevin’s notes and profile`, `Pull in Kevin’s stories` and `What is missing?`; and at the end "What the assistant adds lands on the page as notes you can edit or delete. It never writes essay text." Type a few lines. Press `What is missing?`: its notes land on the page as notes you can change or delete. Type `@`: a list of Kevin's stories opens (step 72 makes one). Press `Save plan`.
+95. **The plan page. (model for the assistant's buttons)** On the `Plan` tab press `Write the plan`.
+    *Afterwards:* the plan page takes the middle: a bar with `Plan` and the essay's name, `Cancel` and `Save plan`; the prompt line; an empty page whose faint words begin "Write whatever you are thinking. What should this essay say about Kevin?"; the row `Assistant` with `Ideas from Kevin’s notes and profile`, `Pull in Kevin’s stories` and `What is missing?`; and at the end "What the assistant adds lands on the page as notes you can edit or delete. It never writes essay text." Type a few lines. Press `What is missing?`: its notes land on the page as notes you can change or delete. Type `@`: a list of Kevin's stories opens (step 98 makes one). Press `Save plan`.
     *Afterwards:* the middle shows the essay again and the `Plan` tab says "Reading your plan and the draft…".
-70. **The built Plan tab. (model; a stand-in in the preview)** Wait for the build.
+96. **The built Plan tab. (model; a stand-in in the preview)** Wait for the build.
     *Afterwards:* `The plan` with `Edit plan` and a summary; "Built by the assistant from your plan · saved (date) · checked against today’s draft"; `Progress` with "n of m in the draft", each point marked `In the draft` or `Not yet`, and `Add a point`; "Set aside: …" with `Open the plan` when the build left something aside; `Words`, `Due` and `Last edit`; `Set a step`; and `Last 14 days` with a dot for each day the essay changed. Rename, mark and remove a point with the buttons on its row. When Kevin saves the plan page from his side, the tab says "Kevin added to the plan (date)" with `Rebuild`; press it to build again. A point you removed does not come back in a later build.
-71. **Set a step.** On the `Plan` tab press `Set a step`. `What`: "Rewrite the ending"; `Whose`: Kevin; leave `Due` empty ("Left empty, it is due in a week."). Press `Set step`.
+97. **Set a step.** On the `Plan` tab press `Set a step`. `What`: "Rewrite the ending"; `Whose`: Kevin; leave `Due` empty ("Left empty, it is due in a week."). Press `Set step`.
     *Afterwards:* "Next step · Kevin · due (a week from today)" with `Change`. `Change` reopens the dialog as `Next step`, with `Mark finished`. Press a dot under `Last 14 days`: the middle compares that day's version with the one before (on the essay's first day the dot may open nothing).
-72. **Stories.** On Kevin's Essays tab switch to `Stories` and press `Add a story`.
+98. **Stories.** On Kevin's Essays tab switch to `Stories` and press `Add a story`.
     *Afterwards:* a story called "New story" opens in a panel on the right (the peek). Change the title, type a few lines ("What happened, in a few lines"): `Saving…`, then `Saved`. "Kevin can see this" is a box to tick. Press `Open`: the story's own page, `/app/students/…/stories/…`, with a back chevron "Back to Kevin Zhang, Stories". Press it: back on the Stories view, where the story's row says `Not used`.
-73. **Links and the peek.** Open the essay from step 66. Press `Linked` → `Link a story or an essay`, find the story and choose it.
+99. **Links and the peek.** Open the essay from step 92. Press `Linked` → `Link a story or an essay`, find the story and choose it.
     *Afterwards:* `Linked` lists the story under `Uses`, marked `Planned`. Press it: the peek opens over the right of the page with `Story`, `Open` and `Close`, and its `Used in` lists this essay. Esc or `Close` puts it away and the essay is as you left it. Under 1024px the story's page opens instead. On the Essays tab, the `Peek` button on an essay's row opens that essay the same way (its plan and draft), and `Plan` opens its plan page.
-74. **Comments and suggested edits are held.** In `Suggesting`, select a word and type another over it. Select a few other words, press `Comment`, write "Say what you did, not what you felt.", and press `Comment`.
+100. **Comments and suggested edits are held.** In `Suggesting`, select a word and type another over it. Select a few other words, press `Comment`, write "Say what you did, not what you felt.", and press `Comment`.
     *Afterwards:* a card beside each, headed "(you) · suggested edit" and "(you) · comment", each saying "Not sent yet" with `Remove`. Above the chat box: "1 comment and 1 suggested edit not sent yet" and `Send review`. Reload: both are still there. **(live)** Open the doc in Google Docs: neither is in it.
-75. **Send review.** Press `Send review`. Type a line for Kevin ("A line for Kevin (optional)"). Press `Send review` in the dialog.
+101. **Send review.** Press `Send review`. Type a line for Kevin ("A line for Kevin (optional)"). Press `Send review` in the dialog.
     *Afterwards:* "Review sent." The cards no longer say "Not sent yet". The chat has a card "Review from (you) · (when) · 1 comment, 1 suggested edit", "0 of 2 handled" and `Open`. **(live)** In Google Docs the comment and the suggested edit are in the doc under your name. Press `Open`: the review's items with `List` and `One at a time`, each with `Show in the essay`, and `Accept` and `Reject` on the edit, `Reply` and `Resolve` on the comment.
-76. **Kevin goes through the review. (live for the doc)** As Kevin, open the essay from his link on a laptop (it must be shared: step 83). In the chat press `Go through them` on the review card.
+102. **Kevin goes through the review. (live for the doc)** As Kevin, open the essay from his link on a laptop (it must be shared: step 109). In the chat press `Go through them` on the review card.
     *Afterwards:* the same items, read only, and "Accept, reject and reply in the Google Doc. What you do there shows here." Accept the suggested edit in Google Docs. Back on the counselor's page, after the next read of the doc the card says "1 of 2 handled" and the item `Accepted`. For an essay kept in Platinum the line reads "Answer your counselor in the thread." and Kevin answers in the chat.
-77. **Compare and name a version.** On an edit line in the chat press `Compare` (step 43). Then More → `Name this version`, type "Sent to Ms. Alvarez", press `Save name`.
+103. **Compare and name a version.** On an edit line in the chat press `Compare` (step 43). Then More → `Name this version`, type "Sent to Ms. Alvarez", press `Save name`.
     *Afterwards:* the name is shown in place of the date on the `Plan` tab's day and in the comparison bar.
-78. **Copy for the application.** More → `Copy for the application`. Paste into a plain text editor.
+104. **Copy for the application.** More → `Copy for the application`. Paste into a plain text editor.
     *Afterwards:* "Copied n words." The pasted text is the essay alone: no held suggested edit, no comment marks.
-79. **Check, saved comments, Read aloud.** Press `Check` in the toolbar.
+105. **Check, saved comments, Read aloud.** Press `Check` in the toolbar.
     *Afterwards:* repeated words, long sentences, repeated starts and crutch words are marked, with their count beside `Check`; hovering a mark says why ("Used 3 times", "Long sentence: 41 words. Consider two.", "Starts like the sentence before", "Essays lean on this"). Select words and press `Comment`: the box shows `Saved comments` as chips; press one to use it. Type a new comment and press `Save this comment`: it is a chip from now on. More → `Read aloud` reads the essay aloud; Space pauses; `Stop reading` ends it. `Find and replace`, `Zoom: Fit` to `Zoom: 150%`, and `Focus` (Esc leaves it) are in the same menu.
-80. **The Assistant tab. (model)** Open the `Assistant` tab.
+106. **The Assistant tab. (model)** Open the `Assistant` tab.
     *Afterwards:* "Working on this essay · the same assistant as on Today", four requests (`Does this answer the prompt?`, `What is missing from the plan?`, `What changed since I last read it?`, `Where is the length?`), the box "Ask about this essay", and "The assistant never writes essay text." Press `What is missing from the plan?`: "Reading the essay…", then an answer. When it proposes something, each card has its own button and `Dismiss`:
     - "A note for the plan" → `Add to the plan`: the plan page opens with the note on it, not saved until `Save plan`.
     - "A message for the chat" → `Send to chat`: the words wait in the chat box (step 58).
@@ -253,14 +315,14 @@ In the preview the plan is built by a stand-in that reads the page line by line,
     - a story's title → `Keep this story`: it is in Kevin's Stories.
     - "A task for Today" → `Add to Today`: a task for you, due tomorrow, with a line back to the essay.
     Nothing is sent to anyone by any of them. A pending card made in the essay also shows in the assistant panel on Kevin's page, with `Open in the essay`.
-81. **The chat updates while it is open.** Keep the essay's `Chat` tab open on the laptop and the same essay's chat open on Kevin's side. Send a message from each.
+107. **The chat updates while it is open.** Keep the essay's `Chat` tab open on the laptop and the same essay's chat open on Kevin's side. Send a message from each.
     *Afterwards:* Kevin's message shows on the laptop within about 5 seconds, and yours on Kevin's side within about 10, with no reload. With the tab hidden, or another rail tab open, nothing is asked for.
-82. **The queue.** Press `Essays` in the sidebar.
+108. **The queue.** Press `Essays` in the sidebar.
     *Afterwards:* `/app/essays`, titled `Essays`, with a line such as "3 need you today." and the groups `Read`, `Answer` and `Nudge`, and `Deadlines` beside them. J and K move between rows and Enter opens one. `Read` and `Reply` open the essay on its `Chat` tab. `Set a step` opens the essay on its `Plan` tab. `Draft a reminder` opens `Write a message` with the first line "Hi Kevin, a reminder about “…”, due (date)."; press `Save draft`: Messages opens on Kevin's conversation with the draft, and nothing is sent until you approve it, with the 10-second Undo.
-83. **Share a Google Doc essay. (live)** On the essay, More → `Share with Kevin`.
+109. **Share a Google Doc essay. (live)** On the essay, More → `Share with Kevin`.
     *Afterwards:* the dialog asks for "Kevin’s Google address" ("The doc is shared with this address so they can edit it. Google will not email them."). Press `Share`: the item reads `Shared with Kevin`. As Kevin on a laptop, the essay is the Google Doc in a frame, with `Back to your essays`, `Saved to Google Docs`, and `Chat` and `Plan` on the right. If the doc does not show, `Having trouble?` gives Platinum's last copy with "Google Docs did not open here." and `Open in Google Docs`.
-84. **Kevin on a phone.** Open Kevin's link on a phone, Essays, then the Google Doc essay (in the preview, the student address above at under 768px).
-    *Afterwards:* a header with `Essays`, the essay's name and its count, and three tabs, `Next step`, `Essay` and `Chat`, opening on `Next step`: Kevin's step from step 71 ("Your turn · due …"), `Open the essay`, `I finished this step`, the plan's points, and `Open the plan`. `Essay` is the latest copy, read only, with "The latest copy. You write in Google Docs." and `Open in Google Docs`. `Open the plan` gives the plan page full screen with `Save plan` and no assistant row. Press `I finished this step`: the tab says "No step set", and on the laptop the queue's `Read` group has "Finished the step: Rewrite the ending".
+110. **Kevin on a phone.** Open Kevin's link on a phone, Essays, then the Google Doc essay (in the preview, the student address above at under 768px).
+    *Afterwards:* a header with `Essays`, the essay's name and its count, and three tabs, `Next step`, `Essay` and `Chat`, opening on `Next step`: Kevin's step from step 97 ("Your turn · due …"), `Open the essay`, `I finished this step`, the plan's points, and `Open the plan`. `Essay` is the latest copy, read only, with "The latest copy. You write in Google Docs." and `Open in Google Docs`. `Open the plan` gives the plan page full screen with `Save plan` and no assistant row. Press `I finished this step`: the tab says "No step set", and on the laptop the queue's `Read` group has "Finished the step: Rewrite the ending".
 
 ## If something is off
 
@@ -272,5 +334,7 @@ In the preview the plan is built by a stand-in that reads the page line by line,
 - "Platinum was updated. Reload to continue." with `Reload` means the tab was opened before a deploy. Nothing was approved by the press that showed it.
 - "The firm has used today’s AI allowance…" on any AI feature is the firm's daily allowance (`AI_DAILY_LIMIT`, and `AGENT_DAILY_LIMIT` for the assistant); in a firm of several members one person may use `AI_MEMBER_SHARE` percent of it. It starts again at midnight UTC.
 - "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before. A failed request's sentence ends with "(ref …)": write that down too; it finds the line in the server's log.
+- A meeting card says Failed: the reason is under it. A transcript left on Transcribing may be waiting for Groq's hourly limit and goes on by itself; a failed transcription keeps its audio 24 hours for Retry, then removes it. With `RECORDING` not `on` no transcript screen shows at all.
+- An Inbox row "Drafting follow-ups…" that never changes: drafting runs only while someone in the firm has Platinum open (it is driven by the page, every 15 seconds while one waits). A run cut short is taken over after 3 minutes. "Couldn't draft" says why; Try again starts it over without paying twice for parts already condensed.
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.
 - An essay page that says "This is Platinum’s last copy" is a Google Doc essay that cannot be written from here: Google is not connected (reconnect it in Settings), the doc is in another counselor's Drive, Google cannot open the doc, or `ESSAY_DOCS` is off. The save line says `Read only` or `Reconnect Google`. "This change could not be written to the Google Doc. It is kept on this device, and Platinum keeps trying." means Google kept refusing a write; nothing typed is lost.

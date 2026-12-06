@@ -25,12 +25,17 @@ import { CHANNEL_LABEL, LANGUAGE_NATIVE } from '../../lib/language'
 import { nextPressKeepsTheRest } from '../../lib/notify'
 import { recapNotice } from '../../lib/undoSend'
 import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
+import { draftAgainFromTranscript, draftFamilyMessages } from '../../services/transcriptDrafts'
+import { useMeetingTranscript } from '../../services/transcripts'
 import { useData, useStore } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Language, Meeting, ProfileChange, Review, Student } from '../../types'
 import { canDeliver, sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
+import { useRecordingStatus } from './Recorder'
+import { TranscriptLine, TranscriptTime, useViewer } from './Transcript'
+import { WhatWasAgreed } from './WhatWasAgreed'
 import { MOD_KEY, reducedMotion } from '../motion'
 import { ApprovalStamp, Button, DecisionBar, Empty, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
 
@@ -306,10 +311,16 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
         </p>
       )}
       {busy && <Thinking label="Reading the notes…" />}
+      {ai?.auto && !ai.auto.notesRedraft && <AutoDraftsNote meeting={meeting} />}
+      {ai && (!ai.auto || ai.auto.notesRedraft) && !busy && <NotesDraftsNote meeting={meeting} />}
 
       {parts.map((part) => (
         <PartRow key={part.key} part={part} open={open.has(part.key)} onToggle={(to) => toggle(part.key, to)} onApprove={() => approvePart(part)} onSeen={part.sends ? () => markSeen(part.key) : undefined} />
       ))}
+
+      <div className="mt-6">
+        <WhatWasAgreed meeting={meeting} student={student} />
+      </div>
 
     </div>
   )
@@ -323,13 +334,13 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
  */
 export function NoDrafts({ meeting }: { meeting: Meeting }) {
   const drafting = useDrafting(meeting.id)
-  if (drafting?.status === 'drafting') return <Thinking label="Reading the notes…" />
+  if (drafting?.status === 'drafting') return <Thinking label={meeting.transcript ? 'Reading the notes…' : 'Reading the transcript…'} />
   if (drafting?.status === 'failed') {
     return (
       <div data-drafts-failed className="flex flex-col items-start gap-3">
         <div role="alert">
           <p className="text-body text-bad">The drafts could not be written.</p>
-          <p className="text-caption text-muted">{[drafting.reason, 'The meeting and your notes are saved.'].filter(Boolean).join(' ')}</p>
+          <p className="text-caption text-muted">{[drafting.reason, meeting.transcript ? 'The meeting and your notes are saved.' : 'The meeting and its transcript are saved.'].filter(Boolean).join(' ')}</p>
         </div>
         <Button onClick={() => void draftMeetingNow(meeting.id, drafting.mode)}>Try again</Button>
       </div>
@@ -337,7 +348,7 @@ export function NoDrafts({ meeting }: { meeting: Meeting }) {
   }
   return (
     <div className="flex flex-col items-start gap-3">
-      <p className="text-body text-muted">Notes saved. No drafts yet.</p>
+      <p className="text-body text-muted">{meeting.transcript ? 'Notes saved. No drafts yet.' : 'Transcript ready. No drafts yet.'}</p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void draftMeetingNow(meeting.id, 'full')}>Draft follow-ups</Button>
         <Button onClick={() => void draftMeetingNow(meeting.id, 'tasks')}>Tasks only</Button>
@@ -348,15 +359,25 @@ export function NoDrafts({ meeting }: { meeting: Meeting }) {
 
 /** "Last meeting" for a meeting whose notes are saved and not yet drafted from: the two ways to draft sit on the heading's row. */
 export function UndraftedMeeting({ meeting, title, count }: { meeting: Meeting; title: ReactNode; count?: ReactNode }) {
+  const student = useData().students.find((s) => s.id === meeting.studentId)
+  // No notes, but a ready transcript: the same two ways to draft, which read the transcript.
+  const transcript = useMeetingTranscript(meeting.id)
+  const fromTranscript = !meeting.transcript && transcript?.status === 'ready'
   return (
     <Section title={title} count={count}>
-      {meeting.transcript ? (
+      {meeting.transcript || fromTranscript ? (
         <div className="flex flex-col items-start gap-3">
           <NoDrafts meeting={meeting} />
-          <Paper>{meeting.transcript}</Paper>
+          {meeting.transcript && <Paper>{meeting.transcript}</Paper>}
         </div>
       ) : (
         <Empty title="Logged without notes." />
+      )}
+      {student && <TranscriptLine meeting={meeting} student={student} />}
+      {student && (
+        <div className="mt-6">
+          <WhatWasAgreed meeting={meeting} student={student} />
+        </div>
       )}
     </Section>
   )
@@ -656,11 +677,17 @@ function DraftTaskRow({ meeting, student, draft }: { meeting: Meeting; student: 
           <div className="min-w-[12rem] flex-1">
             <p className="text-row">{draft.title}</p>
             {draft.detail && <p className="text-caption text-muted">{draft.detail}</p>}
+            {draft.at !== undefined && (
+              <p className="text-caption text-muted">
+                Said at <TranscriptTime meeting={meeting} student={student} at={draft.at} /> in the transcript
+              </p>
+            )}
           </div>
           <span className="text-caption w-20 shrink-0 truncate text-muted">{ownerLabel(draft, student)}</span>
           <span className="nums text-caption w-20 shrink-0 text-muted">
             {formatDate(draft.dueDate)}
             {draft.dueDateBasis === 'inferred' && item && <span className="text-warn"> · suggested</span>}
+            {draft.dueDateBasis === 'unsaid' && item && <span data-no-date className="text-warn"> · No date said</span>}
           </span>
           {item ? <RowActions item={item} what={draft.title} onEdit={() => setEditing(true)} /> : <Settled here={started} review={draft.review} approval={draft.approval} approvedLabel="Added to tasks" />}
         </>
@@ -769,6 +796,90 @@ function ParentUpdateRow({ meeting, student, updateId }: { meeting: Meeting; stu
 
 // ── Recap for the student ───────────────────────────────────────────────────
 
+/**
+ * Drafts the server wrote by itself from the meeting's transcript: said once,
+ * with why messages to the family were left out and "Draft messages too".
+ */
+function AutoDraftsNote({ meeting }: { meeting: Meeting }) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string>()
+  const left = meeting.ai?.auto?.familyLeftOut
+  const why =
+    left === 'old_meeting'
+      ? 'Messages to the family were not drafted because this meeting was more than two weeks ago.'
+      : left === 'essay_text'
+        ? 'A message to the family was left out because it repeated the student’s essay.'
+        : undefined
+  return (
+    <div data-auto-drafts className="text-caption flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 text-muted">
+      <span>Drafted from the meeting’s transcript.</span>
+      {why && <span>{why}</span>}
+      {why && (
+        <Button
+          variant="text"
+          busy={busy}
+          onClick={() => {
+            setBusy(true)
+            setSaid(undefined)
+            draftFamilyMessages(meeting.id)
+              .catch((error: unknown) => setSaid(error instanceof Error ? error.message : 'The messages were not drafted.'))
+              .finally(() => setBusy(false))
+          }}
+        >
+          Draft messages too
+        </Button>
+      )}
+      {said && (
+        <span role="alert" className="text-bad">
+          {said}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Drafts the counselor made from their notes, on a meeting that also has a
+ * ready transcript: "Draft again from the transcript" adds the transcript's
+ * follow-ups beside them (transcriptDraftRetry with force). Shown to the
+ * firm's counselors only, while recording is on; asked first.
+ */
+function NotesDraftsNote({ meeting }: { meeting: Meeting }) {
+  const transcript = useMeetingTranscript(meeting.id)
+  const status = useRecordingStatus()
+  const { role } = useViewer()
+  const confirm = useConfirm()
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string>()
+  if (!role || !status?.on || transcript?.status !== 'ready') return null
+  const again = async () => {
+    const yes = await confirm({
+      title: 'Draft again from the transcript?',
+      body: 'The assistant reads the meeting’s transcript and adds follow-up drafts from it: tasks, notes for the profile, the recap and parent updates where there are none yet. What you already changed or approved stays as it is, and a task you already have is not added twice. Nothing is sent: every new draft waits here for you.',
+      action: 'Draft again',
+    })
+    if (!yes) return
+    setBusy(true)
+    setSaid(undefined)
+    draftAgainFromTranscript(transcript.id)
+      .catch((error: unknown) => setSaid(error instanceof Error ? error.message : 'The drafts were not written.'))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div data-notes-drafts className="text-caption flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 text-muted">
+      <span>Drafted from your notes.</span>
+      <Button variant="text" busy={busy} onClick={() => void again()}>
+        Draft again from the transcript
+      </Button>
+      {said && (
+        <span role="alert" className="text-bad">
+          {said}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function RecapBody({ meeting, student }: { meeting: Meeting; student: Student }) {
   const recap = meeting.recap!
   const item = useApproval(meeting, 'recap')
@@ -787,6 +898,19 @@ function RecapBody({ meeting, student }: { meeting: Meeting; student: Student })
           </ol>
         )}
       </div>
+      {recap.summaryEn && (
+        // The English twin of a recap in the student's language: for the counselor to read, never sent.
+        <div data-recap-en className="text-caption mt-3 whitespace-normal border-t border-line pt-2 text-muted">
+          <p>In English, for you: {recap.summaryEn}</p>
+          {recap.nextStepsEn && recap.nextStepsEn.length > 0 && (
+            <ol className="mt-1 list-decimal pl-5">
+              {recap.nextStepsEn.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
     </Paper>
   )
   return (

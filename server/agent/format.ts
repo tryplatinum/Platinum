@@ -32,12 +32,27 @@ export function formatBrief(data: unknown): string {
         })
         .join('\n')
     : ''
+  const agreed = Array.isArray((row as { lastTimeAgreed?: unknown }).lastTimeAgreed)
+    ? ((row as { lastTimeAgreed: unknown[] }).lastTimeAgreed)
+        .flatMap((item) => {
+          if (!item || typeof item !== 'object') return []
+          const line = item as { who?: unknown; what?: unknown; due?: unknown; decided?: unknown; state?: unknown }
+          if (typeof line.what !== 'string' || !line.what.trim()) return []
+          const who = typeof line.who === 'string' && line.who.trim() ? `${line.who.trim()}: ` : ''
+          const due = typeof line.due === 'string' ? ` By ${line.due}.` : ''
+          const state = line.state === 'done' ? ' Done.' : line.state === 'open' ? ' Still open.' : line.decided === false ? ' Not decided then.' : ''
+          return [`- ${who}${clip(line.what).replace(/[.。]$/, '')}.${due}${state}`]
+        })
+        .slice(0, 10)
+        .join('\n')
+    : ''
   const questions = Array.isArray(brief.questions)
     ? brief.questions.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => `- ${item.trim()}`).join('\n')
     : ''
   return [
     `**${title}${date ? `, ${date}` : ''}**`,
     headline,
+    agreed ? `**Last time you agreed**\n${agreed}` : '',
     agenda ? `**Agenda**\n${agenda}` : '',
     questions ? `**Questions**\n${questions}` : '',
   ]

@@ -229,7 +229,7 @@ const notFound = async (run: () => Promise<unknown>): Promise<boolean> => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
   const links = read('server/essays/links.ts')
   check('the links read imports no model, transport or dispatcher', !/from '\.\.\/(claude|anthropicClient|transport|dispatch|agent)/.test(links))
-  const migration = read('supabase/migrations/20261215000021_essay_workspace.sql')
+  const migration = read('supabase/migrations/20261215000023_essay_workspace.sql')
   check('the migration only adds: nothing is dropped but a check it widens', !/\bdrop (table|column|function|policy|trigger|index)\b/i.test(migration) && (migration.match(/drop constraint if exists/g) ?? []).length === 2)
   check('ESSAY_DOCS is on only when exactly on, and reaches the dev server', read('server/env.ts').includes("essayDocs: () => setting('ESSAY_DOCS') === 'on'") && /const SERVER_ENV = \[[^\]]*'ESSAY_DOCS'/.test(read('vite.config.ts')))
 }

@@ -8,7 +8,7 @@
 // ask Zoom for an access token. Neither token, nor the authorization code, is
 // ever returned, logged or put in an error message.
 
-import { ZOOM_SCOPES, zoomTokenFailure, zoomTokenReply, type ZoomStatus } from '../../shared/zoom.js'
+import { ZOOM_RECORDING_SCOPE, ZOOM_SCOPES, zoomTokenFailure, zoomTokenReply, type ZoomStatus } from '../../shared/zoom.js'
 import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
 import { log } from '../log.js'
 import { env, platform } from '../env.js'
@@ -25,7 +25,7 @@ export interface Who {
 
 /** Something to tell the person. The message is safe to show. */
 export class ZoomError extends Error {
-  code: 'zoom_off' | 'not_available' | 'not_connected' | 'reconnect' | 'zoom' | 'refused'
+  code: 'zoom_off' | 'recordings_off' | 'not_available' | 'not_connected' | 'reconnect' | 'zoom' | 'refused'
   status: number
   constructor(code: ZoomError['code'], message: string, status = 400) {
     super(message)
@@ -36,6 +36,12 @@ export class ZoomError extends Error {
 
 /** The one answer while ZOOM_LINKS is not exactly on. */
 export const ZOOM_OFF = { code: 'zoom_off' as const, message: 'Zoom is not turned on.', status: 404 }
+
+/** The one answer to a recordings action while ZOOM_RECORDINGS or RECORDING is not exactly on. */
+export const RECORDINGS_OFF = { code: 'recordings_off' as const, message: 'Fetching Zoom recordings is not turned on.', status: 404 }
+
+/** Cloud recordings can be fetched on this server: both switches on. */
+export const recordingsOn = () => env.zoomRecordings() && env.recording()
 
 export const RECONNECT_MESSAGE = 'Zoom has ended this connection. Reconnect Zoom in Settings.'
 
@@ -60,7 +66,7 @@ async function rowOf(userId: string) {
   return data
 }
 
-const none = (zoomLinks: boolean): ZoomStatus => ({ zoomLinks, connected: false, reconnect: false })
+const none = (zoomLinks: boolean): ZoomStatus => ({ zoomLinks, connected: false, reconnect: false, ...(recordingsOn() ? { recordingsAvailable: true, recordings: 'off' as const } : {}) })
 
 function statusOf(row: { scopes: string[]; connected_at: string; last_error: string | null }): ZoomStatus {
   return {
@@ -68,7 +74,30 @@ function statusOf(row: { scopes: string[]; connected_at: string; last_error: str
     connected: true,
     reconnect: row.last_error === 'reconnect',
     connectedAt: new Date(row.connected_at).toISOString(),
+    ...(recordingsOn() ? { recordingsAvailable: true, recordings: row.scopes.includes(ZOOM_RECORDING_SCOPE) ? (row.last_error === 'reconnect' ? ('reconnect' as const) : ('on' as const)) : ('off' as const) } : {}),
   }
+}
+
+/** This person's "Fetch my Zoom cloud recordings" as stored: off (no connection, or no recordings scope), on, or reconnect. */
+export async function recordingsState(who: Who): Promise<'off' | 'on' | 'reconnect'> {
+  const row = await rowOf(who.userId)
+  if (!row || row.firm_id !== who.firmId || !row.scopes.includes(ZOOM_RECORDING_SCOPE)) return 'off'
+  return row.last_error === 'reconnect' ? 'reconnect' : 'on'
+}
+
+/**
+ * "Fetch my Zoom cloud recordings" off: the scope is dropped from the stored
+ * list, so nothing is looked for again. Zoom itself keeps the permission until
+ * the counselor reconnects or disconnects (said on screen).
+ */
+export async function recordingsOff(caller: SignedIn): Promise<ZoomStatus> {
+  requireOn()
+  const row = await rowOf(caller.userId)
+  if (!row || row.firm_id !== caller.firmId) return none(true)
+  const scopes = row.scopes.filter((s) => s !== ZOOM_RECORDING_SCOPE)
+  const { error } = await connections().update({ scopes }).eq('user_id', caller.userId).eq('firm_id', caller.firmId)
+  if (error) throw new Error('saving the Zoom connection failed')
+  return statusOf({ ...row, scopes })
 }
 
 export async function connectionStatus(caller: SignedIn): Promise<ZoomStatus> {
@@ -95,22 +124,27 @@ export function readCookie(request: Request, name: string): string | undefined {
 
 /**
  * Zoom's consent screen for this person, and the cookie that ties the answer
- * to this browser. The consent asks only for the three meeting scopes.
+ * to this browser. The consent asks only for the three meeting scopes, and the
+ * recordings scope as well when the counselor turned on "Fetch my Zoom cloud
+ * recordings" (and the server fetches them at all).
  */
-export function startConnect(caller: SignedIn, request: Request): { url: string; setCookie: string } {
+export function startConnect(caller: SignedIn, request: Request, options: { recordings?: boolean } = {}): { url: string; setCookie: string } {
   requireOn()
+  const recordings = options.recordings === true
+  if (recordings && !recordingsOn()) throw new ZoomError(RECORDINGS_OFF.code, RECORDINGS_OFF.message, RECORDINGS_OFF.status)
   const nonce = newNonce()
-  const state = signState({ userId: caller.userId, firmId: caller.firmId, gmail: false }, nonce, tokenKey())
+  const state = signState({ userId: caller.userId, firmId: caller.firmId, gmail: false, recordings }, nonce, tokenKey())
   const back = redirectUri(request)
+  const scopes: string[] = recordings ? [...ZOOM_SCOPES, ZOOM_RECORDING_SCOPE] : [...ZOOM_SCOPES]
   const url = fakeMode()
-    ? `${back}?${new URLSearchParams({ code: 'fake-code', state })}`
+    ? `${back}?${new URLSearchParams({ code: recordings ? 'fake-code-recordings' : 'fake-code', state })}`
     : `${AUTH_URL}?${new URLSearchParams({
         response_type: 'code',
         client_id: clientId(),
         redirect_uri: back,
         // Required scopes for this attempt only. No optional scopes, and no
         // include_granted_scopes, so an older broader grant is not kept.
-        scope: ZOOM_SCOPES.join(' '),
+        scope: scopes.join(' '),
         state,
       })}`
   return { url, setCookie: cookie(request, nonce, STATE_SECONDS) }
@@ -125,9 +159,9 @@ export const clearStateCookie = (request: Request) => cookie(request, '', 0)
  * started. Membership is checked again before the code is exchanged. Anything
  * else is refused before Zoom is asked anything.
  */
-export async function finishConnect(request: Request): Promise<{ outcome: 'connected' | 'failed'; clearCookie: string }> {
+export async function finishConnect(request: Request): Promise<{ outcome: 'connected' | 'no_recordings' | 'failed'; clearCookie: string }> {
   const clearCookie = clearStateCookie(request)
-  const done = (outcome: 'connected' | 'failed') => ({ outcome, clearCookie })
+  const done = (outcome: 'connected' | 'no_recordings' | 'failed') => ({ outcome, clearCookie })
   if (!env.zoomLinks() || !zoomAvailable()) return done('failed')
   const params = new URL(request.url).searchParams
   const claims = verifyState(params.get('state'), readCookie(request, STATE_COOKIE), tokenKey())
@@ -153,8 +187,11 @@ export async function finishConnect(request: Request): Promise<{ outcome: 'conne
   const tokens = zoomTokenReply.safeParse(await exchanged.json().catch(() => undefined))
   if (!tokens.success || !tokens.data.refresh_token) return done('failed')
   const granted = tokens.data.scope?.split(/\s+/).filter(Boolean) ?? []
-  const scopes = ZOOM_SCOPES.filter((scope) => granted.includes(scope))
+  const scopes: string[] = ZOOM_SCOPES.filter((scope) => granted.includes(scope))
   if (scopes.length !== ZOOM_SCOPES.length) return done('failed')
+  // The recordings scope is kept only when it was asked for this time and Zoom granted it.
+  const recordings = claims.recordings === true && recordingsOn()
+  if (recordings && granted.includes(ZOOM_RECORDING_SCOPE)) scopes.push(ZOOM_RECORDING_SCOPE)
 
   const { error } = await connections().upsert(
     {
@@ -172,7 +209,7 @@ export async function finishConnect(request: Request): Promise<{ outcome: 'conne
     return done('failed')
   }
   cached.delete(claims.userId)
-  return done('connected')
+  return done(recordings && !scopes.includes(ZOOM_RECORDING_SCOPE) ? 'no_recordings' : 'connected')
 }
 
 // ── Disconnect ──────────────────────────────────────────────────────────────

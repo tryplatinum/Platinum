@@ -8,6 +8,7 @@
 // into another firm (or this one, where every row reads "Already here").
 
 import type { EssayComment, EssayVersion, StudentMessage } from '../../shared/essays'
+import type { MeetingAgreements, MeetingTranscript } from '../../shared/transcripts'
 import type { AppData, Channel, Meeting, OwnerType, Parent, Student, StudentDocument, Task } from '../types'
 import { kindLabelOf } from './conversations.js'
 import { csvCell } from './csv.js'
@@ -174,6 +175,82 @@ export interface ExportExtras {
   profile?: { stated: unknown; learned: unknown }
   /** Essay versions, comments on them, and messages between students and the firm. Absent when they could not be read. */
   essays?: { versions: readonly EssayVersion[]; comments: readonly EssayComment[]; messages: readonly StudentMessage[] }
+  /** Meeting transcripts, as text. Never audio. Absent when they could not be read. */
+  transcripts?: readonly MeetingTranscript[]
+  /** "What was agreed" in each meeting, from its transcript. Absent when it could not be read. */
+  agreements?: readonly MeetingAgreements[]
+}
+
+const TRANSCRIPT_SOURCE: Record<MeetingTranscript['source'], string> = {
+  recorder: 'Recorded in Platinum',
+  upload_audio: 'Uploaded recording',
+  upload_text: 'Uploaded transcript',
+  zoom_cloud: 'Zoom cloud recording',
+  meet_drive: 'Google Meet recording',
+  paste: 'Pasted',
+}
+const TRANSCRIPT_STATE: Record<MeetingTranscript['status'], string> = {
+  recording: 'Recording',
+  uploading: 'Uploading',
+  transcribing: 'Transcribing',
+  ready: 'Ready',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  replaced: 'Replaced by a newer transcript',
+}
+export const TRANSCRIPT_HEADERS = ['Created', 'Student', 'Meeting', 'Meeting date', 'Source', 'Heard', 'Language', 'State', 'Ready', 'By', 'Text']
+
+/** transcripts.csv: every transcript of these students, its text with the times when it has them. Never audio. */
+export function transcriptFiles(data: Pick<AppData, 'students' | 'meetings' | 'firm'>, transcripts: readonly MeetingTranscript[]): ExportFile[] {
+  const byId = new Map(data.students.map((s) => [s.id, s]))
+  const meetings = new Map(data.meetings.map((m) => [m.id, m]))
+  const members = data.firm.members
+  const member = (id: string | undefined) => (!members ? 'A counselor' : (id && members[id]) || 'Former counselor')
+  const clock = (seconds: number) => {
+    const whole = Math.floor(seconds)
+    const h = Math.floor(whole / 3600)
+    const m = Math.floor((whole % 3600) / 60)
+    const s = whole % 60
+    return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}`
+  }
+  const text = (t: MeetingTranscript) =>
+    t.segments.length ? t.segments.map((g) => `[${clock(g.start)}] ${g.speaker ? `${g.speaker}: ` : ''}${g.text}`).join('\n') : (t.body ?? '')
+  const rows = transcripts
+    .filter((t) => byId.has(t.studentId))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((t) => {
+      const student = byId.get(t.studentId)
+      const meeting = meetings.get(t.meetingId)
+      const heard = t.capture === 'mic' ? 'Counselor’s side only' : t.capture === 'mic_and_tab' ? 'Microphone and the call' : ''
+      return [t.createdAt, student ? fullName(student) : '', meeting?.title ?? '', meeting?.date ?? '', TRANSCRIPT_SOURCE[t.source], heard, t.language ?? '', TRANSCRIPT_STATE[t.status], t.readyAt ?? '', member(t.createdBy), text(t)]
+    })
+  return [{ name: 'transcripts.csv', text: exportCsv(TRANSCRIPT_HEADERS, rows) }]
+}
+
+const AGREEMENT_WHO_WORD: Record<MeetingAgreements['items'][number]['who'], string> = { student: 'Student', parent: 'Parent', counselor: 'Counselor', other: 'Someone else' }
+export const AGREEMENT_HEADERS = ['Student', 'Meeting', 'Meeting date', 'Who', 'Name', 'What', 'Due', 'Decided or open', 'Time', 'Quote']
+
+/** agreements.csv: "what was agreed" in each meeting, one row a line, in meeting order then by time. Never the transcript's text. */
+export function agreementFiles(data: Pick<AppData, 'students' | 'meetings'>, agreements: readonly MeetingAgreements[]): ExportFile[] {
+  const byId = new Map(data.students.map((s) => [s.id, s]))
+  const meetings = new Map(data.meetings.map((m) => [m.id, m]))
+  const clock = (seconds: number) => {
+    const h = Math.floor(seconds / 3600)
+    const m = Math.floor((seconds % 3600) / 60)
+    const s = seconds % 60
+    return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}`
+  }
+  const rows = agreements
+    .filter((a) => byId.has(a.studentId))
+    .map((a) => ({ a, meeting: meetings.get(a.meetingId) }))
+    .sort((x, y) => (x.meeting?.date ?? '').localeCompare(y.meeting?.date ?? ''))
+    .flatMap(({ a, meeting }) => {
+      const student = byId.get(a.studentId)
+      return [...a.items]
+        .sort((x, y) => (x.at_seconds ?? Infinity) - (y.at_seconds ?? Infinity))
+        .map((item) => [student ? fullName(student) : '', meeting?.title ?? '', meeting?.date ?? '', AGREEMENT_WHO_WORD[item.who], item.name ?? '', item.what, item.due ?? '', item.decided ? 'Decided' : 'Still open', item.at_seconds == null ? '' : clock(item.at_seconds), item.quote])
+    })
+  return [{ name: 'agreements.csv', text: exportCsv(AGREEMENT_HEADERS, rows) }]
 }
 
 const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student', google: 'Google Doc' }
@@ -264,6 +341,8 @@ export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): Expor
     { name: 'stop-list.csv', text: exportCsv(['Channel', 'Number or address', 'Added'], stops) },
   ]
   if (extras.essays) files.push(...essayFiles(data, extras.essays))
+  if (extras.transcripts) files.push(...transcriptFiles(data, extras.transcripts))
+  if (extras.agreements) files.push(...agreementFiles(data, extras.agreements))
   if (extras.profile) files.push({ name: 'my-profile.json', text: JSON.stringify(extras.profile, null, 2) + '\n' })
   return files
 }

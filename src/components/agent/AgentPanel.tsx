@@ -24,6 +24,7 @@ import { runNew } from '../actions'
 import { ApprovalCard, ApproveAll, SendState } from '../ApprovalCard'
 import { HowIWorkOffer, useHowIWorkOffer } from '../HowIWork'
 import { noticedForAssistant } from '../../services/noticing'
+import { useTranscripts } from '../../services/transcripts'
 import { reloadObservations } from '../../services/profile'
 import { Spark } from '../Logo'
 import { useIsLaptop } from '../motion'
@@ -241,7 +242,10 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const studentId = student ? student.id : null
   const threadKey = studentId ?? 'all'
   const title = student ? `Assistant · ${fullName(student)}` : 'Assistant · All students'
-  const prompts = assistantPrompts(pathname, student?.firstName)
+  // The transcript questions are offered only when the student has a ready transcript (the summaries the page already polls).
+  const hasTranscript = useTranscripts((s) => Boolean(studentId) && Object.values(s.byMeeting).some((t) => t.studentId === studentId && t.status === 'ready'))
+  const parentName = student ? (student.parents.find((p) => p.isPrimary) ?? student.parents[0])?.name : undefined
+  const prompts = assistantPrompts(pathname, student?.firstName, { transcripts: hasTranscript, parentName })
   /** An empty firm: the three requests have nobody to be about. */
   const noStudents = !data.students.some((s) => !s.archived)
   const howOffer = useHowIWorkOffer()

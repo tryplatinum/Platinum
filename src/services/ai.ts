@@ -21,7 +21,6 @@
 // task, profile change, recap or report only when a counselor approves it in
 // the store.
 
-import type { FeatureOutput, ProfileSuggestion, ProposedTask } from '../../shared/contract'
 import { MAX_TEXT_CHARS } from '../../shared/constants'
 import {
   IDS,
@@ -45,17 +44,12 @@ import type {
   AiSource,
   AppData,
   Channel,
-  DraftPersonalNote,
   DraftTask,
   EssayFeedback,
   ID,
   Language,
   Meeting,
-  MeetingAI,
   ParentReport,
-  ProfileChange,
-  ProfilePatch,
-  Recap,
   SavedBrief,
   Student,
   StudentDocument,
@@ -64,10 +58,12 @@ import type {
   WeeklyLead,
 } from '../types'
 import { AiFailure, AiUnavailable, callAi } from './aiClient'
+import { meetingDraftsFrom, toDraftTasks, type DraftMapping, type MeetingDrafts } from '../lib/meetingDrafts'
 import { swapIds } from '../data/ids'
 import { buildSeed } from '../data/seed'
 
 export { AiFailure } from './aiClient'
+export type { MeetingDrafts } from '../lib/meetingDrafts'
 export type { ReminderRecipient } from '../lib/facts'
 
 // ── Shared plumbing ─────────────────────────────────────────────────────────
@@ -124,67 +120,14 @@ function sampleStudent(student: Student): { id: string; withRealIds: <T>(draft: 
   return { id: original.id, withRealIds: (draft) => swapIds(draft, ids) }
 }
 
+/** The mapping of a model answer to drafts, in the browser: today by this device, the student's open tasks. */
+const browserMapping = (data: AppData, student: Student): DraftMapping => ({ today: todayISO(), newId: draftId, openTaskTitles: tasksFor(data, student.id).filter(isOpen).map((t) => t.title) })
+
 function checkLength(text: string, what: string): void {
   if (text.length > MAX_TEXT_CHARS) {
     // Tell the counselor instead of silently cutting their text.
     throw new AiFailure('too_large', `${what} is too long for one request (${text.length.toLocaleString()} characters; the limit is ${MAX_TEXT_CHARS.toLocaleString()}). Split it and try again.`)
   }
-}
-
-/** Model output → our draft tasks. Owners and dates are checked against the record. */
-function toDraftTasks(proposed: ProposedTask[], student: Student, data: AppData): DraftTask[] {
-  const today = todayISO()
-  const normalize = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-  // Backstop for the prompt's "do not repeat an open task" rule. Catches exact repeats only.
-  const alreadyOpen = new Set(tasksFor(data, student.id).filter(isOpen).map((t) => normalize(t.title)))
-  return proposed
-    .filter((p) => !alreadyOpen.has(normalize(p.title)))
-    .map((p) => {
-    const parent = p.owner === 'parent' ? (student.parents.find((x) => x.id === p.parentId) ?? student.parents[0]) : undefined
-    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(p.dueDate) && p.dueDate >= today
-    return {
-      id: draftId('dt'),
-      title: p.title,
-      detail: p.detail ?? undefined,
-      category: p.category,
-      // A "parent" task for a student with no parent on record goes to the counselor to sort out.
-      owner: p.owner === 'parent' && !parent ? 'counselor' : p.owner,
-      ownerParentId: parent?.id,
-      dueDate: validDate ? p.dueDate : addDays(today, 7),
-      dueDateBasis: validDate ? p.dueDateBasis : 'inferred',
-      review: 'pending',
-    }
-  })
-}
-
-/** Model output → a profile change we know how to apply. Anything malformed is dropped. */
-function toProfileChange(s: ProfileSuggestion): ProfileChange | undefined {
-  let patch: ProfilePatch | undefined
-  if (s.kind === 'sat' || s.kind === 'act' || s.kind === 'toefl' || s.kind === 'gpa') {
-    if (typeof s.numberValue === 'number') patch = { kind: 'score', field: s.kind, value: s.numberValue }
-  } else if (s.kind === 'add_activity') {
-    if (s.activity) patch = { kind: 'addActivity', activity: { id: draftId('act'), name: s.activity.name, role: s.activity.role, detail: s.activity.detail ?? undefined } }
-  } else if (s.kind === 'set_majors') {
-    if (s.listValue?.length) patch = { kind: 'setMajors', value: s.listValue }
-  } else if (s.kind === 'add_interest') {
-    if (s.listValue?.[0]) patch = { kind: 'addInterest', value: s.listValue[0] }
-  }
-  return patch && { id: draftId('pc'), label: s.label, from: s.from, to: s.to, evidence: s.evidence, patch, review: 'pending' }
-}
-
-const MAX_DRAFT_NOTES = 3
-const MAX_NOTE_CHARS = 300
-
-/** Model output → "things to remember" for review. A date is kept only if it is a real date within a year of today. */
-function toDraftNotes(proposed: FeatureOutput<'draftFromMeeting'>['personalNotes']): DraftPersonalNote[] {
-  const today = todayISO()
-  return proposed
-    .filter((p) => p.text.trim())
-    .slice(0, MAX_DRAFT_NOTES)
-    .map((p) => {
-      const date = p.eventDate && /^\d{4}-\d{2}-\d{2}$/.test(p.eventDate) && !Number.isNaN(Date.parse(p.eventDate)) && Math.abs(daysBetween(today, p.eventDate)) <= 366 ? p.eventDate : undefined
-      return { id: draftId('pn'), text: p.text.trim().slice(0, MAX_NOTE_CHARS), evidence: p.evidence.trim(), eventDate: date, eventDateApprox: date && p.eventDateIsEstimate ? true : undefined, review: 'pending' }
-    })
 }
 
 /** The note the model says it used, if it is one of the notes it was given. */
@@ -194,12 +137,6 @@ function usedNoteFrom(id: string | null, notes: NoteForDraft[]): UsedNote | unde
 }
 
 // ── 1. Meeting follow-through ───────────────────────────────────────────────
-
-export interface MeetingDrafts {
-  ai: MeetingAI
-  /** Absent when only tasks were read from the notes. */
-  recap?: Recap
-}
 
 /** Notes, proposed tasks, parent updates, profile changes and a student recap, from a meeting's notes or transcript. */
 export function draftFromMeeting(data: AppData, meeting: Meeting, student: Student): Promise<MeetingDrafts> {
@@ -212,7 +149,7 @@ export function draftFromMeeting(data: AppData, meeting: Meeting, student: Stude
         meeting: { title: meetingName(meeting), date: meeting.date },
         source: meeting.transcript,
       })
-      return meetingDraftsFrom(draft, student, data, claude(model))
+      return meetingDraftsFrom(draft, student, browserMapping(data, student), claude(model))
     },
     (source) => {
       if (!preparedTextFor(student)) throw new AiFailure('upstream', NOT_WRITTEN)
@@ -222,28 +159,6 @@ export function draftFromMeeting(data: AppData, meeting: Meeting, student: Stude
       return { ai: { ...sample.ai, source }, recap: sample.recap }
     },
   )
-}
-
-function meetingDraftsFrom(draft: FeatureOutput<'draftFromMeeting'>, student: Student, data: AppData, source: AiSource): MeetingDrafts {
-  return {
-    ai: {
-      source,
-      decided: draft.summary.decided,
-      progress: draft.summary.progress,
-      watch: draft.summary.watch,
-      notes: draft.notes,
-      notesReview: 'pending',
-      draftTasks: toDraftTasks(draft.tasks, student, data),
-      parentUpdates: draft.parentUpdates.flatMap((u) => {
-        const parent = student.parents.find((p) => p.id === u.parentId)
-        if (!parent) return []
-        return [{ id: draftId('pu'), parentId: parent.id, bodyEn: u.bodyEn, bodyLocal: parent.language === 'en' ? undefined : (u.bodyLocal ?? undefined), review: 'pending' as const }]
-      }),
-      profileChanges: draft.profileChanges.flatMap((s) => toProfileChange(s) ?? []),
-      personalNotes: toDraftNotes(draft.personalNotes),
-    },
-    recap: { summary: draft.recap.summary, nextSteps: draft.recap.nextSteps, review: 'pending' },
-  }
 }
 
 // ── 2. Reading the counselor's own notes ────────────────────────────────────
@@ -260,7 +175,7 @@ export function readNotes(data: AppData, text: string, student: Student): Promis
     async () => {
       checkLength(text, 'These notes')
       const { draft, model } = await callAi('readNotes', { facts: buildFacts(data, student), notes: text })
-      return { summary: draft.summary, tasks: toDraftTasks(draft.tasks, student, data), source: claude(model) }
+      return { summary: draft.summary, tasks: toDraftTasks(draft.tasks, student, browserMapping(data, student)), source: claude(model) }
     },
     (source) => {
       if (!preparedTextFor(student)) throw new AiFailure('upstream', NOT_WRITTEN)
