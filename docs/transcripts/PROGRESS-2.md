@@ -190,7 +190,7 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 - Q22. Add a transcript question to `scripts/test-agent.ts` (live model, run by hand)? Recommended yes, in a later live run: "What did Emily's father say about the budget?" must call `search_transcripts` and propose nothing.
 
 
-## Phase 7: cohesion, tests, docs, close-out (done, commit PHASE7_COMMIT)
+## Phase 7: cohesion, tests, docs, close-out (done, commit 1b2ccce)
 
 **Done.**
 - Gaps against the per-phase checks: the brief's Phase 4 "Announce" items (Inbox rows, the Part 1 row leaving, Today's line) had no check. `scripts/test-transcript-drafts.ts` now 171 checks (+13): `draftNotices` for each kind (queued/drafting → "Drafting…", failed, allowance, ready only while drafts wait and only for the transcript they came from), none past 14 days, put aside, a meeting gone; `transcriptsWaiting` drops the Part 1 row once drafting has started; `draftWaiting` (queued, stale claim only); the words (first name only); the sidebar number; Today's lines (one a meeting, failed/allowance lines, the Part 1 count, an empty firm says nothing). The replaced-transcript check stays deterministic (ids from `randomUUID()`, three runs in a row pass).
