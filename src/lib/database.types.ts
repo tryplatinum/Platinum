@@ -1441,12 +1441,17 @@ export type Database = {
       }
       meeting_transcripts: {
         Row: {
+          agreements: Json | null
           audio_seconds: number | null
           body: string | null
           capture: string | null
+          condensed: string | null
           consent_ticked: boolean
           created_at: string
           created_by: string | null
+          draft_error: string | null
+          draft_status: string | null
+          drafted_at: string | null
           error_code: string | null
           failed_at: string | null
           firm_id: string
@@ -1461,12 +1466,17 @@ export type Database = {
           student_id: string
         }
         Insert: {
+          agreements?: Json | null
           audio_seconds?: number | null
           body?: string | null
           capture?: string | null
+          condensed?: string | null
           consent_ticked?: boolean
           created_at?: string
           created_by?: string | null
+          draft_error?: string | null
+          draft_status?: string | null
+          drafted_at?: string | null
           error_code?: string | null
           failed_at?: string | null
           firm_id: string
@@ -1481,12 +1491,17 @@ export type Database = {
           student_id: string
         }
         Update: {
+          agreements?: Json | null
           audio_seconds?: number | null
           body?: string | null
           capture?: string | null
+          condensed?: string | null
           consent_ticked?: boolean
           created_at?: string
           created_by?: string | null
+          draft_error?: string | null
+          draft_status?: string | null
+          drafted_at?: string | null
           error_code?: string | null
           failed_at?: string | null
           firm_id?: string
@@ -3289,6 +3304,10 @@ export type Database = {
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json; p_meeting_id?: string }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
+      save_transcript_drafts: {
+        Args: { p_transcript: string; p_meeting_updated_at: string | null; p_ai: Json | null; p_recap: Json | null; p_agreements: Json | null; p_complete_meeting: boolean }
+        Returns: Json
+      }
       save_changes: {
         Args: { firm: string; changes: Json; messages?: Json }
         Returns: Json
@@ -3329,6 +3348,7 @@ export type Database = {
         Args: { disabled: boolean; student: string }
         Returns: undefined
       }
+      transcript_agreements_valid: { Args: { p: Json }; Returns: boolean }
       student_grade: {
         Args: { grad_year: number; on_day?: string }
         Returns: number

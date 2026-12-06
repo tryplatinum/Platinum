@@ -28,3 +28,31 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 - `StudentFacts` has no student language; `draftFromMeeting`'s recap is English only today.
 
 **Left.** Phases 2 to 7. Questions Q1–Q10 in PLAN-2 section 14.
+
+
+## Phase 2: data (done, commit see the next line)
+
+**Done.** Migration `supabase/migrations/20261215000022_transcript_drafts.sql`, add only, **not pushed**. `npx supabase migration list --remote` (read only; this worktree is not linked, so it was run with `--workdir` pointing at the main checkout, which is): remote ends at `20261215000020` (19 and 20 are now on the database), local at `21` (part 1, not pushed), so this is `22`.
+- `meeting_transcripts` gains `condensed` (≤ 40,000), `agreements` (jsonb, shape checked by `transcript_agreements_valid`: an array of ≤ 40 objects with exactly `who`, `name`, `what`, `due`, `decided`, `at_seconds`, `quote`; a nullable key may be left out), `draft_status` (`queued`, `drafting`, `ready`, `failed`, `skipped_budget`), `drafted_at`, `draft_error`. Row checks: drafting state only on a `ready` or `replaced` transcript; `drafting`/`ready` carry `drafted_at`; `draft_error` only with `failed`. Partial index on queued/drafting rows. Members keep their read (existing policy); no member write.
+- `save_transcript_drafts(p_transcript, p_meeting_updated_at, p_ai, p_recap, p_agreements, p_complete_meeting)` (Q1, D5), service role only: one transaction; refuses a transcript no longer ready (22023), a missing meeting (P0002), a meeting whose `updated_at` moved (PT409, detail = current `updated_at`), and a `p_ai` without `ai.auto.transcriptId` = this transcript and a string `ai.auto.at` (22023). `p_ai` null leaves the meeting's drafts (and recap) alone; `p_agreements` null keeps the agreements. Sets `draft_status = 'ready'`, `drafted_at = now()`, `draft_error = null`. Answers `{ meeting_updated_at, drafted_at }`.
+- Trigger `meetings_keep_server_drafts` (Q1, R1): a signed-in save of a meeting whose stored `ai.auto` is an object and whose new `ai` is null or carries a different `ai.auto.transcriptId` or `ai.auto.at` keeps the stored `ai`, `recap` and `status`; the rest of the row (title, notes, time) is saved. The service role is not held.
+- `shared/transcripts.ts`: `DRAFT_STATUSES`, `CONDENSED_MAX`, `AGREEMENTS_MAX`, `AGREEMENT_WHO`, `transcriptAgreement(s)` (Zod, same rules as the database), `AGREEMENT_COLUMNS`, `agreementsFromRows`. `TRANSCRIPT_COLUMNS` unchanged (Phase 4 adds the three status columns to the Inbox summaries, never `condensed`).
+- Export: `agreements.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Decided or open, Time, Quote) in both downloads, read separately by `agreementsForExport` (an empty list if the column is not there yet, so `transcripts.csv` keeps working if 21 is pushed without 22); a read-me line. Deletion: nothing new; the columns go with their row.
+- `docs/access.json`/`ACCESS.md`: the table note; `save_transcript_drafts` (server), `transcript_agreements_valid` and `meetings_keep_server_drafts_` (internal). `src/lib/database.types.ts` by hand.
+- Checks: `test-consent-db` (PGlite chain: shape accepted and eight misshapen lists refused, members read and another firm does not, no member write, the row checks, `save_transcript_drafts` refusals, PT409 writing nothing, the all-at-once save, `p_ai` null, a replaced transcript; the trigger: stale save without drafts, stale save from an older run, a fresh page approving and clearing the recap, the server not held); `test-export` (agreements.csv); `test-isolation-offline` seeds a ready, drafted transcript with agreements in each firm. All six checks pass (typecheck, lint, test:notes, test:outbox, build, check:bundle).
+
+**Decisions.**
+- D11. `draft_error` is checked as a code (`^[a-z_]{1,40}$`), not an enumerated list, so Phase 4 can add a code without a migration; model text cannot fit.
+- D12. The trigger compares `ai.auto.transcriptId` **and** `ai.auto.at`, not only the presence of `ai.auto`, so a page holding drafts from an earlier run (mic-only, then Zoom) cannot put them back either.
+- D13. In agreements, `name`, `due` and `at_seconds` may be left out (read as null); `who`, `what`, `decided` and `quote` are required; `due` must be a real day; `at_seconds` a whole number 0–14,400.
+
+**For Phase 4 (must hold, or the trigger will keep the stored drafts).**
+- Every server write of drafts (`transcriptDraftRun`, Draft again, `transcriptDraftFamily`) sets a **new `ai.auto.at`**, and goes through `save_transcript_drafts`.
+- The browser must carry `ai.auto` unchanged on every edit of the meeting's drafts (it does today: `ai` is passed through as raw JSON and edits spread it). A browser **notes Redraft** of a meeting that has `ai.auto` would be silently kept back by the trigger: either keep `ai.auto` on that save (its fingerprints emptied) or send that redraft through the server. Phase 4 decides; recommended: keep `ai.auto` with `fingerprints: {}` and `notesRedraft: true`.
+- Queueing is a conditional update `set draft_status = 'queued' where id = … and status = 'ready' and draft_status is null` (idempotent by transcript id).
+
+**Questions (recommended answers).**
+- Q11. Should a replaced transcript's agreements appear in `agreements.csv`? Recommended yes (the download is everything stored); it does now.
+- Q12. Should the trigger also refuse (rather than quietly keep) a stale save? Recommended no: a refusal would block an unrelated title or time change; the poll reloads the meeting within 15 s.
+
+**Left.** Phases 3 to 7.

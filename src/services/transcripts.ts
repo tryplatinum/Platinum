@@ -13,7 +13,7 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { onDeviceCleared, scopedKey } from '../lib/deviceData'
 import { useStore } from '../store/store'
-import { TRANSCRIPT_COLUMNS, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod, type RecordingConsentParty } from '../../shared/transcripts'
+import { AGREEMENT_COLUMNS, TRANSCRIPT_COLUMNS, agreementsFromRows, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingAgreements, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod, type RecordingConsentParty } from '../../shared/transcripts'
 import { byMeeting, type TranscriptSummary } from '../../shared/transcriptView'
 import { callDocuments } from './files'
 
@@ -37,6 +37,23 @@ export async function transcriptsForExport(firmId: string, studentId?: string): 
     const { data, error, status } = await query.order('created_at', { ascending: true }).limit(EXPORT_ROWS)
     if (error) return tableMissing(error, status) ? [] : undefined
     return transcriptsFromRows(data ?? [])
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * "What was agreed" in the firm's meetings (or one student's), for "Download
+ * my data": the lists only, never the transcript's text. An empty list before
+ * the table or its column exists; undefined when they could not be read.
+ */
+export async function agreementsForExport(firmId: string, studentId?: string): Promise<MeetingAgreements[] | undefined> {
+  try {
+    let query = supabase.from('meeting_transcripts').select(AGREEMENT_COLUMNS).eq('firm_id', firmId).not('agreements', 'is', null)
+    if (studentId) query = query.eq('student_id', studentId)
+    const { data, error, status } = await query.order('created_at', { ascending: true }).limit(EXPORT_ROWS)
+    if (error) return tableMissing(error, status) || (error as { code?: string }).code === '42703' ? [] : undefined
+    return agreementsFromRows(data ?? [])
   } catch {
     return undefined
   }

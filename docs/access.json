@@ -1663,7 +1663,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "One standard transcript of a meeting (recorder, uploaded file, Zoom or Meet recording, or pasted notes). Members of the firm read it; every write is the server’s, after it checks the caller’s firm, consent and who made the row. One ready transcript per meeting. A student reads nothing here."
+      "note": "One standard transcript of a meeting (recorder, uploaded file, Zoom or Meet recording, or pasted notes). Members of the firm read it; every write is the server’s, after it checks the caller’s firm, consent and who made the row. One ready transcript per meeting. A student reads nothing here. Since part 2 it also holds the drafting state (draft_status, drafted_at, draft_error), notes condensed from a long transcript, and “what was agreed” (agreements): written only by the server, read by members of the firm only, never by a student or a family."
     },
     "recordings_to_remove": {
       "select": {
@@ -2406,6 +2406,14 @@
       "anonymous": "refused",
       "note": "Makes a transcript ready with its text and marks the meeting’s older ready transcript replaced, in one call. Called by the server after transcription."
     },
+    "save_transcript_drafts": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "Finishes a drafting run in one transaction: the meeting’s drafts (ai naming the transcript in ai.auto) and recap, the transcript’s agreements, and draft_status ready. Refused if the transcript is no longer ready, and with PT409 if the meeting changed since the run read it. Called by the server only."
+    },
     "set_recording_consent": {
       "owner": "allowed",
       "counselor": "allowed",
@@ -2421,6 +2429,14 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Checks a transcript’s meeting is the same student’s, and keeps its firm, student, meeting, source and maker unchanged (a trigger)."
+    },
+    "transcript_agreements_valid": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Checks the shape of a transcript’s “what was agreed” list (at most 40 items of who, name, what, due, decided, at_seconds, quote) for a check constraint."
     },
     "note_recording_removal_": {
       "owner": "internal",
@@ -2445,6 +2461,14 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Keeps a meeting’s counselor (who scheduled it) as it is when a signed-in person saves the row, and refuses a save that names another member (a trigger)."
+    },
+    "meetings_keep_server_drafts_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a meeting’s drafts written by the server from a transcript (ai, recap, status) when a signed-in person saves a copy of the meeting that does not carry them (a trigger)."
     }
   },
   "routes": {

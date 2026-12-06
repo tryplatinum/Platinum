@@ -128,6 +128,59 @@ export function transcriptsFromRows(rows: readonly unknown[]): MeetingTranscript
   return out
 }
 
+// ── Part 2: drafting from a transcript, and "what was agreed" ───────────────
+// (migration 20261215000022_transcript_drafts.sql). Written by the server
+// only; members of the firm read them. Never shown to a student or a family.
+
+/** Where automatic drafting from a ready transcript stands. Null: never queued. */
+export const DRAFT_STATUSES = ['queued', 'drafting', 'ready', 'failed', 'skipped_budget'] as const
+export type DraftStatus = (typeof DRAFT_STATUSES)[number]
+/** The longest notes condensed from a long transcript the database keeps. */
+export const CONDENSED_MAX = 40_000
+/** Most "what was agreed" lines one transcript holds. */
+export const AGREEMENTS_MAX = 40
+export const AGREEMENT_WHO = ['student', 'parent', 'counselor', 'other'] as const
+export type AgreementWho = (typeof AGREEMENT_WHO)[number]
+
+/**
+ * One line of "what was agreed", as the database checks it
+ * (transcript_agreements_valid): who, what, by when, decided or still open,
+ * where in the transcript, and a short quote from it. A key the row leaves out
+ * reads as null.
+ */
+export const transcriptAgreement = z.strictObject({
+  who: z.enum(AGREEMENT_WHO),
+  name: z.string().max(200).nullish(),
+  what: z.string().trim().min(1).max(300),
+  due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  decided: z.boolean(),
+  at_seconds: z.number().int().min(0).max(TRANSCRIPT_SECONDS_MAX).nullish(),
+  quote: z.string().trim().min(1).max(200),
+})
+export type TranscriptAgreement = z.infer<typeof transcriptAgreement>
+export const transcriptAgreements = z.array(transcriptAgreement).max(AGREEMENTS_MAX)
+
+/** What "Download my data" reads for agreements: never the transcript's text. */
+export const AGREEMENT_COLUMNS = 'id, student_id, meeting_id, agreements'
+
+export interface MeetingAgreements {
+  transcriptId: string
+  studentId: string
+  meetingId: string
+  items: TranscriptAgreement[]
+}
+
+/** Rows with a readable agreements list; a row that does not read is left out rather than failing the rest. */
+export function agreementsFromRows(rows: readonly unknown[]): MeetingAgreements[] {
+  const row = z.looseObject({ id: z.string(), student_id: z.string(), meeting_id: z.string(), agreements: transcriptAgreements })
+  const out: MeetingAgreements[] = []
+  for (const r of rows) {
+    const parsed = row.safeParse(r)
+    if (parsed.success && parsed.data.agreements.length) out.push({ transcriptId: parsed.data.id, studentId: parsed.data.student_id, meetingId: parsed.data.meeting_id, items: parsed.data.agreements })
+  }
+  return out
+}
+
 // ── Recording consent on a student ──────────────────────────────────────────
 
 export interface RecordingConsent {

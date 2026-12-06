@@ -135,6 +135,8 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
   recordings_to_remove: (f) => ({ prefix: `${f.id}/${randomUUID()}/${randomUUID()}/` }),
+  // A ready transcript drafted from, with "what was agreed", so the part 2 columns are read across firms too.
+  meeting_transcripts: () => ({ source: 'paste', status: 'ready', capture: null, body: 'Notes.', segments: [], ready_at: new Date().toISOString(), failed_at: null, error_code: null, condensed: null, draft_status: 'ready', drafted_at: new Date().toISOString(), draft_error: null, agreements: [{ who: 'student', name: null, what: 'Send the draft', due: null, decided: true, at_seconds: 0, quote: 'Send the draft' }] }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
   contact_consents: () => ({ contact_kind: 'student', parent_id: null, agreed_by: 'self' }),
 }
