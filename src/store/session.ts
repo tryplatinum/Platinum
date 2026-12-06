@@ -12,6 +12,7 @@ import { StudentPageError, studentLinkLoad } from '../services/studentLink'
 import { emptyAppData, useStore, type Account } from './store'
 import { claimDevice, releaseDevice } from '../lib/deviceData'
 import { MIN_PASSWORD } from '../../shared/account'
+import { markSignIn } from '../services/idleClock'
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.')
 
@@ -190,6 +191,8 @@ export async function retrySession(): Promise<void> {
 export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await supabase.auth.signInWithPassword({ email, password })
   if (error) throw new Error(error.message === 'Email not confirmed' ? 'Confirm your email first: open the link we sent you, then sign in.' : error.message)
+  // The longest session counts from a password sign-in (services/idle.ts).
+  markSignIn()
 }
 
 /** Returns 'confirm_email' when the project requires the address to be confirmed before signing in. */
@@ -253,6 +256,18 @@ export async function signOutEverywhere(): Promise<void> {
   releaseDevice()
   // The global sign-out also ended this session; make sure this tab lets go of it even if no event comes.
   if (useStore.getState().account.status !== 'signed_out') onSession(null)
+}
+
+/**
+ * Automatic sign-out (services/idle.ts): ends the session on this device only.
+ * Not a sign-out on purpose, so a member's page stays, with what was typed,
+ * under SessionLapsed for the same person to sign back in to, as when a
+ * session ends by itself.
+ */
+export async function endSessionHere(): Promise<void> {
+  await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+  // The SIGNED_OUT event that follows does the same again, harmlessly; this covers the case where none comes.
+  onSession(null)
 }
 
 /**

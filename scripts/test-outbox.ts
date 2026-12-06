@@ -12,10 +12,13 @@
 // database is the in-memory stand-in in scripts/fakeSupabase.ts. Nothing is sent.
 
 import { BY_HAND_CHANNELS, canDeliver, messageStatusLabel, sentByHand } from '../src/lib/delivery'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  INVOICE_LINK_PLACEHOLDER,
+  INVOICE_LINK_PREVIEW,
   STUDENT_LINK_PLACEHOLDER,
   STUDENT_LINK_PREVIEW,
   allowlistAllows,
@@ -28,8 +31,9 @@ import {
   previewStudentLink,
   resolveAddress,
   studentLinkExpiry,
-  studentLinkUrl, withoutStudentLinks,
+  studentLinkUrl, withoutInvoiceLinks, withoutStudentLinks,
 } from '../shared/dispatch.js'
+import { INVOICE_SECRET } from '../shared/billing.js'
 import { emailSubject } from '../shared/emailSubject.js'
 import { DRIVE_SCOPE, GMAIL_SEND_SCOPE } from '../shared/google.js'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
@@ -549,6 +553,76 @@ check('every message handed to Gmail carried a bearer token in the header only',
   check('no logged line contains the body', lines.every((l) => !l.includes(BODY.trim())))
   check('the log transport names the channel, a masked recipient and the body length', lines.some((l) => l.includes('[transport:log]') && l.includes('…0001') && l.includes('bodyLength') && !l.includes('555 000 0001')))
   check('the stored failure reason holds no link either', !String(rowOf(failing).error).includes('/s/') && !String(rowOf(failing).error).includes('/s#'))
+}
+
+// ── An invoice's link is made as its email is sent ──────────────────────────
+// The stored body keeps {{invoice_link}}; the dispatcher makes the secret, keeps
+// only its hash through invoice_link_for_send (a stand-in here that follows
+// the database function), and puts the link in the text handed to the transport.
+
+{
+  const INVOICE = '99999999-0000-4000-8000-000000000001'
+  const sha = (value: string) => createHash('sha256').update(value).digest('hex')
+  const links = db.table('invoice_links')
+  const calls: Record<string, unknown>[] = []
+  db.rpc('invoice_link_for_send', (args) => {
+    calls.push(args)
+    const row = db.table('outbox').find((r) => r.id === args.p_outbox_id)
+    const invoice = db.table('invoices').find((i) => i.outbox_id === args.p_outbox_id && i.status === 'approved')
+    if (!row || !invoice || row.kind !== 'invoice' || row.status !== 'sending' || !/^[0-9a-f]{64}$/.test(String(args.p_secret_hash))) return false
+    for (const l of links) if (l.invoice_id === invoice.id && l.revoked_at === null) l.revoked_at = new Date().toISOString()
+    links.push({ invoice_id: invoice.id, secret_hash: args.p_secret_hash, revoked_at: null })
+    return true
+  })
+  const BODY = 'Invoice INV-0007 is ready. See it here: '
+  const lines: string[] = []
+  const handed: { outboxId?: string; body: string }[] = []
+  const methods = ['log', 'info', 'warn', 'error', 'debug'] as const
+  const saved = methods.map((m) => console[m])
+  for (const m of methods) console[m] = (...args: unknown[]) => void lines.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
+  const original = LogTransport.prototype.send
+  LogTransport.prototype.send = async function (input) {
+    handed.push({ outboxId: input.outboxId, body: input.body })
+    return original.call(this, input)
+  }
+  process.env.PUBLIC_APP_URL = 'https://app.example'
+  process.env.SEND_ALLOWLIST = ALLOW
+  delete process.env.TRANSPORT_EMAIL
+  const invoiceRow = (over: Record<string, unknown> = {}) => queue({ kind: 'invoice', language: 'en', to_name: 'Mara Wren', body: `${BODY}${INVOICE_LINK_PLACEHOLDER}`, body_en: null, ...over })
+  links.push({ invoice_id: INVOICE, secret_hash: sha('an older link'), revoked_at: null })
+  const sent = invoiceRow()
+  db.table('invoices').push({ id: INVOICE, firm_id: FIRM, status: 'approved', outbox_id: sent })
+  const plain = queue({ language: 'en', body: `Not an invoice: ${INVOICE_LINK_PLACEHOLDER}` })
+  const orphan = invoiceRow()
+  // Billing notes, one that goes and one with no address for its parent: neither may say a word in Activity.
+  const noteSent = queue({ kind: 'billing_note', language: 'en', to_name: 'Mara Wren', body: 'A note about hours.' })
+  const noteFailed = queue({ kind: 'billing_note', language: 'en', to_name: 'Mara Wren', body: 'A note about hours.', parent_id: '99999999-0000-4000-8000-0000000000ff' })
+  const activityBefore = db.table('activity').length
+  try {
+    await dispatchFirm(FIRM)
+  } finally {
+    LogTransport.prototype.send = original
+    methods.forEach((m, i) => (console[m] = saved[i]))
+    delete process.env.PUBLIC_APP_URL
+    delete process.env.SEND_ALLOWLIST
+  }
+  const toParent = handed.find((h) => h.outboxId === sent)
+  const secret = toParent?.body.match(/^Invoice INV-0007 is ready\. See it here: https:\/\/app\.example\/invoice#([A-Za-z0-9_-]{43})$/)?.[1]
+  check('an invoice’s email is sent', rowOf(sent).status === 'sent')
+  check('…and the transport received a working link: /invoice#<secret> on the app’s address', typeof secret === 'string' && INVOICE_SECRET.test(secret), toParent ? '' : 'nothing handed over')
+  check('…whose SHA-256 is the hash kept, the only link of that invoice still open', !!secret && links.filter((l) => l.invoice_id === INVOICE && l.revoked_at === null).map((l) => l.secret_hash).join() === sha(secret))
+  check('…the older link was revoked', links.find((l) => l.secret_hash === sha('an older link'))?.revoked_at !== null)
+  check('…the database was given the hash, never the secret', calls.length >= 1 && !!secret && !JSON.stringify(calls).includes(secret))
+  check('the row as stored still has the placeholder, and no link', rowOf(sent).body === `${BODY}${INVOICE_LINK_PLACEHOLDER}` && !JSON.stringify(rowOf(sent)).includes('/invoice#'))
+  check('a message of another kind is untouched: its text goes as it is, and no link is made for it', handed.find((h) => h.outboxId === plain)?.body === `Not an invoice: ${INVOICE_LINK_PLACEHOLDER}` && !calls.some((c) => c.p_outbox_id === plain))
+  const written = db.table('activity').slice(activityBefore).map((a) => String(a.text))
+  check('the billing notes were settled: one sent, one failed', rowOf(noteSent).status === 'sent' && rowOf(noteFailed).status === 'failed', `${rowOf(noteSent).status} ${rowOf(noteFailed).status}`)
+  check('no Activity line for an invoice or a billing note, sent or failed: every member reads Activity', written.every((t) => !/invoice|billing note|Mara Wren/i.test(t)), written.join(' | '))
+  check('…while a message of another kind still gets its line', written.some((t) => t.startsWith('Sent a parent report to')), written.join(' | '))
+  check('an invoice email the database refuses a link for (no approved invoice) fails, and is never handed over', rowOf(orphan).status === 'failed' && !handed.some((h) => h.outboxId === orphan) && !String(rowOf(orphan).error).includes('/invoice#'))
+  check('no logged line holds the link, its secret or the body', lines.every((l) => !l.includes('/invoice#') && (!secret || !l.includes(secret)) && !l.includes(BODY.trim())), lines.find((l) => l.includes('/invoice#')) ?? '')
+  check('an invoice link in an error is taken out before it is logged or stored', withoutInvoiceLinks('refused https://app.example/invoice#abc today') === 'refused [invoice link] today')
+  check('the screens show a readable stand-in for the placeholder', previewStudentLink(`See it: ${INVOICE_LINK_PLACEHOLDER}`) === `See it: ${INVOICE_LINK_PREVIEW}`)
 }
 
 // ── Consent, the stop list and quiet hours (only with TEXT_CONSENT=required) ──

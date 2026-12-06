@@ -1,6 +1,6 @@
 // One student: everything about them, with the next action obvious. A header
 // with the portrait, status and one line of facts; "Schedule a meeting" beside
-// "Log a meeting", the one filled button; then six tabs kept in the URL. A
+// "Log a meeting", the one filled button; then seven tabs kept in the URL. A
 // reminder starts from the task itself.
 
 import { useEffect, useState } from 'react'
@@ -22,8 +22,9 @@ import MeetingsTab from './student/MeetingsTab'
 import Overview from './student/Overview'
 import ProfileTab from './student/ProfileTab'
 import ReportsTab from './student/ReportsTab'
+import BillingTab from './student/BillingTab'
 
-type TabKey = 'overview' | 'meetings' | 'documents' | 'essays' | 'reports' | 'profile'
+type TabKey = 'overview' | 'meetings' | 'documents' | 'essays' | 'reports' | 'billing' | 'profile'
 
 export default function StudentPage() {
   const data = useData()
@@ -43,6 +44,7 @@ export default function StudentPage() {
     { key: 'documents', label: 'Documents' },
     { key: 'essays', label: 'Essays', count: student ? essaysFor(data, student.id).filter((e) => e.status === 'needs_feedback' || e.feedback?.review === 'pending').length : 0 },
     { key: 'reports', label: 'Parent reports', count: approvals.filter((a) => a.kind === 'report').length },
+    { key: 'billing', label: 'Billing' },
     { key: 'profile', label: 'Profile' },
   ]
   const tab = useTab(tabs)
@@ -110,6 +112,7 @@ export default function StudentPage() {
         {tab === 'documents' && <DocumentsTab student={student} />}
         {tab === 'essays' && <EssaysTab student={student} />}
         {tab === 'reports' && <ReportsTab student={student} />}
+        {tab === 'billing' && <BillingTab student={student} />}
         {tab === 'profile' && <ProfileTab student={student} />}
       </TabPanel>
 

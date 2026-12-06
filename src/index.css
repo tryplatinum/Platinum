@@ -1129,3 +1129,24 @@ dialog[open]::backdrop {
     padding-inline: 2rem;
   }
 }
+
+/* ── Printing an invoice ─────────────────────────────────────────────────────
+   While an invoice is open on Billing, a copy of its paper sits at the end of
+   the body ([data-print-invoice]), hidden on screen. Print shows that copy and
+   nothing else: no page, no dialog, no notifications. */
+[data-print-invoice] {
+  display: none;
+}
+@media print {
+  body:has(> [data-print-invoice]) > :not([data-print-invoice]) {
+    display: none !important;
+  }
+  body > [data-print-invoice] {
+    display: block;
+  }
+  [data-print-invoice] [data-paper] {
+    max-width: none;
+    border: 0;
+    padding: 0;
+  }
+}

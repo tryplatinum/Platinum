@@ -50,8 +50,8 @@ Supabase Auth's settings live in the Supabase dashboard (there is no `supabase/c
 | Access token (JWT) expiry | 3600 seconds (the default) | A signed-in page renews it on its own. Access is not decided by the token alone: every request reads the person's membership again (`identify()` in `server/supabase.ts`, `is_firm_member` in every policy), so a removed member is refused on their next request whatever their token says. |
 | Detect and revoke compromised refresh tokens (refresh token rotation) | On | Each renewal gives a new refresh token; reusing an old one ends the session. "Sign out of all devices" (Settings, You) relies on refresh tokens being revoked. |
 | Refresh token reuse interval | 10 seconds (the default) | Two tabs renewing at once are not mistaken for a stolen token. |
-| Time-box user sessions | Optional, e.g. 30 days. **Pro plan.** | A session then ends even on a device that is used every day. When it ends, the page and what was typed stay; the person signs in again over it. |
-| Inactivity timeout | Optional, e.g. 7 days. **Pro plan.** | A browser left signed in on a shared computer stops working after a week unused. |
+| Time-box user sessions | 7 days. **Pro plan and up.** | The server's backstop to the browser's automatic sign-out (`src/services/idle.ts`), which asks for the password again after the firm's longest session: 12 hours, 24 hours or 7 days (Firm, Signing out). It is project-wide, so it is the largest the firm can choose; a shorter one would cut a firm that chose 7 days. When it ends, the page and what was typed stay; the person signs in again over it. |
+| Inactivity timeout | 7 days. **Pro plan and up.** | The server's backstop to the browser's idle sign-out. A member's idle limit goes up to 4 hours, but a student's own sign-in stays signed in for 7 days idle, so the project-wide value must be at least 7 days. A browser left signed in on a shared computer stops working after a week unused even if its page never ran the sign-out. |
 | Single session per user | Off | Counselors use a laptop and a phone. |
 
 **Authentication → Rate Limits**

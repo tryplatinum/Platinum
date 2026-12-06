@@ -7,7 +7,8 @@ import { FAVICON, PRODUCT_NAME } from './src/brand'
 // (AI drafts), api/documents.ts (stored files), api/colleges.ts (the college
 // directory and list drafts), api/google.ts (the Google connection and Drive),
 // api/zoom.ts (the Zoom connection), all for signed-in counselors,
-// api/account.ts (invitations and members), and api/student.ts (the student link).
+// api/account.ts (invitations and members), and api/student.ts (the student
+// link, and a parent's invoice link as its action invoice_page).
 // On Vercel those files deploy as functions. In `npm run dev` the plugin below
 // mounts the very same files under /api/, so the checks they
 // make are the ones production makes, and there is nothing else to run locally.

@@ -8,7 +8,7 @@
 //
 // The Inbox count is the only number in the navigation.
 
-import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, PenLine, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Clock, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, PenLine, Plus, Receipt, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
 import { watchNoticing } from '../services/noticing'
@@ -18,16 +18,20 @@ import { watchReplies } from '../services/replies'
 import { useUnreadInApp, watchInApp } from '../services/inAppMessages'
 import { watchEssayActivity } from '../services/essayActivity'
 import { watchSentNotices } from '../services/sentNotices'
+import { IdleWarning } from './IdleWarning'
+import { useBilling } from '../services/billing'
+import { browserIdleDeps, startIdleWatch, type SaveSource } from '../services/idle'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
-import { signOut } from '../store/session'
+import { endSessionHere, signOut, useSessionLapse } from '../store/session'
 import { reportProblemHref } from '../lib/report'
 import { setWhere } from '../lib/where'
 import { PageBoundary } from './ErrorBoundary'
-import { useData, useStore } from '../store/store'
+import { unsavedWork } from './unsaved'
+import { useData, useStore, writesInFlight, writesSettled } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
 import { NEW_ACTIONS, NewActions, runNew } from './actions'
 import { GOOGLE_RETURN } from './google/GoogleAccount'
@@ -113,6 +117,37 @@ function useAiOff(): boolean {
   return off
 }
 
+/** What automatic sign-out waits for at the limit, up to 5 seconds: the store's writes, and the typed work unsaved.tsx tracks. */
+export const IDLE_SAVES: SaveSource[] = [{ pending: writesInFlight, settle: writesSettled }, unsavedWork]
+
+/**
+ * Automatic sign-out on this page: the limits of whoever is signed in (the
+ * firm's for a member, seven days for a student's own sign-in), one clock for
+ * every tab. Called once per tab: by MemberIdleWatch, or by the student's /me.
+ * For a member the watcher reads the firm's settings itself (browserIdleDeps'
+ * freshenLimits), on /student/:id too; on /app it joins CounselorLayout's read
+ * of the billing overview rather than reading it a second time.
+ */
+export function useIdleWatch(): void {
+  useEffect(() => startIdleWatch(browserIdleDeps({ endSession: endSessionHere, lapsed: () => useSessionLapse.getState().lapsed, saves: IDLE_SAVES })), [])
+}
+
+/**
+ * Every page of a signed-in member, /app/… and the student preview at
+ * /student/:id, as one route around RequireFirm (App.tsx): the watcher and the
+ * warning a minute before. Going from one of those pages to another keeps the
+ * same watcher. The sign-in cover is RequireFirm's SessionLapsed.
+ */
+export function MemberIdleWatch() {
+  useIdleWatch()
+  return (
+    <>
+      <IdleWarning />
+      <Outlet />
+    </>
+  )
+}
+
 export function CounselorLayout() {
   const data = useData()
   const email = useStore((s) => (s.account.status === 'ready' ? s.account.email : ''))
@@ -151,8 +186,11 @@ export function CounselorLayout() {
   useEffect(() => watchProfile(), [])
   // What is worth saying to this counselor, looked at when the records change. Silent, and nothing without a profile.
   useEffect(() => watchNoticing(), [])
+  // Billing: the overview, then a time entry for each meeting that has ended. Quiet, and nothing when billing is off.
+  useEffect(() => void useBilling.getState().load().then(() => useBilling.getState().sync()), [])
   // Past midnight every page draws again with the new date. Nothing is saved by it.
   useEffect(() => watchDayChange(), [])
+  // Automatic sign-out is MemberIdleWatch, the route around this layout and the student preview (App.tsx).
   // Each meeting's transcript state (no text): on load, on focus, and every 15 seconds while one is under way.
   const firmReady = useStore((s) => (s.account.status === 'ready' && s.mode === 'firm' ? s.account.firmId : undefined))
   useEffect(() => (firmReady ? watchTranscripts() : undefined), [firmReady])
@@ -173,6 +211,7 @@ export function CounselorLayout() {
     { to: '/app/messages', label: 'Messages', icon: Send },
     { to: '/app/essays', label: 'Essays', icon: PenLine },
     { to: '/app/documents', label: 'Documents', icon: FolderOpen },
+    owner ? { to: '/app/billing', label: 'Billing', icon: Receipt } : { to: '/app/billing', label: 'Hours', icon: Clock },
   ]
   const more: Place[] = [
     { to: '/app/templates', label: 'Templates', icon: LayoutTemplate },

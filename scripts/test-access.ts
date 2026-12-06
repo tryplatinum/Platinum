@@ -21,6 +21,7 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
+import { INVOICE_ACTION } from '../shared/billing.js'
 import { asService, chain, type Db } from './pgliteChain'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 import { renderAccess, type Access as Written } from './access-doc.js'
@@ -190,6 +191,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // A member writes only as a counselor.
   student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
+  // A rate is by counselor or by service, never both.
+  billing_rates: () => ({ service_id: null }),
   // The essay workspace (20261215000023). A link is an essay that uses a story; a held comment has no Google id.
   workspace_links: () => ({ from_kind: 'essay', to_kind: 'story', relation: 'uses' }),
   essay_review_items: () => ({ kind: 'comment', comment: 'Be specific.', replacement: null, place: 'held', google_id: null }),
@@ -447,6 +450,52 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
   student_grade: (w) => q1(w, `select public.student_grade(2027, current_date) v`),
+  // Billing (20261215000024). Each call is set up so it does what it is for; a counselor's entry is their own.
+  sync_meeting_entries: (w) => q1(w, `select public.sync_meeting_entries() v`),
+  // Yesterday wherever the firm is, so the event is inside the last 14 days.
+  suggest_calendar_entries: (w) => q1(w, `select public.suggest_calendar_entries(jsonb_build_array(jsonb_build_object('eventId', 'access-event', 'studentId', $1::text, 'parent', false, 'date', ((now() at time zone 'America/Los_Angeles')::date - 1)::text, 'startTime', '10:00', 'minutes', 30))) v`, [seeded.students.id]),
+  billing_overview: (w) => q1(w, `select public.billing_overview() v`),
+  confirm_time_entries: (w) => q1(w, `select public.confirm_time_entries($1::jsonb) v`, [JSON.stringify([{ id: seeded.time_entries.id, minutes: 30 }])], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'to_confirm' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
+  confirm_meeting_entry: (w) => q1(w, `select public.confirm_meeting_entry($1, 45) v`, [seeded.meetings.id]),
+  skip_time_entry: (w) => q1(w, `select public.skip_time_entry($1) v`, [seeded.time_entries.id], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'to_confirm' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
+  // A day that has come wherever the firm is.
+  log_time: (w) => q1(w, `select public.log_time($1::jsonb) v`, [JSON.stringify({ studentId: seeded.students.id, serviceId: seeded.billing_services.id, date: '2026-01-05', minutes: 30, note: 'Logged.' })]),
+  billing_template_payments_ok_: (w) => q1(w, `select public.billing_template_payments_ok_('[{"on": "start", "cents": 100}]'::jsonb) v`),
+  billing_plan_payments_ok_: (w) => q1(w, `select public.billing_plan_payments_ok_('[{"due": "2026-12-15", "cents": 100}]'::jsonb) v`),
+  save_student_plan: (w) => q1(w, `select public.save_student_plan($1::jsonb) v`, [JSON.stringify({ studentId: seeded.students.id, kind: 'fixed', name: 'A plan', periodStart: '2026-01-05', priceCents: 300000, payments: [{ due: '2026-02-01', cents: 300000 }] })]),
+  edit_time_entry: (w) => q1(w, `select public.edit_time_entry($1, '{"note": "Changed."}'::jsonb, '2999-01-01') v`, [seeded.time_entries.id], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'confirmed' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
+  draft_invoice: (w) => q1(w, `select public.draft_invoice($1, 'hours:' || to_char(date_trunc('month', (now() at time zone 'America/Los_Angeles')) - interval '1 day', 'YYYY-MM')) v`, [seeded.student_plans.id], async (tx) => {
+    await tx.query(`delete from public.invoice_lines where time_entry_id = $1`, [seeded.time_entries.id])
+    await tx.query(`update public.student_plans set kind = 'hourly', active = true, period_start = '2000-01-01', student_id = $2 where id = $1`, [seeded.student_plans.id, seeded.time_entries.student_id])
+    await tx.query(`update public.time_entries set state = 'confirmed', billable = true, date = date_trunc('month', (now() at time zone 'America/Los_Angeles'))::date - 1 where id = $1`, [seeded.time_entries.id])
+    await tx.query(`update public.time_entry_amounts set rate_cents = 18000 where entry_id = $1`, [seeded.time_entries.id])
+  }),
+  save_invoice_draft: (w) => q1(w, `select public.save_invoice_draft($1, '[{"label": "A line", "cents": 100}]'::jsonb, null, '2999-01-01') v`, [seeded.invoices.id], async (tx) => {
+    // A draft with no payment on it.
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'draft' where id = $1`, [seeded.invoices.id])
+  }),
+  delete_invoice_draft: (w) => q1(w, `select public.delete_invoice_draft($1) v`, [seeded.invoices.id], async (tx) => {
+    // A draft with no payment on it.
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'draft' where id = $1`, [seeded.invoices.id])
+  }),
+  approve_invoice: (w) => q1(w, `select public.approve_invoice($1, $2::jsonb, '2999-01-01') v`, [seeded.invoices.id, JSON.stringify({ toName: 'A parent', channel: 'email', language: 'en', body: 'Invoice {number}: {{invoice_link}}' })], async (tx) => {
+    await tx.query(`update public.invoices set status = 'draft', payer_parent_id = $2 where id = $1`, [seeded.invoices.id, seeded.parents.id])
+    // An invoice goes by email only, so the payer has an address.
+    await tx.query(`update public.parents set email = 'payer-a@family.example' where id = $1`, [seeded.parents.id])
+  }),
+  void_invoice: (w) => q1(w, `select public.void_invoice($1) v`, [seeded.invoices.id], async (tx) => {
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'approved', number = 'INV-0001' where id = $1`, [seeded.invoices.id])
+  }),
+  record_payment: (w) => q1(w, `select public.record_payment($1, $2::jsonb) v`, [seeded.invoices.id, JSON.stringify({ cents: 1, paidOn: today, method: 'zelle' })], async (tx) => {
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'approved', number = 'INV-0001' where id = $1`, [seeded.invoices.id])
+    // Its email has gone.
+    await tx.query(`update public.outbox set status = 'sent' where id = $1`, [seeded.invoices.outbox_id])
+  }),
+  revoke_invoice_link: (w) => q1(w, `select public.revoke_invoice_link($1) v`, [seeded.invoices.id]),
   transcript_ai_units_week: (w) => q1(w, `select public.transcript_ai_units_week($1) v`, [firm]),
 }
 /** "refused" also covers a call that runs and changes nothing (answers false, or no row). */
@@ -698,7 +747,8 @@ function actionsOf(file: string): string[] {
     } else if ((file === 'colleges' || file === 'documents') && method === 'POST') out.push(...block('BODIES').map((a) => `POST /api/${file} ${a}`))
     else if (file === 'google' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/google ${a}`))
     else if (file === 'zoom' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/zoom ${a}`))
-    else if (file === 'student' && method === 'POST') out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`))
+    else if (file === 'student' && method === 'POST')
+      out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`), ...(src.includes('z.literal(INVOICE_ACTION)') ? [`POST /api/student ${INVOICE_ACTION}`] : []))
     else if (file === 'phone' && method === 'POST') out.push(...block('COUNSELOR').map((a) => `POST /api/phone ${a}`), ...['pair', 'claim', 'report'].filter((a) => src.includes(`'${a}'`)).map((a) => `POST /api/phone ${a}`))
     else {
       out.push(`${method} /api/${file}`)
@@ -799,7 +849,8 @@ async function sendAs(route: string, role: Role, extraBody?: Record<string, unkn
   if (process.env.SHOW_ROUTE === route) process.stdout.write(`${role} ${response.status} ${said}\n`)
   return response.status
 }
-const refusedStatus = (route: string, status: number) => status === 401 || status === 403 || (route.includes('/api/student') && status === 404)
+// A student link's 404 is its refusal. The parent's invoice page answers 404 for a link that opens nothing, whoever asks: not a refusal of the caller.
+const refusedStatus = (route: string, status: number) => status === 401 || status === 403 || (route.includes('/api/student') && !route.endsWith(` ${INVOICE_ACTION}`) && status === 404)
 const routeStatus: Record<string, Partial<Record<Role, number>>> = {}
 for (const [route, cells] of Object.entries(access.routes)) {
   routeStatus[route] = {}

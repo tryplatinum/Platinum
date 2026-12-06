@@ -8,6 +8,7 @@ import type { ISODate } from './lib/dates'
 import type { DeliveryDetail } from '../shared/phoneGateway'
 import type { TemplateContent, TemplateKind } from '../shared/templates'
 import type { VideoProvider } from '../shared/meetingLinks'
+import type { BillingNoteDue } from './lib/billingNotes'
 import type { RecordingConsent } from '../shared/transcripts'
 
 export type ID = string
@@ -787,7 +788,7 @@ export interface ParentReport {
   approval?: Approval
 }
 
-export type OutboxKind = 'parent_report' | 'reminder_upcoming' | 'reminder_late' | 'meeting_recap' | 'essay_feedback' | 'weekly_text' | 'meeting_notice'
+export type OutboxKind = 'parent_report' | 'reminder_upcoming' | 'reminder_late' | 'meeting_recap' | 'essay_feedback' | 'weekly_text' | 'meeting_notice' | 'invoice' | 'billing_note'
 
 /** Where a queued message is. Delivery itself arrives in M1. */
 export type OutboxStatus = 'queued' | 'cancelled' | 'sending' | 'sent' | 'failed'
@@ -1049,4 +1050,11 @@ export interface AppData {
   agentProposals: AgentProposal[]
   templates: Template[]
   messageDrafts: MessageDraft[]
+  /**
+   * Billing's notes that are due (a package running low, an invoice past due),
+   * for an owner only. Not stored and not loaded with the firm: put here by
+   * services/billing.ts from the owner's billing overview, and turned into
+   * Inbox drafts by reminderQueue (lib/billingNotes.ts).
+   */
+  billingNotes?: BillingNoteDue[]
 }

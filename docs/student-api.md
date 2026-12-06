@@ -88,6 +88,8 @@ Beside `data`, the answer may carry `home`, counts for the Home tab:
 
 `essaysWithNewComments`: shared essays with an open counselor comment newer than the student's own last version of that essay. `unreadMessages`: counselor messages the student has not marked read. `filesRequested`: the student's open tasks that expect a document and have none. `home` is left out when the counts could not be read; the page still opens.
 
+`home` may also carry `hoursLeft: { "leftMinutes": 195, "perMonth": false }`, only while the firm has "Students see hours left" on and the student has an active hours package or monthly retainer. `leftMinutes` is below zero when the hours are used up; `perMonth` means they are this month's. Show it as one line ("3.25 h left", "3.25 h left this month", "0.5 h over"). It is never anything else about money, and it is left out whenever it could not be read.
+
 Fetch it when the app opens and when it comes back to the foreground. There is no push and no realtime.
 
 ### POST: one of three writes
@@ -253,6 +255,26 @@ A student cannot settle an item through this API. For an essay in a Google Doc t
 | `links` | `kind` (`essay` or `story`), `id` | `[{ name, items[] }]`, the groups that have something, in this order: `Uses`, `Used in`, `Started from`, `Starting point for`, `Same kind of prompt`, `Related`, `College`. Each item is `{ kind: "essay" | "story" | "college", id, title, note?, linkId? }`; `note` is an essay's stage, or "In the draft" or "Planned" for a story an essay uses |
 
 Only targets the student may see are listed: their own shared essays in open folders and the stories in `stories_list`. A meeting is never listed (the counselor's `From meeting` group is the firm's record), and nothing of another student. A student cannot add or remove a link.
+
+## 4d. A parent's invoice page (no student at all)
+
+`/api/student` also answers one thing that is not a student's: the page a parent opens from the private link in an invoice email, `https://<app>/invoice#<secret>`. It lives here only because a deployment holds at most twelve functions. A student app never sends it.
+
+```
+POST /api/student
+content-type: application/json
+
+{ "action": "invoice_page", "secret": "<43 characters>" }
+```
+
+Answers `{ "ok": true, "data": … }` with exactly `ParentInvoicePage` (`shared/billing.ts`): the firm, the student's first name, the counselor's name, the hours left, the recent time when the firm shows it, the invoice and how to pay. Never a note, a rate or anything of another family.
+
+- The secret is after `#` in the link, so a browser never sends it to a server; the page sends it only in this body, never in an address or a header. Only a hash of it is stored. It is 32 random bytes, base64url.
+- No sign-in, and no student token or sign-in is read: an `x-student-token` or `authorization` header sent along changes nothing. The body takes no other key (400, "The request was not understood.").
+- The body is held to 1,024 bytes (413, "That request is too large.").
+- A secret that is not well formed, an unknown, revoked or expired link (90 days after the send), a draft or void invoice and an archived student all get the same 404, word for word: "This link does not work. Ask the firm for a new one."
+- Requests are limited to 60 per address, 30 per secret and 30 per secret's first characters in five minutes. Links that open nothing are counted per address: after 20 in 15 minutes, that address is answered 429. These counts are the invoice page's own: a student link that opens nothing never counts against it, and an invoice link never counts against a student link.
+- The answer is never cached (`cache-control: no-store`), and no log line holds the secret, its hash, a name or an amount.
 
 ## 5. Deleting the sign-in
 

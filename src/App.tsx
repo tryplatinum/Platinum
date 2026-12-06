@@ -14,7 +14,7 @@
 
 import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
-import { CounselorLayout, StudentLayout } from './components/Layout'
+import { CounselorLayout, MemberIdleWatch, StudentLayout } from './components/Layout'
 import { PageBoundary } from './components/ErrorBoundary'
 import { RequireFirm, RequireOwner, SPLASH_PAGE, Splash } from './components/RequireFirm'
 import { loadPart } from './lib/updated'
@@ -23,11 +23,13 @@ import { useStore } from './store/store'
 import Activity from './screens/counselor/Activity'
 import EssayQueue from './screens/counselor/EssayQueue'
 import Inbox from './screens/counselor/Approvals'
+import Billing from './screens/counselor/Billing'
 import Documents from './screens/counselor/Documents'
 import Firm from './screens/counselor/Firm'
 import Meetings from './screens/counselor/Meetings'
 import Messages from './screens/counselor/Messages'
 import PhoneSetup from './screens/PhoneSetup'
+import InvoicePage from './screens/InvoicePage'
 import Settings from './screens/counselor/Settings'
 import Templates from './screens/counselor/Templates'
 import SignIn, { FirmSetup, ResetPassword, SignUp, Start } from './screens/counselor/SignIn'
@@ -100,6 +102,7 @@ export default function App() {
       <Route path="/terms" element={<Terms />} />
 
       <Route path="/phone-setup" element={<PhoneSetup />} />
+      <Route path="/invoice" element={<InvoicePage />} />
 
       {/* /s#<secret> is the address of a student link: the secret is after #, which a browser never sends to a server. */}
       <Route path="/s" element={<StudentLinkLayout />}>
@@ -124,44 +127,49 @@ export default function App() {
         <Route path="account" element={<StudentAccount />} />
       </Route>
 
-      <Route element={<RequireFirm />}>
-        <Route path="/app" element={<CounselorLayout />}>
-          {/* The Inbox keeps the address it has always had; Today is where the day starts. */}
-          <Route index element={<Inbox />} />
-          <Route path="today" element={<Today />} />
-          <Route path="activity" element={<Activity />} />
-          <Route path="essays" element={<EssayQueue />} />
-          <Route path="students" element={<Students />} />
-          <Route path="students/import" element={<ImportStudents />} />
-          <Route path="students/:studentId" element={<StudentPage />} />
-          <Route path="students/:studentId/essays/:essayId" element={<EssayWorkspace />} />
-          <Route path="students/:studentId/stories/:storyId" element={<StoryPage />} />
-          <Route path="meetings" element={<Meetings />} />
-          <Route path="messages" element={<Messages />} />
-          <Route path="documents" element={<Documents />} />
-          <Route path="templates" element={<Templates />} />
-          <Route path="settings" element={<Settings />} />
-          {/* Owners only. A counselor who opens it goes to Today; the server refuses them in any case. */}
-          <Route element={<RequireOwner />}>
-            <Route path="firm" element={<Firm />} />
+      {/* Automatic sign-out for every signed-in member page below: one watcher per tab, kept from /app to /student and back.
+          Around the gate, so it also runs while the gate shows its loading or failure screen to someone signed in. */}
+      <Route element={<MemberIdleWatch />}>
+        <Route element={<RequireFirm />}>
+          <Route path="/app" element={<CounselorLayout />}>
+            {/* The Inbox keeps the address it has always had; Today is where the day starts. */}
+            <Route index element={<Inbox />} />
+            <Route path="today" element={<Today />} />
+            <Route path="activity" element={<Activity />} />
+            <Route path="essays" element={<EssayQueue />} />
+            <Route path="students" element={<Students />} />
+            <Route path="students/import" element={<ImportStudents />} />
+            <Route path="students/:studentId" element={<StudentPage />} />
+            <Route path="students/:studentId/essays/:essayId" element={<EssayWorkspace />} />
+            <Route path="students/:studentId/stories/:storyId" element={<StoryPage />} />
+            <Route path="meetings" element={<Meetings />} />
+            <Route path="messages" element={<Messages />} />
+            <Route path="documents" element={<Documents />} />
+            <Route path="billing" element={<Billing />} />
+            <Route path="templates" element={<Templates />} />
+            <Route path="settings" element={<Settings />} />
+            {/* Owners only. A counselor who opens it goes to Today; the server refuses them in any case. */}
+            <Route element={<RequireOwner />}>
+              <Route path="firm" element={<Firm />} />
+            </Route>
+
+            <Route path="students/:studentId/meetings/:meetingId" element={<MeetingRedirect />} />
+            <Route path="students/:studentId/meetings/:meetingId/brief" element={<MeetingRedirect />} />
+            <Route path="students/:studentId/documents/:docId" element={<EssayRedirect />} />
+            <Route path="overview" element={<Navigate to="/app/students" replace />} />
+            <Route path="notes" element={<Navigate to="/app/meetings?log=1" replace />} />
+            <Route path="reports" element={<Navigate to="/app/messages?kind=parent_report" replace />} />
+            <Route path="notifications" element={<Navigate to="/app/messages?tab=queue" replace />} />
+            <Route path="students/:studentId/list-draft" element={<ListDraft />} />
+            {/* The review surface for brand changes. Not in the navigation. */}
+            <Route path="styleguide" element={<Styleguide />} />
           </Route>
 
-          <Route path="students/:studentId/meetings/:meetingId" element={<MeetingRedirect />} />
-          <Route path="students/:studentId/meetings/:meetingId/brief" element={<MeetingRedirect />} />
-          <Route path="students/:studentId/documents/:docId" element={<EssayRedirect />} />
-          <Route path="overview" element={<Navigate to="/app/students" replace />} />
-          <Route path="notes" element={<Navigate to="/app/meetings?log=1" replace />} />
-          <Route path="reports" element={<Navigate to="/app/messages?kind=parent_report" replace />} />
-          <Route path="notifications" element={<Navigate to="/app/messages?tab=queue" replace />} />
-          <Route path="students/:studentId/list-draft" element={<ListDraft />} />
-          {/* The review surface for brand changes. Not in the navigation. */}
-          <Route path="styleguide" element={<Styleguide />} />
-        </Route>
-
-        <Route path="/student/:studentId" element={<StudentLayout />}>
-          <Route index element={<StudentHome />} />
-          <Route path="profile" element={<StudentProfile />} />
-          <Route path="recaps" element={<StudentHomeRedirect />} />
+          <Route path="/student/:studentId" element={<StudentLayout />}>
+            <Route index element={<StudentHome />} />
+            <Route path="profile" element={<StudentProfile />} />
+            <Route path="recaps" element={<StudentHomeRedirect />} />
+          </Route>
         </Route>
       </Route>
 

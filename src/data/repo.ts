@@ -9,7 +9,7 @@
 
 import { studentLinkExpiry } from '../../shared/dispatch'
 import { activityFrom, collegeFrom, listDraftFrom, listDraftItemFrom, loadCaseload, outboxFrom, reminderSkipFrom, stamp } from '../../shared/caseload'
-import type { QueuePayload } from '../../shared/outbox'
+import { BILLING_KINDS, type QueuePayload } from '../../shared/outbox'
 import { ROW_CONTRACTS, keepRows } from '../../shared/rowContracts'
 import { expectedFor, forgetVersions, sawRows, sawSaved } from './versions'
 import type { Database, Json } from '../lib/database.types'
@@ -645,16 +645,20 @@ export async function rotateStudentLink(id: ID): Promise<{ link: StudentLink; to
 
 interface Queued {
   message: OutboxMessage
-  activity: ActivityEvent
+  /** Absent for an invoice or a billing note: every member reads Activity, so the database writes no line for one. */
+  activity?: ActivityEvent
 }
 
 function queuedFrom(data: Json): Queued {
   // Both rows are checked as the caseload checks them before the screens see them.
   const body = data && typeof data === 'object' && !Array.isArray(data) ? (data as { message?: unknown; activity?: unknown }) : undefined
-  if (!body || !ROW_CONTRACTS.outbox.safeParse(body.message).success || !ROW_CONTRACTS.activity.safeParse(body.activity).success) {
+  const message = body ? ROW_CONTRACTS.outbox.safeParse(body.message) : undefined
+  if (!body || !message?.success) throw new RepoError('Could not queue the message: the server returned an unexpected result.')
+  const billing = (BILLING_KINDS as readonly string[]).includes(message.data.kind)
+  if (billing ? body.activity !== null && body.activity !== undefined : !ROW_CONTRACTS.activity.safeParse(body.activity).success) {
     throw new RepoError('Could not queue the message: the server returned an unexpected result.')
   }
-  return { message: outboxFrom(body.message as Row<'outbox'>), activity: activityFrom(body.activity as Row<'activity'>) }
+  return { message: outboxFrom(body.message as Row<'outbox'>), ...(billing ? {} : { activity: activityFrom(body.activity as Row<'activity'>) }) }
 }
 
 /** The only insert into the outbox. The database records the approver and the 10-second hold. A meeting notice names its meeting. */

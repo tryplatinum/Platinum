@@ -4,19 +4,24 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
+  INVOICE_LINK_PLACEHOLDER,
   STUDENT_LINK_PLACEHOLDER,
   allowlistAllows,
+  fillInvoiceLink,
   fillStudentLink,
+  invoiceLinkUrl,
   parseAllowlist,
   resolveAddress,
   studentLinkExpiry,
+  withoutInvoiceLinks,
   withoutStudentLinks,
   type RecipientContact, studentLinkUrl } from '../shared/dispatch.js'
 import { emailSubject } from '../shared/emailSubject.js'
-import { QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared/outbox.js'
+import { BILLING_KINDS, QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared/outbox.js'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
+import { newInvoiceLink } from './invoiceLink.js'
 import { sweepRecordings } from './transcribe/audio.js'
 import { finishAbandoned } from './transcribe/recorder.js'
 import { checkFirmRecordings } from './zoom/recordings.js'
@@ -65,10 +70,12 @@ export type DispatchSummary = {
 
 const kindLabel = (kind: string) => kind.replace(/_/g, ' ')
 
-async function activity(firmId: string, studentId: string, text: string): Promise<void> {
+/** One line about a message. None for an invoice or a billing note: every member reads Activity. */
+async function activity(row: Pick<OutboxRow, 'firm_id' | 'student_id' | 'kind'>, text: string): Promise<void> {
+  if ((BILLING_KINDS as readonly string[]).includes(row.kind)) return
   const { error } = await serviceClient().from('activity').insert({
-    firm_id: firmId,
-    student_id: studentId,
+    firm_id: row.firm_id,
+    student_id: row.student_id,
     actor: 'system',
     text,
   })
@@ -82,7 +89,7 @@ async function markFailed(row: OutboxRow, error: string, detail?: string): Promi
     .eq('id', row.id)
     .eq('status', 'sending')
   if (updateError) log.error('[dispatch] fail update', {}, updateError)
-  await activity(row.firm_id, row.student_id, `Failed to send a ${kindLabel(row.kind)} to ${row.to_name}: ${error}`)
+  await activity(row, `Failed to send a ${kindLabel(row.kind)} to ${row.to_name}: ${error}`)
 }
 
 async function markSent(row: OutboxRow, providerMessageId: string): Promise<void> {
@@ -92,7 +99,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
     .eq('id', row.id)
     .eq('status', 'sending')
   if (error) log.error('[dispatch] sent update', {}, error)
-  await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
+  await activity(row, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
 /**
@@ -103,7 +110,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
 async function markWaiting(row: OutboxRow): Promise<void> {
   const { error } = await serviceClient().from('outbox').update({ delivery_detail: 'phone_waiting', error: null }).eq('id', row.id).eq('status', 'sending')
   if (error) log.error('[dispatch] waiting update', {}, error)
-  await activity(row.firm_id, row.student_id, `Waiting for your phone to send a ${kindLabel(row.kind)} to ${row.to_name}.`)
+  await activity(row, `Waiting for your phone to send a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
 async function loadRecipient(row: OutboxRow): Promise<RecipientContact> {
@@ -167,7 +174,7 @@ async function markSentByHand(row: OutboxRow): Promise<void> {
     .eq('id', row.id)
     .eq('status', 'sending')
   if (error) log.error('[dispatch] sent-by-hand update', {}, error)
-  await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
+  await activity(row, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
 function newToken(): string {
@@ -203,6 +210,20 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
     body: fillStudentLink(body, url),
     bodyEn: bodyEn && bodyEn.includes(STUDENT_LINK_PLACEHOLDER) ? fillStudentLink(bodyEn, url) : bodyEn,
   }
+}
+
+/**
+ * For an invoice's email that has {{invoice_link}}, make the parent's link now
+ * (only its hash is stored, and the invoice's earlier links are revoked) and
+ * replace the placeholder in the text handed to the transport. The row keeps
+ * the placeholder.
+ */
+async function withInvoiceLink(row: OutboxRow, body: string, bodyEn: string | null): Promise<{ body: string; bodyEn: string | null }> {
+  if (row.kind !== 'invoice' || !body.includes(INVOICE_LINK_PLACEHOLDER)) return { body, bodyEn }
+  const base = env.publicAppUrl()
+  if (!base) throw new Error('PUBLIC_APP_URL is not set on the server')
+  const url = invoiceLinkUrl(base, await newInvoiceLink(row.id))
+  return { body: fillInvoiceLink(body, url), bodyEn: bodyEn ? fillInvoiceLink(bodyEn, url) : bodyEn }
 }
 
 /** True when this row is still in the firm. A lookup error is thrown, so a database failure does not become a send. */
@@ -267,7 +288,8 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
       }
     }
 
-    const filled = await withStudentLink(row, row.body, row.body_en)
+    const student = await withStudentLink(row, row.body, row.body_en)
+    const filled = await withInvoiceLink(row, student.body, student.bodyEn)
     // Chosen per channel, and only after the allowlist check above.
     const transport = getTransport(row.channel as QueueChannel)
     const result = await transport.send({
@@ -291,7 +313,7 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     if (result.threadId) await saveThreadId(row.id, result.threadId).catch(() => undefined)
     return 'sent'
   } catch (error) {
-    const message = withoutStudentLinks(error instanceof Error ? error.message : 'send failed')
+    const message = withoutInvoiceLinks(withoutStudentLinks(error instanceof Error ? error.message : 'send failed'))
     // The phone transport says why a text can be sent by hand instead.
     const detail = error instanceof Error && 'deliveryDetail' in error && typeof error.deliveryDetail === 'string' ? error.deliveryDetail : undefined
     // LogTransport and allowlist refusal never throw into here for the allowlist
@@ -344,7 +366,7 @@ export async function settleStaleSends(firmId: string): Promise<number> {
       .select('id')
     if (moved.error || !moved.data?.length) continue
     settled++
-    await activity(row.firm_id, row.student_id, `Not known whether a ${kindLabel(row.kind)} to ${row.to_name} was sent: the send was cut off.`)
+    await activity(row, `Not known whether a ${kindLabel(row.kind)} to ${row.to_name} was sent: the send was cut off.`)
   }
   return settled
 }

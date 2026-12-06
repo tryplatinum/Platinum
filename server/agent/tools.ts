@@ -12,6 +12,7 @@ import { withoutStudentLinks } from '../../shared/dispatch.js'
 import { loadCaseload } from '../../shared/caseload.js'
 import { withoutVideo } from '../../shared/meetingLinks.js'
 import { withoutMeetingLink } from '../../shared/meetingNotice.js'
+import { BILLING_KINDS } from '../../shared/outbox.js'
 import { describePatch, readProfilePatch } from '../../shared/profilePatch.js'
 import { PLACEHOLDERS, parseTemplateContent, planDates, planNeedsDate, type MessageContent, type TaskPlanContent } from '../../shared/templates.js'
 import { inboxContents, inboxGroups } from '../../src/lib/inbox.js'
@@ -293,6 +294,9 @@ async function searchMeetings(ctx: AgentContext, studentId: string | undefined, 
   return { ok: true, data: rows }
 }
 
+/** An invoice or a billing note: kept from every tool and every prompt. */
+const isBilling = (kind: string): boolean => (BILLING_KINDS as readonly string[]).includes(kind)
+
 async function listRecentMessages(ctx: AgentContext, studentId: string | undefined, limit: number): Promise<ToolResult> {
   const bad = assertStudent(ctx, studentId)
   if (bad) return bad
@@ -300,12 +304,14 @@ async function listRecentMessages(ctx: AgentContext, studentId: string | undefin
     .from('outbox')
     .select('id, kind, status, to_name, channel, language, sent_at, send_after, error, body')
     .eq('student_id', studentId!)
+    // An invoice or a billing note holds amounts: the assistant never reads one.
+    .not('kind', 'in', `(${BILLING_KINDS.join(',')})`)
     .order('sent_at', { ascending: false })
     .limit(Math.min(50, Math.max(1, limit)))
   if (error) return readFailed('list_recent_messages', error)
   return {
     ok: true,
-    data: (data ?? []).map((r) => ({
+    data: (data ?? []).filter((r) => !isBilling(r.kind)).map((r) => ({
       id: r.id,
       kind: r.kind,
       status: r.status,
@@ -658,10 +664,11 @@ const clipLine = (text: string, max = 140) => {
  */
 function caseload(ctx: AgentContext): Promise<AppData> {
   // A meeting's video link is the firm's alone: the assistant's copy never holds it, on a meeting or in a notice's text.
+  // An invoice or a billing note holds amounts: the assistant's copy has none, whoever is asking.
   ctx.caseload ??= loadCaseload(ctx.user, ctx.firmId, ctx.counselorId).then((data) => ({
     ...data,
     meetings: data.meetings.map(withoutVideo),
-    outbox: data.outbox.map((m) => (m.kind === 'meeting_notice' ? { ...m, body: withoutMeetingLink(m.body), bodyEn: m.bodyEn && withoutMeetingLink(m.bodyEn) } : m)),
+    outbox: data.outbox.filter((m) => !isBilling(m.kind)).map((m) => (m.kind === 'meeting_notice' ? { ...m, body: withoutMeetingLink(m.body), bodyEn: m.bodyEn && withoutMeetingLink(m.bodyEn) } : m)),
   }))
   return ctx.caseload
 }

@@ -21,6 +21,7 @@ import { AccountFailure, inviteCounselor, leaveFirm, loadFirm, newInvitationLink
 import { reenter } from '../../store/session'
 import { onlyOne } from '../../lib/oneAtATime'
 import { useData } from '../../store/store'
+import { SigningOut } from './firm/SigningOut'
 
 const ROW = 'flex min-h-16 flex-col gap-2 border-b border-line py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4'
 /** A list with nothing in it is still a ruled row, never a loose line. */
@@ -31,7 +32,7 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : 'That did not
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /** The page was three tabs once. A link to one of them (?tab=invitations) lands on that part. */
-const PARTS = ['team', 'invitations', 'students']
+const PARTS = ['team', 'invitations', 'students', 'security']
 
 export default function Firm() {
   const firmName = useData().firm.name
@@ -85,6 +86,7 @@ export default function Firm() {
             <div className="flex flex-col gap-12">
               <Team members={firm.members} firmName={firmName} reload={load} />
               <Invitations invitations={counselorInvitations} reload={load} inviting={inviting} onInvited={() => setInviting(false)} />
+              <SigningOut />
             </div>
           }
           side={<StudentSignIns students={firm.students} onChange={(next) => setFirm((now) => now && { ...now, students: now.students.map((s) => (s.studentId === next.studentId ? next : s)) })} />}

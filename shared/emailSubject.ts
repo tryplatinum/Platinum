@@ -15,6 +15,9 @@ const SUBJECTS: Record<string, Record<QueueLanguage, string>> = {
   essay_feedback: { en: 'Feedback on your essay', 'zh-Hans': '文书反馈', 'zh-Hant': '文書回饋' },
   weekly_text: { en: 'This week', 'zh-Hans': '本周安排', 'zh-Hant': '本週安排' },
   meeting_notice: { en: 'About your meeting', 'zh-Hans': '会面通知', 'zh-Hant': '會面通知' },
+  // A bill, never 发票/發票: that word means an official tax receipt to a reader in China or Taiwan.
+  invoice: { en: 'Your invoice', 'zh-Hans': '您的账单', 'zh-Hant': '您的帳單' },
+  billing_note: { en: 'A note about billing', 'zh-Hans': '费用提醒', 'zh-Hant': '費用提醒' },
 }
 
 const FALLBACK: Record<QueueLanguage, string> = { en: 'A message from your counselor', 'zh-Hans': '来自升学顾问的消息', 'zh-Hant': '來自升學顧問的訊息' }

@@ -702,7 +702,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Replies to Gmail; the server writes them, mark_reply_seen marks them."
+      "note": "Replies to Gmail; the server writes them, mark_reply_seen marks them. A reply is read only by someone who may read the email it answers, so a reply to an invoice or a billing note follows the outbox’s rule (a restrictive policy, 20261215000024)."
     },
     "invitations": {
       "select": {
@@ -857,7 +857,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Written only through queue_message and cancel_message, and by the dispatcher."
+      "note": "Written only through queue_message and cancel_message, and by the dispatcher. An invoice or a billing note is read only by an owner, or by a counselor while the firm shows prices (a restrictive policy, 20261215000024)."
     },
     "parents": {
       "select": {
@@ -1105,7 +1105,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Firm data: any member of the firm."
+      "note": "Firm data: any member of the firm. A reworded billing note (a key starting “billing:”) only an owner reads, adds, changes or removes (a restrictive policy, 20261215000024)."
     },
     "reminder_rules": {
       "select": {
@@ -1167,7 +1167,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Firm data: any member of the firm."
+      "note": "Firm data: any member of the firm, except a skipped billing note (a key starting “billing:”), which only an owner reads, adds or removes (a restrictive policy, 20261215000024)."
     },
     "reports": {
       "select": {
@@ -1634,6 +1634,409 @@
       },
       "note": "Who has looked at an essay and the version they saw last, for the essay thread's “seen” lines. A member's own row only through mark_essay_seen; a student's only by the server (POST /api/student essay_seen). Read as the essay itself may be read."
     },
+    "billing_settings": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A firm’s billing settings, one row made by billing_ensure_(). Every member reads them except the invoice counter and the pay text (column grants; those only through the functions). An owner changes them; never the counter, which only approve_invoice() moves (migration 20261215000024)."
+    },
+    "billing_services": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "What time is logged as. Every member reads them, an owner adds and changes one. None is deleted (archived instead), since entries name them (migration 20261215000024)."
+    },
+    "time_entries": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Minutes spent on a student, never a rate. Every member reads them; written only through sync_meeting_entries, confirm_time_entries, confirm_meeting_entry, skip_time_entry, log_time, edit_time_entry and the invoice functions (migration 20261215000024)."
+    },
+    "student_plans": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A student’s plan (kind, name, minutes, payer, and kind_since: the day it took its kind, from which alone it counts hours), with no money in it. Every member reads it; an owner writes it. One active plan per student (migration 20261215000024)."
+    },
+    "billing_rates": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Hourly rates by counselor or by service. Owners only; a counselor sees them only through billing_overview while the firm shows prices (migration 20261215000024)."
+    },
+    "time_entry_amounts": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The rate an entry was confirmed at. Owners read it; written only by the confirm, log and edit functions (migration 20261215000024)."
+    },
+    "plan_templates": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The plans a firm sells, with prices. Owners only; archived, never deleted (migration 20261215000024)."
+    },
+    "student_plan_terms": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A student plan’s price, rate and payment dates. Owners only (migration 20261215000024)."
+    },
+    "invoices": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Owners read them; written only through draft_invoice, save_invoice_draft, delete_invoice_draft, approve_invoice and void_invoice (migration 20261215000024)."
+    },
+    "invoice_lines": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "An invoice’s lines; at most one per time entry. Owners read them; written only through the invoice functions (migration 20261215000024)."
+    },
+    "payments": {
+      "select": {
+        "owner": "firm",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Payments on an invoice. Owners read them; written only through record_payment (migration 20261215000024)."
+    },
+    "invoice_links": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page. A link expires 90 days after the send (migration 20261215000024)."
+    },
+    "meeting_counselors": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Who made each meeting, written by a trigger on meetings; read only inside the billing functions (migration 20261215000024)."
+    },
     "student_stories": {
       "select": {
         "owner": "firm",
@@ -1937,7 +2340,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Undo inside the 10 seconds, for any queued message of the firm."
+      "note": "Undo inside the 10 seconds, for any queued message of the firm. A message of kind invoice or billing_note is undone only by an owner of its firm, and writes no Activity line (20261215000024)."
     },
     "create_firm": {
       "owner": "refused",
@@ -2091,7 +2494,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one."
+      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note. An invoice or a billing note writes no Activity line, since every member reads Activity (20261215000024)."
     },
     "record_touches": {
       "owner": "allowed",
@@ -2614,6 +3017,310 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger)."
+    },
+    "sync_meeting_entries": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Any member: makes one to_confirm entry for each ended meeting of the firm that has none, from 14 days before the firm’s billing began, and keeps entries in step with their meetings. Safe to repeat."
+    },
+    "suggest_calendar_entries": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Any member, for their own Google Calendar’s events (POST /api/google billing_suggestions calls it with the caller’s token): one to_confirm entry of the caller per event, for a student of the firm, in the last 14 days, with an empty note. Makes nothing while the firm’s “Suggest from Google Calendar” is off, nothing for a meeting’s own event, and nothing twice (a skipped one stays skipped)."
+    },
+    "confirm_time_entries": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A member confirms their own to_confirm entries; an owner anyone’s. Freezes the rate. Never an entry whose day has not come: left out, or refused when it is the only one asked for."
+    },
+    "confirm_meeting_entry": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Any member, for a meeting of the firm (Log a meeting) whose day has come (otherwise refused as log_time refuses one): makes its entry; confirms it only for the entry’s own counselor or an owner, and otherwise leaves it to_confirm without an error. While “Meetings become hours” is off it makes nothing and answers null; an entry made before is still confirmed."
+    },
+    "skip_time_entry": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A member skips their own to_confirm entry; an owner anyone’s."
+    },
+    "log_time": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Any member logs their own time for a student of the firm, on a day that has come. Safe to repeat with the same id."
+    },
+    "edit_time_entry": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A member changes or deletes their own entry; an owner anyone’s. Never an invoiced one, never to a day that has not come; PT409 on a newer row."
+    },
+    "billing_overview": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Any member. Money (rates, frozen rates, prices, invoices, an entry’s invoice number) only for an owner, or a counselor while the firm shows prices; the pay text and templates only for an owner. A link that has expired shows as revoked."
+    },
+    "draft_invoice": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only. Drafts what is due on an active plan and locks its entries."
+    },
+    "save_invoice_draft": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only, while the invoice is a draft with no payment and its total stays above $0. PT409 on a newer row."
+    },
+    "delete_invoice_draft": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only, while the invoice is a draft with no payment. Gives its entries back."
+    },
+    "approve_invoice": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only, for a total above $0. Numbers the invoice, revokes its earlier links and queues its email through queue_message, with the {{invoice_link}} placeholder and never a link: the dispatcher makes the link when it sends."
+    },
+    "void_invoice": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only, for a sent invoice or one whose send failed, never one with a payment recorded on it (checked under the invoice’s row lock). Gives its entries back, revokes its links, cancels its message if still waiting, with no Activity line."
+    },
+    "record_payment": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only, on a sent invoice (or one whose send failed), not while its email is on its way; never more than is owed. Safe to repeat with the same id."
+    },
+    "revoke_invoice_link": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only."
+    },
+    "invoice_link_for_send": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "The dispatcher only, as it sends an invoice’s email: keeps the hash of the new link’s secret and revokes the invoice’s earlier links, only for an approved invoice whose message row is the one being sent."
+    },
+    "invoice_page": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "The server, for POST /api/student invoice_page: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry, a draft or void invoice, or an archived student."
+    },
+    "student_hours_left": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "The server, for GET /api/student: a student’s minutes left and whether they are this month’s, only while the firm has “Students see hours left” on and the student has an active package or retainer. Nothing else about money."
+    },
+    "billing_ensure_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Makes a firm’s billing settings and default services when missing (inside the billing functions)."
+    },
+    "billing_today_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "The firm’s own day, in its time zone (inside the billing functions)."
+    },
+    "billing_amounts_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Whether the caller may read money in a firm (inside the billing functions)."
+    },
+    "billing_money_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Formats cents as on an invoice line (inside draft_invoice)."
+    },
+    "billing_hours_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Formats minutes as hours on an invoice line (inside draft_invoice)."
+    },
+    "billing_short_day_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Formats a day as on an invoice line (inside draft_invoice)."
+    },
+    "billing_rate_for_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "The rate an entry would be confirmed at (inside the billing functions)."
+    },
+    "billing_line_rate_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "The rate an invoice line bills an entry at (inside draft_invoice)."
+    },
+    "billing_freeze_rate_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Freezes an entry’s rate when it is confirmed (inside the billing functions)."
+    },
+    "billing_extra_minutes_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "An entry’s minutes past its plan (inside draft_invoice)."
+    },
+    "billing_entry_json_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "One time entry in the contract’s shape (inside the billing functions)."
+    },
+    "billing_invoice_status_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "What an invoice is shown as (inside the billing functions)."
+    },
+    "billing_invoice_json_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "One invoice in the contract’s shape (inside the billing functions)."
+    },
+    "billing_meeting_entry_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Makes one meeting’s to_confirm entry (inside sync_meeting_entries and confirm_meeting_entry)."
+    },
+    "billing_is_draft_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Whether an invoice may still be changed as a draft (inside the invoice functions)."
+    },
+    "meeting_counselor_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Records who made a meeting (a trigger on meetings); never makes the save fail."
+    },
+    "meeting_entry_follows_delete_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "A deleted meeting’s to_confirm entry goes; a confirmed one is flagged (a trigger on meetings); never makes the delete fail."
+    },
+    "save_student_plan": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Owner only. Saves a student’s plan and its terms in one transaction; a new plan becomes the only active one; a plan that replaces another, or changes kind, counts hours from today (kind_since); PT409 on a newer row."
+    },
+    "billing_template_payments_ok_": {
+      "owner": "harmless",
+      "counselor": "harmless",
+      "student_account": "harmless",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Checks a plan template’s payments are whole cents on a start or month-day (a check constraint, run as whoever writes); touches no row."
+    },
+    "billing_plan_payments_ok_": {
+      "owner": "harmless",
+      "counselor": "harmless",
+      "student_account": "harmless",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Checks a student plan’s payments are whole cents on real days (a check constraint, run as whoever writes, and save_student_plan); touches no row."
     },
     "add_essay_version_rich": {
       "owner": "allowed",
@@ -3309,6 +4016,14 @@
       "anonymous": "refused",
       "note": "The caller’s own Google connection, and their firm’s folders."
     },
+    "POST /api/google billing_suggestions": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller’s own Google Calendar, read for the last 14 days; makes their own suggested entries through suggest_calendar_entries with their token. Answers only how many were made: no event’s title, place or time. Nothing without a calendar connection or with the firm’s switch off."
+    },
     "POST /api/google calendar_off": {
       "owner": "allowed",
       "counselor": "allowed",
@@ -3451,7 +4166,7 @@
       "student_account": "allowed",
       "student_link": "allowed",
       "anonymous": "refused",
-      "note": "A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested)."
+      "note": "A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested) and, only while the firm shows students their hours, minutes left (student_hours_left)."
     },
     "POST /api/student": {
       "owner": "refused",
@@ -3556,6 +4271,15 @@
       "student_link": "allowed",
       "anonymous": "refused",
       "note": "Marks the counselors’ messages to this student as read by the student."
+    },
+    "POST /api/student invoice_page": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "allowed",
+      "note": "No sign-in, and no student token or sign-in read: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss. Its limits and misses are its own, apart from a student link’s.",
+      "then": "functions.invoice_page"
     },
     "POST /api/zoom status": {
       "owner": "allowed",
@@ -3990,6 +4714,30 @@
     "automatic_send": {
       "what": "Queue a reminder as automatic",
       "proof": "rule.automatic_outbox_owner_only"
+    },
+    "billing_setup": {
+      "what": "Set rates, plans and plan templates (Billing, Setup)",
+      "proof": "tables.billing_rates.insert"
+    },
+    "billing_settings": {
+      "what": "Change the firm’s billing settings (Billing, Setup; Firm, Signing out)",
+      "proof": "tables.billing_settings.update"
+    },
+    "draft_invoice": {
+      "what": "Draft an invoice (Billing, Invoices)",
+      "proof": "functions.draft_invoice"
+    },
+    "approve_invoice": {
+      "what": "Approve and send an invoice (Billing, Invoices)",
+      "proof": "functions.approve_invoice"
+    },
+    "void_invoice": {
+      "what": "Void an invoice (Billing, Invoices)",
+      "proof": "functions.void_invoice"
+    },
+    "record_payment": {
+      "what": "Record a payment (Billing, Invoices)",
+      "proof": "functions.record_payment"
     }
   }
 }

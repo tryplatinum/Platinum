@@ -1,8 +1,1124 @@
 # Build log
 
+## Billing: `main` merged in (Dec 6, 2026)
+
+`origin/main` at `0bc79cd` (meeting transcripts parts 1 and 2, and the essay workspace: 60 commits) was merged into `billing`. Twenty-two files conflicted; both sides' behavior is kept in each. Typecheck, lint, `test:notes`, `test:outbox`, build and `check:bundle` pass on the merged tree. Nothing was pushed to the database.
+
+- **The billing migration has a new number.** `main` holds `20261215000022_transcript_drafts.sql`, so `20261215000022_billing.sql` is now `20261215000024_billing.sql`, after the essay workspace's `…000023`. Its contents are unchanged and it is still NOT pushed. It and main's `…000021` to `…000023` create or replace no object of the same name except a per-table `set_updated_at` trigger, so the order between them does not matter. Entries below written before the merge say `…000022`: read them as `…000024`.
+- **What the linked project holds** (read only, `npx supabase migration list --remote` and `supabase gen types`, Dec 6): `…000022` is recorded, and it is the transcripts one (the generated types hold `meeting_transcripts` with its drafting columns and no billing table). `…000021` is not recorded although its tables are there; `…000023` and `…000024` are not there.
+- **`src/lib/database.types.ts` is main's file, not a generated one.** `npm run db:types` was run as asked, but what it writes cannot be used yet: the essay workspace's tables are not on the linked project, and main's file is narrower than the generator's in places the code relies on, so the generated file gives 295 type errors (260 in the essay workspace's own files, 35 elsewhere). Run `npm run db:types` again once `…000023` and `…000024` are pushed, and expect the 35 to need main's hand edits carried over.
+- **The essay autosave is now waited for at automatic sign-out.** `src/screens/counselor/essay/EssayEditor.tsx` no longer exists; the call named under "For Aaron and the essay branch" is in `src/screens/counselor/essay/EssayWorkspace.tsx`, in the effect that sets the session's timer. It covers an essay kept in Platinum. An essay kept as a Google Doc saves through `src/components/essays/docSync.ts`, whose unsent state is private to it: that save is still not waited for.
+- **`src/App.tsx`**: main's routes (the essay queue, the essay workspace, a story's page) sit inside billing's `MemberIdleWatch`, with the `billing` route after `documents`.
+- **`src/components/Layout.tsx`**: the sidebar has both Essays and Billing (Hours for a counselor); the phone's More sheet takes every place after the fourth.
+- **`docs/student-api.md`**: the essay workspace keeps section 4c; the parent's invoice page is now 4d.
+- **`scripts/test-idle.ts`**: its stand-in `document` gained `documentElement.style`, which the essay editor's library reads when `App.tsx` is loaded.
+- Kept from both sides, line beside line: `package.json` (`test:notes`), `preview.tsx`, `preview.student.ts`, `server/dispatch.ts`, `src/components/forms.tsx`, `src/components/today/Briefing.tsx`, `src/lib/briefing.ts`, `src/lib/deviceData.ts`, `src/lib/exportData.ts`, `src/services/exportDownload.ts`, `src/types.ts`, `scripts/test-access.ts`, `scripts/test-device-data.ts`, `scripts/test-isolation-offline.ts`, `docs/OVERVIEW.md`, `docs/access.json` (merged by key; `docs/ACCESS.md` written again from it).
+
+After this merge `main` gained the recorder's system audio (`4d597ae`, four commits) and was merged in again: only this file conflicted, and both entries are kept.
+
 ## Recorder: the call's audio from a tab or the whole computer (branch `feat/recorder-system-audio`)
 
 "Add the call's audio" now asks `getDisplayMedia` for `{ video: true, audio: true, systemAudio: 'include', windowAudio: 'system', selfBrowserSurface: 'exclude', surfaceSwitching: 'include' }` (always the same; a browser ignores keys it doesn't know), so Chrome and Edge offer tab audio, window audio and entire-screen system audio (the Zoom desktop app plays through the computer, not a tab). The video track's `displaySurface` is read, then the track is stopped and dropped; only the audio is mixed with the microphone as before. Pure, tested pieces in `shared/recorder.ts`: `callAudioOptions`, `callAudioPossible` (the gate: `getDisplayMedia` exists and `systemAudio` or `suppressLocalAudioPlayback` is reported; the user-agent check is gone, so Brave and other Chromium get the Chrome path), `callAudioShared` (no audio track = none; `browser` = tab; `monitor`/`window` = system; else the audio label), `CALL_AUDIO_INDICATOR`, `captureForCallAudio`. The bar (`src/components/meeting/Recorder.tsx`) says "Share the call’s tab, or your entire screen with system audio (needed for the Zoom app).", shows "· Mic + tab audio", "· Mic + computer audio" or "· Mic" with "The call’s audio wasn’t shared: …", and on an online meeting in Safari or Firefox "Use Chrome or Edge to record the call’s audio." **No schema change, no migration:** tab and system both store `capture = 'mic_and_tab'` (label "Microphone and the call’s audio", unchanged); no audio stays `mic`. Checks in `scripts/test-recorder.ts` (options, gate, outcome, no `userAgent` in the engine). OVERVIEW section 5 row; CLICK_THROUGH step 69 rewritten, new steps 111 (Zoom desktop app in Chrome on a Mac, "Entire screen" with system audio; macOS Screen Recording permission) and 112 (Safari/Firefox). Not tried in a real browser yet: system audio capture on macOS needs Chrome's own support and that permission.
+
+## Billing: hours, plans, invoices and automatic sign-out (branch `billing`, from `main` at `29dfc14`)
+
+Six phases in one run. Status is kept current here so another person can carry on.
+
+**Where it stands.** All six phases are done and committed; the pull request `billing` into `main` is open and not merged. The migration is not pushed. What is left is William's, under "For William" below.
+
+**Migration `20261215000022_billing.sql`, written and NOT pushed.** `npx supabase migration list --remote` on Dec 6 showed the remote ending at `20261215000020`; `…000021` is the essay workspace branch's, not on `main`, and this file does not depend on it. It only adds: thirteen tables, their policies and grants, the billing functions, two triggers on `meetings` (who made a meeting; what happens to its hours when it is deleted), restrictive policies on `outbox`, `inbound_messages`, `reminder_skips` and `reminder_edits` (the two new kinds and the `billing:` keys are an owner's), and `create or replace` of `queue_message` and `cancel_message` (the two new kinds; a billing message is an owner's, only on Approve; an invoice's email only from inside `approve_invoice`, with the link's placeholder). Server-only functions: `invoice_page`, `invoice_link_for_send`, `student_hours_left`.
+
+**How it is laid out.**
+- `shared/billing.ts`: Part 1 is the contract (Zod shapes); Part 2 is the sums, pure functions used by the browser, the preview backend and the tests. The database functions give the same answers.
+- `src/services/billingBackend.ts` (the swappable backend and the database one), `src/services/billing.ts` (the billing store, a Zustand store of its own), `preview.billing.ts` (the in-memory backend, seeded with the approved prototype's firm, dated from today).
+- `src/screens/counselor/Billing.tsx` and `src/screens/counselor/billing/` (one file per tab, `parts.tsx`, `LogTime.tsx`, `PlanModals.tsx`); `src/screens/counselor/student/BillingTab.tsx`.
+- The parent's page: the action `invoice_page` of `POST /api/student`, `server/invoiceLink.ts`, `src/screens/InvoicePage.tsx`; the link is made in `server/dispatch.ts` as the email is sent. See `docs/billing/README.md`.
+- Billing notes (low hours, overdue): `src/lib/billingNotes.ts`, drafted into the reminder queue for an owner. Calendar suggestions: `server/billingCalendar.ts`, `shared/calendarSuggest.ts`, the `billing_suggestions` action of `/api/google`.
+- Signing out: `src/services/idle.ts`, `src/services/idleClock.ts`, `src/components/IdleWarning.tsx`, `src/screens/counselor/firm/SigningOut.tsx`.
+
+**Preview.** `preview.html?path=%2Fapp%2Fbilling`; `&account=counselor` for a counselor, `&prices=1` with "Counselors see prices" on, `&empty=1` for a new firm, `&idle=1` for a one-minute idle limit, `&studenthours=1` with "Students see hours left" on, `&invoice=fail` for a send that failed. The parent's page is `preview.html?path=%2Finvoice`.
+
+### Deviations from the approved prototype
+
+Each is one of the five faked things made real, or something the scope's rules require.
+
+1. The prototype's data, written dates, the literal `'u'`, `draftSophia` and its own controls (`ProtoBar`, `stopFor`, `proto:idle`, "See the warning") are not built; everything reads the billing store and the sums.
+2. Who a meeting's hours belong to: `meetings` has no counselor column and the meeting save path is not to be changed, so a small table, `meeting_counselors`, is filled by a trigger with the member who made the meeting. A meeting made before the migration, or by the assistant, goes to the firm's earliest owner.
+3. A draft invoice has no number: the number is given by the database when it is first approved (the prototype shows numbered drafts). A draft reads "Draft" where a number would be, and an entry on it reads "On a draft".
+4. Invoice statuses beyond the prototype's four: Sending (waiting in the outbox), Part paid and Void. The "Sent" chip also lists Sending, Not sent and Part paid; a void invoice is only under "All", and its paper ends "Void" where it read "Due".
+5. The prototype's two fixed low-hours levels (3 hours in an entry's line, 4 hours on the Students tab and the student's tab) are the firm's one setting, "Warn when a package has".
+6. Log time has a typed length after the five buttons (the scope: "or typed"), a real date input, and at phone width its second row stacks: the prototype's own row is cut off at 390px.
+7. Sample data with real dates: an entry the prototype dates Mon, Nov 30 falls in November, so Sophia's "Ready to invoice" row has four entries, not three; and on the first days of a month a retainer has no earlier days in the month to carry the prototype's opening balance.
+8. An invoice goes by email only, and is refused until the payer has an email address.
+9. "To confirm" lists every entry still waiting, whatever its week: the prototype's list is its one sample week, and a meeting from last Friday still has to be confirmed.
+10. States the prototype never reaches have words: "Nothing confirmed yet this week.", billing not set up, billing not read (with "Try again"), loading rows, "No students yet.", "No plans yet.", "No invoices yet.", "None with this status.", and in Log time "Add a student first.".
+11. A waiting entry that is someone else's shows its length with no stepper, Confirm or Skip to a counselor (on a student's tab, a "To confirm" dot where the button would be): a counselor confirms only their own.
+12. An entry can carry more than one flag (late notes and an overlap, say); each is its own line.
+13. Buttons that save show the product's `busy` state while the save is on its way.
+14. Log time: "Log" is disabled until there is a student, a service and a length, and for a date after today; the duplicate warning says "that day" when the date is not today.
+15. The Hours tab's count leaves out calendar entries while "From calendar" is off, since they are not listed.
+16. A send that failed shows "Not sent" and is never a draft again (it may have reached the family): it can be voided or have a payment recorded.
+17. `log_time` and `record_payment` take an id made in the browser, so a double press or a retry saves once.
+18. A plan and its terms are saved by one database function (`save_student_plan`), so half a plan is never saved; owner saves are refused over a newer row.
+19. Meetings older than 14 days before a firm first opens Billing are not turned into hours to confirm.
+20. Lists of students are in the product's usual order, by name: the prototype's order is the order of its sample list.
+21. The sample firm is the product's own invented caseload with real entries behind every total: payers are those students' parents in the sample (not the prototype's strings), earlier payments of a fixed plan have their invoices, the Time list holds what "Showing since" says it holds, and "to invoice" counts only time not yet on an invoice.
+22. "Choose a plan" is an owner's, also when "Counselors see prices" is on: that switch lets a counselor read, never write.
+23. A calendar entry's icon is labelled "From your calendar", not "From a meeting".
+24. An invoice row wraps at phone width (`flex-wrap`, a basis on the name): the prototype's fixed columns are cut off at 390px.
+25. "Approve and send" shows the product's own countdown with Undo ("Sending in 10s"), the one every approved message gets, not a toast naming the number and payer.
+26. "Record payment" opens a short form (amount, date, how it was paid) and an invoice can be part paid; the prototype marks the whole invoice paid on one press.
+27. An approved invoice has "Turn off link" (the scope: the link can be revoked); Void, Delete draft and Turn off link ask first; a draft's Edit opens its lines and due date in the window.
+28. The parent's page has Print, and words for loading, a link that opens nothing and a failed read; it is not kept across a reload, since the secret is never stored in the browser.
+29. Calendar suggestions keep no event title: the entry reads "From your Google Calendar". The prototype shows the title; a title is the counselor's own and other members read time entries.
+30. The parent's page also carries the payer's name, the invoice's number and dates, and the hours used since the plan began: the paper and the "used since" line of the approved design need them. The student is named by first name only.
+31. The parent's link is made when the email is sent, by the dispatcher, as a student link is; the stored message holds a placeholder, never the secret.
+32. The parent's page lists up to 20 recent entries (the prototype's four are its sample; with none, no "Recent time" heading), says "this month" for a retainer, is titled "…’s invoice" when it shows no hours (an hourly plan has recent time and no hours-left figure), and reads "over 20.0 h" past a package's end.
+33. A student with no plan still has the "Time" section under the "no plan yet" line: their hours are tracked and have to be seen somewhere.
+34. The idle warning sits in the browser's top layer (inside an open window when there is one), so a window that is open cannot hide it; it has a second sentence for the longest-session limit ("Signed in for 12 hours.") and a line for screen readers that speaks every ten seconds.
+35. The invoice number on the paper does not wrap (it broke as "INV-" / "0037" at phone width).
+36. An hourly plan with no rate of its own shows no rate on the Students tab and "By rate" as its Price on the student's tab: the prototype prints "$0/h", and the rate that applies depends on the service and the counselor.
+37. Windows and words the prototype has no source for, built from the scope: the "Ready to invoice" lines of plans that are not hourly ("· paid up front", "· due Dec 15", "· 1.5 h past the package"), "Length" in Log a meeting, "—" for a plan with no payer, the notes under a plan in Setup for plans the sample does not have ("Hours tracked, not billed" and two more), "Add a plan" / "Edit plan" (with Archive), "Add a service", "Choose a plan" / "Change plan" / "Renew package", and the flags for an overlap and for a meeting changed after its hours were confirmed.
+38. A counselor who may not read prices sees "Invoiced" on an entry, not "On INV-0012": an invoice's number is the owner's.
+39. An invoice or a billing note writes no line in Activity, which every member reads. The invoice's own status says where it is.
+40. The parent's link stops working 90 days after it is sent, as a student link expires; the owner's window then reads "The family’s link is off."
+41. A part-paid invoice's paper reads Total, Paid and Due; the prototype has only paid or not.
+42. A counselor on a low package reads "Running low." alone, and an owner reads the sentence about the renewal note only while that note waits in the Inbox, as with the overdue line's "A reminder is drafted in your Inbox": the prototype prints them always, and they are not always true.
+43. A plan whose name is its kind reads "Hourly", not "Hourly · Hourly", as Setup's rows already do.
+44. At phone width the numerals' labels go under their figures and rows that would cut a name wrap; the prototype's own rows are cut off at 390px. A numeral's figure never breaks inside itself, at any width.
+45. On a student's tab an invoice row is a link only for an owner: a counselor has no Invoices tab for it to open.
+46. A plan that replaces another, or whose kind is changed, counts and bills hours only from the day of the change (`kind_since`): the hours before it stay with the plan that was in force, so a package changed to Hourly does not bill its hours again.
+47. A failed send that has a payment on it reads Part paid or Paid, not "Not sent"; with no payment it is never Overdue, since it may not have reached the family.
+48. A draft with a total of $0 is not saved or approved, and "Confirm all" leaves out an entry whose meeting was moved to a day that has not come.
+
+### Fidelity, Phase 2: the Billing header, Hours, entry rows and Log time
+
+The fresh reviewer's tables, unedited, from the first round; screenshots in `docs/billing/fidelity/` (`hours-owner`, `hours-counselor`, `hours-owner-390`). "Expected" in a table means one of the faked things made real.
+
+#### 1. Billing page header and tabs (`src/screens/counselor/Billing.tsx`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `usePageTitle(owner ? 'Billing' : 'Hours')` | yes | same | same | same | Ran: "Billing · Platinum" / "Hours · Platinum" |
+| `PageHeader title rule below actions` | yes | same | "Billing" / "Hours" same | same props, same order | |
+| `Tabs tabs={tabs} label="Billing"` | yes | same | owner "Hours, Invoices, Students, Setup"; counselor "My hours, Students": same | same | |
+| Hours tab count `mine` | yes | same | n/a | same | Build also leaves out calendar entries when `fromCalendar` is off (line 33); appendix counts every `to_confirm` of `'u'`. Ran: 5, then 4 after one Confirm, then no count at 0 |
+| Invoices tab count (drafts) | yes | same | n/a | same | Ran: 1 |
+| `Button variant="primary"` + `<Clock {...ICON} />` + "Log time" | yes | same | same | same | 1440: right of the title. 390: on its own line under the title |
+| `<div className="mt-6 pb-16">` | yes | same | n/a | same | |
+| `TabPanel tab label` with the four tab bodies | yes | same | n/a | same conditions, same order | Build wraps it in three states the appendix does not have (lines 61-71) |
+| `{logging && <LogTime onClose />}` | yes | same | n/a | same | |
+| `ROW`, `ICON`, `useOwner` | yes | moved to `billing/parts.tsx` | n/a | strings identical | |
+| `useAmounts` | yes | moved to `src/services/billing.ts:81` | n/a | reads `overview.amounts` instead of `owner \|\| settings.counselorsSeeAmounts` | Expected (real data) |
+| `Who` | yes | `parts.tsx:27` | same | `flex min-w-0 items-center gap-3`, `Portrait size={28}`, `min-w-0`, `text-row block truncate hover:underline`, `text-caption truncate text-muted`: all identical | Takes `studentId` instead of `first`. Unknown student: build shows an empty name, appendix falls back to the first name |
+
+#### 2. Hours tab (`billing/HoursTab.tsx`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `<div className="flex flex-col gap-12">` | yes | same | n/a | same | |
+| Numeral grid `grid grid-cols-2 border-y border-line sm:grid-cols-4` | yes | same | n/a | same | |
+| Numeral 1 "This week" | yes | same | same | `Numeral` identical (`flex min-h-16 min-w-0 items-baseline gap-2 py-4`, `text-numeral`, `text-label text-muted`, `text-caption text-bad`) | Ran: "6.5 h", as the appendix data gives. Appendix value follows a stepped length at once; build's does not move until Confirm |
+| Numeral 2 "Confirmed, billable" | yes | same | same | same | Ran: "2.5 h". At 390 the value breaks onto two lines ("2.5" / "h") |
+| Numeral 3 "To confirm", `tone` muted at 0 | yes | same | same | same | Ran: 5, later "0" muted |
+| Numeral 4 "Unbilled" (amounts) / "Not billed" | yes | same | same | same | Owner "$138.75 Unbilled"; counselor "0.5 h Not billed" |
+| `Section title="To confirm" count sub action` | yes | same | title same; sub "Made when each meeting ended. Nothing counts against a family until you confirm it." same | same | Build lists every `to_confirm` entry whatever its date (line 26); appendix only this week's |
+| action wrapper `flex items-center gap-4` | yes | same | n/a | same | |
+| `FilterChips label="Whose hours"`, "Mine" / "Everyone", owner only | yes | same, left of Confirm all | same | same | Counselor: absent, as in the appendix |
+| `Button variant="primary"` + `<Check {...ICON} />` + "Confirm all {n}" | yes | same | same ("Confirm all 5") | same, plus `busy={busy.has('all')}` | Toast ran "3 confirmed · 1.75 h": same format |
+| `<ul>` of `EntryRow`, `showWho={whose === 'all'}` | yes | same | n/a | same | Order within one day differs, see Not a match |
+| Empty line `<p className="text-lede text-muted">All confirmed. The week is up to date.</p>` | yes | same | same | same | |
+| `Section title="This week" count={done.length}` + `<ul>` | yes | same | same | same | Build adds `<p className="text-body text-muted">Nothing confirmed yet this week.</p>` when the list is empty; appendix renders an empty `<ul>` |
+| Mine / Everyone switch | yes | n/a | n/a | n/a | Ran: Everyone adds Ethan Nguyen (waiting), Daniel Kim and Chloe Wang (done, with "Past the 10 hours in the package by 30 min." and "0.5 h over the package" in red). The counselor's first name is blank in every row |
+
+#### 3. Entry row, waiting (`EntryRow`, `Stepper`, `Source`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `<li className={cx(ROW, 'flex-wrap')}>` | yes | same | n/a | same | |
+| Day `text-caption nums w-[84px] shrink-0 text-muted` | yes | 1st | "Sat, Dec 5" same form | same | Real date: expected |
+| `<div className="min-w-0 flex-1 basis-[220px]">` + `Who` | yes | 2nd | n/a | same | |
+| Sub: service, then ` · {first name}` when Everyone, then ` · `, then `Source` | yes | same | Mine: "Meeting · Weekly check-in: ED2 decision and essay triage" same. Everyone: build "Meeting ·  · UC application walk-through"; appendix "Meeting · Sarah · UC application walk-through" | same expression | Name is blank in the preview |
+| `Source`: `CalendarDays size={14} strokeWidth={1.75} aria-hidden className="mr-1 inline-block align-[-2px] text-faint"` unless manual | yes | same | same | identical | |
+| Flag `<p className="text-caption ml-10 mt-1 text-warn">` | yes | same | "Booked for 30 min. Notes were logged 45 min after the start." same | same classes | Build renders one line per flag (a list); appendix has one `e.flag` |
+| Effect `text-caption nums w-[168px] shrink-0 text-right` + tone | yes | 3rd | "2.5 h left after", "Tracked, not billed", "$138.75 at $185/h", "$60 at $120/h" same. Jason: build "3.5 h left this month after"; appendix data gives "2.0 h left this month after" | same; tone via `tone(what)`, same three classes | |
+| `Stepper` wrapper `flex shrink-0 items-center rounded-control bg-surface-2` | yes | 4th | n/a | same | |
+| Less button `aria-label="Less time"`, `flex h-10 w-8 items-center justify-center text-muted hover:text-heading`, `Minus size={14} strokeWidth={1.75}` | yes | same | same | same | |
+| Length `nums text-label w-[72px] text-center text-heading` | yes | same | "45 min" same | same | Ran: 45 min, 1 h, 1 h 15 min, then down to 30 min; effect line follows ("2.25 h left after", "2.0", "2.75") |
+| More button `aria-label="More time"`, same classes, `Plus` | yes | same | same | same | |
+| `<Button>Confirm</Button>` (default variant) | yes | 5th | same | same variant, plus `busy` | No toast on Confirm, as in the appendix; the flag line is gone once confirmed, as in the appendix |
+| `<Button variant="text">Skip</Button>` | yes | 6th | same | same variant, plus `busy` | Toast "Not counted. The meeting is unchanged." same words; build shows it after the write lands, appendix at once |
+| (not in appendix) waiting row that cannot be acted on | added | n/a | n/a | only `nums text-label w-[72px] shrink-0 text-right text-heading`, no stepper, buttons or status (lines 102-103) | Not reached in the preview |
+
+Layout observed:
+- 1440: one line, columns at x = 288, 388, 853, 1037, 1189, 1291; nothing overlaps or is cut.
+- 390: three lines — day and student; effect (right-aligned inside its 168px box) and stepper; Confirm and Skip. The sub line truncates with an ellipsis ("Meeting · Weekly check-in: E…"). No sideways scroll, nothing off screen.
+
+#### 4. Entry row, done
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| Day, `Who` + sub, flag, effect | yes | same | same; no " after" ("5.25 h left", "3.25 h left", "Not billed") | same as waiting | |
+| Length `nums text-label w-[72px] shrink-0 text-right text-heading` | yes | 4th | "45 min", "1 h" same | same | |
+| Status wrapper `flex w-[104px] shrink-0 justify-end` | yes | 5th | n/a | same | |
+| `<StateDot tone="good">Confirmed</StateDot>` | yes | same | same | same | |
+| `<StateDot tone="neutral">On {e.invoice}</StateDot>` | yes | same | "On INV-…" same; build adds "On a draft" when there is no number | same tone | No invoiced row is in this week's sample, so not seen running |
+
+Layout observed:
+- 1440: one line, columns at 288, 388, 952, 1136, 1224.
+- 390: three lines — day and student; effect and length; "Confirmed" alone at the left.
+
+#### 5. Log time dialog (`billing/LogTime.tsx`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `Modal title="Log time" typed={Boolean(note)} onClose` | yes | same | same | same | Build has four extra forms of the dialog before the form (lines 90-110) |
+| `<div className="flex flex-col gap-4">` | yes | same | n/a | same | |
+| Row 1 `grid grid-cols-2 gap-4` | yes | same | n/a | same | |
+| `Field label="Student"` + `select className={inputClass}` | yes | same | same; options "First Last" | same | Starts on the first student (Kevin Zhang on screen); appendix starts on `'Kevin'`. Expected |
+| `Field label="What for"` + `select className={inputClass}` | yes | same | same; Meeting, Essay review, College list research, Application review, Family call or email, Admin; starts on "Essay review" | same | Build leaves out archived services |
+| Row 2 `grid grid-cols-2 gap-4` | yes | same | n/a | build `grid grid-cols-1 gap-4 sm:grid-cols-2` | At 390 Date and How long are stacked full width; the appendix keeps them side by side |
+| `Field label="Date"` + `<input className={inputClass} defaultValue="Dec 6, 2026" />` | yes | same | label same; value shows "2026/12/06" with the browser's date picker; appendix shows "Dec 6, 2026" | build `<input type="date" className={inputClass} value max>` | Real date: expected; the shown format differs |
+| `Field label="How long"` wrapper `flex items-center gap-2` | yes | same | same | build `flex flex-wrap items-center gap-2` | |
+| Five buttons 15, 30, 45, 1 h, 1.5 h; `aria-pressed`; `text-label control nums flex-1 rounded-control` + `bg-primary font-semibold text-on-primary` / `bg-surface-2 text-heading` | yes | same order | same | build adds `whitespace-nowrap`; pressed only when nothing is typed | 1440: buttons are 20, 20, 20, 21 and 34px wide with the text edge to edge (appendix: five sharing 228px, about 39px each). 390: 40px each |
+| (scope) typed length | added | after the five buttons | placeholder "min", `aria-label="Minutes"` | `cx(inputBase, 'nums w-[72px]')`, `type="number"` | Expected. Typing 50 clears the pressed button, button reads "Log 50 min". Typing 3 makes the button read "Log", disabled |
+| `Field label="Note" hint` + `input className={inputClass}` placeholder "Third draft of the personal statement" | yes | same | hint "Kept inside the firm. A family sees the date, “Essay review” and the time." same | same | |
+| Plan line `text-caption` + tone | yes | same | "20-hour senior package · 2.0 h left after": same form | same | |
+| `<Note tone="warn">` twin warning | yes | same | "You already logged 50 min of essay review for Kevin today. Save this one only if it is a second sitting." same | same | Appeared on the second entry for the same student, service and day; saving still worked. Build says "that day" in place of "today" when the date is not today (line 72) |
+| `ModalFooter`, `<Button>Cancel</Button>` | yes | same | same | same | |
+| `<Button variant="primary">Log {clock(minutes)}</Button>` | yes | same | "Log 45 min", "Log 1 h 30 min" same; "Log" when the typed length is not valid | same variant, plus `busy` and `disabled={!ready}` | Toasts "Logged 50 min for Kevin." and "Logged 20 min for Kevin.": same words |
+| New entry lands confirmed at the top of "This week" | yes | same | "Sun, Dec 6 · Essay review · Second pass · 50 min · Confirmed"; with no note the sub reads "Essay review · Essay review", as in the appendix | n/a | |
+
+Dialog layout: nothing is cut off or off screen at either width; the footer buttons sit right.
+
+#### Not a match
+
+1. **Everyone view, counselor's first name is blank.** `HoursTab.tsx:81` (with `parts.tsx:21`). The screen reads "Meeting ·  · UC application walk-through" with two dots and nothing between. Appendix: "Meeting · Sarah · UC application walk-through", "Meeting · Dana · UC final check", "Meeting · Priya · First meeting". In the preview `firm.members` is not set (`src/data/seed.ts:1135`), so `memberName` returns `''` and the separator is still printed.
+2. **Order of rows that share a day.** `HoursTab.tsx:13` (`newestFirst`).
+   - Wed, Dec 2: appendix has Jason Wu "Meeting · Monthly check-in" above Sophia Martinez "Family call or email"; build has Sophia above Jason.
+   - Tue, Dec 1: appendix has Kevin Zhang "Essay review · Personal statement, third draft" above Aarav Patel "Meeting · Activities list"; build has Aarav above Kevin.
+3. **Jason Wu's effect line.** Build: "3.5 h left this month after" (then "3.5 h left this month"). Appendix data (`usedMin: 90`, 240 included, 30 min entry) gives "2.0 h left this month after". The sample is `preview.billing.ts:179`.
+4. **"This week" numeral while stepping.** `HoursTab.tsx:126, 134-136, 149, 159`. Build keeps a stepped length on the row until Confirm, so the numeral stays at 6.5 h. Appendix writes each step (`setMinutes`) and the numeral moves with it.
+5. **"To confirm" list scope.** `HoursTab.tsx:26`. Build lists and counts every unconfirmed entry of any date. Appendix: only entries with `week === 'this'`.
+6. **Empty "This week" section.** `HoursTab.tsx:204-212`. Build shows `<p className="text-body text-muted">Nothing confirmed yet this week.</p>`. Appendix has no such words: an empty `<ul>`.
+7. **Waiting row with no controls.** `HoursTab.tsx:102-103`. A third form of the row (length only, no stepper, Confirm, Skip or status). Appendix has two forms only.
+8. **"On a draft".** `HoursTab.tsx:109`. Appendix has only `On {e.invoice}`.
+9. **Several flag lines.** `HoursTab.tsx:85-89`. Build maps a list of flags, one `<p>` each. Appendix: one `{e.flag && <p …>}`.
+10. **`busy` on buttons.** `HoursTab.tsx:95, 98, 173` and `LogTime.tsx:221`. Appendix buttons have no `busy` prop.
+11. **Log time, second row grid.** `LogTime.tsx:174`. Build `grid grid-cols-1 gap-4 sm:grid-cols-2`; appendix `grid grid-cols-2 gap-4`. At 390 Date and How long are stacked instead of side by side.
+12. **Log time, "How long" wrapper.** `LogTime.tsx:179`. Build `flex flex-wrap items-center gap-2`; appendix `flex items-center gap-2`.
+13. **Log time, length buttons.**
+    - `LogTime.tsx:189`: class adds `whitespace-nowrap`; appendix `text-label control nums flex-1 rounded-control`.
+    - `LogTime.tsx:195-209`: at 1440 the five buttons are 20 to 34px wide beside the 72px typed input; appendix shares the 228px column among five (about 39px each).
+14. **Log time, Date field display.** `LogTime.tsx:176`. Build is a native date input showing "2026/12/06"; appendix is a text input showing "Dec 6, 2026".
+15. **Log time, primary button.** `LogTime.tsx:221-223`. Build adds `disabled={!ready}` and the bare label "Log"; appendix is always `Log {clock(minutes)}` and never disabled.
+16. **Log time, warning wording.** `LogTime.tsx:72`. Build adds "that day"; appendix always says "today".
+17. **Log time, extra dialog states.** `LogTime.tsx:90-110`. "Add a student first.", "Billing is not set up yet.", "Couldn’t read billing. Try again.", and a `SkeletonRows rows={3} portrait={false}` dialog, each with only Cancel. None is in the appendix.
+18. **Billing page, extra states.** `Billing.tsx:61-71`. `Empty title="Billing is not set up yet"`, `Empty title="Couldn’t read billing."` with `<Button>Try again</Button>`, and `SkeletonRows`. Appendix renders `TabPanel` directly.
+19. **Hours tab count.** `Billing.tsx:33`. Build leaves out calendar entries when "from calendar" is off; appendix counts every unconfirmed entry of the signed-in counselor.
+20. **`Who` with an unknown student.** `parts.tsx:29`. Build shows an empty name; appendix shows the first name passed in.
+21. **390px, numeral value wraps.** `parts.tsx:45-46`, classes identical to the appendix. "2.5 h" beside "Confirmed, billable" breaks into "2.5" over "h".
+
+#### What was done about each row that was not a match
+
+| # | Outcome |
+| --- | --- |
+| 1 | Fixed: an unknown name prints no separator, and the preview firm carries its members' names. |
+| 2 | Fixed: the sample's start times put same-day rows in the prototype's order. |
+| 3 | Deviation 7 (real dates: the first days of a month have no earlier days to carry the prototype's balance). |
+| 4 | Fixed: the numeral, the row's effect line and flags follow each step; nothing is saved until Confirm. |
+| 5 | Deviation 9. |
+| 6, 17, 18, 20 | Deviation 10 (empty, loading and failed states the prototype never reaches). |
+| 7 | Deviation 11. |
+| 8 | Deviation 3. |
+| 9 | Deviation 12. |
+| 10 | Deviation 13. |
+| 11, 14 | Deviation 6. |
+| 12, 13 | Fixed: the five buttons are the prototype's, sharing the column (39px each at 1440px); the typed length sits on its own line under them. |
+| 15, 16 | Deviation 14. |
+| 19 | Deviation 15. |
+
+### Fidelity, Phase 3: the Students tab, Setup and its modals, a student's Billing tab
+
+The fresh reviewer's tables, unedited, from the first round; screenshots in `docs/billing/fidelity/`. Appendix line numbers are lines of the build brief.
+
+#### 1. Billing → Students tab (appendix 943–1008; build `src/screens/counselor/billing/StudentsTab.tsx`)
+
+| Element | Present or missing | Same place or moved | Same words or changed | Same component and width classes or different | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Wrapper `flex flex-col gap-12` | Present | Same | n/a | Same | Match |
+| Section "Plans", count | Present | Same | Same ("Plans" 9) | Same (`Section`) | Match |
+| Section sub for non-money reader "Hours only. Your firm’s owner sees prices and invoices." | Present (counselor); absent for owner and `prices=1` | Same | Same | Same | Match |
+| Order of the plan rows | Present | **Moved**: build is alphabetical (Aarav, Chloe, Daniel, Emily, Ethan, Grace, Jason, Kevin, Sophia); appendix is `PLANS` order (Kevin, Emily, Sophia, Jason, Aarav, Daniel, Chloe, Grace, Ethan) | n/a | n/a | Not a match |
+| Row `li` `ROW + flex-wrap` | Present | Same | n/a | Same (`flex min-h-16 items-center gap-4 border-b border-line py-3 flex-wrap`) | Match |
+| Name cell `min-w-0 flex-1 basis-[240px]` with `Who` (Portrait 28, link to `?tab=billing`) | Present | Same | Same | Same | Match |
+| Sub line: plan name, and ` · $185/h` for hourly when money may be read | Present | Same | Same ("Hourly · $185/h" owner; "Hourly" counselor) | Same | Match |
+| Hours cell `w-[220px] shrink-0` | Present | Same | n/a | Same (measured 220px) | Match |
+| Caption "N h left of N h" / "N h over of N h" / " this month" (`text-caption nums mb-1`) | Present | Same | Same wording | Same classes | Match |
+| Caption colour: bad when over, warn when a package is low, else muted | Present | Same | n/a | **Different rule**: Kevin "3.25 h left of 20.0 h" is `text-muted` in the build; appendix rule (`left <= 240`) makes it `text-warn` | Not a match |
+| `ProgressBar label="Hours used"` under the caption | Present | Same | Same | Same (220px) | Match |
+| Value: Kevin "3.25 h left of 20.0 h" | Present | Same | Same | Same | Match |
+| Value: Aarav "5.25 h left of 10.0 h" | Present | Same | Same | Same | Match |
+| Value: Chloe "0.5 h over of 10.0 h" (`text-bad`) | Present | Same | Same | Same | Match |
+| Value: Jason, retainer | Present | Same | **Changed**: build "4.0 h left of 4.0 h this month" (bar 0%); appendix data gives "2.5 h left of 4.0 h this month" | Same | Not a match |
+| Caption without a cap, fixed: "N h tracked, not billed" (`text-caption nums text-muted`) | Present | Same | Wording same; **value changed** for Emily: build "32.0 h tracked, not billed", appendix gives "31.5 h tracked, not billed" (Grace "41.0 h" same) | Same | Not a match |
+| Caption without a cap, hourly: "N h to invoice" | Present | Same | Wording same; **value changed** for Daniel: build "1.0 h to invoice", appendix gives "3.5 h to invoice" (Sophia "4.25 h", Ethan "0.0 h" same) | Same | Not a match |
+| Right cell `text-caption nums w-[170px] shrink-0 text-right`, `text-bad` when late, only when money may be read | Present (owner, `prices=1`); absent (counselor) | Same | n/a | Same (170px) | Match |
+| Right words "$400 overdue" (Daniel), "$600 due Dec 15" (Jason), "$3,000 due Dec 15" (Emily), "Nothing owing" (others) | Present | Same | Same | Same | Match |
+| Section "No plan yet", count, sub "Their hours are tracked and bill to nobody until a plan is chosen." | Present | Same | Same | Same | Match |
+| No-plan row `ROW`, `min-w-0 flex-1`, `Who` with no sub | Present | Same | Same (Mia Lin) | Same | Match |
+| `Button` "Choose a plan" on a no-plan row | Present for owner; **missing for a counselor with `prices=1`** (appendix shows it whenever `amounts`) | Same | Same | Same (default `Button`) | Not a match |
+
+#### 2. Billing → Setup tab (appendix 1010–1147; build `src/screens/counselor/billing/SetupTab.tsx`)
+
+| Element | Present or missing | Same place or moved | Same words or changed | Same component and width classes or different | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `Columns sideWidth={380}` | Present | Same | n/a | Same (measured 595 / 1 / 380) | Match |
+| Main and side wrappers `flex flex-col gap-12` | Present | Same | n/a | Same | Match |
+| Section "Plans you sell", count 5 | Present | Same | Same | Same | Match |
+| Sub "Each student gets one. Adjust it for one family on the student’s page." | Present | Same | Same | Same | Match |
+| Action `Button variant="text"` "Add a plan" | Present | Same | Same | Same | Match |
+| Template row `li` `ROW` | Present | Same | n/a | Same | Match |
+| Name `text-row` + kind label `text-caption ml-2 text-muted` when it differs from the name | Present | Same | Same ("Prepaid hours", "Fixed package"; none on "Hourly", "Monthly retainer") | Same | Match |
+| Note `text-caption text-muted`, 5 rows | Present | Same | Same, all five ("Confirmed hours, invoiced on the 1st"; "Paid up front · extra hours at the hourly rate" ×2; "At signing, Dec 15, Mar 1 · hours tracked, not billed"; "Billed on the 1st · 4 hours a month, unused hours do not carry over") | Same | Match |
+| Students count `text-caption w-[88px] shrink-0 text-muted` | Present | Same | Same (3 students, 2 students, 1 student, 2 students, 1 student) | Same (88px) | Match |
+| Price `text-row nums w-[96px] shrink-0 text-right`, "By rate", "/mo" | Present | Same | Same ("By rate", "$1,950", "$3,800", "$9,500", "$600/mo") | Same (96px) | Match |
+| `Button variant="text"` "Edit" | Present | Same | Same | Same | Match |
+| Section "Hourly rates" + sub "Which rate applies: the service’s if it has one, then the student’s plan, then the counselor’s. Each entry keeps the rate it was confirmed at." | Present | Same | Same | Same | Match |
+| Grid `grid gap-x-8 gap-y-8 @[620px]:grid-cols-2` | Present | Same | n/a | Same (one column of 281.5px ×2 at 1440) | Match |
+| "By counselor" `text-caption mb-1 text-muted` | Present | Same | Same | Same | Match |
+| Counselor row `flex min-h-12 items-center gap-3 border-b border-line py-1`, Portrait 24, name `text-body min-w-0 flex-1 truncate` | Present | Same | Same (Sarah Lindqvist, Marcus Oyelaran, Dana Whitlock, Priya Raman) | Same | Match |
+| Rate box: `span.relative`, `$` `text-caption pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted`, input `inputBase nums w-[92px] pl-6 text-right`, aria-label "<name>, hourly rate" | Present | Same | Same (220, 220, 160, 140) | Same (92px) | Match |
+| "By service" label | Present | Same | Same | Same | Match |
+| Service rows (Meeting, Essay review, College list research, Application review, Family call or email, Admin) | Present | Same | Same | Same | Match |
+| Service rate box, placeholder "—", value 120 on Family call or email | Present | Same | Same | Same (92px) | Match |
+| "Never billed" `text-caption text-muted` on Admin | Present | Same | Same | Same | Match |
+| `Button variant="text" className="mt-1"` "Add a service" | Present | Same | Same | Same | Match |
+| Section "Capturing hours" | Present | Same | Same | Same | Match |
+| `CheckRow` "Meetings become hours" + hint "When a meeting in Platinum ends, its time waits for the counselor to confirm." | Present (on) | Same | Same | Same | Match |
+| `CheckRow` "Suggest from Google Calendar" + hint "Events on a counselor’s Google Calendar that name a student or parent are suggested, never added." | Present (on) | Same | Same | Same | Match |
+| `Field` "Round time to" `mt-4`, select `inputBase w-full`: The minute / 5 minutes / 15 minutes | Present (15 minutes) | Same | Same | Same (380px) | Match |
+| `Field` "Warn when a package has": 2 hours left / 3 hours left / 20% left | Present (3 hours left) | Same | Same | Same | Match |
+| `Field` "When a package runs out": Bill extra hours at the hourly rate / Track them and bill nothing until renewed | Present (Bill…) | Same | Same | Same | Match |
+| Section "Invoices" | Present | Same | Same | Same | Match |
+| `Field` "Payment is due": On receipt / 14 days after the invoice / 30 days after the invoice | Present (14 days) | Same | Same | Same | Match |
+| `Field` "How to pay", hint "Printed at the foot of every invoice.", `textarea` `inputClass py-2 leading-6` rows 2 | Present | Same | Same; value "Pay by Zelle to billing@alderandvine.example, or by check to Alder & Vine College Counseling." | Same (380px) | Match |
+| Section "Who sees what" + sub "Owners see everything. Notes on an entry never leave the firm." | Present | Same | Same | Same | Match |
+| `CheckRow` "Counselors see prices" + hint "Off: counselors see hours and hours left, never rates, prices or invoices." | Present (off) | Same | Same | Same | Match |
+| `CheckRow` "Parents see the hours behind an invoice" + hint "Each invoice lists the date, the service and the time of every entry." | Present (on) | Same | Same | Same | Match |
+| `CheckRow` "Students see hours left" + hint "Off: a student’s page says nothing about hours or money." | Present (off) | Same | Same | Same | Match |
+
+Seen working: toggling "Counselors see prices" stays on; typing 150 in "Meeting, hourly rate" and leaving the box keeps 150; typing "abc" in a rate box goes back to empty with no toast; "Add a service" → Save adds a row "Test prep" with a rate box; Archive in "Edit plan" drops the count to 4.
+
+#### 3. Modals (template, service, choose / change / renew plan) — build `src/screens/counselor/billing/PlanModals.tsx`
+
+The appendix has no source for any modal: its "Add a plan" (1022), "Edit" (1040), "Add a service" (1080–1082), "Choose a plan" (1000, 1178–1180), "Change" (1268) and "Renew package" (1219) buttons have no handler. The only statement is prompt line 115: "open a `Modal` with the fields of that row and nothing else." So there is nothing to match element by element; the table records what each opener does and what the modal holds.
+
+| Element | Present or missing | Same place or moved | Same words or changed | Same component and width classes or different | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Opener "Add a plan" | Present | Same | Same | Same (`Button variant="text"`) | Match |
+| Opener "Edit" | Present | Same | Same | Same | Match |
+| Opener "Add a service" | Present | Same | Same | Same | Match |
+| Opener "Choose a plan" (Students tab, student tab) | Present (owner) | Same | Same | Same | Match (but see the role difference in section 1) |
+| Opener "Change" | Present (owner) | Same | Same | Same (`Button variant="text"`) | Match |
+| Opener "Renew package" | Present when the build counts the package low | Same | Same | Same | Match (but see the low rule in section 4) |
+| Each opens the shared `Modal` (520px, `max-w-[520px]`) with `ModalFooter` | Present | n/a | n/a | Shared component | No appendix source |
+
+What each modal holds, as seen:
+
+- **"Add a plan" / "Edit plan"** (`TemplateModal`, PlanModals.tsx:299–356): "Name" and "Kind" side by side (228px each; Kind options Hourly / Prepaid hours / Fixed package / Monthly retainer; Kind disabled when editing). Then by kind — Hourly: "Hourly rate" (`$`, placeholder "—", 472px). Prepaid hours: "Hours", "Price", "Rate for extra hours" (228px each). Fixed package: "Price" (472px), label "Payments", one row per payment with a "when" select ("At signing" or Jan…Dec, plus a day select `w-[72px]` when a month is chosen), an amount box `w-[120px]`, an X button (aria "Remove payment N"), then `Button variant="text"` "Add a payment" with a plus icon; footer note "Payments add up to $10,500 of $9,500." while the sum differs. Monthly retainer: "Price a month", "Hours a month". Footer: "Archive" (text button at the left, edit only), "Cancel", "Save" (primary; disabled until name and terms are valid).
+  - Fields here that are not on the template's row in the appendix (row = name, kind label, note, students, price): "Hourly rate" on an hourly plan, "Rate for extra hours", "Archive".
+- **"Add a service"** (`ServiceModal`, PlanModals.tsx:360–383): "Name" (472px), `CheckRow` "Billable" with hint "Off: time is tracked and never billed.", "Cancel", "Save". The service row in the appendix shows a rate; this modal has no rate field.
+- **"Choose a plan" / "Change plan" / "Renew package"** (`ChoosePlan`, PlanModals.tsx:388–512): "Plan" select (472px; Hourly / 10-hour package / 20-hour senior package / Junior and senior comprehensive / Monthly retainer), "Bills to" select and "Starts" date side by side (228px each), then the kind's fields as above, with real dates for a fixed plan's payments (seen 2026-12-06, 2026-12-15, 2027-03-01 with 3500 / 3000 / 3000) and an extra "Expires" date for a package. "Cancel", "Save". Renew starts today (2026-12-06) from the template; Change starts from the plan (2026-08-18 for Kevin).
+  - "Bills to" options read "Lin Mei-ling (Mother)", "David Lin (Father)", "Zhang Wei (Father)", "Liu Min (Mother)"; the Plan facts on the student's tab read "Zhang Wei (Dad)", and the appendix's payer strings read "(Dad)" / "(Mom)" (249–256).
+  - Choosing "Hourly" shows an empty "Hourly rate" box, while the seeded hourly plans show "$185 an hour".
+  - Other words in this file with no appendix source: "Billing is not set up yet.", "Couldn’t read billing. Try again.", "Add a plan under Setup first.", "Add a parent to bill first.", "Couldn’t save. Try again."
+
+#### 4. A student's Billing tab (appendix 1150–1324; build `src/screens/counselor/student/BillingTab.tsx`)
+
+The tab sits between "Parent reports" and "Profile" on the student page.
+
+| Element | Present or missing | Same place or moved | Same words or changed | Same component and width classes or different | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| No plan: `Section title="Billing"` | Present (Mia) | Same | Same | Same | Match |
+| No plan: "{first} has no plan yet. Hours are tracked and bill to nobody." `text-lede text-muted` | Present | Same | Same ("Mia has no plan yet. …") | Same | Match |
+| No plan: `Button variant="primary" className="mt-4"` "Choose a plan", owner only | Present for owner; absent for counselor and `prices=1` counselor | Same | Same | Same | Match |
+| `Columns sideWidth={340}` | Present | Same | n/a | Same (635 / 1 / 340) | Match |
+| Header row `flex flex-wrap items-end justify-between gap-4` | Present | Same | n/a | Same | Match |
+| "{plan.name} · {KIND_LABEL}" `text-caption text-muted` | Present | Same | Same ("20-hour senior package · Prepaid hours", "Hourly · Hourly", "Monthly retainer · Monthly retainer") | Same | Match |
+| Numeral with a cap: `text-numeral`, bad when over, warn when low | Present | Same | Same value for Kevin (3.25 h), Aarav (5.25 h), Chloe (0.5 h, `text-bad`) | **Different**: Kevin's numeral is `text-numeral` with no `text-warn`; appendix `low` (`left <= 240`) gives `text-warn` | Not a match |
+| Label "left of N h" / "over of N h" / " this month" `text-label text-muted` | Present | Same | Same | Same | Match |
+| Value, Jason | Present | Same | **Changed**: build "4.0 h left of 4.0 h this month"; appendix data gives "2.5 h" | Same | Not a match |
+| Numeral without a cap + "tracked, not billed" / "this term" | Present | Same | Same (Emily 31.5 h, Grace 41.0 h, Sophia 4.25 h, Daniel 3.5 h, Ethan 0.0 h) | Same | Match |
+| "· works out to $N/h" `text-caption text-muted`, fixed plan, money readers | Present for owner and `prices=1`; absent for counselor | Same | Same (Emily "$301.59/h") | Same | Match |
+| `Button` "Renew package" when `owner && low` | **Missing at the default setting** for Kevin (195 min left) and for Chloe (30 min over); appendix shows it for both | n/a | Same when shown | Same when shown | Not a match |
+| `Button` "Log time", `quiet` when `owner && low`, else `primary` | Present | Same | Same | **Different variant** for Kevin and Chloe as owner: primary in the build, quiet in the appendix | Not a match |
+| `ProgressBar label="Hours used" className="mt-4"` | Present | Same | Same | Same (635px) | Match |
+| "Running low. A renewal note to {payer} is drafted in your Inbox." / "Running low. Your firm’s owner has been told." `text-caption mt-2 text-warn` | **Missing at the default setting** for Kevin (owner and counselor); appendix shows it at 3.25 h left | Same when shown | Same when shown ("Running low. A renewal note to Zhang Wei is drafted in your Inbox.", seen after setting "20% left") | Same | Not a match |
+| `Section title="Time" count` | Present | Same | Same title; **counts differ** from the appendix data: Kevin 7 (appendix 4), Emily 4 (2), Aarav 3 (1), Chloe 3 (1), Grace 2 (0), Daniel 1 (3); Sophia 6, Jason 1, Ethan 1 same | Same | Not a match |
+| Time row `li` `flex min-h-14 items-center gap-4 border-b border-line py-2` | Present | Same | n/a | Same | Match |
+| Day `text-caption nums w-[84px] shrink-0 text-muted` | Present | Same | Same form ("Sat, Dec 5") | Same (84px) | Match |
+| Service `text-row flex items-center gap-2 truncate` + `CalendarDays` 14 `shrink-0 text-faint` when not manual | Present | Same | aria-label **changed** for a calendar entry: "From your calendar" (appendix "From a meeting" for every non-manual entry) | Same | Not a match |
+| "{counselor} · {note}" `text-caption truncate text-muted` | Present | Same | Same | Same | Match |
+| Minutes `nums text-label w-[72px] shrink-0 text-right text-heading` | Present | Same | Same | Same (72px) | Match |
+| State cell `flex w-[112px] shrink-0 justify-end` | Present | Same | n/a | Same (112px) | Match |
+| `Button` "Confirm" on a `to_confirm` row | Present for own entries and for an owner; **replaced by `StateDot tone="accent"` "To confirm"** on another counselor's entry (Ethan, as counselor) | Same | Changed there | Different there | Not a match |
+| `StateDot` "On {invoice}" (neutral) | Not seen in the preview (no invoiced row on any student's list; Daniel's two "On INV-0038" rows of the appendix are not listed) | n/a | Code adds a second wording, "On a draft" | Same | Not a match |
+| `StateDot` "Not billed" (neutral) | Present (Emily, Admin) | Same | Same | Same | Match |
+| `StateDot` "Confirmed" (good) | Present | Same | Same | Same | Match |
+| "Showing since Nov 1. Earlier time is counted in the total above." `text-caption mt-3 text-muted` | Present | Same | Same | Same | Match |
+| Side: `Section title="Plan"`, action `Button variant="text"` "Change" for an owner | Present for owner; absent for both counselors | Same | Same | Same | Match |
+| `Facts`: Plan, Bills to, Since, Price (money readers), Extra hours (money readers, packages) | Present | Same | Labels same; values same for Kevin ("Zhang Wei (Dad)", "Aug 18", "$3,800", "$200 an hour"), Emily, Sophia ("$185 an hour"), Jason ("$600 a month"), Aarav. **"Bills to" differs from the appendix data** for Daniel ("Grace Kim (Mom)" vs "Kim Soo-jin (Mom)"), Chloe ("Wang Xiaoyan (Mom)" vs "Wang Lei (Dad)"), Grace ("Huang Li-hua (Mom)" vs "Huang Mei (Mom)"), Ethan ("Linh Nguyen (Mom)" vs "Parent") | Same | Not a match |
+| `Section title="Payments"` (money readers, fixed plans) | Present for owner and `prices=1`; absent for counselor | Same | Same | Same | Match |
+| Payment row `flex min-h-12 items-center gap-3 border-b border-line`; "N of M · date" `text-body flex-1`; amount `text-body nums`; `span.w-[72px]` with `StateDot` Paid / Draft / Later | Present | Same | Same (Emily: "1 of 3 · Feb 2" $3,500 Paid; "2 of 3 · Dec 15" $3,000 Draft; "3 of 3 · Mar 1" $3,000 Later; Grace three Paid) | Same (72px) | Match |
+| `Section title="Invoices" count` (money readers) | Present | Same | Same title; counts differ from the appendix data: Emily 2 (appendix 1), Grace 3 (1), Chloe 1 (0) | Same | Not a match |
+| Invoice row: `Link` `flex min-h-12 items-center gap-3 border-b border-line hover:bg-surface-2`; "{number} · {about}"; total; `StateDot` | Present | Same | **Changed** for a draft: "Draft · Payment 2 of 3" (appendix "INV-0041 · Payment 2 of 3"). Others same ("INV-0037 · 20-hour senior package" $3,800 Paid; "INV-0040 · December retainer" $600 Sent; "INV-0038 · October hours" $400 Overdue; "INV-0039 · 10-hour package" $1,950 Paid) | Same | Not a match |
+| "None yet." `text-body text-muted` | Present (Sophia, Ethan) | Same | Same | Same | Match |
+| "Prices and invoices are kept by your firm’s owner." `text-caption text-muted` for a non-money reader | Present (counselor) | Same | Same | Same | Match |
+| `LogTime` opened from "Log time" with the student preselected | Present (Kevin Zhang selected) | Same | n/a | Same | Match |
+
+
+#### Not a match
+
+**Students tab**
+
+1. Row order. Build `src/screens/counselor/billing/StudentsTab.tsx:89–92`: `const plans = shown.map((s) => planOf(s.id, ctx.plans)).filter(…).sort((a, b) => byName({ id: a.studentId }, { id: b.studentId }))`. Appendix 954: `{PLANS.map((p) => {` (order of 249–257: Kevin, Emily, Sophia, Jason, Aarav, Daniel, Chloe, Grace, Ethan).
+2. Low colour. Build `StudentsTab.tsx:41` `const low = left !== undefined && isLow(plan, left, ctx.settings)` and `:54` `const tone = left !== undefined && left < 0 ? 'bad' : low ? 'warn' : 'muted'` (`shared/billing.ts:546–550`: `return left <= (settings.lowLevel === '2h' ? 120 : 180)`). Appendix 970: `left! < 0 ? 'text-bad' : left! <= 240 && p.kind === 'hours_package' ? 'text-warn' : 'text-muted'`. Seen: Kevin "3.25 h left of 20.0 h" has `text-caption nums mb-1 text-muted`.
+3. Fixed plan's tracked hours. Build `StudentsTab.tsx:48–49`: `ctx.entries.filter((e) => e.studentId === plan.studentId && (e.state === 'confirmed' || e.state === 'invoiced') && e.date >= plan.periodStart)…` → `${hours(tracked)} tracked, not billed`. Appendix 978: `{hours(used + entries.filter((e) => e.student === p.student && e.week === 'earlier').reduce(…))} {p.kind === 'fixed' ? 'tracked, not billed' : 'to invoice'}`. Seen: Emily "32.0 h tracked, not billed" here and "31.5 h" on her own tab; appendix gives 31.5 h.
+4. Hourly "to invoice". Build `StudentsTab.tsx:51–52`: `ctx.entries.filter((e) => e.studentId === plan.studentId && e.state === 'confirmed' && e.billable)…` → `${hours(open)} to invoice`. Appendix 978 (as above). Seen: Daniel "1.0 h to invoice" here and "3.5 h this term" on his own tab; appendix gives "3.5 h to invoice".
+5. Jason's retainer. Seen "4.0 h left of 4.0 h this month", bar at 0. Appendix 252: `usedMin: 90` with `includedMin: 240` → "2.5 h left of 4.0 h this month". (Build caption at `StudentsTab.tsx:46`.)
+6. "Choose a plan" on a no-plan row. Build `StudentsTab.tsx:132`: `{owner && <Button onClick={() => setChoosing(s.id)}>Choose a plan</Button>}`. Appendix 1000: `{amounts && <Button>Choose a plan</Button>}`. Seen: a counselor with `prices=1` has no button on Mia Lin's row.
+
+**Setup tab**: none.
+
+**Student's Billing tab**
+
+7. What counts as low. Build `src/screens/counselor/student/BillingTab.tsx:68`: `const low = left !== undefined && isLow(plan, left, ctx.settings)`. Appendix 1188: `const low = left !== undefined && plan.kind === 'hours_package' && left <= 240`. Seen for Kevin (195 min left) at the default "3 hours left": numeral class `text-numeral` only, no "Renew package", "Log time" primary, no "Running low" line. After choosing "20% left" in Setup: `text-numeral text-warn`, "Renew package", "Log time" quiet, "Running low. A renewal note to Zhang Wei is drafted in your Inbox."
+8. Over the package. `shared/billing.ts:547`: `if (plan.kind !== 'hours_package' || left < 0) return false`. Appendix 1188 keeps `low` true below zero, so 1219 `{owner && low && <Button>Renew package</Button>}` and 1220 `variant={owner && low ? 'quiet' : 'primary'}` apply. Seen for Chloe (0.5 h over) as owner: no "Renew package", "Log time" primary. (Build lines `BillingTab.tsx:221–222`.)
+9. Confirm on another counselor's entry. Build `BillingTab.tsx:143–150`: `view.confirmable.has(e.id) ? (<Button busy=… >Confirm</Button>) : (<StateDot tone="accent">To confirm</StateDot>)`. Appendix 1249–1250: `{e.state === 'to_confirm' ? (<Button onClick={() => confirm([e.id])}>Confirm</Button>) : …`. Seen: Ethan's "Tue, Dec 1 · Meeting · Priya Raman · First meeting" shows "To confirm" as a counselor and "Confirm" as an owner.
+10. Invoiced wording. Build `BillingTab.tsx:152`: `<StateDot tone="neutral">{e.invoiceNumber ? `On ${e.invoiceNumber}` : 'On a draft'}</StateDot>`. Appendix 1252: `<StateDot tone="neutral">On {e.invoice}</StateDot>`. Not seen in the preview.
+11. Calendar icon label. Build `BillingTab.tsx:137`: `aria-label={e.source === 'meeting' ? 'From a meeting' : 'From your calendar'}`. Appendix 1241: `aria-label="From a meeting"`.
+12. Time list contents. Build `BillingTab.tsx:56–57`: `const since = …` and `ctx.entries.filter((e) => e.studentId === studentId && e.state !== 'skipped' && e.date >= since)`. Appendix 1171: `const entries = all.filter((e) => e.student === first).sort((a, b) => b.order - a.order)`. Seen: Daniel "Time 1" (appendix lists three: Dec 3, and Oct 26 and Oct 22 with "On INV-0038"). Rows in the build that are not in the appendix data: Kevin "Tue, Nov 24 · Meeting · Application planning · 30 min", "Sat, Nov 14 · Meeting · College list review · 1 h 30 min", "Wed, Nov 4 · Meeting · Essay planning · 1 h 30 min"; Emily "Fri, Nov 20 · Application planning · 1 h 30 min", "Sun, Nov 1 · College list review · 2 h"; Aarav "Mon, Nov 23" and "Mon, Nov 9"; Chloe "Mon, Nov 23" and "Mon, Nov 9"; Grace "Sun, Nov 22" and "Sat, Nov 7".
+13. Jason's retainer: "4.0 h left of 4.0 h this month" against the appendix's 2.5 h (252). Build `BillingTab.tsx:206–210`.
+14. "Bills to" values. Build `BillingTab.tsx:242`: `payer ? `${payer.name} (${RELATIONSHIP[payer.relationship]})` : '—'`. Appendix 1272: `{ label: 'Bills to', value: plan.payer }` with 254 `'Kim Soo-jin (Mom)'`, 255 `'Wang Lei (Dad)'`, 256 `'Huang Mei (Mom)'`, 257 `'Parent'`. Seen: "Grace Kim (Mom)", "Wang Xiaoyan (Mom)", "Huang Li-hua (Mom)", "Linh Nguyen (Mom)".
+15. Draft invoice's label. Build `BillingTab.tsx:62`: `label: i.number ?? 'Draft'`, shown at `:274`. Appendix 1304: `{i.number} <span className="text-caption text-muted">· {i.about}</span>` with 328 `number: 'INV-0041'`. Seen: "Draft · Payment 2 of 3".
+16. Invoices listed. Seen and not in the appendix's invoices (327–334): Emily "INV-0033 · Payment 1 of 3 · $3,500 · Paid"; Grace "INV-0034 · Payment 2 of 3" and "INV-0032 · Payment 1 of 3"; Chloe "INV-0035 · 10-hour package · $1,950 · Paid" (the appendix gives Chloe "None yet.").
+
+
+#### On the built screens and not in the appendix
+
+- `src/screens/counselor/Billing.tsx:61–70`: "Billing is not set up yet", "Couldn’t read billing." with "Try again", and skeleton rows while loading. The same three in `BillingTab.tsx:105–113`.
+- `StudentsTab.tsx:95`: "No students yet." (seen with `empty=1`, owner and counselor). `:99`: "No plans yet." `:78`: skeleton rows.
+- `StudentsTab.tsx:34`: `part_paid` counted as owing. `:68`: "due" with no date when an invoice has no due date.
+- `SetupTab.tsx:145`: "No plans yet." (seen with `empty=1`: "Plans you sell 0"). With `empty=1` every rate box is empty and "How to pay" is empty.
+- `SetupTab.tsx:20`: a second note for a package, "Paid up front · extra hours tracked, not billed", when "When a package runs out" is set to track. `:23` "Hours tracked, not billed" and `:25` "Billed on the 1st · unused hours do not carry over" for templates without payments or hours.
+- `SetupTab.tsx:221`: `maxLength` on "How to pay". `PlanModals.tsx:55`: `inputMode="decimal"` on every money box.
+- All three modals and their words (section 3), including "Archive", "Add a payment", "Remove payment N", "Payments add up to $X of $Y.", "Billable" / "Off: time is tracked and never billed.", "Expires", "Starts", "Bills to", "Change plan".
+- `BillingTab.tsx:149`: the "To confirm" state. `:152`: "On a draft". `:137`: "From your calendar". `:145`: a busy state on "Confirm". `:125`: a toast with the refusal message.
+- `BillingTab.tsx:184`: the Time section is also shown under "has no plan yet" when the student has entries (not seen; Mia has none). `:229`: "the family" when the payer is not found. `:242`: "—" when the payer is not found.
+- `BillingTab.tsx:62, 77`: status words beyond Draft / Sent / Overdue / Paid / Later: "Sending", "Not sent", "Part paid", "Void" (`shared/billing.ts:240`). None seen in the preview.
+- Confirming Kevin's Dec 5 entry on his tab moved the header from "3.25 h" to "2.5 h" and the row to "Confirmed", with no toast.
+
+
+#### Role rules, as seen
+
+**Counselor, `account=counselor` (no `prices=1`)**
+
+- Page title and sidebar place "Hours"; tabs "My hours" and "Students" only. Opening `/app/billing?tab=setup` and `?tab=invoices` shows "My hours"; no Setup or Invoices content is rendered.
+- Students tab: no `$` anywhere. Sub line "Hours only. Your firm’s owner sees prices and invoices." Hourly rows read "Hourly" with no rate. No right-hand owing column (rows have two cells). No "Choose a plan" button. The words "1.0 h to invoice", "0.0 h to invoice", "4.25 h to invoice" are shown (hours, as in the appendix).
+- Student's Billing tab, all ten students: no `$` anywhere. No "works out to" on Emily or Grace. Facts are Plan, Bills to, Since only (no Price, no Extra hours). No Payments section. No Invoices section; in its place "Prices and invoices are kept by your firm’s owner." No "Change", no "Renew package", no "Choose a plan" (Mia). Buttons seen: "Log time", and "Confirm" on the signed-in counselor's own entries.
+- The Hours tab (outside this review's screens, seen while testing the URLs) showed "Billed hourly" and a "Not billed" numeral, no amounts.
+
+**Counselor with `prices=1`**
+
+- Students tab: "Hourly · $185/h" and the owing column ("$400 overdue", "$3,000 due Dec 15", "$600 due Dec 15", "Nothing owing"); no sub line; no "Choose a plan" button (item 6 above).
+- Student's tab: Price, Extra hours, Payments, Invoices and "works out to $301.59/h" shown; no "Change", no "Renew package", no "Choose a plan". Tabs are still "My hours" and "Students"; Setup is not reachable.
+
+**Owner**
+
+- All four tabs; every owner control listed in the tables is present and opens its modal.
+
+Not checked: the database function behind "Counselors see prices" (the preview is an in-memory backend), and whether the invoice links on the student's tab open anything (the Invoices tab is a stub).
+
+#### What was done about each row that was not a match
+
+| # | Outcome |
+| --- | --- |
+| 1 | Deviation 20. |
+| 2, 7 | Deviation 5. |
+| 3 | Fixed: the Students tab and the student's own tab use the same sum (billable time only). |
+| 4, 12, 14, 16 | Deviation 21. |
+| 5, 13 | Deviation 7. |
+| 6 | Deviation 22. |
+| 8 | Fixed: a package that is over offers "Renew package" as the prototype does. |
+| 9 | Deviation 11. |
+| 10, 15 | Deviation 3. |
+| 11 | Deviation 23. |
+| Modals | The prototype's buttons open nothing; the modals hold the fields of their row (the scope's rule). "Bills to" now reads "(Mom)" and "(Dad)" as the student's tab does. |
+
+### Fidelity, Phases 4 and 5: Invoices, the parent's page, Signing out, the idle warning
+
+The fresh reviewer's tables, unedited, from the first round; screenshots in `docs/billing/fidelity/`. Appendix line numbers are lines of the build brief.
+
+#### 1. Billing → Invoices tab (appendix 763–943)
+
+Build: `src/screens/counselor/billing/InvoicesTab.tsx`, `InvoicePaper.tsx`, `parts.tsx`, print rules in `src/index.css:1123-1143`.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Wrapper `flex flex-col gap-12` | Present | Same | n/a | Same | Match |
+| Numerals grid `grid grid-cols-2 border-y border-line sm:grid-cols-4` | Present | Same | n/a | Same | Match |
+| Numeral "Outstanding" | Present | Same | Same ($1,000, data) | Same `Numeral` | Match |
+| Numeral "Overdue", tone bad when above zero, else muted | Present | Same | Same ($400, data) | Same | Match |
+| Numeral "Unbilled hours" | Present | Same | Same ($971.25, data) | Same | Match |
+| Numeral "Paid since Aug" | Present | Same | Same ($8,750, data) | Same | Match |
+| Section "Ready to invoice" with count | Present | Same | Same; count is the number of due items | Same `Section` | Match |
+| Its sub "Worked out from confirmed hours and each plan’s dates. A draft goes nowhere until you approve it." | Present | Same | Same | Same | Match |
+| Ready row `li` with `ROW` | Present | Same | n/a | Same | Match |
+| `Who` (portrait 28, name linked to the student's Billing tab, sub) in `min-w-0 flex-1` | Present | Same | "Hourly · 4 confirmed entries in November · 4.25 h" (appendix: 3 entries, 3.5 h; data) | Same | Match |
+| Amount `text-row nums shrink-0` | Present | Same | $786.25 (data) | Same | Match |
+| Button "Draft invoice" (default variant) | Present | Same | Same | Same, plus a `busy` state | Match |
+| Toast after Draft invoice | Present | Same | Changed: "Draft made. Those 4 entries are locked to it." | Same `useToast` | Not a match |
+| Draft invoice opens the new draft's window | Present | Same | n/a | Same | Match |
+| Section "Invoices" with count | Present | Same | Same | Same | Match |
+| FilterChips label "Status": All, Drafts, Sent, Overdue, Paid | Present | Same (section action) | Same | Same | Match |
+| Invoice row: `button` with `ROW` + `w-full text-left hover:bg-surface-2` | Present | Same | n/a | Different: build adds `flex-wrap` | Not a match |
+| Number `text-caption nums w-[84px] shrink-0 text-muted` | Present | Same | Changed for a draft never approved: reads "Draft", appendix reads "INV-0041" | Same | Not a match |
+| `InvoiceWho` wrapper `min-w-0 flex-1` | Present | Same | n/a | Different: build adds `basis-[220px]` | Not a match |
+| `InvoiceWho`: Portrait 28, name `text-row truncate`, "{about} · to {payer}" `text-caption truncate text-muted` | Present | Same | Same pattern (payer names are data) | Same | Match |
+| Due column `text-caption w-[120px] shrink-0 text-muted`: "Paid" or "Due {date}" | Present | Same | Same; empty for a void invoice or one with no due date | Same | Match |
+| Status `w-[96px] shrink-0` with `StateDot` | Present | Same | Draft, Sent, Overdue, Paid same | Same; tones the same (accent, neutral, bad, good) | Match |
+| Total `text-row nums w-[88px] shrink-0 text-right` | Present | Same | Same | Same | Match |
+| `InvoiceWindow` opened from `?invoice=` | Present | Same | n/a | Same; keyed by id, appendix by number | Match |
+| Modal title "{number} · {status}", `wide` | Present | Same | Changed for a draft never approved: title is "Draft", appendix "INV-0041 · Draft" | Same `Modal wide` | Not a match |
+| `InvoicePaper`: `Paper` | Present | Same | n/a | Same | Match |
+| Paper head: firm `text-letter font-semibold text-heading`; number `text-caption nums text-muted` | Present | Same | Number reads "Draft" on a draft never approved | Different: number has `shrink-0 whitespace-nowrap` added | Not a match |
+| "For {payer}, for {student}" `text-letter mt-4` | Present | Same | Same | Same | Match |
+| "Issued {date} · due {date}" `text-caption mt-1 text-muted` | Present | Same | Same; shown only when a date exists | Same | Match |
+| Lines table `mt-6 w-full`; row `border-b border-paper-edge`; label cell `text-letter py-2 pr-4`; detail `text-caption block text-muted`; amount `text-letter py-2 text-right align-top` | Present | Same | Same | Same | Match |
+| Total row "Paid" or "Due", `text-letter py-3 font-semibold text-heading` | Present | Same | Same | Same | Match |
+| `hoursLeft` line `text-caption mt-2 text-muted` | Present (prop) | Same | n/a | Same | Match |
+| Pay line `text-caption mt-4 text-muted` | Present | Same | Same as shown: "Pay by Zelle to billing@alderandvine.example, or by check to Alder & Vine College Counseling." (from the firm's setting; hidden when empty) | Same | Match |
+| Draft hint "Sending goes through Approve like every message: 10 seconds to undo, then by email to {payer} from your Gmail, with a private link to this page." `text-caption mt-3 text-muted` | Present | Same | Same | Same | Match |
+| Overdue line `text-caption mt-3 text-bad` | Present | Same | "21 days past due. A reminder is drafted in your Inbox, waiting for Approve." (days worked out; second sentence only while the reminder waits) | Same | Match |
+| `ModalFooter` note on a draft: "A sent invoice cannot be edited, only voided and reissued." | Present | Same | Same | Same | Match |
+| Button Print (Printer icon, default) | Present | Second when "Turn off link" shows, else first | Same | Same | Match |
+| Button Edit (Pencil icon, default), draft only | Present | Same | Same | Same | Match |
+| Button "Approve and send" (primary, `SendLabel`), draft only | Present | Same | Same | Same | Match |
+| Toast after Approve and send | Missing as written | Bottom left | Changed: no toast; the outbox notice reads "Sending in 10s Undo" | Different | Not a match |
+| Approve closes the window | Present | Same | n/a | Same | Match |
+| Button Void (danger), sent and overdue | Present | Same | Same | Same; asks a confirm first | Match |
+| Button "Record payment" (primary), sent and overdue | Present | Same | Same | Same variant; behaviour differs: opens a form in the window | Not a match |
+| Toast after payment "{amount} recorded as paid." | Present | Same | Same ("$600 recorded as paid.") | Same | Match |
+| Payment closes the window | Present | After the form's own "Record payment" | n/a | Same | Match |
+| Paid window: Print only | Present | Same | Same | Build also shows "Turn off link" | Not a match |
+
+##### Not a match
+
+1. **Draft toast.** `InvoicesTab.tsx:93-97` gives "Draft made." / "Draft made. That entry is locked to it." / `Draft made. Those ${n} entries are locked to it.` Appendix 804: `toast('Draft INV-0042 made. Those 3 entries are locked to it.')`. The number is gone.
+2. **Row classes.** `InvoicesTab.tsx:274` `cx(ROW, 'w-full flex-wrap text-left hover:bg-surface-2')`. Appendix 818: `cx(ROW, 'w-full text-left hover:bg-surface-2')`.
+3. **Row name wrapper.** `InvoicesTab.tsx:276` `"min-w-0 flex-1 basis-[220px]"`. Appendix 820: `"min-w-0 flex-1"`.
+4. **Draft's number in the row.** `InvoicesTab.tsx:275` `{i.number ?? 'Draft'}`; the seeded draft row reads "Draft". Appendix 819 `{i.number}` with the draft as `INV-0041` (328).
+5. **Draft's window title.** `InvoicesTab.tsx:384` `invoice.number ? `${invoice.number} · ${status}` : status`, shown as "Draft". Appendix 896: `${invoice.number} · ${STATUS[invoice.status].label}`.
+6. **Paper number.** `InvoicePaper.tsx:50` `className="text-caption nums shrink-0 whitespace-nowrap text-muted"` with `{number ?? 'Draft'}`. Appendix 860: `className="text-caption nums text-muted"` with `{invoice.number}`.
+7. **Approve toast.** `InvoicesTab.tsx:327-367` shows no toast; it calls `notifyQueued` (line 365) and the screen shows "Sending in 10s" with "Undo". Appendix 915: `toast(`Sending ${invoice.number} to ${invoice.payer} in 10 seconds. Undo`)`. The number and the payer's name are not in the notice.
+8. **Record payment.** `InvoicesTab.tsx:425` `onClick={() => setMode('pay')}` opens `PaymentForm` (508-556). Appendix 928-932 records the full total, toasts and closes on the one press.
+9. **Paid window's footer.** `InvoicesTab.tsx:395-399` shows "Turn off link" for every approved, non-void invoice whose link is on. Appendix 901-904 has only Print on a paid invoice.
+
+##### On the built screen and not in the appendix
+
+- Empty states: "No invoices yet." and "None with this status." (`InvoicesTab.tsx:270`). With `empty=1` the four numerals read $0, there is no "Ready to invoice" section, and "Invoices 0" shows "No invoices yet."
+- Statuses and chips: Sending, Not sent, Part paid (warn tone), Void. The "Sent" chip also lists Sending, Not sent and Part paid; Void is under All only.
+- "Turn off link" (text button, first in the footer) with a confirm: "Turn off the family’s link?" / "The page in the email will no longer open." / Cancel / "Turn off link". Toast "Link turned off." Footer note afterwards: "The family’s link is off."
+- Void confirm: "Void this invoice?" / "Its hours can be invoiced again, and the family’s link stops working." / Cancel / Void. Toast "Voided. Its hours can be invoiced again." The row then reads "Void" with an empty due column; its window is "INV-0038 · Void" with Print only.
+- Edit mode (`DraftEditor`): per line the inputs "What for", "Detail", a `$` amount (`w-[120px]`) and an X "Remove line"; "Add a line"; a "Due" date field (`max-w-[200px]`); footer note "Total $786.25"; buttons "Delete draft" (text), Cancel, Save. Toasts "Draft saved." and "Draft deleted."; confirm "Delete this draft?" / "Its hours can be invoiced again." / "Delete draft".
+- Payment form: "$600 owed of $600" (plus "· $X paid"), fields Amount, "Paid on", "How" (Zelle, Check, Card, Cash, Other), Cancel, "Record payment".
+- Refusal toasts on approve: "Choose who pays on the student’s plan first." and "Add an email address for the payer first. An invoice goes by email."
+- Busy states on Draft invoice, Approve and send, Void, Turn off link, Save, Delete draft and Record payment.
+- After Approve then Undo, the invoice goes back to Draft, keeps its number (INV-0041) and lists first. While sending, its row read "Sending".
+- A hidden print copy of the paper at the end of `body` (`[data-print-invoice]`). In print media only the paper shows, with no border, padding or max width.
+- The draft window's footer wraps at 1440px: note, Print and Edit on one line, "Approve and send" on the next.
+
+
+#### 2. The parent's page (appendix 1342–1396)
+
+Build: `src/screens/InvoicePage.tsx`.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Outer `min-h-dvh bg-canvas px-4 py-10` | Present | Same | n/a | Same | Match |
+| Column `mx-auto flex max-w-[560px] flex-col gap-6` | Present | Same | n/a | Same | Match |
+| Firm name `text-caption text-muted` | Present | Same | Same | Same | Match |
+| Card `page p-6 sm:p-8` | Present | Same | n/a | Same | Match |
+| `h1` "Kevin’s hours" `text-title` | Present | Same | Same on the sample; reads "{name}’s invoice" when there is no plan and no recent time | Same | Match |
+| Numeral "3.25 h" `text-numeral text-warn` | Present | Same | Same | Different: the sample renders `text-numeral` with no `text-warn` (computed colour rgb(17, 40, 75)) | Not a match |
+| "left of 20.0 h" `text-label text-muted` | Present | Same | Same | Same | Match |
+| Bar `mt-3 h-1 overflow-hidden rounded-full bg-track`, fill `h-1 bg-accent` at 83.75% | Present | Same | n/a | Same; width 83.75% | Match |
+| `h2` "Recent time" `text-section mt-10 border-b border-line pb-3` | Present | Same | Same | Same | Match |
+| Recent rows `flex min-h-12 items-center gap-4 border-b border-line`; date `text-caption nums w-[64px] text-muted`; service `text-body flex-1`; length `text-body nums` | Present | Same | 13 rows on the sample, appendix 4 (data) | Same | Match |
+| "16.75 h used since Aug 18." `text-caption mt-2 text-muted` | Present | Same | Same | Same | Match |
+| `h2` "Invoice" | Present | Same | Same | Same | Match |
+| `InvoicePaper` in `mt-4` | Present | Same | INV-0037, "For Zhang Wei, for Kevin Zhang", "Issued Aug 18 · due Sep 1", "20-hour senior package $3,800", "Paid $3,800", the pay line | Same | Match |
+| "Questions about this page go to Sarah Lindqvist at {firm}." `text-caption mt-6 text-muted` | Present | Same, but a Print button now sits between the paper and it | Same | Same | Match |
+| Logo `flex justify-center opacity-60`, width 96 | Present | Same | n/a | Same | Match |
+
+##### Not a match
+
+1. **Numeral colour.** `InvoicePage.tsx:111` `const tone = left < 0 ? 'text-bad' : plan?.low ? 'text-warn' : undefined`, and line 121 `cx('text-numeral', tone)`. The sample page shows 3.25 h of 20.0 h with no warn colour. Appendix 1353: `<span className="text-numeral text-warn">3.25 h</span>`.
+
+##### On the built screen and not in the appendix
+
+- A "Print" button (Printer icon, default variant, `mt-4 print:hidden`) under the paper (`InvoicePage.tsx:152-157`).
+- Loading state: a skeleton inside the card.
+- A link that opens nothing (`/invoice#x`): "This page is not available" / "This link does not work. Ask your counselor for a new one." (red).
+- A failed read (`invoice=fail`): "This page is not available" / "It didn’t load just now." / "Try again".
+- An over-the-package wording in code: "over 20.0 h" with a `text-bad` numeral (not reached).
+- Page title "Invoice · Platinum".
+
+
+#### 3. Firm → Signing out (appendix 1397–1429)
+
+Build: `src/screens/counselor/firm/SigningOut.tsx`, placed at `src/screens/counselor/Firm.tsx:89`, directly after Invitations in the main column.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `Section id="firm-security"`, `className="scroll-mt-20"` | Present | Under Invitations | n/a | Same | Match |
+| Title "Signing out" | Present | Same | Same | Same | Match |
+| Sub "For everyone in the firm. Nothing typed is lost: the page stays as it was behind the sign-in." | Present | Same | Same | Same | Match |
+| Grid `grid gap-4 sm:grid-cols-2` | Present | Same | n/a | Same | Match |
+| Field "Sign out after no activity for" | Present | Same | Same | Same `Field` | Match |
+| Its select `${inputBase} w-full`: 15 minutes, 30 minutes, 1 hour, 4 hours | Present | Same | Same; shows 30 minutes | Same | Match |
+| Field "Always ask for the password after" | Present | Same | Same | Same | Match |
+| Its select: 12 hours, 24 hours, 7 days | Present | Same | Same; shows 12 hours | Same | Match |
+| CheckRow "Warn one minute before", `className="mt-2"` | Present | Same | Same; checked | Same | Match |
+| Its hint "A meeting being logged or an essay being typed counts as activity." | Present | Same | Same | Same | Match |
+| Button "See the warning" (text) | Missing | n/a | n/a | n/a | Listed in the prompt as not to ship |
+
+##### Not a match
+
+None.
+
+##### On the built screen and not in the appendix
+
+- All three controls save: the selects went to 15 and 24 and the check went off, with no toast; a refused save says its message in a toast.
+- A loading state (two skeleton rows) and an empty state "Billing is not set up yet" (`SigningOut.tsx:28-39`); neither was seen in the preview.
+
+
+#### 4. The idle warning (appendix 1430–1461)
+
+Build: `src/components/IdleWarning.tsx`, mounted in `src/components/Layout.tsx:201` and `src/screens/student/Me.tsx:132`.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Container `role="alertdialog"`, `aria-label="Signing out soon"`, `float-page fixed left-1/2 top-6 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-4 p-4 pl-6 shadow-float` | Present | Same (520px wide at x 460, y 24 at 1440px) | Same | Same | Match |
+| Text block `min-w-0 flex-1` | Present | Same | n/a | Same | Match |
+| "Signing you out in {N} seconds" `text-row` | Present | Same | Same; counts from 60 | Same | Match |
+| "No activity for 29 minutes. What you typed stays on the page." `text-caption text-muted` | Present | Same | Same on the idle limit; minutes worked out from the firm's setting | Same | Match |
+| Button "Stay signed in" (primary) | Present | Same | Same | Same | Match |
+| At zero: signed out, cover shown, page still mounted | Present | Same | Cover reads "Sign in again" / "You were signed out. Sign in as sarah@alderandvine.example to carry on: what you typed is still here." | Existing `SessionLapsed` | Match |
+| 20-second countdown, `proto:idle` listener | Missing | n/a | n/a | n/a | Listed in the prompt as not to ship |
+
+##### Not a match
+
+None.
+
+##### On the built screen and not in the appendix
+
+- A screen-reader line inside the float: `<p className="sr-only" aria-live="polite" aria-atomic="true">Signing you out in {tens} seconds</p>` (`IdleWarning.tsx:38-40`).
+- A second wording for the longest-session limit: "Signed in for 12 hours. What you typed stays on the page." (seen with `idle=session`).
+
+##### Timing as seen
+
+- `idle=1`: the warning appeared at about 30 s reading "60 seconds" and was gone at about 90 s, followed by the cover. Same for owner, counselor and at 390px.
+- `idle=session`: the warning appeared at about 60 s and was gone at about 120 s, followed by the cover.
+- A pointer move put the warning away, and it came back 30 s later.
+- "Stay signed in" put it away when clicked from script. A real pointer click could not land: moving the pointer toward the button dismissed the warning first.
+- On the parent's page with `idle=1`, no warning in 100 s.
+
+
+#### 390px: cut off or overflowing
+
+No page scrolled sideways and no element extended past the viewport on any screen or window checked.
+
+- **Invoices numerals.** The "Outstanding" label runs 8px past its grid cell (label right edge 203, cell right edge 195) and touches the next numeral: it reads "Outstanding$400". The other three fit, with "Unbilled hours" and "Paid since Aug" wrapping to two lines.
+- **Ready to invoice row.** The name is cut to "Sophia Mar…" and the sub to "Hourly · 4 con…".
+- **Invoice rows.** Each wraps to two lines (number and name, then due, status, total). The sub line truncates on some rows ("Payment 2 of 3 · to Chen Chih-h…", "December retainer · to Wu Jian…").
+- **Invoice window.** Fits. The footer wraps: note on its own line, then Print and Edit, then "Approve and send". On overdue: "Turn off link", Print, Void, then "Record payment".
+- **Edit mode.** Each line wraps to three rows (label; detail and amount; the X). Nothing cut off.
+- **Payment form.** Fields stack in one column. Nothing cut off.
+- **Parent's page.** Nothing cut off; the firm name on the paper wraps to two lines.
+- **Signing out.** The two selects stack. Nothing cut off.
+- **Idle warning.** 358px wide, text on three lines, the button whole.
+- In the neighbouring "Student sign-ins" section (outside these four screens) the lines "… · expires Dec 10, 5:07 AM" are clipped at the right edge.
+
+
+#### Role rules as seen
+
+- **Counselor, Billing** (`account=counselor`, also with `prices=1`): the sidebar place is "Hours"; tabs are "My hours" and "Students" only. Opening `?tab=invoices` (also with `&invoice=x`) shows My hours; no Invoices tab, no invoice list, no invoice window.
+- **Counselor, Firm** (`/app/firm`): the Today page renders instead; no Firm page and no "Signing out" controls. `SigningOut.tsx:26` also returns nothing for a non-owner.
+- **Parent's page** (sample INV-0037): shows the firm's name, "Kevin’s hours", hours left and included, recent time as date, service and length, the invoice's number, payer and student names, dates, one line, the total, the pay text, and the counselor's name.
+  - No entry note appears.
+  - No rate or "at $…" appears on this sample.
+  - No other student or family appears.
+  - No sidebar, sign-in or link into the app.
+  - The contract `ParentInvoicePage` (`shared/billing.ts:334-353`) has no note field. Its invoice lines carry an optional `detail` string; in the owner's window, hourly lines read "1.0 h at $160" in that field. No hourly invoice could be opened on the parent's page in the preview, so what it shows there was not seen.
+
+#### What was done about each row that was not a match
+
+| Screen, # | Outcome |
+| --- | --- |
+| Invoices 1, 4, 5, 6 | Deviation 3 (a draft has no number). The paper's number does not wrap (it broke as "INV-" / "0037" at 390px). |
+| Invoices 2, 3 | Deviation 24. |
+| Invoices 7 | Deviation 25. |
+| Invoices 8 | Deviation 26. |
+| Invoices 9 | Deviation 27. |
+| Parent's page 1 | Deviation 5: the page takes "low" from the firm's own level, worked out by the server. |
+| 390px, "Outstanding" touching the next numeral | Fixed. |
+
+### Known and accepted
+
+- Sending runs only while someone is signed in, so automatic sign-out delays automatic reminders until the next sign-in. Not worked around.
+- A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key. What is due is also keyed by the plan's row, so choosing a plan afresh for a student (not editing it) makes that plan's package or payments due again. That is what "Renew package" is for; an owner who means to correct a plan uses "Change". A retainer's month is due again in the same way.
+- An invoice voided in the moment the dispatcher is sending it may still go out; it then shows Void and its link does not open.
+- A parent's reply to an invoice email is kept with its message, which only an owner reads. Not verified against a live inbox.
+- At automatic sign-out the essay editor's autosave is not waited for: the essay files are not this branch's (the one call it needs is under "For Aaron and the essay branch"). Saves made through the store and typed work a window is guarding are waited for, up to 5 seconds; the essay's text stays on the page under the cover either way.
+- A student who is signed out for being idle is signed out fully, with no cover over the page: the student's sign-out is as it was.
+- Any movement dismisses the idle warning, as the scope says, so a pointer rarely reaches "Stay signed in" before the warning has gone; the keyboard reaches it.
+- A draft's "Approve and send" note says "from your Gmail", the approved design's words; email goes through Gmail only when `TRANSPORT_EMAIL=gmail`.
+- At phone width Setup's "Plans you sell" rows are tall (the name and note wrap in a narrow column), "How to pay" scrolls past two lines, and a select box shows as much of a long choice as fits (as the prototype's two-column Log time row does); the longest plan name is cut in its own Name box at any width. Nothing leaves the page.
+- At phone width the idle warning lies over the top 31px of a window that is open under it, above the window's title.
+- Toasts cover the foot of the sidebar for a few seconds, as elsewhere in the product.
+- An invoice with a payment recorded on it cannot be voided: reissuing it would bill the paid part again, and there is no screen for moving a payment.
+- Until a tab has read the firm's sign-out limits it uses the shortest the setting allows (15 minutes, 12 hours); a firm with billing not set up gets 30 minutes and 12 hours. A limit an owner shortens reaches an open tab when it next comes back into view, at most five minutes stale.
+- A note typed in Log time and not yet saved does not hold the sign-out for its 5 seconds: nothing is on its way to be saved. It stays in the window under the cover.
+- A student's own sign-in is asked for the password again 7 days after the last password sign-in, as well as after 7 days idle.
+- An owner who picks the wrong kind of plan and corrects it later loses, for the corrected plan, the hours before the correction: they stay with the plan as it was. The student's tab still shows the plan's own start under "Since".
+- An approved invoice whose outbox row has been deleted reads "Sending" and takes no payment; nothing on this branch deletes one.
+- The idle limits are kept by the browser (a shared clock in its storage); the server's backstop is the Supabase timeout in `docs/DEPLOY.md`.
+- There is no screen for changing or deleting a confirmed entry: the approved design has none. `edit_time_entry` and the backend's `editEntry` / `removeEntry` exist and are tested.
+
+### Phase 6: the whole thing
+
+**Checks, on the last commit:** `npm run typecheck`, `npm run lint`, `npm run test:notes`, `npm run test:outbox`, `npm run build`, `npm run check:bundle`: all pass. `package-lock.json` is as on `main`; `npm ci` was not run.
+
+**The click-through,** in the preview as an owner and as a counselor, on the sample firm and on `empty=1`. Screenshots are in `docs/billing/` under these numbers.
+
+| # | Flow | Result |
+| --- | --- | --- |
+| 01 | Confirm a week | Passed. |
+| 02 | Skip one | Passed. |
+| 03 | Log time and the duplicate warning | Passed. |
+| 04 | A package going low, then over | Passed. |
+| 05 | Draft, edit, approve, undo, approve again | Passed. |
+| 06 | Record a payment, part then the rest | Passed after a fix: the paper now reads Total, Paid, Due. |
+| 07 | Void one and see its entries released | Passed. |
+| 08 | The parent's link, then "Turn off link" | Passed. |
+| 09 | Each of the three visibility switches, seen from the other role | Passed. The preview has no role switch in one session, so the counselor's side of "Counselors see prices" was seen with `account=counselor` with and without `prices=1`. |
+| 10 | The idle warning running out with a note half typed, and signing back in | Failed the first time with a window open (the window hid the sign-in cover); passed after the fix, with a window open and on a page field. |
+| 11 | The counselor's screens | Passed: no money, no invoice number, no Invoices or Setup tab. |
+| 12 | `empty=1`, owner and counselor | Passed. |
+| 13 | Every screen at 390px | Failed the first time on a student's Billing tab (the Time rows cut the service name); passed after the fix. No page scrolls sideways. |
+
+**The reviews.** Three rounds, each with one fresh fidelity reviewer on every screen and one fresh rules reviewer on the whole diff from `main`. What the first two rounds found was fixed by workers and is in the commits "Fixes from the click-through and the first whole-branch reviews." and "Fixes from the second whole-branch reviews."; what was not fixed is in Deviations or in Known and accepted. The last reports are below, unedited. The rules reviewer was asked to keep anything that would be a way to read, change, bill or send what should not be out of this file, as `AGENTS.md` requires of a public repository; it reported none at must-fix or should-fix, and its notes went to William directly.
+
+**After the pull request was opened.** Its first Vercel deployment failed: `api/invoice.ts` was a thirteenth function and a deployment holds twelve. The parent's page is now the action `invoice_page` of `POST /api/student`, with the same limits, counters and answers under its own keys, and `scripts/check-headers.ts` fails if `api/` ever holds a thirteenth file. The reports below were written before this and name `api/invoice.ts`. A body that is not JSON now gets the student route's words for it, and a GET is the student's page.
+
+**After the last reports.** Their findings were fixed by a worker and are covered by checks, but no fresh reviewer has read these last changes (the three rounds were used): the two should-fix items of the rules review (Deviations 46 and 47), its notes 4 and 5 (Deviation 48) and 7 (the README), and the fidelity review's items 1, 5 and 6 (a fixed plan's numeral no longer breaks; "By rate"; a void paper ends "Void"). Its other items are in Deviations 4, 32, 36, 37 and in Known and accepted.
+
+### Not verified
+
+- No real database: the migration has run only in the offline checks' in-memory Postgres, never on Supabase. Row level security, the functions and the grants are proven there and nowhere else.
+- No real email: an invoice has never gone through Gmail, the parent's link has never been opened from a real message, and a reply to one has never come back.
+- No real Supabase timeout: the Auth inactivity timeout and time-box are not set; the idle sign-out was seen only in the preview.
+- No real Google Calendar: calendar suggestions were checked against a stub of `readCalendar`.
+- Printing on paper.
+- `src/lib/database.types.ts` does not know the billing tables until `npm run db:types` runs after the push; the billing code reads through its own Zod contracts until then.
+
+### For William
+
+1. Read the migration, then push it: `npx supabase migration list` first (the remote ended at `20261215000020` on Dec 6; the essay branch holds `…000021`, and this file does not depend on it; if this one goes first, the essay one is out of order for `db push`, so decide the order with Aaron), then `npm run db:push`. Do not pass a flag that skips the confirmation.
+2. `npm run db:types`, and commit `src/lib/database.types.ts`.
+3. Set Supabase Auth's inactivity timeout and time-box as `docs/DEPLOY.md` says (Pro plan and up).
+4. Click through live, as an owner and as a counselor: Setup (rates, a plan, the switches); a logged meeting becoming hours; Confirm; Log time; a draft invoice, Approve and send to an allowlisted address, the email and its link; a payment; Void; Firm → Signing out with the shortest limit.
+5. `PUBLIC_APP_URL` must be set on the server: the dispatcher refuses to send an invoice without it, since the link is built from it.
+
+### The last reviews, unedited
+
+##### Fidelity review 3 (last before the pull request): branch `billing` at `9e8a881`
+
+Read only. Every screen was opened in `preview.html` at 1440px as an owner, as a counselor (`account=counselor`) and as a counselor with `prices=1`, and at 390px (owner and counselor), on the sample firm and on `empty=1`; its source was read against the appendix line by line. "Classes identical" means the class string in the build is the appendix's, character for character. "Deviation N" is the numbered list in `docs/BUILD_LOG.md`; "Known" is its "Known and accepted" list.
+
+Console: no error other than the 503s on any screen, role or width (about 150 page loads, every window opened, every flow below run).
+
+###### 1. Billing header and tabs
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Page title "Billing" / "Hours" | 487 | `src/screens/counselor/Billing.tsx:46` | match |
+| 2 | `PageHeader` title, `rule`, `below`, `actions` | 490–500 | `Billing.tsx:49–59` | match |
+| 3 | Tabs: owner Hours, Invoices, Students, Setup; counselor My hours, Students; `label="Billing"` | 475–486, 493 | `Billing.tsx:34–45, 52` | match |
+| 4 | Hours count (own entries to confirm) | 474 | `Billing.tsx:33` | not a match (Deviations 1, 15) |
+| 5 | Invoices count (drafts) | 478 | `Billing.tsx:37` | match (seen: 1, then 2 after a draft) |
+| 6 | Primary button, Clock icon, "Log time" | 495–498 | `Billing.tsx:54–57` | match |
+| 7 | `mt-6 pb-16`, `TabPanel`, the four bodies and their conditions | 501–508 | `Billing.tsx:60, 72–77` | match, classes identical |
+| 8 | Not set up / could not read / loading | none | `Billing.tsx:61–70` | not a match (Deviation 10) |
+| 9 | `ROW`, `ICON`, `useOwner`, `Who` | 433–464 | `billing/parts.tsx:12–51` | match, classes identical; an unknown student's name is empty where the appendix falls back to the first name (`parts.tsx:39`, appendix 448): unrecorded |
+| 10 | Sidebar place: owner "Billing", counselor "Hours" | scope | `src/components/Layout.tsx:186` | match |
+
+As seen: counselor and counselor with prices have two tabs; `?tab=invoices` and `?tab=setup` show My hours.
+
+###### 2. Hours
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Wrapper `flex flex-col gap-12` | 607 | `billing/HoursTab.tsx:157` | match |
+| 2 | Numeral grid | 608 | `HoursTab.tsx:159` | not a match (Deviation 44: three `max-sm:` classes added) |
+| 3 | "This week", "Confirmed, billable", "To confirm" (muted at 0), "Unbilled" or "Not billed" | 609–612 | `HoursTab.tsx:160–163` | match (owner 6.5 h, 2.5 h, 5, $138.75; counselor "0.5 h Not billed"; prices as owner) |
+| 4 | `Numeral` | 659–667 | `parts.tsx:53–62` | not a match (Deviation 44: `whitespace-nowrap`) |
+| 5 | Section "To confirm", count, sub sentence | 615–618 | `HoursTab.tsx:166–169` | match, words identical |
+| 6 | What "To confirm" lists | 601–602 | `HoursTab.tsx:23–28` | not a match (Deviation 9) |
+| 7 | Chips "Whose hours": Mine, Everyone (owner only) | 621 | `HoursTab.tsx:172` | match; a counselor has none, also with prices |
+| 8 | "Confirm all N", Check icon, toast "N confirmed · X h" | 623–632 | `HoursTab.tsx:153, 174–177` | match (seen "3 confirmed · 2.25 h"); `busy` is Deviation 13 |
+| 9 | "All confirmed. The week is up to date." | 644 | `HoursTab.tsx:200` | match |
+| 10 | Section "This week", count | 648 | `HoursTab.tsx:204` | match |
+| 11 | "Nothing confirmed yet this week." | none | `HoursTab.tsx:212` | not a match (Deviation 10) |
+
+###### 3. Entry rows, waiting and done
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `li` `ROW flex-wrap` | 550 | `HoursTab.tsx:75` | match |
+| 2 | Day, `w-[84px]` | 551 | `HoursTab.tsx:76` | match, classes identical ("Sat, Dec 5" from the date) |
+| 3 | `min-w-0 flex-1 basis-[220px]`, `Who`, sub "Service · First · note" | 552–561 | `HoursTab.tsx:77–86` | match (Everyone shows "Meeting · Sarah · …") |
+| 4 | `Source`: CalendarDays 14, classes | 516–524 | `HoursTab.tsx:44–53` | match; a calendar entry reads "From your Google Calendar" (Deviation 29) |
+| 5 | Flag line `text-caption ml-10 mt-1 text-warn` | 562 | `HoursTab.tsx:87–91` | match, classes identical; more than one line is Deviation 12; the two sample sentences are word for word |
+| 6 | Effect, `w-[168px]`, tone | 564 | `HoursTab.tsx:93` | match; the warn level is Deviation 5 |
+| 7 | `effect()` words: Not billed, No plan yet, Tracked, not billed, "$X at $Y/h" or Billed hourly, "X h over the package/month", "X h left (this month)( after)" | 407–417 | `shared/billing.ts:571–582` | match, words identical |
+| 8 | `Stepper`: Less time, More time, `w-[72px]` | 526–540 | `HoursTab.tsx:55–67` | match, classes identical (45 min, +, +, − gave 1 h and "2.25 h left after") |
+| 9 | Confirm, Skip (text), toast "Not counted. The meeting is unchanged." | 568–577 | `HoursTab.tsx:97–102, 195` | match; `busy` is Deviation 13 |
+| 10 | Done: length `w-[72px]`, state `w-[104px]`, "Confirmed" | 581–588 | `HoursTab.tsx:108–115` | match, classes identical |
+| 11 | "On INV-…" | 584 | `HoursTab.tsx:111` | not a match (Deviations 3, 38: "On a draft", "Invoiced") |
+| 12 | Someone else's waiting entry, no stepper | none | `HoursTab.tsx:104–105` | not a match (Deviation 11) |
+
+###### 4. Log time
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `Modal` "Log time", `typed={Boolean(note)}` | 688 | `billing/LogTime.tsx:168` | match |
+| 2 | First row `grid grid-cols-2 gap-4`: Student, What for | 690–709 | `LogTime.tsx:170–189` | match (opens on the first student and "Essay review") |
+| 3 | Second row | 710 | `LogTime.tsx:191` | not a match (Deviation 6: `grid-cols-1 … sm:grid-cols-2`) |
+| 4 | Date | 711–713 | `LogTime.tsx:192–194` | not a match (Deviation 6: a date input) |
+| 5 | "How long": 15, 30, 45, 1 h, 1.5 h; pressed and idle classes | 714–722 | `LogTime.tsx:195–212` | match, classes identical |
+| 6 | Typed minutes | none | `LogTime.tsx:213–227` | not a match (Deviation 6) |
+| 7 | Note, hint "Kept inside the firm. A family sees the date, “…” and the time.", placeholder | 725–727 | `LogTime.tsx:230–232` | match, words identical |
+| 8 | Plan line "Plan · effect" and its tone | 728–730 | `LogTime.tsx:67–70, 233` | match ("20-hour senior package · 2.5 h left after", "No plan · No plan yet", "10-hour package · 1.25 h over the package", "Hourly · $138.75 at $185/h"; counselor "Hourly · Billed hourly") |
+| 9 | Duplicate warning | 731–735 | `LogTime.tsx:73–77, 234` | match for today, words identical; "that day" is Deviation 14 |
+| 10 | Cancel; "Log 45 min"; toast "Logged 1 h 30 min for Kevin." | 738–748 | `LogTime.tsx:163, 237–240` | match; disabled "Log" is Deviation 14, `busy` Deviation 13 |
+| 11 | "Add a student first.", not set up, not read, loading | none | `LogTime.tsx:104–124` | not a match (Deviation 10) |
+| 12 | In the New menu after "Schedule a meeting"; in the command bar | scope | `src/components/actions.tsx:19, 50` | match (both seen) |
+| 13 | Log a meeting: "Length", hint "In minutes." | scope | `src/components/forms.tsx:811–812` | no appendix source; shows the booked 30 |
+| 14 | Briefing "4 meetings to confirm as hours" to `/app/billing` | scope | `src/lib/briefing.ts:71` | match |
+
+###### 5. Students tab
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Section "Plans", count, sub "Hours only. Your firm’s owner sees prices and invoices." | 952 | `billing/StudentsTab.tsx:98` | match |
+| 2 | Order of rows | 954 | `StudentsTab.tsx:81–93` | not a match (Deviation 20) |
+| 3 | `li` `ROW flex-wrap`; `basis-[240px]`; `Who` | 963–966 | `StudentsTab.tsx:104–107` | match, classes identical |
+| 4 | Sub: plan name, "· $185/h" for an hourly plan | 965 | `StudentsTab.tsx:42` | match with a rate; without one, Deviation 36 |
+| 5 | `w-[220px]` block, caption, `ProgressBar` "Hours used" | 967–981 | `StudentsTab.tsx:108–117` | match, classes identical; warn level Deviation 5; the sums Deviation 21 |
+| 6 | Right column `w-[170px]`: "$X overdue", "$X due Dec 15", "Nothing owing" | 982–986 | `StudentsTab.tsx:68, 118` | match (owner and prices; absent for a counselor) |
+| 7 | Section "No plan yet", count, sub | 993 | `StudentsTab.tsx:125` | match, words identical |
+| 8 | "Choose a plan" | 1000 | `StudentsTab.tsx:132` | not a match (Deviation 22: owner only; absent with prices) |
+| 9 | "No students yet.", "No plans yet." | none | `StudentsTab.tsx:95, 99` | not a match (Deviation 10) |
+
+###### 6. Setup and its windows
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `Columns sideWidth={380}` | 1018–1019 | `billing/SetupTab.tsx:103–104` | match |
+| 2 | "Plans you sell", count, "Add a plan", sub | 1022 | `SetupTab.tsx:107–116` | match, words identical |
+| 3 | Plan row: name, kind, note, `w-[88px]` students, `w-[96px]` price, "By rate", "/mo", "Edit" | 1025–1041 | `SetupTab.tsx:122–140` | match, classes identical; the five sample notes are word for word; other notes Deviation 37 |
+| 4 | "Hourly rates", sub, grid `@[620px]:grid-cols-2` | 1046–1047 | `SetupTab.tsx:149–150` | match |
+| 5 | "By counselor" rows, Portrait 24, `$` box `w-[92px]` | 1048–1062 | `SetupTab.tsx:151–162`, `billing/PlanModals.tsx:52–59` | match, classes identical (220, 220, 160, 140) |
+| 6 | "By service" rows, placeholder "—", "Never billed", "Add a service" | 1063–1083 | `SetupTab.tsx:163–176` | match (only "Family call or email" has 120) |
+| 7 | "Capturing hours": two CheckRows and hints, three selects and options | 1090–1117 | `SetupTab.tsx:183–210` | match, words identical; all save |
+| 8 | "Invoices": "Payment is due", "How to pay", hint, textarea | 1119–1130 | `SetupTab.tsx:212–223` | match (a length cap added) |
+| 9 | "Who sees what", sub, three CheckRows and hints | 1132–1142 | `SetupTab.tsx:225–235` | match, words identical |
+| 10 | "No plans yet." | none | `SetupTab.tsx:145` | not a match (Deviation 10) |
+| 11 | "Add a plan" / "Edit plan" (Name, Kind, the kind's fields, Archive) | none | `PlanModals.tsx:300–357` | no appendix source (Deviation 37) |
+| 12 | "Add a service" (Name, Billable) | none | `PlanModals.tsx:361–384` | no appendix source (Deviation 37) |
+| 13 | "Choose a plan" / "Change plan" / "Renew package" | none | `PlanModals.tsx:392–516` | no appendix source (Deviation 37) |
+
+A counselor, with or without prices, reaches none of this.
+
+###### 7. A student's Billing tab
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | No plan: Section "Billing", "Mia has no plan yet. Hours are tracked and bill to nobody.", primary "Choose a plan" (owner) | 1175–1182 | `student/BillingTab.tsx:188–195` | match; the Time section under it is Deviation 33 |
+| 2 | `Columns sideWidth={340}`; `flex flex-wrap items-end justify-between gap-4` | 1192–1197 | `BillingTab.tsx:208–213` | match |
+| 3 | Caption "Plan · Kind" | 1199–1201 | `BillingTab.tsx:27, 216` | match; "Hourly" alone is Deviation 43 |
+| 4 | Numeral and "left of 20.0 h" / "over of 10.0 h" / "this month" | 1202–1209 | `BillingTab.tsx:217–224` | match, classes identical |
+| 5 | Numeral, "tracked, not billed" / "this term", "· works out to $301.59/h" | 1211–1215 | `BillingTab.tsx:226–230` | match, classes identical |
+| 6 | "Renew package" (owner, low); "Log time" quiet or primary | 1218–1223 | `BillingTab.tsx:233–238` | match (Chloe, owner: both; counselor: primary "Log time" only) |
+| 7 | `ProgressBar` `mt-4` | 1225 | `BillingTab.tsx:240` | match |
+| 8 | "Running low. …" | 1226–1230 | `BillingTab.tsx:35, 241` | not a match (Deviation 42; owner saw "Running low. A renewal note to Zhang Wei is drafted in your Inbox.", counselor "Running low.") |
+| 9 | Section "Time", count | 1233 | `BillingTab.tsx:140` | match; what it counts is Deviation 21 |
+| 10 | Time row and its two inner blocks | 1236–1238 | `BillingTab.tsx:144–146` | not a match (Deviation 44: two `max-sm:` classes added) |
+| 11 | Service, CalendarDays, "Counselor · note" | 1239–1246 | `BillingTab.tsx:147–152` | match; the calendar label is Deviation 23 |
+| 12 | Length `w-[72px]`; state `w-[112px]`: Confirm, "On INV-…", "Not billed", "Confirmed" | 1247–1258 | `BillingTab.tsx:153–170` | match; "To confirm" dot Deviation 11; "On a draft" / "Invoiced" Deviations 3, 38 |
+| 13 | "Showing since Nov 1. Earlier time is counted in the total above." | 1262 | `BillingTab.tsx:174` | match (date worked out) |
+| 14 | Section "Plan", "Change" (owner) | 1268 | `BillingTab.tsx:249` | match |
+| 15 | Facts: Plan, Bills to, Since, Price, Extra hours | 1269–1277 | `BillingTab.tsx:250–258` | match; "—" with no payer is unrecorded |
+| 16 | Section "Payments": "1 of 3 · Feb 2", amount, `w-[72px]` dot | 1279–1295 | `BillingTab.tsx:260–276` | match, classes identical (Paid, Draft, Later seen); other statuses Deviation 4 |
+| 17 | Section "Invoices", row, "None yet." | 1296–1315 | `BillingTab.tsx:277–308` | match, classes identical; "Draft" for a number Deviation 3; a link only for an owner Deviation 45 |
+| 18 | "Prices and invoices are kept by your firm’s owner." | 1317 | `BillingTab.tsx:310` | match |
+| 19 | Not set up / not read / loading | none | `BillingTab.tsx:116–124` | not a match (Deviation 10) |
+
+###### 8. Invoices tab
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Numeral grid | 785 | `billing/InvoicesTab.tsx:234` | not a match (Deviation 44) |
+| 2 | "Outstanding", "Overdue" (bad or muted), "Unbilled hours", "Paid since Aug" | 786–789 | `InvoicesTab.tsx:235–238` | match, words identical; the sums are Deviations 1, 4 |
+| 3 | "Ready to invoice", count, sub | 793 | `InvoicesTab.tsx:242` | match, words identical |
+| 4 | Due row | 795–799 | `InvoicesTab.tsx:246–250` | not a match (Deviation 44: `max-sm:flex-wrap`, `max-sm:basis-[220px]`) |
+| 5 | "Hourly · 4 confirmed entries in November · 4.25 h", amount | 797–799 | `shared/billing.ts:719–723` | match (four entries: Deviation 7) |
+| 6 | "Draft invoice", toast | 800–808 | `InvoicesTab.tsx:93–97, 251–265` | not a match (Deviation 3: "Draft made. Those 4 entries are locked to it.") |
+| 7 | Section "Invoices", count, chips All, Drafts, Sent, Overdue, Paid | 814 | `InvoicesTab.tsx:272` | match |
+| 8 | Invoice row | 818–827 | `InvoicesTab.tsx:277–286` | not a match (Deviation 24: `flex-wrap`, `basis-[220px]`); widths 84, 120, 96, 88 identical |
+| 9 | Number column | 819 | `InvoicesTab.tsx:278` | not a match (Deviation 3) |
+| 10 | "Paid" / "Due Dec 15"; status dot | 823–826 | `InvoicesTab.tsx:282–284` | match; Sending, Not sent, Part paid, Void are Deviations 4, 16 |
+| 11 | `InvoiceWho` "about · to payer" | 838–851 | `InvoicesTab.tsx:297–311` | match, classes identical |
+| 12 | "No invoices yet.", "None with this status." | none | `InvoicesTab.tsx:273` | not a match (Deviation 10) |
+
+###### 9. The invoice window, edit mode, payment form, part paid
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `Modal` wide, title "INV-0040 · Sent" | 896 | `InvoicesTab.tsx:386` | match; a draft's title is "Draft" (Deviation 3) |
+| 2 | Paper: firm and number | 858–861 | `billing/InvoicePaper.tsx:62–65` | not a match (Deviation 35: `shrink-0 whitespace-nowrap`; Deviation 3: "Draft") |
+| 3 | "For Wu Jianguo, for Jason Wu"; "Issued Dec 1 · due Dec 15" | 862–867 | `InvoicePaper.tsx:66–69` | match, classes identical |
+| 4 | Line rows, detail, amount | 870–878 | `InvoicePaper.tsx:72–80` | match, classes identical |
+| 5 | Last row "Due" / "Paid" and the total | 879–882 | `InvoicePaper.tsx:87–90` | match |
+| 6 | "How to pay" line | 886 | `InvoicePaper.tsx:94` | match (the firm's setting) |
+| 7 | Draft line "Sending goes through Approve like every message: …" | 898 | `InvoicesTab.tsx:394` | match, words identical (Known: "from your Gmail") |
+| 8 | Overdue line "21 days past due. A reminder is drafted in your Inbox, waiting for Approve." | 899 | `InvoicesTab.tsx:88–90, 395` | match (days worked out; Deviation 42 for the second sentence) |
+| 9 | Footer note "A sent invoice cannot be edited, only voided and reissued." | 900 | `InvoicesTab.tsx:396` | match; "The family’s link is off." is Deviation 40 |
+| 10 | Print (Printer icon) | 901–904 | `InvoicesTab.tsx:402–405` | match |
+| 11 | Draft: Edit (Pencil), "Approve and send" in `SendLabel` | 905–921 | `InvoicesTab.tsx:406–418` | match; after it "Sending in 9s" and Undo (Deviation 25) |
+| 12 | Sent, overdue: Void (danger), "Record payment" (primary) | 923–937 | `InvoicesTab.tsx:419–432` | match; Void asks first (Deviation 27) |
+| 13 | "Turn off link" | none | `InvoicesTab.tsx:397–401` | not a match (Deviation 27) |
+| 14 | Edit mode: lines, "Add a line", "Due", "Total $3,025", Delete draft, Cancel, Save | none | `InvoicesTab.tsx:448–507` | not a match (Deviation 27) |
+| 15 | Payment form: "$600 owed of $600", Amount, Paid on, How; toast "$200 recorded as paid." | 926–935 | `InvoicesTab.tsx:510–558` | not a match (Deviation 26); the toast's words are the appendix's |
+| 16 | Part paid: title "INV-0040 · Part paid", rows Total $600, Paid $200, Due $400 | none | `InvoicePaper.tsx:54–59, 81–86` | not a match (Deviation 41) |
+| 17 | Part paid: buttons | none | `InvoicesTab.tsx:67–78` | Print and "Record payment" only; no Void (Known) |
+| 18 | Void: title "INV-0038 · Void", Print only | none | `InvoicesTab.tsx:75–77` | not a match (Deviation 4); its paper still ends "Due $400": unrecorded |
+
+As seen: voiding INV-0038 put "Daniel Kim · Hourly · 2 confirmed entries in October · 2.5 h · $400" back under "Ready to invoice".
+
+###### 10. The parent's page
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `min-h-dvh bg-canvas px-4 py-10`; `mx-auto flex max-w-[560px] flex-col gap-6` | 1347–1348 | `src/screens/InvoicePage.tsx:74–75` | match |
+| 2 | Firm name; card `page p-6 sm:p-8` | 1349–1350 | `InvoicePage.tsx:115–116` | match |
+| 3 | `h1` "Aarav’s hours" | 1351 | `InvoicePage.tsx:117` | match; "…’s invoice" is Deviation 32 |
+| 4 | Numeral and "left of 10.0 h" | 1352–1355 | `InvoicePage.tsx:120–126` | match, classes identical; the tone is Deviation 5; "over", "this month" Deviation 32 |
+| 5 | Bar `mt-3 h-1 … bg-track`, `h-1 bg-accent` | 1356–1358 | `InvoicePage.tsx:127–129` | match |
+| 6 | "Recent time", rows `w-[64px]`, service, length | 1361–1375 | `InvoicePage.tsx:134–143` | match, classes identical; up to 20 rows is Deviation 32 |
+| 7 | "4.75 h used since Oct 6." | 1376 | `InvoicePage.tsx:144–148` | match |
+| 8 | "Invoice", `mt-4`, the paper | 1379–1382 | `InvoicePage.tsx:151–154` | match; first name only, number and dates are Deviation 30 |
+| 9 | Print | none | `InvoicePage.tsx:155–160` | not a match (Deviation 28) |
+| 10 | "Questions about this page go to Sarah Lindqvist at …" | 1383 | `InvoicePage.tsx:161–163` | match |
+| 11 | Logo `width={96}`, `opacity-60` | 1385–1387 | `InvoicePage.tsx:100–102` | match |
+| 12 | Loading, "This page is not available" | none | `InvoicePage.tsx:79–98` | not a match (Deviation 28) |
+
+As seen (`parentinvoice=INV-0040`, `INV-0038`, `INV-0033`, and the default): for an hourly plan (INV-0038) the page is "Daniel’s hours" with "Recent time" and no numeral, bar or "used since" line (unrecorded). INV-0033 reads "This link does not work. Ask your counselor for a new one." (Deviation 40).
+
+###### 11. Firm → Signing out
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `Section id="firm-security"`, "Signing out", sub, `scroll-mt-20` | 1401 | `firm/SigningOut.tsx:15, 47` | match, words identical |
+| 2 | `grid gap-4 sm:grid-cols-2` | 1402 | `SigningOut.tsx:48` | match |
+| 3 | "Sign out after no activity for": 15 minutes, 30 minutes, 1 hour, 4 hours | 1403–1410 | `SigningOut.tsx:49–56` | match (shows 30 minutes) |
+| 4 | "Always ask for the password after": 12 hours, 24 hours, 7 days | 1411–1417 | `SigningOut.tsx:57–63` | match (shows 12 hours) |
+| 5 | CheckRow "Warn one minute before", hint, `mt-2` | 1419–1421 | `SigningOut.tsx:65–67` | match |
+| 6 | "See the warning" | 1422–1424 | none | not built, as the rule requires |
+| 7 | Not set up, loading | none | `SigningOut.tsx:28–39` | not a match (Deviation 10) |
+
+Under Invitations, above Student sign-ins. A counselor opening `/app/firm` gets Today.
+
+###### 12. The idle warning and the sign-in cover
+
+| # | Element | Appendix | Build | Result |
+| --- | --- | --- | --- | --- |
+| 1 | `role="alertdialog"`, `aria-label="Signing out soon"`, float classes | 1451 | `src/components/IdleWarning.tsx:68` | match, classes identical (520px at x 460, y 24; 358px at 390) |
+| 2 | Top-layer holder around it | none | `IdleWarning.tsx:67` | not a match (Deviation 34) |
+| 3 | "Signing you out in 60 seconds" | 1453 | `IdleWarning.tsx:70` | match |
+| 4 | "No activity for … What you typed stays on the page." | 1454 | `IdleWarning.tsx:26–29, 71` | match (the preview's 90-second limit reads "30 seconds"; the minutes come from the setting) |
+| 5 | Screen-reader line | none | `IdleWarning.tsx:73–75` | not a match (Deviation 34) |
+| 6 | Primary "Stay signed in" | 1456–1458 | `IdleWarning.tsx:77–79` | match |
+| 7 | At zero: the cover, the page still mounted | 1440–1444 | `src/components/SessionLapsed.tsx:52–82` | match: "Sign in again", "You were signed out. Sign in as sarah@alderandvine.example to carry on: what you typed is still here.", Password, "Sign in", "Not you? Sign out" |
+| 8 | 20-second countdown, `proto:idle` | 1434–1436 | none | not built, as the rule requires |
+
+As seen with `idle=1`, pointer still: the warning came 28–31 s after the last input and the cover at 88–92 s, for an owner, a counselor and a counselor with prices, at both widths. With a Log time window open and a note half typed, the warning was inside that window's top layer and the topmost element at its own centre; the cover came over the window; after signing in the cover went, the window was still open and the note still read as typed. The parent's page showed no warning in 50 s.
+
+###### What the prototype fakes
+
+None shipped. No `ProtoBar`, `stopFor`, `proto:idle`, "See the warning", `draftSophia`, literal `'u'`, written date or 20-second countdown is in `src/`, `shared/`, `server/` or `api/`. `'u'` appears only as the preview's own account id in `preview.tsx`.
+
+###### Role rules as seen
+
+- **Counselor, no prices.** Across every screen and window at both widths, the text held no "$" amount and no "INV-". Hours reads "Billed hourly" and "Not billed"; Students has no rate and no right column; a student's tab has Plan, Bills to and Since, then "Prices and invoices are kept by your firm’s owner."; no "Choose a plan", "Change" or "Renew package". No invoiced entry is on a counselor's screens in the sample, so "Invoiced" (`BillingTab.tsx:164`, `HoursTab.tsx:111`) was read in the source, not seen.
+- **Counselor, `prices=1`.** Amounts, rates, the right column, Price, Extra hours, Payments and Invoices (with numbers) appear, read only: no Invoices or Setup tab, no "Choose a plan", "Change" or "Renew package", and an invoice row is not a link.
+- **Someone else's waiting entry** (Ethan's, as a counselor): "To confirm" dot, no button.
+- **Parent.** Date, service and length only; no note. "for Aarav", "for Jason", "for Daniel": first name only. No sidebar and no link into the app. An hourly invoice's own lines read "1.0 h at $160", as the appendix's data does.
+- **Student** (`/me` and `/s#x`, both widths). Nothing about money, plans or invoices. The only difference `studenthours=1` makes is one line, "3.25 h left".
+
+###### 390px, measured in the DOM
+
+No page scrolls sideways (document width 390 on every screen and window). No text sits outside the viewport and no two pieces of text overlap, by text-range rectangles, on Hours, Invoices, Students, Setup, three students' tabs, Firm and the parent's page. Every clipped line found has an ellipsis (the `truncate` lines of the appendix). Rows wrap as the `flex-wrap` rows do.
+
+- **A student's tab, fixed plan, for an owner or a counselor with prices:** the numeral breaks inside itself, "31.5" over "h" (Emily) and "41.0" over "h" (Grace): two lines, 78px wide, 64px tall. Classes identical to the appendix (1212). Deviation 44 says a numeral's figure never breaks inside itself at any width.
+- **The idle warning over an open Log time window:** the warning is y 24–154 and the window starts at y 123, so it covers the window's top 31px; the title starts at y 150.
+- **Select boxes cut with no ellipsis.** Plan windows: Kind shows "Fixed packag" (147px box); a fixed plan's month boxes show "De" and "Ma" (70px box); "Bills to" cuts "Chen Chih-hao (Dad)", "Wang Xiaoyan (Mom)", "Lin Mei-ling (Mom)" (147px box, 143–162px of text). Log time's first row, the appendix's own two columns: "College list research" (154px of text), "Family call or email" (144px), "Application review" (139px) in a 147px box.
+- **Setup, "Plans you sell":** the name's column is 85px; "comprehensive" and the kind beside it run 68px past it ("…package Prepaid" 32px), touching no other text. Rows are tall and "How to pay" scrolls (Known).
+- **Plan name box:** cut for four of the five plans (Known). At 1440 it also cuts "Junior and senior comprehensive" (236px of text, 202px of room); Known names phone width only.
+- Invoice window footers wrap to two lines; edit-mode lines wrap to three rows; the payment form stacks; nothing cut.
+
+###### Unrecorded differences and defects
+
+1. `src/screens/counselor/student/BillingTab.tsx:227` (also `:219`): at 390px a fixed plan's numeral breaks as "31.5" / "h" for an owner and a counselor with prices. Deviation 44 says no numeral breaks at any width; `parts.tsx:57` has `whitespace-nowrap`, this one does not.
+2. `src/components/IdleWarning.tsx:68`: at 390px the warning covers the top 31px of an open window (measured with Log time open).
+3. `src/screens/counselor/billing/PlanModals.tsx:333` (Kind), `:179` (month), `:494` (Bills to), and `src/screens/counselor/billing/LogTime.tsx:172, 181`: at 390px the shown choice is cut with no ellipsis. Known records only the Name box.
+4. `src/screens/counselor/billing/PlanModals.tsx:330`: at 1440px the Name box cuts "Junior and senior comprehensive". Known says phone width.
+5. `src/screens/counselor/student/BillingTab.tsx:255`: an hourly plan saved with no rate reads "Price $0 an hour" (seen after choosing "Hourly" for Mia). The appendix's own expression (1274); Deviation 36 removes the same "$0" on the Students tab only.
+6. `src/screens/counselor/billing/InvoicePaper.tsx:88` with `InvoicesTab.tsx:108`: a void invoice's paper still ends "Due $400".
+7. `src/screens/counselor/billing/InvoicesTab.tsx:32`: which chip holds the new statuses is not recorded: "Sent" lists Sending, Not sent and Part paid; a void invoice is only under "All".
+8. `src/screens/InvoicePage.tsx:117–118, 144`: for an hourly plan the parent's page is titled "…’s hours" with "Recent time" but has no numeral, bar or "used since" line. Deviation 32 does not describe it.
+9. Words with no appendix source and not named in the Deviations list: the "Ready to invoice" lines for plans that are not hourly, "· X h past the package/month", "· paid up front", "· due Dec 15", "· December" (`shared/billing.ts:712, 726, 734, 740`); "Draft made." and "Draft made. That entry is locked to it." (`InvoicesTab.tsx:95–96`); "Length" / "In minutes." (`src/components/forms.tsx:811`).
+10. `src/screens/counselor/billing/parts.tsx:39`: a student who is not in the list has an empty name; the appendix (448) falls back to the first name.
+11. `src/screens/counselor/student/BillingTab.tsx:253`: "Bills to" reads "—" when the plan has no payer; the appendix always has one.
+
+#### Rules review 3, whole branch (`billing` at `9e8a881` against `main`)
+
+Read only. Nothing in the repository was edited by this review.
+
+**Result.** All 11 rules hold as written. No must-fix. Two should-fix items, both about correctness of money (rule 3 and the invoice status), and the notes below. Findings that are a way to read, change, bill or send what should not be: none at must-fix or should-fix; 4 notes, kept out of this log.
+
+##### What was run
+
+- `npm run typecheck`: passed.
+- `npm run lint`: passed.
+- `npm run test:notes`: passed (every script, the last reporting 65 of 65).
+- `npm run test:outbox`: passed (all 31 safe-default checks).
+- `git diff main...billing` read for every file named in the brief; `supabase/migrations/20261215000022_billing.sql` read in full, line by line.
+- `queue_message` and `cancel_message` diffed against the versions they replace (`20261215000015_meeting_notices.sql`, `20261129000001_dispatch.sql`): only the billing changes the migration's comment names.
+- Two in-memory probes of the whole migration chain (PGlite, built as `scripts/test-billing.ts` builds its database, kept outside the repository): 248 checks as a counselor, a second firm's owner and counselor, a signed-in person in no firm, the anonymous role and the service role. All 248 held.
+- Not run: `npm run build`, `check:bundle`, anything that calls a model or writes to the linked project. Nothing was opened in a browser, so the sign-in cover, the warning and the 390px layout were read as code, not seen.
+
+One thing to check before the pull request: when the checks finished, `git status` showed 12 files under `docs/billing/fidelity/` modified and not committed. They were written a few minutes before `test:notes` started here, no script under `scripts/` names that folder, and typecheck and lint write no images, so they appear to come from another process working in the same folder at the time. This review did not touch or restore them.
+
+##### Rule by rule
+
+**1. Money and time by code; no model; no amounts in a prompt, a log or the assistant's tools. Holds.**
+Whole cents and whole minutes throughout (integer columns with checks). Each entry line is rounded once (`round(rate * minutes / 60)` in `draft_invoice`, `amount()` in `shared/billing.ts`). No billing file imports a model client, calls `/api/ai`, or writes a log line (grep over every billing file: none). `server/agent/tools.ts` drops both billing kinds from `list_recent_messages` and from the assistant's copy of the caseload; billing's notes are put on the browser's data only and never reach the server's caseload. The facts sent with a draft (`src/lib/facts.ts`) take pending approvals without the reminder queue, so a billing note's text is not among them. Undo of an invoice makes no draft that a prompt could read. `/api/translate` takes only an assistant proposal's id.
+
+**2. A counselor's token reads no money. Holds.**
+Probed with "Counselors see prices" off: nothing from `invoices`, `invoice_lines`, `payments`, `time_entry_amounts`, `billing_rates`, `student_plan_terms`, `plan_templates`, `invoice_links`, `meeting_counselors`; no `pay_text` or `invoice_counter`; `billing_overview` carries no rate, price, invoice, number, pay text or template; the answers of `log_time`, `confirm_time_entries`, `edit_time_entry`, `skip_time_entry` and `confirm_meeting_entry` carry no rate and no invoice number; every internal helper (`billing_rate_for_`, `billing_entry_json_`, `billing_invoice_json_` and the rest) is refused; the invoice's outbox row, a reply to it, and the `billing:` rows of `reminder_skips` and `reminder_edits` are not read; the counselor cannot turn the switch on. The switch is read inside `billing_overview` and `billing_amounts_`, never in the browser. A dispatch run answers counts only.
+
+**3. Nothing counted or billed twice. Holds for the indexes and for repeats; see should-fix 1.**
+Unique indexes: one entry per meeting, one per calendar event per counselor, one live line per entry, one number per firm, one live invoice per plan and due key. Probed: sync twice, "Log a meeting" twice, the same calendar event twice, a second draft of one key, approve twice, the same payment id twice, a line naming an entry twice or an entry the draft does not hold, void then reissue. Each made one or was refused. `draft_invoice`, `approve_invoice`, `void_invoice` and `record_payment` take a row lock before they check.
+
+**4. An invoice goes out only through Approve. Holds.**
+`approve_invoice` is the only caller that `queue_message` accepts kind `invoice` from; it forces the channel, the student, the parent and the kind, and strips `trigger`, `dedupeKey` and `taskId`. A billing message is an owner's, to a parent, with trigger `approved` only. Direct writes to `outbox` stay revoked. Nothing in the feature calls a transport: `getTransport` is called in `server/dispatch.ts` alone, after the allowlist and pinned-address checks, and the link is made only for a row being sent.
+
+**5. A sent invoice is never edited. Holds.**
+Probed: `save_invoice_draft`, `delete_invoice_draft`, `approve_invoice` and `cancel_message` are refused once sent; an invoiced entry refuses edit and delete from its counselor and from an owner; void gives the entries back and a payment forbids it; no signed-in role can write `invoices`, `invoice_lines`, `payments`, `time_entries` or `time_entry_amounts` directly.
+
+**6. A family never sees a note; students see nothing about money. Holds.**
+`invoice_page` selects date, service name and minutes only; the probe's page held neither entry's note. `/api/student` adds only `hoursLeft` (`leftMinutes`, `perMonth`, a strict shape), only through `student_hours_left`, which answers null unless the switch is on. A signed-in person in no firm reads no billing row and is refused by every function.
+
+**7. The parent's link. Holds.**
+32 random bytes, base64url; only the SHA-256 is stored; the secret is made by the dispatcher and goes only into the copy handed to the transport; the stored row keeps `{{invoice_link}}`; the error text is stripped of links before it is logged or stored. The route goes through `server/http.ts`, POST only, 1,024 bytes, limited by address, by secret and by prefix (keys hashed before they are stored), misses counted per address. A malformed secret, an unknown, revoked, expired, draft, void and archived link all answer the same 404 with the same words (probed at the database: each is null). The page answers: firm name, student's first name, counselor's name, hours, recent entries while the switch is on, the invoice's number, payer name, dates, lines, total and paid, and the pay text. `/invoice` sends no referrer (`vercel.json`, `public/_headers`).
+
+**8. The migration. Holds.**
+One new file; no earlier migration is in the diff. Row level security is on for all 13 new tables. No security-definer function in `public` is without `search_path`. No billing function is executable by `anon` or `public`. Each callable function checks the caller's firm and role itself; the three server-only functions are granted to the service role alone.
+
+**9. AGENTS.md. Holds.**
+No key, token or real address in the diff (addresses are `.example`; the only "keys" are test placeholders). No `import.meta.env` or `process.env` added to client code. `package.json` changes only the `test:notes` line; the lock file is unchanged. Every new table, function and route action is in `docs/access.json` (the access check passes). Not in the diff: `src/lib/calendarSync.ts`, anything under `server/google/`, the Meet and Zoom files, the essay files; `forms.tsx` gains the one line the scope allows. `server/log.ts` is given nothing by the new files.
+
+**10. Automatic sign-out. Holds, as code.**
+One watcher: `MemberIdleWatch` around `RequireFirm` for `/app` and `/student/:id`, and `/me` for a student; none on `/s`, `/invoice` or the public pages, and the watcher's `who()` is null for anyone not signed in. Limits come from the firm's settings, the shortest until read. `endSessionHere` ends the session with `scope: 'local'`; the installed auth library removes the local session before it calls the server, so being offline does not leave the session behind. Tabs follow through the shared `out` key and wait for one another's saves. The cover is a modal `<dialog>` that prevents `cancel` and reopens on `close`. The password sign-in path is unchanged apart from `markSignIn()`. Not seen in a browser by this review.
+
+**11. No mention of Claude or an AI as author. Holds.**
+The six commit messages carry no co-author or "Generated with" line. In the diff the only matches are checks that test for the absence of a model call and the names of existing server files.
+
+##### Findings
+
+**1. Should fix (rule 3). Changing a student's plan to Hourly bills again the hours a package already covered.**
+`draft_invoice`'s `hours:` branch (`supabase/migrations/20261215000022_billing.sql`, lines 1790–1809) takes every confirmed, billable entry of the student from the plan's start through last month, whatever plan was in force when the hours were worked. Hours used inside a package (or under a fixed plan or a retainer) stay `confirmed`, since only extra hours are ever locked to an invoice. "Change plan" (`src/screens/counselor/billing/PlanModals.tsx`, line 423) keeps the current plan's start date by default and lets the owner pick a template of another kind. So a package changed to Hourly makes "Ready to invoice" list, at the hourly rate, hours the family already paid for in the package's price. Probed at the database: a 10-hour package invoiced at its price, then an hourly plan with the same start, drafted a second invoice for the same 2 hours at $185. `dueFor` in `shared/billing.ts` gives the same answer, so the screen offers it. The build log's "Known and accepted" covers a plan chosen afresh making its package or payments due again; it does not cover this.
+
+**2. Should fix. An invoice whose send failed never reads Paid.**
+`billing_invoice_status_` (migration, lines 942–943) and `invoiceStatus` (`shared/billing.ts`, lines 652–653) test `failed` before `paid`. `record_payment` accepts a payment on a failed send, and an invoice with a payment cannot be voided, so an invoice paid in full stays "Not sent" for good; it is also never Part paid or Overdue, so no overdue note is ever drafted for it. Probed: paid in full, shown `failed`. With the allowlist as it is, every invoice to a family outside it fails to send, so this is the usual case, not a rare one. `docs/billing/README.md` says "Paid: Payments reach the total", which the code does not do here.
+
+**3. Note. An approved invoice whose outbox row is gone reads "Sending" and takes no payment.**
+`invoices.outbox_id` is `on delete set null`, and a null outbox status is read as `sending` (migration, line 944), which `record_payment` refuses. Probed. Nothing on this branch deletes an outbox row by itself, so it needs a later retention job or a hand edit to happen; void is the only way out when it does.
+
+**4. Note. A to_confirm entry can be confirmed for a day that has not come.**
+`sync_meeting_entries` moves a waiting entry to its meeting's new day (migration, lines 1127–1130), and `confirm_time_entries` has no check on the day, where `log_time`, `edit_time_entry` and `confirm_meeting_entry` each refuse a future one.
+
+**5. Note. A draft whose lines are edited to $0 can be approved and then never reads Paid.**
+`draft_invoice` refuses a zero total; `save_invoice_draft` and `approve_invoice` do not, and Paid needs a total above zero.
+
+**6. Note, recorded in part. A plan chosen afresh also makes a retainer's month due again.**
+"Known and accepted" names the package and the payments; `retainer:<month>` is keyed by the plan's row in the same way.
+
+**7. Note (docs). `docs/billing/README.md` says a meeting's counselor "is the person who scheduled the meeting".**
+A meeting made before the migration, or by the assistant, goes to the firm's earliest owner (`billing_meeting_entry_`; Deviation 2 in the build log). The README does not say so.
+
+**8. Note (docs). `docs/BUILD_LOG.md`, "Where it stands", still says Phase 6 remains.**
+It has to be brought up to date, with the last reviewers' reports, before the pull request.
+
+**9. Note, recorded. "Approve and send" says "from your Gmail"** while email goes through Gmail only with `TRANSPORT_EMAIL=gmail` (Known and accepted).
+
+##### Must fix and should fix, most serious first
+
+- Must fix: none.
+- Should fix 1: a plan changed to Hourly bills again the hours its package covered (finding 1).
+- Should fix 2: a failed send that is paid in full never reads Paid, and is never Overdue (finding 2).
+
+### For Aaron and the essay branch
+
+Every line changed in a shared file. Expect a merge in the first three if the essay work lands first; keep both sides.
+
+- `src/components/Layout.tsx`: the lucide import gains `Clock` and `Receipt`; one entry in `places` after Documents; `places[6]` added to the phone's More sheet; `import { useBilling } from '../services/billing'` and one `useEffect` after `watchNoticing` (reads billing, then makes the entries of ended meetings).
+- `src/App.tsx`: `import Billing` and the route `billing` after `documents`.
+- `src/components/actions.tsx`: the action `time` ("Log time", `Clock`) after `schedule`, its window, and "seven" in the first comment.
+- `src/lib/briefing.ts`: the key `hours`, the optional input `meetingsToConfirm`, one line. `src/components/today/Briefing.tsx`: reads the count and passes it.
+- `src/components/forms.tsx` (Log a meeting): the "Length" field, the length in the summary line, and one call to `billing.confirmMeeting` after the save.
+- `preview.tsx`: three imports and the block that installs the in-memory billing backend.
+- `package.json`: the billing checks appended to `test:notes`.
+- `scripts/test-access.ts`, `scripts/test-isolation-offline.ts`: the billing tables and functions added to the sweeps.
+
+From Phases 4 and 5:
+
+- `src/components/Layout.tsx`: `useIdleWatch()` and `MemberIdleWatch` (the one place the idle watch starts, with `<IdleWarning />`). `src/App.tsx`: a pathless route with `MemberIdleWatch` around `RequireFirm`, so `/app` and `/student/:studentId` share one watcher; the routes inside are only indented. `src/screens/student/Me.tsx` calls `useIdleWatch()`.
+- `src/components/SessionLapsed.tsx`: the cover sits in a native `<dialog>` opened with `showModal()`, so it is above a window that was open when the session ended. `src/components/unsaved.tsx`: a count of typed, unsaved work (`unsavedWork`), which the sign-out waits for, up to 5 seconds.
+- `src/App.tsx`: the public route `/invoice`. `src/screens/counselor/Firm.tsx`: `<SigningOut />` under Invitations and the part `security`.
+- `src/store/session.ts`: `markSignIn()` on sign-in and `endSessionHere()`. `src/store/store.ts`: `writesInFlight` and `writesSettled`; no activity line for a skipped billing note.
+- `src/lib/deviceData.ts`: the four `platinum.idle.*` keys are cleared with the rest. `src/lib/exportData.ts`, `src/services/exportDownload.ts`: the billing files, for an owner only.
+- `shared/outbox.ts`, `shared/rowContracts.ts`, `shared/emailSubject.ts`, `src/types.ts`, `src/lib/conversations.ts`, `src/lib/activityLine.ts`, `src/lib/derive.ts`, `src/lib/reminders.ts`: the kinds `invoice` and `billing_note`. `server/agent/tools.ts`: the assistant is given neither kind.
+- `shared/dispatch.ts`, `server/dispatch.ts`: the `{{invoice_link}}` placeholder, filled as the email is sent.
+- `shared/studentApi.ts`, `server/studentLink.ts`, `api/student.ts`, `src/services/studentHome.ts`, `src/screens/student/StudentView.tsx`, `preview.student.ts`: `hoursLeft`, only when "Students see hours left" is on.
+- `api/google.ts`: the action `billing_suggestions`. `server/timeouts.ts`: its limit.
+- `vercel.json`, `public/_headers`, `scripts/check-headers.ts`: `/invoice`, with the student link's headers. `api/student.ts`: the action `invoice_page`, before anything of a student's is read. `server/http.ts`: `DEFAULTS` and `missingFor` are exported.
+- `src/data/repo.ts`: a queued or cancelled billing message comes back with no activity line. `server/phoneGateway/jobs.ts`: no activity line for a billing note sent by phone. `preview.backend.ts`: the same in the preview.
+- For the essay editor: `keepSignedInWhile` in `src/services/idle.ts` takes a function that says a save is on its way, so the idle sign-out waits for it. The essay autosave does not call it yet: its save goes straight to the database and its in-flight flag is private to each editor, so the one call has to be made in `src/screens/counselor/essay/EssayEditor.tsx`, in the effect that sets the autosave timer: `const release = keepSignedInWhile({ pending: () => session.dirty || session.snapshot.save === 'saving', settle: () => session.leave() })`, with `release()` in that effect's cleanup.
 
 ## Essay workspace: `main` merged in (Dec 6, 2026)
 

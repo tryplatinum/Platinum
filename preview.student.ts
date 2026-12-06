@@ -8,13 +8,13 @@
 
 import { wordCount, type EssayComment, type EssayVersion } from './shared/essays'
 import type { EssayDoc, Review } from './shared/essayWorkspace'
-import type { StudentEssay, StudentEssaySummary, StudentFile, StudentHomeCounts, StudentPlan, StudentStory, StudentThreadMessage } from './shared/studentApi'
+import type { StudentEssay, StudentEssaySummary, StudentFile, StudentHomeCounts, StudentHoursLeft, StudentPlan, StudentStory, StudentThreadMessage } from './shared/studentApi'
 import type { AppData } from './src/types'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const now = () => new Date().toISOString()
 
-export function previewStudentApi(page: () => AppData, options: { empty?: boolean; /** The address of an essay's Google Doc, for an essay that is one. */ docOf?: (essayId: string) => string | undefined } = {}) {
+export function previewStudentApi(page: () => AppData, options: { empty?: boolean; hoursLeft?: () => StudentHoursLeft | undefined; /** The address of an essay's Google Doc, for an essay that is one. */ docOf?: (essayId: string) => string | undefined } = {}) {
   const versions: EssayVersion[] = []
   const comments: EssayComment[] = []
   const current = new Map<string, string>()
@@ -78,6 +78,7 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
     essaysWithNewComments: essays().filter((e) => summary(e.id).newComments).length,
     unreadMessages: messages.filter((m) => m.from === 'counselor' && !m.seen).length,
     filesRequested: options.empty ? 0 : 1,
+    ...(options.hoursLeft?.() ? { hoursLeft: options.hoursLeft()! } : {}),
   })
   const shared = (id: unknown) => essays().some((e) => e.id === id)
   const plans = new Map<string, StudentPlan>()

@@ -11,6 +11,7 @@ import { zipFiles, type ZipEntry } from '../lib/zip'
 import { useProfileStore } from './profile'
 import { consentsForExport } from './consent'
 import { essayBackend } from './essays'
+import { useBilling } from './billing'
 import { agreementsForExport, transcriptsForExport } from './transcripts'
 import { callDocuments } from './files'
 import { useStore } from '../store/store'
@@ -42,6 +43,11 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
   const agreements = firmId ? await agreementsForExport(firmId, options.studentId) : undefined
   // The member's own profile, in the firm's download only: it is theirs, not the student's.
   const profile = !options.studentId && useProfileStore.getState().status === 'ready' ? useProfileStore.getState().profile : undefined
+  // The firm's billing as the database answered it for this member: written for an owner only (billingFiles), never a counselor's.
+  const isOwner = state.account.status === 'ready' && state.account.role === 'owner'
+  if (isOwner) await useBilling.getState().load()
+  const overview = isOwner ? useBilling.getState().overview : undefined
+  const billing = overview?.role === 'owner' ? { overview, wholeFirm: !options.studentId } : undefined
   // One student's download holds only the stop-list entries for that student's and parents' own numbers and addresses.
   const stopsOfStudent = (stops: NonNullable<typeof consent>['stops']) => {
     if (!options.studentId) return stops
@@ -52,7 +58,7 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
 
   const entries: ZipEntry[] = [
     ...exportFiles(data),
-    ...exportMoreFiles(data, { consents: consent?.consents, stops: consent ? stopsOfStudent(consent.stops) : undefined, profile: profile ? { stated: profile.stated, learned: profile.learned } : undefined, essays, transcripts, agreements }),
+    ...exportMoreFiles(data, { consents: consent?.consents, stops: consent ? stopsOfStudent(consent.stops) : undefined, profile: profile ? { stated: profile.stated, learned: profile.learned } : undefined, essays, billing, transcripts, agreements }),
   ]
   const missing: string[] = []
   for (const doc of storedFilesForExport(data)) {
@@ -74,6 +80,7 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
         'Uploaded files are in the files folder; files.csv lists every file and essay.',
         consent ? '' : 'Consent to texts and the stop list could not be read, so they are not in this zip.',
         essays ? '' : 'Essay versions, comments and student messages could not be read, so they are not in this zip.',
+        isOwner && !billing && useBilling.getState().status !== 'off' ? 'Billing could not be read, so it is not in this zip.' : '',
         transcripts ? 'transcripts.csv holds meeting transcripts as text. Recordings are deleted once transcribed, so no audio is kept.' : 'Meeting transcripts could not be read, so they are not in this zip.',
         agreements ? 'agreements.csv holds what was agreed in each meeting, as drafted from its transcript.' : 'What was agreed in meetings could not be read, so it is not in this zip.',
         missing.length ? `These files could not be added. Download them one by one from Documents:\n${missing.map((m) => `- ${m}`).join('\n')}` : '',

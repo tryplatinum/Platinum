@@ -510,6 +510,22 @@ check('a submitted job no longer holds its text', jobOf(one)?.body === null)
   check('a colleague cannot answer for someone else’s phone', (await call('token-no-gmail', { action: 'resolve', outboxId: askYes, sent: false })).status === 404)
 }
 
+// A billing note sent by text: the phone sends it, and no Activity line says so (every member reads Activity).
+{
+  clearJobs()
+  const before = db.table('activity').length
+  const note = queue({ kind: 'billing_note', to_name: 'Mara Wren' })
+  const other = queue()
+  await dispatch({ phone: true })
+  for (let i = 0; i < 2; i++) {
+    const claim = await call(KEY_NOW, { action: 'claim' })
+    await call(KEY_NOW, { action: 'report', job_id: claim.json.job_id, claim_id: claim.json.claim_id, result: 'submitted' })
+  }
+  const written = db.table('activity').slice(before).map((a) => String(a.text))
+  check('a billing note by text is sent from the phone with no Activity line, waiting, taken or sent', rowOf(note).status === 'sent' && written.every((t) => !/billing note|Mara Wren/.test(t)), written.join(' | '))
+  check('…while another kind keeps its lines', rowOf(other).status === 'sent' && written.some((t) => t.includes('Ada Example')), written.join(' | '))
+}
+
 // ── 9b. The dispatcher sweeps too, and the switch is a switch ───────────────
 
 {

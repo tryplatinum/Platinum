@@ -26,6 +26,8 @@ import { PageBoundary } from '../../components/ErrorBoundary'
 import { Button, Field, Note, Section, Skeleton, SkeletonRows, cx, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
 import { homeOf, leaveLinkForMyPage, refreshStudentAccount, setPassword, signOut } from '../../store/session'
+import { IdleWarning } from '../../components/IdleWarning'
+import { useIdleWatch } from '../../components/Layout'
 import type { Student } from '../../types'
 import { PASSWORD_HINT, PasswordInput, checkPassword } from '../counselor/SignIn'
 import { useStore } from '../../store/store'
@@ -75,6 +77,8 @@ export function StudentAccountLayout() {
   useEffect(() => {
     if (hasLink) leaveLinkForMyPage()
   }, [hasLink])
+  // Automatic sign-out: seven days with no activity for a student's own sign-in. The same watcher as a member's (components/Layout.tsx).
+  useIdleWatch()
 
   if (account.status === 'loading') {
     return (
@@ -125,6 +129,7 @@ export function StudentAccountLayout() {
       <header>
         <p className="text-caption min-w-0 text-muted">{student ? fromLine(firmName, counselorName) : firmName}</p>
       </header>
+      <IdleWarning />
       {load === 'ready' && student ? (
         <PageBoundary>
           <Outlet context={student} />

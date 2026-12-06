@@ -18,6 +18,7 @@ import { AppUpdated } from '../lib/updated'
 import { notesText, recapText } from '../lib/profile/learn'
 import { notesApproved, reminderDecided } from '../lib/profile/signals'
 import { reminderQueue } from '../lib/reminders'
+import { BILLING_NOTE_KEY } from '../lib/billingNotes'
 import { setReminderEdit } from '../lib/reminderEdits'
 import { provideDeviceScope } from '../lib/deviceData'
 import { touch } from '../services/touches'
@@ -715,7 +716,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             data: {
               ...s.data,
               outbox: s.data.outbox.map((m) => byId.get(m.id) ?? m),
-              activity: [...queued.map((q) => q.activity).reverse(), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
+              activity: [...queued.flatMap((q) => (q.activity ? [q.activity] : [])).reverse(), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
             },
           }))
           // Messages queued by one press are one notice with one Undo. One copied to send by hand has its own.
@@ -756,6 +757,10 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
       pendingWrites--
     })
 }
+
+/** For automatic sign-out (services/idle.ts): whether a save is on its way, and a promise that settles once every save queued so far is done. */
+export const writesInFlight = (): boolean => pendingWrites > 0
+export const writesSettled = (): Promise<void> => writes
 
 /** Assistant drafts whose message is inside its 10 seconds: message id to proposal id. Undo takes one out. */
 const held = new Map<ID, ID>()
@@ -997,7 +1002,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         data: {
           ...s.data,
           outbox: s.data.outbox.map((m) => (m.id === id ? result.message : m)),
-          activity: [result.activity, ...s.data.activity].slice(0, ACTIVITY_LIMIT),
+          activity: [...(result.activity ? [result.activity] : []), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
         },
       }))
       // The database has cancelled the send. What was approved is a pending draft again (src/lib/undoSend.ts).
@@ -1623,7 +1628,8 @@ export const useStore = create<State & Actions>()((set, get) => {
           : `Skipped reminder about “${taskTitle}” until turned back on.`
       change((d) => {
         let next = { ...d, reminderSkips: [skip, ...d.reminderSkips.filter((s) => s.dedupeKey !== dedupeKey)] }
-        next = logActivity(next, studentId, 'counselor', text)
+        // Every member reads Activity; a skipped billing note is the owner's alone, so it writes no line.
+        if (!dedupeKey.startsWith(BILLING_NOTE_KEY)) next = logActivity(next, studentId, 'counselor', text)
         return next
       })
       notifySkipUndo(skip.id, mode === 'once' ? 'Reminder skipped for now.' : 'Reminder skipped until you turn it back on.')

@@ -694,7 +694,7 @@ export function pendingApprovals(data: AppData, studentId?: ID): ApprovalItem[] 
 }
 
 /** Turn the reminder queue into approval rows (kept here-free of a cycle with reminders.ts). */
-export function reminderApprovals(data: AppData, drafts: { key: string; mode: string; typed?: boolean; studentId: ID; taskId: ID; taskTitle: string; message: { body: string; toName: string; channel: Channel; language: Language } }[], studentId?: ID): ApprovalItem[] {
+export function reminderApprovals(data: AppData, drafts: { key: string; mode: string; typed?: boolean; ruleId?: string; studentId: ID; taskId?: ID; taskTitle: string; message: { body: string; toName: string; channel: Channel; language: Language } }[], studentId?: ID): ApprovalItem[] {
   const active = new Set(activeStudents(data).map((s) => s.id))
   return drafts
     .filter((r) => r.mode === 'needs_approval' && active.has(r.studentId) && (!studentId || r.studentId === studentId))
@@ -702,15 +702,16 @@ export function reminderApprovals(data: AppData, drafts: { key: string; mode: st
       key: `reminder:${r.key}`,
       kind: 'reminder' as const,
       studentId: r.studentId,
-      sourceKey: `reminder:${r.studentId}`,
-      sourceLabel: 'Reminder',
-      sourceLine: r.typed ? `The reminder you wrote, about “${r.taskTitle}”` : `From your reminder rules, about “${r.taskTitle}”`,
+      // A note Billing drafted for an owner has its own group, under "Billing".
+      sourceKey: r.ruleId === 'billing' ? `billing:${r.studentId}` : `reminder:${r.studentId}`,
+      sourceLabel: r.ruleId === 'billing' ? 'Billing' : 'Reminder',
+      sourceLine: r.ruleId === 'billing' ? `From Billing: ${r.taskTitle}` : r.typed ? `The reminder you wrote, about “${r.taskTitle}”` : `From your reminder rules, about “${r.taskTitle}”`,
       preview: r.message.body,
       isSend: true,
       toName: r.message.toName,
       channel: r.message.channel,
       language: r.message.language,
-      sortDue: byId(data.tasks).get(r.taskId)?.dueDate,
+      sortDue: r.taskId ? byId(data.tasks).get(r.taskId)?.dueDate : undefined,
       sortAt: todayISO(),
       reminderKey: r.key,
     }))

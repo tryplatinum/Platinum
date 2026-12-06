@@ -50,6 +50,7 @@ import { essayDocBackend } from '../../../services/essayDoc'
 import { reviewsBackend } from '../../../services/essayReviews'
 import { linksBackend, readLinks } from '../../../services/essayLinks'
 import { essayBackend } from '../../../services/essays'
+import { keepSignedInWhile } from '../../../services/idle'
 import { savedCommentLabel, savedCommentsBackend } from '../../../services/savedComments'
 import { setSharedWithStudent } from '../../../services/sharing'
 import { readStories } from '../../../services/stories'
@@ -110,11 +111,14 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
   useEffect(() => {
     void session.load().then(() => session.snapshot.load === 'ready' && sawEssay(essay.id))
     const timer = window.setInterval(() => void session.tick(), 1000)
+    // Signing out at the idle limit waits for an essay save that is on its way (services/idle.ts).
+    const release = keepSignedInWhile({ pending: () => session.dirty || session.snapshot.save === 'saving', settle: () => session.leave() })
     const hidden = () => document.visibilityState === 'hidden' && void session.leave()
     document.addEventListener('visibilitychange', hidden)
     window.addEventListener('pagehide', hidden)
     return () => {
       window.clearInterval(timer)
+      release()
       document.removeEventListener('visibilitychange', hidden)
       window.removeEventListener('pagehide', hidden)
       void session.leave()
