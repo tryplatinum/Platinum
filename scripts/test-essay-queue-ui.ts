@@ -127,6 +127,12 @@ const list = main.slice(0, at(main, 'data-deadlines'))
   check('…named with its row for a screen reader', /data-row-action="read" aria-describedby="queue-row-read-maya-halden"/.test(main) && main.includes('id="queue-row-read-maya-halden"'))
   check('no filled button on the page', !filled(main))
   check('no button in the queue larger than `sm`', !/class="(?:[^"]*\s)?control[\s"]/.test(main))
+  check('no New essay button unless the page gives it a press', !main.includes('New essay'))
+  const adding = html(mod.QueueView, { queue: QUEUE, onOpen: none, onRemind: none, onSetStep: none, onNewEssay: none })
+  check('New essay sits on the heading’s line, before the caption', inOrder(adding, ['>Essays</h1>', 'data-queue-new', '>New essay</button>', 'data-queue-heading']))
+  check('…the outlined `sm` button, not a filled one', /data-queue-new="true" class="(?=[^"]*control-sm)(?=[^"]*border border-line-strong bg-surface)[^"]*"/.test(adding) && !filled(adding))
+  const emptyAdding = html(mod.QueueView, { queue: { ...QUEUE, read: [], answer: [], nudge: [] }, onOpen: none, onRemind: none, onSetStep: none, onNewEssay: none })
+  check('…and it is there with an empty queue', emptyAdding.includes('>New essay</button>'))
 }
 
 // ── The presses ───────────────────────────────────────────────────────────────

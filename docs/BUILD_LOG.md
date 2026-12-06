@@ -1,5 +1,15 @@
 # Build log
 
+## New essay from the sidebar's Essays, and why an essay is not a Google Doc (Dec 6, 2026)
+
+Branch `claude/project-thread-ry8h34`, from `main` at `3410caf`. No migration, no new route action, no new dependency, no new setting.
+
+- **`New essay` on `Essays` in the sidebar.** The queue's heading line has an outlined `sm` button (the page still has no filled button). The dialog asks for the student first, then is the same dialog as on a student's Essays tab, with that student's colleges and "Start from". Making the essay is one shared function, `src/screens/counselor/essay/newEssay.ts` (`createEssay`, `startFromAmong`, `newEssayPath`), used by `EssaysTab.tsx` and `EssayQueue.tsx`.
+- **A new essay that is not made a Google Doc says why.** Before, the page kept it in Platinum without a word. `Kept` for an essay in Platinum now carries `whyNot` (`off`: `ESSAY_DOCS` is not `on` or Google is not set up on the server; `setup`: the essay workspace's columns are not in the database; `connect`: the caller's own Google Drive is not connected or needs reconnecting), answered by `server/essays/doc.ts`. The essay's page shows the line (`NOT_DOC_LINE` in `shared/essayWorkspace.ts`) once on a new essay, shows Google's own refusal when making the doc fails, and the More menu's `Move to Google Doc` hint gives the same reason.
+- **What a Google Doc needs, all three:** `ESSAY_DOCS=on` on the deployment (and a redeploy after setting it), migration `20261215000023_essay_workspace.sql` on the database, and the counselor's Google connected with Drive in Settings. The scope is `drive.file` only, unchanged.
+- Checks: typecheck, lint, `test:notes` (the queue and list checks have the new button and the student field), `test:outbox`, build. **Not verified:** not opened in a browser; nothing run against real Google or the linked database.
+- `npm ci` refused here ("Missing: @typescript/native… from lock file", npm 10 on Node 22); dependencies were installed with `npm install --no-package-lock` and the lock file is untouched.
+
 ## Billing: `main` merged in (Dec 6, 2026)
 
 `origin/main` at `0bc79cd` (meeting transcripts parts 1 and 2, and the essay workspace: 60 commits) was merged into `billing`. Twenty-two files conflicted; both sides' behavior is kept in each. Typecheck, lint, `test:notes`, `test:outbox`, build and `check:bundle` pass on the merged tree. Nothing was pushed to the database.

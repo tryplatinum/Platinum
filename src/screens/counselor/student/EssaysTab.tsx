@@ -20,23 +20,20 @@ import { Note } from '../../../components/ui'
 import { todayISO } from '../../../lib/dates'
 import { fullName } from '../../../lib/derive'
 import { essayFacts } from '../../../lib/essayFacts'
-import { missingColleges, stageOf } from '../../../lib/essayProgress'
-import { essayFactsBackend, readEssayFacts } from '../../../services/essayFacts'
-import { linksBackend, readLinks } from '../../../services/essayLinks'
-import { essayBackend } from '../../../services/essays'
-import { startEssayFrom } from '../../../services/essayStart'
+import { missingColleges } from '../../../lib/essayProgress'
+import { readEssayFacts } from '../../../services/essayFacts'
+import { readLinks } from '../../../services/essayLinks'
 import { readStories, storiesBackend } from '../../../services/stories'
 import { useData, useStore } from '../../../store/store'
 import type { Student } from '../../../types'
 import { DocPeek } from '../essay/DocPeek'
+import { createEssay, newEssayPath, startFromAmong } from '../essay/newEssay'
 
 const GROUPS: readonly EssayGroupBy[] = ['deadline', 'college', 'kind']
 const FILTERS: readonly EssayListFilter[] = ['all', 'needs_you', 'waiting', 'stalled']
 const STORY_FILTERS: readonly StoryFilter[] = ['all', 'unused', 'suggested']
 const oneOf = <T extends string>(all: readonly T[], value: string | null, fallback: T): T => ((all as readonly string[]).includes(value ?? '') ? (value as T) : fallback)
 
-/** How far along an essay is, for choosing which to start from: the furthest along first. */
-const STAGE_ORDER = ['final', 'revising', 'drafting', 'planning', 'not_started']
 
 export default function EssaysTab({ student }: { student: Student }) {
   const data = useData()
@@ -112,45 +109,20 @@ export default function EssaysTab({ student }: { student: Student }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
   const [told, setTold] = useState<string>()
-  const startFrom = (kind: PromptKind) => {
-    const same = essays.filter((e) => e.promptKind === kind && e.count > 0).sort((a, b) => STAGE_ORDER.indexOf(stageOf(a)) - STAGE_ORDER.indexOf(stageOf(b)))
-    return same[0] && { id: same[0].id, name: same[0].name }
-  }
+  const startFrom = (kind: PromptKind) => startFromAmong(essays, kind)
   const create = async (input: NewEssayInput) => {
     if (account.status !== 'ready') return
     setBusy(true)
     setProblem(undefined)
-    const college = input.collegeId ? data.colleges.find((c) => c.id === input.collegeId && c.studentId === student.id) : undefined
-    const id = addDocument({
-      studentId: student.id,
-      name: input.name,
-      kind: 'essay',
-      addedBy: 'counselor',
-      essayGroup: 'college',
-      ...(college ? { collegeId: college.id, target: college.name } : {}),
-      essayPrompt: input.prompt || undefined,
-      wordLimit: input.limit,
-    })
-    let note: string | undefined
-    try {
-      await essayFactsBackend().setDetails(id, { promptKind: input.promptKind, limitUnit: input.limitUnit, ...(input.deadline ? { deadline: input.deadline } : {}) })
-    } catch {
-      note = 'The essay was made. Its prompt kind and deadline could not be saved; set them again from the essay.'
-    }
-    if (input.startFromId) {
-      const started = await startEssayFrom(essayBackend(), linksBackend(), { firmId: account.firmId, userId: account.userId }, { studentId: student.id, essayId: id, fromEssayId: input.startFromId })
-      if (started.kind === 'failed') note = 'The essay was made, but the other essay’s draft could not be carried over. Open it and paste the text in.'
-      else if (started.kind === 'nothing_to_start_from') note = 'The essay was made empty: the other essay has no text now.'
-    }
+    const made = await createEssay({ studentId: student.id, who: { firmId: account.firmId, userId: account.userId }, colleges: data.colleges, addDocument, input })
     setBusy(false)
     setCreating(undefined)
-    if (note) {
-      setTold(note)
+    if (made.note) {
+      setTold(made.note)
       reload()
       return
     }
-    // A new essay opens on its own page: the empty draft, the rail on Plan, and its Google Doc made.
-    void navigate(`/app/students/${student.id}/essays/${id}?tab=plan&new=1`)
+    void navigate(newEssayPath(student.id, made.id))
   }
 
   // ── Stories ──

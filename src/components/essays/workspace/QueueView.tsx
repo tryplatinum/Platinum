@@ -1,7 +1,7 @@
 // Screen C, `Essays` in the sidebar: the counselor's queue. Not a list of every
 // essay, only what waits on the counselor, in three groups (Read, Answer,
 // Nudge), each a 32px group head and 52px rows with one `sm` button each, and
-// no filled button on the page. On the right, a 240px column of deadlines by
+// no filled button on the page. `New essay` sits on the heading's line. On the right, a 240px column of deadlines by
 // date; under 1024px it goes below the list. J and K move through the rows and
 // Enter opens one. Layout only: it holds no data, calls no service and knows no
 // route. Every line, count and heading comes from src/lib/essayQueue.ts.
@@ -29,6 +29,8 @@ export interface QueueViewProps {
   onRemind: (item: QueueItem) => void
   /** `Set a step`: opens the essay on its Plan tab. */
   onSetStep: (item: QueueItem) => void
+  /** `New essay`, on the heading's line. Absent: no button. */
+  onNewEssay?: () => void
   /** A press on a deadline date. Absent: the dates are plain text. */
   onDeadline?: (date: string) => void
 }
@@ -79,6 +81,19 @@ function typing(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
 }
 
+/** "Essays", and `New essay` on its right: unfilled, as every button on this page is. */
+function Heading({ onNewEssay }: Pick<QueueViewProps, 'onNewEssay'>) {
+  if (!onNewEssay) return <h1 className={HEAD}>Essays</h1>
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h1 className={HEAD}>Essays</h1>
+      <button type="button" data-queue-new className={UNFILLED_SM} onClick={onNewEssay}>
+        New essay
+      </button>
+    </div>
+  )
+}
+
 export function QueueView(props: QueueViewProps) {
   const { queue, loading, problem, onRetry, onOpen, onDeadline } = props
   const items = [...queue.read, ...queue.answer, ...queue.nudge]
@@ -112,7 +127,7 @@ export function QueueView(props: QueueViewProps) {
   if (problem) {
     return (
       <div data-queue-view className="max-w-260">
-        <h1 className={HEAD}>Essays</h1>
+        <Heading onNewEssay={props.onNewEssay} />
         <div role="alert" data-queue-problem className="mt-2 flex flex-wrap items-center gap-3">
           <p className="text-caption text-bad">{problem}</p>
           {onRetry && (
@@ -128,7 +143,7 @@ export function QueueView(props: QueueViewProps) {
   if (loading) {
     return (
       <div data-queue-view className="max-w-260">
-        <h1 className={HEAD}>Essays</h1>
+        <Heading onNewEssay={props.onNewEssay} />
         <div role="status" aria-label="Loading" data-queue-loading className="mt-1">
           {/* Shaped like what will arrive: the caption, a group head and three rows. */}
           <Skeleton className="my-0.5 h-3.5 w-80 max-w-full" />
@@ -153,7 +168,7 @@ export function QueueView(props: QueueViewProps) {
   return (
     <div data-queue-view className="flex max-w-260 flex-col gap-8 lg:flex-row lg:gap-12">
       <div className="@container min-w-0 flex-1">
-        <h1 className={HEAD}>Essays</h1>
+        <Heading onNewEssay={props.onNewEssay} />
         {/* "6 need you today. …"; with nothing waiting, it is the one line that says so. */}
         <p data-queue-heading data-queue-empty={items.length === 0 || undefined} className="text-caption mt-1 text-muted">
           {queue.heading}
