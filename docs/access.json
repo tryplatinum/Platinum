@@ -1633,6 +1633,68 @@
         "anonymous": "none"
       },
       "note": "Who has looked at an essay and the version they saw last, for the essay thread's “seen” lines. A member's own row only through mark_essay_seen; a student's only by the server (POST /api/student essay_seen). Read as the essay itself may be read."
+    },
+    "meeting_transcripts": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "One standard transcript of a meeting (recorder, uploaded file, Zoom or Meet recording, or pasted notes). Members of the firm read it; every write is the server’s, after it checks the caller’s firm, consent and who made the row. One ready transcript per meeting. A student reads nothing here. Since part 2 it also holds the drafting state (draft_status, drafted_at, draft_error), notes condensed from a long transcript, and “what was agreed” (agreements): written only by the server, read by members of the firm only, never by a student or a family. ai_units (AI units taken for the transcript) is added to by the server only and read by no member: members’ select is a column grant that leaves it out; an owner reads the week’s sum through transcript_ai_units_week."
+    },
+    "recordings_to_remove": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The server only. The audio prefix of a deleted transcript, noted by the database so the server can remove the audio later; no member reads or writes it."
     }
   },
   "functions": {
@@ -2335,6 +2397,94 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger)."
+    },
+    "ready_transcript": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "Makes a transcript ready with its text and marks the meeting’s older ready transcript replaced, in one call. Called by the server after transcription."
+    },
+    "add_transcript_ai_units": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "Adds 1 to 100 AI units to a transcript’s ai_units as the server takes them (condensing, drafting, what was agreed, Draft messages too), so a run that stops short or fails still counts them. Only ever adds. Called by the server only."
+    },
+    "save_transcript_drafts": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "Finishes a drafting run in one transaction: the meeting’s drafts (ai naming the transcript in ai.auto) and recap, the transcript’s agreements, and draft_status ready. Refused if the transcript is no longer ready, and with PT409 if the meeting changed since the run read it. Called by the server only."
+    },
+    "set_recording_consent": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Records or takes back a family’s consent to recording, who agreed (one of the student’s own parents or guardians, or the student at 18 or over), and the opt-out, for a student of the caller’s firm. The caller is recorded as the member who took it."
+    },
+    "meeting_transcript_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Checks a transcript’s meeting is the same student’s, and keeps its firm, student, meeting, source and maker unchanged (a trigger)."
+    },
+    "transcript_ai_units_week": {
+      "owner": "allowed",
+      "counselor": "refused",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Settings’ “Recording and drafting” line: the AI units taken for the firm’s transcripts ready in the last 7 days, and how many meetings. An owner of the firm only; anyone else is refused with 42501."
+    },
+    "transcript_agreements_valid": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Checks the shape of a transcript’s “what was agreed” list (at most 40 items of who, name, what, due, decided, at_seconds, quote) for a check constraint."
+    },
+    "note_recording_removal_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Notes a deleted transcript’s audio prefix for the server to remove (a trigger)."
+    },
+    "students_keep_recording_consent_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a student’s recording consent, who agreed and the opt-out as they are when a signed-in person saves the row; they change only through set_recording_consent (a trigger)."
+    },
+    "meetings_keep_counselor_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a meeting’s counselor (who scheduled it) as it is when a signed-in person saves the row, and refuses a save that names another member (a trigger)."
+    },
+    "meetings_keep_server_drafts_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a meeting’s drafts written by the server from a transcript (ai, recap, status) when a signed-in person saves a copy of the meeting that does not carry them (a trigger)."
     }
   },
   "routes": {
@@ -2499,7 +2649,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Proposes only; nothing is written to a record or sent."
+      "note": "Proposes only; nothing is written to a record or sent. Its transcript tools (search_transcripts, get_transcript_excerpt, list_meeting_agreements) read meeting_transcripts with the caller’s own client inside the caller’s firm, locked to the thread’s student; at most 20 passages of 300 characters, an excerpt of 2 minutes and 3,000 characters; the text is wrapped as data. A message draft that repeats 12 or more words in a row from the student’s transcripts is refused."
     },
     "GET /api/ai": {
       "owner": "allowed",
@@ -2515,7 +2665,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss)."
+      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss). Automatic drafting from a ready transcript (transcriptDraftRun, transcriptDraftRetry, transcriptDraftFamily; any member of the transcript’s firm, only while RECORDING is on, 25 a person per 5 minutes): the server reads the transcript of the caller’s firm with the service role and the student’s record and essays as the caller, takes the firm’s AI allowance in the meeting counselor’s share, and writes pending drafts through save_transcript_drafts; nothing is sent. The same run lists “what was agreed” (a second allowance unit; an agreement whose quote is not in the transcript is dropped), saved on the transcript in the same transaction, for members of the firm only. transcriptDraftRetry with force: true (“Draft again from the transcript”, a meeting drafted from the counselor’s notes, a ready transcript not already queued or drafting) runs in the same request: every draft already on the meeting stays and only the transcript’s drafts are added (no task of a title already there); a run that stops short puts the row back as it was."
     },
     "POST /api/colleges search": {
       "owner": "allowed",
@@ -2621,6 +2771,118 @@
       "anonymous": "refused",
       "note": "One file: anyone who may open it. A student’s or the whole firm’s files: owner only (the server checks).",
       "then": "screen.delete_student_files"
+    },
+    "POST /api/documents rec_status": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Whether recording is on, and the caller's own auto_record. Answers off and reads nothing else while RECORDING is not on."
+    },
+    "POST /api/documents rec_auto": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller's own \"Start recording automatically\", on their private counselor_profiles row. Refused while RECORDING is not on."
+    },
+    "POST /api/documents rec_start": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A recording row for a meeting of the caller's firm, only with the family's recording consent on record and no opt-out; one at a time per meeting. 20 an hour. Refused while RECORDING is not on."
+    },
+    "POST /api/documents rec_chunk": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A one-time signed upload URL for one slice (firm/meeting/transcript/chunk-PPP-NNN) of a recording the caller is making, while it records. At most 25 MB a slice, 500 MB of waiting audio a firm, 200 an hour."
+    },
+    "POST /api/documents rec_finish": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller's own recording: its parts, and status transcribing."
+    },
+    "POST /api/documents rec_cancel": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller's own recording: cancelled, and its audio removed."
+    },
+    "POST /api/documents transcribe": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The next part of a waiting transcript of the caller's firm, through Groq. Any member, so a colleague's open app can finish it. 120 an hour."
+    },
+    "POST /api/documents transcript_retry": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A failed transcript back to transcribing while its audio is kept (24 hours): the firm's owner or the person who made it."
+    },
+    "POST /api/documents transcript_delete": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Deletes a transcript of the caller's firm and any audio it still has: the firm's owner or the counselor who made it (a colleague is refused). Allowed with RECORDING off. 30 an hour."
+    },
+    "POST /api/documents transcripts_sweep": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Finishes the firm's recordings whose tab closed (no slice for 15 minutes), cancels uploads left half-way (nothing new for 15 minutes), and lists the transcripts still waiting. Does nothing while RECORDING is not on."
+    },
+    "POST /api/documents upload_start": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Add a recording or transcript: an uploading row for a meeting of the caller's firm. Audio needs the family's recording consent on record; a transcript file needs it or the caller's tick that they have it; a family that opted out gets neither. 20 an hour. Refused while RECORDING is not on."
+    },
+    "POST /api/documents upload_chunk": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A one-time signed upload URL for one part of the caller's own upload (firm/meeting/transcript/chunk-PPP-000): audio parts of at most 24 MB, at most 12; a transcript file is part 0, at most 2 MB. 500 MB of waiting audio a firm, 100 an hour."
+    },
+    "POST /api/documents upload_finish": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller's own upload is all there. Audio: first bytes checked, then transcribing. A transcript file: read (.txt, .vtt, .srt, .docx), saved ready (an older ready one becomes replaced) and the file removed. A wrong file cancels the row and removes it. 20 an hour."
+    },
+    "POST /api/documents transcript_paste": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Notes pasted on Log a meeting (at most 24,000 characters) also kept as the meeting's paste transcript, unless it already has one or the family opted out; queued for automatic drafting unless draft is false (Tasks only). 40 an hour. Refused while RECORDING is not on."
     },
     "POST /api/google status": {
       "owner": "allowed",
@@ -2772,7 +3034,7 @@
       "student_account": "allowed",
       "student_link": "allowed",
       "anonymous": "allowed",
-      "note": "No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row."
+      "note": "No sign-in. Answers only whether the database can be reached, six yes-or-no settings, and the commit; no name, value or row."
     },
     "POST /api/phone status": {
       "owner": "allowed",
@@ -2980,7 +3242,23 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes."
+      "note": "Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes, plus cloud_recording:read:list_recording_files when the caller turns on “Fetch my Zoom cloud recordings” (refused while ZOOM_RECORDINGS or RECORDING is not on)."
+    },
+    "POST /api/zoom recordings_off": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller’s own “Fetch my Zoom cloud recordings” off: the recordings scope is dropped from their stored connection. Refused while ZOOM_LINKS, ZOOM_RECORDINGS or RECORDING is not on."
+    },
+    "POST /api/zoom recordings_check": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "With the caller’s own Zoom token, GET only: the recordings of the firm’s Zoom meetings that ended in the last 48 hours, each at most every 10 minutes, at most 3 asked and 1 downloaded per call. An audio-only M4A of at most 24 MB is stored in the private recordings bucket as a zoom_cloud transcript (service role, firm checked) and deleted once transcribed. No consent on record: nothing downloaded. Nothing in Zoom is changed. Refused while ZOOM_LINKS, ZOOM_RECORDINGS or RECORDING is not on."
     },
     "POST /api/zoom meeting_put": {
       "owner": "allowed",

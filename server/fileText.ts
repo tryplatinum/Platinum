@@ -119,18 +119,31 @@ const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>
 
 /** The opening text of a Word or Excel file, or undefined when it cannot be read cheaply. */
 export function officeText(bytes: Uint8Array, mime: string): string | undefined {
+  return zipText(bytes, mime === MIME.docx ? 'word/document.xml' : 'xl/sharedStrings.xml', 400_000)?.slice(0, TEXT_CHARS)
+}
+
+/**
+ * The whole text of a Word file, a paragraph a line, for a transcript kept as a
+ * .docx. At most `maxXmlChars` characters of its XML are read (the caller caps the
+ * text again). Undefined when it cannot be read.
+ */
+export function docxFullText(bytes: Uint8Array, maxXmlChars = 8_000_000): string | undefined {
+  return zipText(bytes, 'word/document.xml', maxXmlChars)
+}
+
+function zipText(bytes: Uint8Array, entry: string, maxXmlChars: number): string | undefined {
   try {
-    const xml = zipEntry(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mime === MIME.docx ? 'word/document.xml' : 'xl/sharedStrings.xml')
+    const xml = zipEntry(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), entry)
     if (!xml) return undefined
     const text = xml
-      .toString('utf8', 0, 400_000)
+      .toString('utf8', 0, maxXmlChars)
       .replace(/<\/w:p>|<\/si>/g, '\n')
       .replace(/<[^>]+>/g, '')
       .replace(/&(amp|lt|gt|quot|apos);/g, (entity) => ENTITIES[entity])
       .replace(/[ \t]+/g, ' ')
       .replace(/\n\s*\n+/g, '\n')
       .trim()
-    return text ? text.slice(0, TEXT_CHARS) : undefined
+    return text || undefined
   } catch {
     return undefined
   }

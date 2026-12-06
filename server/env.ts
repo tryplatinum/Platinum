@@ -61,7 +61,13 @@ export const SETTINGS = {
   ZOOM_TOKEN_KEY: { secret: true, about: 'Encrypts stored Zoom refresh tokens and signs the sign-in state.' },
   ZOOM_REDIRECT_URI: { secret: false, about: 'The redirect address registered with Zoom.' },
   ZOOM_FAKE: { secret: false, about: 'Local work only: 1 swaps Zoom for an invented account.' },
-  ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired or 500, to change the invented Zoom.' },
+  ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired, 500, recording_none, recording_large or recording_scope, to change the invented Zoom.' },
+  ZOOM_RECORDINGS: { secret: false, about: 'on lets a counselor have Platinum fetch their own Zoom cloud recordings for transcription. Needs RECORDING=on too. Off by default.' },
+  MEET_RECORDINGS: { secret: false, about: 'on shows, on a meeting with a Google Meet link, where its Meet recording is and how to add its audio. Needs RECORDING=on too. Nothing is fetched from Drive. Off by default.' },
+  RECORDING: { secret: false, about: 'on lets meetings be recorded and transcribed. Off by default.' },
+  DRAFTS_SINCE: { secret: false, about: 'YYYY-MM-DD (UTC): only transcripts ready after the start of this day are drafted from automatically. Unset or not a real date: none is.' },
+  GROQ_API_KEY: { secret: true, about: 'Groq key for transcribing meeting audio (Whisper).' },
+  GROQ_FAKE: { secret: false, about: 'Local work only: 1 swaps Groq for an invented transcriber.' },
 } as const
 
 export type SettingName = keyof typeof SETTINGS
@@ -114,6 +120,13 @@ export function setting(name: SettingName): string {
 function positive(name: SettingName, fallback: number): number {
   const n = Number(setting(name))
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
+}
+
+/** `YYYY-MM-DD` that is a real calendar day → its start in UTC as an ISO time; anything else → ''. */
+export function draftsSinceOf(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
+  const start = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(start.getTime()) && start.toISOString().slice(0, 10) === value ? `${value}T00:00:00Z` : ''
 }
 
 /** Answers 503: the server cannot do this without these settings. Names only, never values. */
@@ -212,4 +225,19 @@ export const env = {
   zoomFake: () => setting('ZOOM_FAKE') === '1',
   /** `refused`, `expired` or `500`. Empty means the invented Zoom accepts the exchange and rotates on refresh. */
   zoomFakeState: () => setting('ZOOM_FAKE_STATE'),
+  /** Exactly on (and RECORDING on as well). Off by default, and then no cloud recording is looked for or fetched. */
+  zoomRecordings: () => setting('ZOOM_RECORDINGS') === 'on',
+
+  /** Exactly on (and RECORDING on as well). Off by default, and then no Meet recording guidance is shown. */
+  meetRecordings: () => setting('MEET_RECORDINGS') === 'on',
+
+  /** Exactly on. Off by default, and then nothing is recorded, uploaded or transcribed. */
+  recording: () => setting('RECORDING') === 'on',
+  /**
+   * The start of DRAFTS_SINCE's day (UTC) as an ISO time, or '' when it is not set or not a real
+   * YYYY-MM-DD date. Empty: no transcript is queued or drafted from automatically.
+   */
+  draftsSince: () => draftsSinceOf(setting('DRAFTS_SINCE')),
+  groqKey: () => setting('GROQ_API_KEY'),
+  groqFake: () => setting('GROQ_FAKE') === '1',
 }

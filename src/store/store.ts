@@ -113,7 +113,7 @@ export type StudentFields = Partial<Omit<Student, 'id' | 'parents' | 'onboardedO
 export type NewTask = Pick<Task, 'studentId' | 'title' | 'owner' | 'dueDate'> &
   Partial<Pick<Task, 'detail' | 'category' | 'ownerParentId' | 'expectsDocument'>>
 
-export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync' | 'videoLink' | 'videoProvider'>>
+export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync' | 'videoLink' | 'videoProvider' | 'counselorId'>>
 
 export type NewDocument = Pick<StudentDocument, 'studentId' | 'name' | 'kind' | 'addedBy'> &
   Partial<Omit<StudentDocument, 'id' | 'addedOn' | 'studentId' | 'name' | 'kind' | 'addedBy'>>
@@ -1417,7 +1417,11 @@ export const useStore = create<State & Actions>()((set, get) => {
       change((data) => {
         const meeting = data.meetings.find((m) => m.id === meetingId)
         if (!meeting) return data
-        const next = patchMeeting(data, meetingId, (m) => ({ ...m, ai: drafts.ai, recap: drafts.recap }))
+        // Drafts the server wrote from a transcript are guarded by the database against a save without their
+        // ai.auto (meetings_keep_server_drafts). A redraft here from the notes keeps it, marked as the notes'
+        // own, with no fingerprints: an automatic run will not replace these.
+        const auto = meeting.ai?.auto ? { ...meeting.ai.auto, fingerprints: {}, notesRedraft: true as const } : undefined
+        const next = patchMeeting(data, meetingId, (m) => ({ ...m, ai: auto ? { ...drafts.ai, auto } : drafts.ai, recap: drafts.recap }))
         return logActivity(next, meeting.studentId, 'ai', `Drafts from “${meetingName(meeting)}” are ready for review`)
       })
       // The line above is shown at once. The saved one is written by the database.

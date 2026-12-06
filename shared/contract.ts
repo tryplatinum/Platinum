@@ -13,6 +13,7 @@
 import { z } from 'zod'
 
 import { MAX_TEXT_CHARS } from './constants.js'
+import { CONDENSED_MAX } from './transcripts.js'
 
 export { MAX_REQUEST_BYTES, MAX_TEXT_CHARS } from './constants.js'
 
@@ -242,6 +243,47 @@ export const INPUTS = {
     /** The approved notes of one meeting, one line each. */
     notes: z.string().min(10).max(MAX_TEXT_CHARS),
   }),
+  // Condensing a long meeting transcript into notes, one part at a time. SERVER ONLY
+  // (server/transcriptDrafts/condense.ts): the transcript is read from the database there.
+  transcriptCondense: z.object({
+    /** 'part': one part of the timed transcript. 'merge': the parts' notes joined, made shorter. */
+    mode: z.enum(['part', 'merge']),
+    /** The part's timed lines, or the joined notes. */
+    text: z.string().min(1).max(CONDENSED_MAX),
+    /** Which part of how many (1-based); for a merge, the number of parts merged. */
+    part: z.number().int().min(1).max(40),
+    parts: z.number().int().min(1).max(40),
+    /** About how long the notes should be, in characters. */
+    targetChars: z.number().int().min(500).max(MAX_TEXT_CHARS),
+  }),
+  // Drafting a meeting's follow-ups from its ready transcript, by itself. SERVER ONLY
+  // (server/transcriptDrafts/run.ts): the transcript and the record are read on the server.
+  // The transcript's form of draftFromMeeting: the same parts, plus where in the
+  // transcript each came from, no invented dates, and the recap in the student's language.
+  transcriptDraft: z.object({
+    facts: StudentFacts,
+    meeting: z.object({ title: text(), date: isoDate }),
+    /** The timed transcript ("[mm:ss] Speaker: text" lines), or notes condensed from it. */
+    source: z.string().min(20).max(MAX_TEXT_CHARS),
+    /** True when `source` is condensed notes rather than the transcript itself. */
+    condensed: z.boolean(),
+    /** False: write no recap and no parent update (a meeting more than 14 days old). */
+    familyMessages: z.boolean(),
+    /** The language of messages to the student. */
+    studentLanguage: z.enum(['en', 'zh-Hans', 'zh-Hant']),
+    /** Drafts already on the meeting that stay as they are: not to be repeated. */
+    alreadyDrafted: z.array(text(300)).max(60),
+  }),
+  // "What was agreed" in a meeting, from its ready transcript. SERVER ONLY
+  // (server/transcriptDrafts/run.ts, beside transcriptDraft): every quote is checked
+  // against the transcript there, and an agreement whose quote is not in it is dropped.
+  meetingAgreements: z.object({
+    meeting: z.object({ title: text(), date: isoDate }),
+    /** The timed transcript ("[mm:ss] Speaker: text" lines), or notes condensed from it. */
+    source: z.string().min(20).max(MAX_TEXT_CHARS),
+    /** True when `source` is condensed notes rather than the transcript itself. */
+    condensed: z.boolean(),
+  }),
 } as const
 
 export type Feature = keyof typeof INPUTS
@@ -387,6 +429,63 @@ export const OUTPUTS = {
     /** At most three, each copied word for word from the notes. The server drops any that is not. */
     promises: z.array(z.object({ quote: z.string() })),
   }),
+  transcriptCondense: z.object({
+    /** The notes, one line each, every line starting with its [mm:ss] time where the transcript has times. */
+    notes: z.string(),
+  }),
+  transcriptDraft: z.object({
+    summary: z.object({ decided: z.array(z.string()), progress: z.array(z.string()), watch: z.array(z.string()) }),
+    notes: z.array(z.string()),
+    tasks: z.array(
+      ProposedTask.extend({
+        /** YYYY-MM-DD only when a date or a day was said; null when none was. */
+        dueDate: z.string().nullable(),
+        /** The words in the transcript that set this task, quoted as said. */
+        evidence: z.string(),
+        /** The [mm:ss] time it was said, or null. */
+        at: z.string().nullable(),
+      }),
+    ),
+    recap: z.object({
+      /** In the student's language. */
+      summary: z.string(),
+      nextSteps: z.array(z.string()),
+      /** The same in English when the student's language is not English, else null. */
+      summaryEn: z.string().nullable(),
+      nextStepsEn: z.array(z.string()).nullable(),
+    }),
+    parentUpdates: z.array(ParentMessage),
+    profileChanges: z.array(ProfileSuggestion.extend({ at: z.string().nullable() })),
+    personalNotes: z.array(
+      z.object({
+        text: z.string(),
+        evidence: z.string(),
+        eventDate: z.string().nullable(),
+        eventDateIsEstimate: z.boolean(),
+        at: z.string().nullable(),
+      }),
+    ),
+  }),
+  meetingAgreements: z.object({
+    agreements: z.array(
+      z.object({
+        /** Who is to do it, or who it binds. */
+        who: z.enum(['student', 'parent', 'counselor', 'other']),
+        /** Their name as said in the transcript, or null. */
+        name: z.string().nullable(),
+        /** What was agreed, one short sentence. */
+        what: z.string(),
+        /** YYYY-MM-DD only when a date or a day was said; null when none was. */
+        due: z.string().nullable(),
+        /** True when it was settled; false when it was raised and left open. */
+        decided: z.boolean(),
+        /** The words that said it, copied exactly from the transcript. Our code drops an agreement whose quote is not there. */
+        quote: z.string(),
+        /** The [mm:ss] time of that line, or null. */
+        at: z.string().nullable(),
+      }),
+    ),
+  }),
 } as const
 
 export type FeatureOutput<F extends Feature> = z.infer<(typeof OUTPUTS)[F]>
@@ -456,4 +555,4 @@ export type FileClassification = z.infer<ReturnType<typeof fileClassification>>
  * Features that only the server runs. /api/ai refuses them: their input is
  * built from the database on the server, and their output is checked there.
  */
-export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList']
+export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList', 'transcriptCondense', 'transcriptDraft', 'meetingAgreements']

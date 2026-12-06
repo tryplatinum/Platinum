@@ -88,6 +88,16 @@ export function essayEcho(output: string, essays: readonly string[]): string | u
   return sharedRun(withoutShortQuotes(output), essays, ECHO_WORDS)
 }
 
+/**
+ * The first run of `min` words or more in a row that `body` shares with any of
+ * `texts`, by the same comparison as the essay guard (case, punctuation and
+ * white space ignored; a Chinese character is half a word), quoted or not;
+ * undefined when none. The assistant's transcript guard uses it with 12.
+ */
+export function sharedWordRun(body: string, texts: readonly string[], min: number): string | undefined {
+  return sharedRun(body, texts, min)
+}
+
 /** Said when a message carries essay text. */
 export const ESSAY_TEXT_REFUSAL = 'This message repeats the student’s essay. Messages never carry essay text: point to the essay instead.'
 

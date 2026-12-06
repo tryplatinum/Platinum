@@ -6,6 +6,8 @@
 // The lines, in order, each only when there is something to say:
 //   meetings today, and how many are prepped (a brief saved);
 //   drafts waiting in the Inbox;
+//   meeting transcripts ready for follow-ups (a count, never their text);
+//   drafts written by themselves from a transcript, one line a meeting;
 //   unread student messages, and essays whose thread moved since you last
 //   opened them (one count per essay, not per message): both to the Inbox's
 //   Students tab;
@@ -15,6 +17,7 @@
 //   follow-ups due (late or due within 3 days).
 
 import { addDays, daysBetween } from './dates'
+import { draftNoticeLine, readyCountLine } from '../../shared/transcriptView'
 import type { AppData, ID, Meeting, Student } from '../types'
 
 type ISODate = string
@@ -29,7 +32,7 @@ export const DEADLINE_DAYS = 30
 /** When an essay was saved and by whom: a version's date, never its text. */
 export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student'; createdAt: string }
 
-export type BriefingKey = 'meetings' | 'drafts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
+export type BriefingKey = 'meetings' | 'drafts' | `drafts_ready:${string}` | `drafts_stuck:${string}` | 'transcripts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
 export interface BriefingLine {
   key: BriefingKey
   text: string
@@ -43,6 +46,12 @@ export interface BriefingInput {
   /** Today's meetings that are still to be held or logged. */
   meetingsToday: { meeting: Pick<Meeting, 'id' | 'brief'>; student: Pick<Student, 'id'> }[]
   draftsWaiting: number
+  /** Ready meeting transcripts whose meeting has no drafts yet (shared/transcriptView.ts). */
+  transcriptsReady?: number
+  /** Meetings whose drafts the server wrote by itself from a transcript and that still wait (one line each, first name only). */
+  draftsReady?: readonly { meetingId: ID; studentId: ID; firstName: string }[]
+  /** Meetings whose automatic drafting failed or waits on the allowance (one line each, first name only); the Inbox row has the press. */
+  draftsStuck?: readonly { meetingId: ID; firstName: string; kind: 'failed' | 'skipped_budget' }[]
   /** Unread messages from students in Platinum. */
   unreadStudentMessages?: number
   /** Essays whose thread moved since the signed-in member last opened them (lib/studentActivity.ts). */
@@ -66,6 +75,9 @@ export function briefing(input: BriefingInput): BriefingLine[] {
     lines.push({ key: 'meetings', text: `${plural(meetings, 'meeting')} today, ${prepped === meetings ? (meetings === 1 ? 'prepped' : 'all prepped') : prepped === 0 ? 'none prepped' : `${prepped} prepped`}`, to: '/app/meetings' })
   }
   if (input.draftsWaiting) lines.push({ key: 'drafts', text: `${plural(input.draftsWaiting, 'draft')} waiting for you`, to: '/app' })
+  for (const d of input.draftsReady ?? []) lines.push({ key: `drafts_ready:${d.meetingId}`, text: `Drafts ready for ${d.firstName}’s meeting`, to: `/app/meetings?student=${d.studentId}` })
+  for (const d of input.draftsStuck ?? []) lines.push({ key: `drafts_stuck:${d.meetingId}`, text: draftNoticeLine(d.kind, d.firstName), to: '/app' })
+  if (input.transcriptsReady) lines.push({ key: 'transcripts', text: readyCountLine(input.transcriptsReady), to: '/app' })
   // What is new from students: both lead to the Inbox's Students tab.
   if (input.unreadStudentMessages) lines.push({ key: 'messages', text: `${plural(input.unreadStudentMessages, 'unread student message')}`, to: '/app?tab=students' })
   if (input.essaysWithActivity) lines.push({ key: 'essay_activity', text: `${plural(input.essaysWithActivity, 'essay')} with new comments or edits`, to: '/app?tab=students' })

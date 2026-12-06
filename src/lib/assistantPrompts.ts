@@ -24,20 +24,35 @@ const GENERAL: readonly Suggestion[] = [
   q('Draft a reminder to a parent about the next task due', 'propose_message'),
 ]
 
+/** What a student's page knows that changes its suggestions. */
+export interface StudentPromptContext {
+  /** The student has a ready meeting transcript: the transcript questions are offered. */
+  transcripts?: boolean
+  /** The name of the parent the transcript question asks about (the primary parent). */
+  parentName?: string
+}
+
 /** For a student's own thread. `firstName` is the student the page is about. */
-export const studentSuggestions = (firstName: string): readonly Suggestion[] => [
+export const studentSuggestions = (firstName: string, context: StudentPromptContext = {}): readonly Suggestion[] => [
   q(`What's overdue for ${firstName}?`, 'list_tasks'),
   q(`Prep me for my next meeting with ${firstName}`, 'prepare_meeting_brief'),
   q(`Draft a parent update for ${firstName}`, 'propose_parent_update'),
   q(`Schedule my next meeting with ${firstName}`, 'propose_schedule_meeting'),
+  // Only when there is a transcript to read: a question about one that does not exist would only be answered "nothing found".
+  ...(context.transcripts
+    ? [
+        q(`What did we agree last time with ${firstName}?`, 'list_meeting_agreements'),
+        ...(context.parentName?.trim() ? [q(`What did ${context.parentName.trim()} say about …?`, 'search_transcripts')] : []),
+      ]
+    : []),
 ]
 
 export const GENERAL_SUGGESTIONS = GENERAL
 
-/** The suggestions for a thread, with the tool behind each: a student's own four, or the general three. */
-export function suggestionsFor(_pathname: string, firstName?: string): readonly Suggestion[] {
-  return firstName ? studentSuggestions(firstName) : GENERAL
+/** The suggestions for a thread, with the tool behind each: a student's own (four, or six with a transcript), or the general three. */
+export function suggestionsFor(_pathname: string, firstName?: string, context?: StudentPromptContext): readonly Suggestion[] {
+  return firstName ? studentSuggestions(firstName, context) : GENERAL
 }
 
 /** Things to ask. `firstName` is the student the page is about, if it is about one. */
-export const assistantPrompts = (pathname: string, firstName?: string): readonly string[] => suggestionsFor(pathname, firstName).map((s) => s.ask)
+export const assistantPrompts = (pathname: string, firstName?: string, context?: StudentPromptContext): readonly string[] => suggestionsFor(pathname, firstName, context).map((s) => s.ask)

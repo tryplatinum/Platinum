@@ -104,7 +104,10 @@ const linkFrom = (r: Pick<Row<'student_links'>, 'id' | 'student_id' | 'created_a
 
 // ── App shapes → rows ───────────────────────────────────────────────────────
 
-const studentRow = (s: Student): Out<'students'> => ({
+// Recording consent and the opt-out are never sent: they change only through
+// set_recording_consent, and the database keeps them on every other save
+// (migration 20261215000021).
+const studentRow = (s: Student): Omit<Out<'students'>, 'recording_consent_at' | 'recording_consent_by' | 'recording_consent_method' | 'recording_consent_party' | 'recording_consent_parent_id' | 'recording_opt_out'> => ({
   id: s.id,
   first_name: s.firstName,
   last_name: s.lastName,
@@ -187,6 +190,7 @@ const meetingRow = (m: Meeting): Out<'meetings'> => ({
   video_link: n(m.videoLink),
   video_provider: n(m.videoProvider),
   video_external_id: n(m.videoExternalId),
+  counselor_id: n(m.counselorId),
 })
 
 const collegeRow = (c: CollegeApp): Out<'colleges'> => ({

@@ -128,12 +128,15 @@ export function Privacy() {
           <li>
             <strong>Zoom</strong>, only for a counselor who connects their own Zoom account, as the section after Google describes. This is off until Zoom is turned on for Platinum.
           </li>
+          <li>
+            <strong>Groq</strong> turns meeting recordings into text, only when meeting recording is turned on, as the section on meeting recordings describes. <Blank>Confirm, from Groq’s terms in force, that it does not use the audio to train its models, and say how long it keeps it</Blank>.
+          </li>
         </ul>
       </Section>
 
       <Section title="What is sent to the AI">
         <p>
-          To draft follow-up after a meeting, a reminder, a weekly text or a parent update, the AI is sent the records that draft needs: the meeting’s notes, the student’s name, class, school, grades and scores, tasks, dates and colleges, the parent’s name and language, and the counselor’s own words from “How I work”. When a counselor asks the
+          To draft follow-up after a meeting, a reminder, a weekly text or a parent update, the AI is sent the records that draft needs: the meeting’s notes (or, once a meeting’s transcript is ready, that transcript’s text), the student’s name, class, school, grades and scores, tasks, dates and colleges, the parent’s name and language, and the counselor’s own words from “How I work”. When a counselor asks the
           assistant something, it is sent the question and the records it looks up to answer, which can include any of these. To file an uploaded file, when automatic filing is on: {SORTING_SENT} Replies from families are never sent to the AI. A student’s password, a sign-in link, a Google token and a Zoom token never are.
         </p>
       </Section>
@@ -178,6 +181,13 @@ export function Privacy() {
       <Section title="Zoom">
         <p>
           <Blank>Draft, for review before Zoom is turned on for anyone but the people building Platinum.</Blank> A counselor can connect their own Zoom account from Settings. {PRODUCT_NAME} uses that connection to create, change and delete meetings on that account. It does not send Zoom invitations. The only thing kept from a meeting is its join link. To stay connected we store a refresh token and the permissions that were granted. The token is encrypted and can be read only by our server. We do not store a Zoom address or anything else from the account. Pressing Disconnect revokes the permission at Zoom and deletes the token. Leaving a firm, being removed from it, deleting an account and deleting the firm do the same.
+        </p>
+      </Section>
+
+      <Section title="Meeting recordings and transcripts">
+        <p>
+          <Blank>Draft, for review before meeting recording is turned on for anyone but the people building Platinum.</Blank> A counselor can record a meeting in {PRODUCT_NAME}, in their browser, or add a recording or a transcript file afterwards; a counselor who connects Zoom can
+          also have the meeting’s Zoom cloud recording fetched. A meeting is recorded, and a recording transcribed, only for a student whose family’s consent to recording the firm has recorded (who recorded it, on what day, and whether it was written, verbal or by email), and never for a family that asked not to be recorded. A transcript file is kept only when that consent is on record or the counselor confirms they have it. Recording can start by itself when a meeting begins, only if the counselor turned that on, after a 5-second countdown they can cancel. The audio is sent to Groq, which turns it into text, with a short list of the names and colleges it may hear; nothing else is sent with it. The audio is deleted as soon as its transcript is saved; if transcribing fails, it is kept for 24 hours so the counselor can try again, then deleted. The transcript is kept with the meeting, read only by the people in the firm, included in “Download my data”, and deleted with the meeting, the student or the firm, or by the counselor who made it or the firm’s owner. Students and parents do not see transcripts in {PRODUCT_NAME}. Once a transcript is ready it is sent to the AI by itself, to draft the meeting’s follow-ups and to list what was agreed; the drafts wait for a counselor’s approval, and what was agreed is kept with the transcript for the firm’s counselors only. The AI assistant can also read transcripts when a counselor asks it.
         </p>
       </Section>
 

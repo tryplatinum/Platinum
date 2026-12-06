@@ -27,6 +27,7 @@ import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
 import { listStudentMessages, proposeStudentReply } from './studentThread.js'
+import { getTranscriptExcerpt, listMeetingAgreements, searchTranscripts, transcriptTextRefusal } from './transcriptTools.js'
 import { draftTooLong, signMessage } from './text.js'
 import { AGENT_TOOLS } from './toolDefinitions.js'
 import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
@@ -119,6 +120,12 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
         return await listStudentMessages(ctx, input)
       case 'propose_student_reply':
         return await proposeStudentReply(ctx, input)
+      case 'search_transcripts':
+        return await searchTranscripts(ctx, input)
+      case 'get_transcript_excerpt':
+        return await getTranscriptExcerpt(ctx, input)
+      case 'list_meeting_agreements':
+        return await listMeetingAgreements(ctx, input)
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {
@@ -477,6 +484,7 @@ async function proposeMessage(ctx: AgentContext, input: Record<string, unknown>)
   const tooLong = draftTooLong(String(input.body ?? ''), channel)
   if (tooLong) return { ok: false, error: tooLong }
   const essayText = await essayTextRefusal(ctx, studentId, String(input.body ?? '')); if (essayText) return { ok: false, error: essayText }
+  const copied = await transcriptTextRefusal(ctx, studentId, String(input.body ?? '')); if (copied) return { ok: false, error: copied }
 
   const { confirmation } = await insertProposal(ctx, {
     kind: 'message',
@@ -523,6 +531,7 @@ async function proposeParentUpdate(ctx: AgentContext, input: Record<string, unkn
   const tooLong = draftTooLong(String(input.body ?? ''), channel)
   if (tooLong) return { ok: false, error: tooLong }
   const essayText = await essayTextRefusal(ctx, studentId, String(input.body ?? '')); if (essayText) return { ok: false, error: essayText }
+  const copied = await transcriptTextRefusal(ctx, studentId, String(input.body ?? '')); if (copied) return { ok: false, error: copied }
   const { confirmation } = await insertProposal(ctx, {
     kind: 'parent_update',
     studentId,

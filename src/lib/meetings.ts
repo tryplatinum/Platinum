@@ -36,7 +36,10 @@ function checkedLink<T extends { videoLink?: string }>(fields: T): T {
  * left out, the firm's default decides (server/google/calendar.ts).
  */
 export function scheduleMeeting(meeting: NewMeeting, options: { calendar?: boolean; meet?: boolean } = {}): ID {
-  const id = useStore.getState().addMeeting(checkedLink(meeting))
+  // The meeting is the signed-in counselor's: their browser alone records it by itself, and their Zoom alone is asked for its recording.
+  const account = useStore.getState().account
+  const counselorId = account.status === 'ready' ? account.userId : undefined
+  const id = useStore.getState().addMeeting(checkedLink({ ...meeting, counselorId }))
   if (options.calendar !== false && !meeting.googleEventId) {
     if (options.meet !== undefined) chooseMeet(id, options.meet)
     void syncMeetingToCalendar(id)

@@ -69,6 +69,8 @@ export interface NoticeContext {
   counselorName: string
   /** The firm's time zone, as stored ("America/Los_Angeles"). */
   zone: string | undefined
+  /** The meeting will be recorded: the notice says so in one line. */
+  recorded?: boolean
 }
 
 /** The exact text one person is sent, in their language. `linkPending` is for the dialog's preview only. */
@@ -86,6 +88,7 @@ export function noticeBody(row: Pick<NoticeRow, 'toKind' | 'language'>, student:
     durationMinutes: meeting.durationMin,
     link: meeting.videoLink,
     linkPending: meeting.videoLink ? false : linkPending,
+    recorded: context.recorded,
   })
 }
 
@@ -128,6 +131,8 @@ export interface NotifyPress {
   zone: string | undefined
   /** A provider that adds the meeting's link by itself is on (Google Meet). Pasting a link is not one. */
   providerActive: boolean
+  /** Recording will start by itself for this meeting: the notice says so. */
+  recorded?: boolean
   /** False once the provider has answered without a link (meetLinkComing in src/lib/calendarSync.ts), so the notices stop waiting. */
   linkComing?: () => boolean
   clock?: Clock
@@ -156,7 +161,7 @@ export async function notifyMeeting(press: NotifyPress): Promise<NotifyResult> {
   const meeting = meetingNow() ?? first
   const student = store().data.students.find((s) => s.id === meeting.studentId)
   if (!student) return { ok: false, reason: 'The student is no longer there.' }
-  const context: NoticeContext = { kind: press.kind, counselorName: store().data.firm.counselorName, zone: press.zone }
+  const context: NoticeContext = { kind: press.kind, counselorName: store().data.firm.counselorName, zone: press.zone, recorded: press.recorded }
 
   // Never two notices about one meeting to one person inside the same 10 seconds: the earlier one is undone.
   for (const row of chosen) {

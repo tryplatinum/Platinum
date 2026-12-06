@@ -9,9 +9,16 @@
 //   404       an update or delete finds no meeting
 //   429       a meeting call is over the daily limit
 //   badhost   a create answers with a join link that is not on zoom.us
+// Cloud recordings (GET /v2/meetings/{id}/recordings, and the download). With
+// none of these set, every meeting has an audio-only M4A of about 40 KB:
+//   recording_none    no recording yet (404, Zoom's 3301)
+//   recording_large   the audio-only file is 30 MB (too large to fetch)
+//   recording_scope   the grant lacks the recordings scope (400, Zoom's 4711)
+//   expired           (above) the refresh is refused: the token has ended
+// A grant made without the recordings scope ("fake-code") is answered 4711 too.
 // Nothing here logs a token, a code or an address.
 
-import { ZOOM_SCOPES } from '../../shared/zoom.js'
+import { ZOOM_RECORDING_SCOPE, ZOOM_SCOPES } from '../../shared/zoom.js'
 import { env } from '../env.js'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -22,6 +29,18 @@ const live = new Set<string>()
 /** Meetings this invented account holds. The start URL stays here and is not a join link. */
 const meetings = new Map<string, { id: string; topic: string; join: string; start: string }>()
 let meetingCalls = 0
+/** Refresh and access tokens whose grant includes the recordings scope. */
+const recordingGrant = new Set<string>()
+/** Every recordings call and download, for tests: method and path only. */
+const recordingCalls: { method: string; path: string }[] = []
+export const fakeZoomRecordingCalls = () => [...recordingCalls]
+
+/** An invented audio-only M4A: an `ftyp` box, then silence-like filler. About 40 KB (ten seconds to the invented Groq). */
+export function fakeM4a(bytes = 40_000): Uint8Array {
+  const out = new Uint8Array(bytes)
+  out.set([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20], 0)
+  return out
+}
 
 /** What the invented account still has. Tests and the preview look here after a cancel. */
 export const fakeZoomMeetings = () => [...meetings.values()]
@@ -43,12 +62,15 @@ function mintRefresh(): string {
 
 function tokenBody(refresh: string) {
   issued += 1
+  const access = `fake-zoom-access-${issued}`
+  const withRecordings = recordingGrant.has(refresh)
+  if (withRecordings) recordingGrant.add(access)
   return {
-    access_token: `fake-zoom-access-${issued}`,
+    access_token: access,
     token_type: 'bearer',
     refresh_token: refresh,
     expires_in: 3600,
-    scope: ZOOM_SCOPES.join(' '),
+    scope: [...ZOOM_SCOPES, ...(withRecordings ? [ZOOM_RECORDING_SCOPE] : [])].join(' '),
     // Dropped by the parser. Present so a log of the raw answer would show an address.
     email: 'counselor@zoom.example',
     api_url: 'https://api.zoom.us',
@@ -68,9 +90,40 @@ function jsonOf(init?: RequestInit): Record<string, unknown> {
   }
 }
 
+const bearer = (init?: RequestInit) => new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? ''
+
+/**
+ * A meeting's cloud recordings. The download address carries a made-up
+ * secret, so a leak of the raw answer is visible in a test.
+ */
+function recordingsApi(url: URL, init?: RequestInit): Promise<Response> {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  recordingCalls.push({ method, path: url.pathname })
+  if (method !== 'GET') return Promise.resolve(json({ message: 'not allowed here' }, 405))
+  if (mode() === '500') return Promise.resolve(json({ message: 'server' }, 500))
+  if (mode() === 'recording_scope' || !recordingGrant.has(bearer(init))) return Promise.resolve(json({ code: 4711, message: 'Invalid access token, does not contain scopes:[cloud_recording:read:list_recording_files].' }, 400))
+  if (url.pathname.startsWith('/rec/download/')) return Promise.resolve(new Response(fakeM4a() as BodyInit, { status: 200, headers: { 'content-type': 'audio/mp4' } }))
+  if (mode() === 'recording_none') return Promise.resolve(json({ code: 3301, message: 'This recording does not exist.' }, 404))
+  const id = url.pathname.split('/')[3] ?? ''
+  const large = mode() === 'recording_large'
+  return Promise.resolve(
+    json({
+      uuid: 'fakeUuid==',
+      id: Number(id),
+      topic: 'Invented meeting',
+      recording_count: 2,
+      recording_files: [
+        { id: 'file-video', recording_type: 'shared_screen_with_speaker_view', file_type: 'MP4', file_extension: 'MP4', file_size: 120_000_000, status: 'completed', download_url: `https://us02web.zoom.us/rec/download/video-${id}?secret=fakedownloadsecret`, recording_start: '2026-12-04T16:00:05Z', recording_end: '2026-12-04T16:45:00Z' },
+        { id: 'file-audio', recording_type: 'audio_only', file_type: 'M4A', file_extension: 'M4A', file_size: large ? 30 * 1024 * 1024 : 40_000, status: 'completed', download_url: `https://us02web.zoom.us/rec/download/audio-${id}?secret=fakedownloadsecret`, recording_start: '2026-12-04T16:00:05Z', recording_end: '2026-12-04T16:45:00Z' },
+      ],
+    }),
+  )
+}
+
 /** Create, update and delete. A start URL is in the raw answer so a leak of that answer is visible. */
 function meetingApi(url: URL, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase()
+  if (/^\/v2\/meetings\/\d+\/recordings$/.test(url.pathname)) return recordingsApi(url, init)
   const id = url.pathname.split('/').pop() ?? ''
   if (mode() === '500') return Promise.resolve(json({ message: 'server' }, 500))
   if (mode() === '429') return Promise.resolve(json({ message: 'too many' }, 429))
@@ -104,19 +157,25 @@ export function fakeZoom(url: string, init?: RequestInit): Promise<Response> {
   const parsed = new URL(url)
   const path = parsed.pathname
   if (path.startsWith('/v2/')) return meetingApi(parsed, init)
+  if (path.startsWith('/rec/download/')) return recordingsApi(parsed, init)
   const body = form(init)
   if (path === '/oauth/token') {
     if (mode() === '500') return Promise.resolve(json({ error: 'server' }, 500))
     const grant = body.get('grant_type')
     if (grant === 'authorization_code') {
-      if (mode() === 'refused' || body.get('code') !== 'fake-code') return Promise.resolve(json({ error: 'invalid_grant' }, 400))
-      return Promise.resolve(json(tokenBody(mintRefresh())))
+      const code = body.get('code')
+      if (mode() === 'refused' || (code !== 'fake-code' && code !== 'fake-code-recordings')) return Promise.resolve(json({ error: 'invalid_grant' }, 400))
+      const refresh = mintRefresh()
+      if (code === 'fake-code-recordings') recordingGrant.add(refresh)
+      return Promise.resolve(json(tokenBody(refresh)))
     }
     if (grant === 'refresh_token') {
       const refresh = body.get('refresh_token') ?? ''
       if (mode() === 'expired' || !live.has(refresh)) return Promise.resolve(json({ error: 'invalid_grant', reason: 'Invalid Token!' }, 400))
       live.delete(refresh)
-      return Promise.resolve(json(tokenBody(mintRefresh())))
+      const next = mintRefresh()
+      if (recordingGrant.has(refresh)) recordingGrant.add(next)
+      return Promise.resolve(json(tokenBody(next)))
     }
     return Promise.resolve(json({ error: 'unsupported_grant_type' }, 400))
   }
@@ -134,4 +193,6 @@ export function resetFakeZoom(): void {
   issued = 0
   meetings.clear()
   meetingCalls = 0
+  recordingGrant.clear()
+  recordingCalls.length = 0
 }

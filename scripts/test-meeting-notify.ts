@@ -141,6 +141,14 @@ const meetingId = scheduleMeeting({ studentId: family.id, title: 'Princeton essa
 await saved()
 const meeting = () => store().data.meetings.find((m) => m.id === meetingId)!
 
+// ── Whose meeting it is ─────────────────────────────────────────────────────
+check('a scheduled meeting is the signed-in counselor’s (Schedule and notify)', meeting().counselorId === 'u', meeting().counselorId)
+{
+  const logged = scheduleMeeting({ studentId: family.id, title: 'Logged after', date: day(-1), time: '16:00' }, { calendar: false })
+  check('…and so is one logged after it was held', store().data.meetings.find((m) => m.id === logged)?.counselorId === 'u')
+  useStore.getState().deleteMeeting(logged)
+}
+
 // ── Who can be told ─────────────────────────────────────────────────────────
 {
   const rows = noticeRows(family, 'scheduled')

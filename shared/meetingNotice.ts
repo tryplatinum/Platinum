@@ -31,6 +31,8 @@ export interface NoticeInput {
   link?: string
   /** For the dialog only: the link will come once the meeting is made. `zoom` names Zoom; `true` names Google Meet. Never queued. */
   linkPending?: boolean | 'zoom'
+  /** Recording will start by itself for this meeting (the counselor's switch, and the family's consent on record): one line says so. */
+  recorded?: boolean
 }
 
 /** The line before the link. */
@@ -41,6 +43,13 @@ export const LINK_PENDING_LINE: Record<QueueLanguage, string> = {
   en: 'Google Meet link: added when the meeting is created',
   'zh-Hans': 'Google Meet 链接：会议创建后附上',
   'zh-Hant': 'Google Meet 連結：會議建立後附上',
+}
+
+/** Said when the meeting will be recorded by Platinum's recorder. */
+export const RECORDED_LINE: Record<QueueLanguage, string> = {
+  en: 'This meeting is recorded for notes.',
+  'zh-Hans': '本次会面会录音，仅用于整理会谈记录。',
+  'zh-Hant': '本次會面會錄音，僅用於整理會談紀錄。',
 }
 
 /** The same line when Zoom, not Google Meet, is making the link. */
@@ -147,6 +156,7 @@ export function noticeText(input: NoticeInput): string {
     const link = input.link?.trim()
     if (link) lines.push(`${JOIN_LABEL[language]}${link}`)
     else if (input.linkPending) lines.push(input.linkPending === 'zoom' ? ZOOM_PENDING_LINE[language] : LINK_PENDING_LINE[language])
+    if (input.recorded) lines.push(RECORDED_LINE[language])
   }
   const name = input.counselorName.trim()
   return name ? `${lines.join('\n')}\n\n${name}` : lines.join('\n')

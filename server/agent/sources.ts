@@ -88,6 +88,13 @@ export function sourcesFromTool(name: string, data: unknown): AgentTurnSource[] 
     for (const row of asList(data)) push(chip('template', idOf(row), String(row.name ?? '')))
   } else if (name === 'list_calendar') {
     for (const row of asList(asRecord(data)?.events)) push(chip('event', idOf(row), `${typeof row.date === 'string' ? shortDate(row.date) : ''} ${String(row.title ?? '')}`))
+  } else if (name === 'search_transcripts') {
+    for (const row of asList(asRecord(data)?.matches)) push(chip('meeting', String(row.meetingId ?? ''), typeof row.date === 'string' ? shortDate(row.date) : String(row.meeting ?? '')))
+  } else if (name === 'get_transcript_excerpt') {
+    const row = asRecord(data)
+    if (row) push(chip('meeting', String(row.meetingId ?? ''), typeof row.date === 'string' ? shortDate(row.date) : String(row.meeting ?? '')))
+  } else if (name === 'list_meeting_agreements') {
+    for (const row of asList(asRecord(data)?.meetings)) push(chip('meeting', String(row.meetingId ?? ''), typeof row.date === 'string' ? shortDate(row.date) : String(row.meeting ?? '')))
   } else if (name === 'prepare_meeting_brief') {
     const row = asRecord(data)
     if (row) {
