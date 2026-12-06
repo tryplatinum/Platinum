@@ -122,7 +122,7 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 **Fix after Phase 4 (commit 24ac599).** `scripts/test-transcript-drafts.ts` failed about 2 runs in 3 on "…the untouched ones are replaced by the new run's". Cause: draft ids were `prefix-<Date.now() base 36>-<first 4 chars of the transcript id><n>`. The check's two transcripts share their first 4 characters (as two real UUIDs can), so when the replacing run fell in the same millisecond as the first, its new task got the old untouched task's id. The merge itself was right. Fix: `server/transcriptDrafts/run.ts` makes draft ids with `randomUUID()` (both the run and "Draft messages too"); the check is unchanged. 15 runs in a row pass; typecheck, lint, test:notes, test:outbox, build, check:bundle pass.
 
 
-## Phase 5: "what was agreed" (done, commit see below)
+## Phase 5: "what was agreed" (done, commit 4521c4f)
 
 **Done.**
 - New server-only AI feature `meetingAgreements` (`shared/contract.ts` input `{ meeting, source ≤ 24,000, condensed }`, output `{ agreements: [{ who, name, what, due, decided, quote, at }] }`, in `SERVER_ONLY_FEATURES`; `server/prompts.ts`, effort low, `RECORD_DATA_RULE` + `TRANSCRIPT_DATA_RULE`, source wrapped `meeting_transcript` / `meeting_transcript_notes`; only what was agreed or asked and accepted, never inferred; exact quote; no chances, no essay text; names never translated).
