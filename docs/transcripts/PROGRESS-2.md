@@ -58,7 +58,7 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 **Left.** Phases 3 to 7.
 
 
-## Phase 3: condensing long transcripts (done, commit PENDING)
+## Phase 3: condensing long transcripts (done, commit e1b3e55)
 
 **Done.**
 - `shared/transcriptView.ts`: `timedLines` (the timed form: one line per run of one speaker, `[mm:ss] Speaker: text`, `[h:mm:ss]` past an hour, a new line at least every 60 s, control characters and line breaks flattened; a transcript with no segments keeps its own lines without times) and `stampText`.
