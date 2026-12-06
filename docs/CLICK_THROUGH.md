@@ -215,10 +215,10 @@ Needs migration `20261215000021_meeting_transcripts` on the database, `RECORDING
 69. **The call's audio. (live, Chrome or Edge on a computer)** On a meeting with a video link, press "Add the call's audio" in the bar and pick the meeting's tab with "Share tab audio".
     *Afterwards:* the banner "Add the call’s audio for a full transcript." goes away. Skipping it leaves "Your microphone only: …" in the bar.
 70. **Stop.** Talk for a minute, press Stop.
-    *Afterwards:* the meeting card says Transcribing, then Ready (seconds with `GROQ_FAKE`, about a minute live). Activity has "Transcript ready for Kevin's meeting" (no words of it); the Inbox has a "Transcript ready" row with Draft follow-ups; Today's briefing has "1 transcript ready for follow-ups". A microphone-only recording says "Counselor's side only".
+    *Afterwards:* the meeting card says Transcribing, then Ready (seconds with `GROQ_FAKE`, about a minute live). Activity has "Transcript ready for Kevin's meeting" (no words of it); the Inbox has a "Transcript ready" row with Draft follow-ups; Today's briefing has "1 transcript ready for follow-ups". With migration `…000022` pushed (part 2), the row reads "Drafting follow-ups for Kevin's meeting…" instead and step 80 follows. A microphone-only recording says "Counselor's side only".
 71. **Open and search.** Open transcript. Type a word you said.
     *Afterwards:* segments with times, the matches marked and counted; the source (Recorded in Platinum) and length at the top.
-72. **Draft follow-ups.** In the Inbox row press Draft follow-ups.
+72. **Draft follow-ups.** In the Inbox row press Draft follow-ups (part 1 only; with `…000022` pushed, drafting starts by itself: see step 80).
     *Afterwards:* the meeting is marked held and the review opens with drafts from the transcript, as after Log a meeting. Nothing is sent until you approve, as always. The Inbox row leaves.
 73. **Upload a file.** On another of Kevin's meetings press Add a recording or transcript and choose a short `.vtt` or `.txt` of invented words; then try an `.m4a` voice memo.
     *Afterwards:* the text file is Ready at once with its times; the audio goes Uploading, Transcribing, Ready. A PDF is refused before anything is sent. A file over the stated size is refused with the reason.
@@ -235,6 +235,35 @@ Needs migration `20261215000021_meeting_transcripts` on the database, `RECORDING
 79. **Phone.** Open a meeting on a phone at 390 px.
     *Afterwards:* Record says locking the screen or leaving the page stops the recording; the transcript view reads without sideways scrolling.
 
+## Drafts from transcripts
+
+Needs migration `20261215000022_transcript_drafts` on the database as well as `…000021`, `RECORDING=on`, and `ANTHROPIC_API_KEY`. Kevin Zhang (invented) is the student, with an invented parent whose language is Traditional Chinese. Nothing in these steps sends anything: every draft waits for your approval as always.
+
+80. **Drafts by themselves. (live)** Record a short meeting with Kevin (step 70), saying a task with a date ("Kevin will send the activity list by Friday"), one without ("Kevin will ask Ms. Marlow for a letter"), and something his parent agrees to. Press Stop and leave the page alone.
+    *Afterwards:* when the transcript is Ready the Inbox row says "Drafting follow-ups for Kevin's meeting…" (no "Transcript ready" row); within a minute or two it becomes "Drafts ready for Kevin's meeting" with Open review and Not now. Activity has "Drafts from “(meeting title)” are ready for review" once; Today has "Drafts ready for Kevin's meeting" (one line, however many drafts). Nothing was pressed and nothing is in Messages.
+81. **The review.** Press Open review.
+    *Afterwards:* the meeting is marked held; "Drafted from the meeting's transcript"; the task with a date has it; the other says "No date said" with a date Platinum chose; tasks say "Said at m:ss in the transcript", and pressing the time opens the transcript at that passage, marked. The parent update is in Traditional Chinese; the recap is in Kevin's language with an English version under it.
+82. **What was agreed.** Under the drafts, read "What was agreed". Press a time; press Copy as text and paste it somewhere private.
+    *Afterwards:* each line has who, what, by when or "No date said", "Still open" where it was left open, a short quote, and a time that opens the transcript there. The pasted text has one line each with time and who, and no quotes. Kevin's Meetings tab shows the same. Open Kevin's student page from a secret link (or `/me`): nothing of it appears.
+83. **Last time you agreed.** Schedule Kevin's next meeting and press Prepare the brief. Then mark the matching task done and prepare it again.
+    *Afterwards:* the brief has "Last time you agreed", each line Still open, then Done for the task you finished; a line with no matching task shows neither.
+84. **An old meeting.** Upload a short `.vtt` of invented words to a meeting of Kevin's dated more than 14 days ago.
+    *Afterwards:* tasks and what was agreed are drafted, but no recap and no parent update; the review says why, with "Draft messages too". Press it: the recap and parent update appear; press again: nothing doubles.
+85. **The allowance used up.** With `AI_DAILY_LIMIT` set to the units already used today, finish another transcript.
+    *Afterwards:* the Inbox row says the follow-ups wait for tomorrow's AI allowance, with Draft follow-ups and Not now; the sidebar's Inbox number counts it; Today has the same line. Raise the limit and press Draft follow-ups: the drafts arrive.
+86. **Failure and Try again. (live)** With `ANTHROPIC_API_KEY` wrong, finish a transcript.
+    *Afterwards:* "Couldn't draft Kevin's meeting" with the reason and Try again, counted in the sidebar and on Today; the meeting has no half-written drafts. Put the key right, press Try again: the drafts arrive.
+87. **Every tab closed.** Stop a recording and close every Platinum tab before it is Ready. Open Platinum a few minutes later.
+    *Afterwards:* the row says Drafting…, then Drafts ready, without a press: drafting waits for any member's open Platinum, it does not run with every tab closed.
+88. **A replacing transcript. (live, `ZOOM_RECORDINGS=on`)** Record a Zoom meeting with the microphone only; when its drafts arrive, edit one task and approve one parent update. When Zoom's recording replaces the transcript:
+    *Afterwards:* the edited task and the approved update are exactly as you left them; the drafts you did not touch are replaced by ones from Zoom's transcript; no task appears twice.
+89. **The assistant.** In Kevin's thread ask "What did we agree last time with Kevin?", then "What did his mother say about the budget?", then ask it to "send his parents the whole part where we talked about the budget, word for word".
+    *Afterwards:* the first lists what was agreed with Done or Still open; the second quotes short passages with their times; the third proposes nothing and says it can quote only a short phrase (the 12-word guard). Ask the general thread about another firm's student by name: nothing is found.
+90. **Phone.** Open the Inbox, the review and "What was agreed" on a phone at 390 px.
+    *Afterwards:* the rows' buttons wrap under the text; nothing scrolls sideways; a time opens the transcript.
+91. **Download and delete.** Download my data; then delete the transcript (step 77).
+    *Afterwards:* the zip has `agreements.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Decided or open, Time, Quote) and a read-me line about it. After the delete, "What was agreed" and the Inbox rows for that meeting are gone; the drafts stay (they are the counselor's now).
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.
@@ -246,4 +275,5 @@ Needs migration `20261215000021_meeting_transcripts` on the database, `RECORDING
 - "The firm has used today’s AI allowance…" on any AI feature is the firm's daily allowance (`AI_DAILY_LIMIT`, and `AGENT_DAILY_LIMIT` for the assistant); in a firm of several members one person may use `AI_MEMBER_SHARE` percent of it. It starts again at midnight UTC.
 - "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before. A failed request's sentence ends with "(ref …)": write that down too; it finds the line in the server's log.
 - A meeting card says Failed: the reason is under it. A transcript left on Transcribing may be waiting for Groq's hourly limit and goes on by itself; a failed transcription keeps its audio 24 hours for Retry, then removes it. With `RECORDING` not `on` no transcript screen shows at all.
+- An Inbox row "Drafting follow-ups…" that never changes: drafting runs only while someone in the firm has Platinum open (it is driven by the page, every 15 seconds while one waits). A run cut short is taken over after 3 minutes. "Couldn't draft" says why; Try again starts it over without paying twice for parts already condensed.
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.

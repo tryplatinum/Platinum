@@ -181,6 +181,9 @@ export function draftNotices<T extends TranscriptSummary>(
   return out.sort((a, b) => (b.t.readyAt ?? b.t.createdAt).localeCompare(a.t.readyAt ?? a.t.createdAt))
 }
 
+/** Rows that wait on a press (Try again, Draft follow-ups): they count in the sidebar's Inbox number and get a line on Today. "Drafting…" does not; "Drafts ready" is counted by its pending drafts. */
+export const draftNeedsPress = (kind: DraftNoticeKind): kind is 'failed' | 'skipped_budget' => kind === 'failed' || kind === 'skipped_budget'
+
 /** The Inbox's words for each, with the student's first name only. */
 export const draftNoticeLine = (kind: DraftNoticeKind, firstName: string): string =>
   ({

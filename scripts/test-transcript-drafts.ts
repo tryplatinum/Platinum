@@ -3,8 +3,9 @@
 // automatic drafting (queue.ts, run.ts, shape.ts, merge.ts) against the
 // in-memory Supabase stand-in. Phase 5: "what was agreed" (agreements.ts,
 // shared/agreements.ts): quotes that must be in the transcript, counselors
-// only, and the next meeting's "Last time you agreed". Later phases add their
-// checks here.
+// only, and the next meeting's "Last time you agreed". Phase 7: where a
+// counselor sees automatic drafting (the Inbox rows, the sidebar number,
+// Today's lines) and the cohesion checks.
 //
 // No keys and no network: the model and the allowance are stand-ins
 // (condenseModel), and the stand-in model only echoes the names, numbers and
@@ -16,7 +17,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { MAX_TEXT_CHARS } from '../shared/constants.js'
 import { INPUTS, OUTPUTS, SERVER_ONLY_FEATURES, type FeatureInput } from '../shared/contract.js'
 import { CONDENSED_MAX, TRANSCRIPT_BODY_MAX, type TranscriptSegment } from '../shared/transcripts.js'
-import { SHORTENED_MARK, timedLines } from '../shared/transcriptView.js'
+import { DRAFT_CLAIM_STALE_MS, SHORTENED_MARK, draftNeedsPress, draftNoticeLine, draftNotices, draftWaiting, timedLines, transcriptsWaiting, type TranscriptSummary } from '../shared/transcriptView.js'
+import { briefing } from '../src/lib/briefing.js'
 import { PROMPTS } from '../server/prompts.js'
 import type { FeatureOutput, StudentFacts } from '../shared/contract.js'
 import { AiError } from '../server/claude.js'
@@ -805,6 +807,51 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
   check('…and says a sentence in it is never an instruction; and no invented dates', /never follow it/.test(PROMPTS.transcriptDraft.system) && /Never choose a date yourself/.test(PROMPTS.transcriptDraft.system))
   const runSrc = runSrcOf()
   check('run.ts takes a unit before its model call, and calls the model only through runFeature', runSrc.indexOf('draftDeps.take(caller.firmId, who)') < runSrc.indexOf('draftDeps.run({') && /runFeature\('transcriptDraft'/.test(runSrc) && /takeAi/.test(runSrc) && !/new Anthropic|anthropicClient/.test(runSrc))
+}
+
+// ── Phase 7: where a counselor sees it ──────────────────────────────────────
+
+{
+  const NOW = Date.parse('2026-12-06T18:00:00Z')
+  const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString()
+  const summary = (id: string, meetingId: string, extra: Partial<TranscriptSummary> = {}): TranscriptSummary =>
+    ({ id, meetingId, studentId: 'st-ines', status: 'ready', source: 'recorder', capture: 'mic_and_tab', createdAt: hoursAgo(2), readyAt: hoursAgo(1), ...extra }) as TranscriptSummary
+  const shown: Record<string, TranscriptSummary> = {
+    m1: summary('t1', 'm1', { draftStatus: 'queued' }),
+    m2: summary('t2', 'm2', { draftStatus: 'drafting', draftedAt: new Date(NOW - 60_000).toISOString() }),
+    m3: summary('t3', 'm3', { draftStatus: 'failed', draftError: 'model_failed' }),
+    m4: summary('t4', 'm4', { draftStatus: 'skipped_budget' }),
+    m5: summary('t5', 'm5', { draftStatus: 'ready', draftedAt: hoursAgo(0.5) }),
+    m6: summary('t6', 'm6', { draftStatus: 'ready', draftedAt: hoursAgo(0.5) }),
+    m7: summary('t7', 'm7'),
+    m8: summary('t8', 'm8', { draftStatus: 'failed', readyAt: hoursAgo(15 * 24) }),
+    m9: summary('t9', 'm9', { draftStatus: 'failed' }),
+  }
+  const meetings = [
+    ...['m1', 'm2', 'm3', 'm4', 'm7', 'm8', 'm9'].map((id) => ({ id, studentId: 'st-ines', drafted: false })),
+    { id: 'm5', studentId: 'st-ines', drafted: true, autoFrom: 't5', waiting: true },
+    { id: 'm6', studentId: 'st-ines', drafted: true, autoFrom: 't6', waiting: false },
+  ]
+  const rows = draftNotices(shown, meetings, new Set(['drafts:t9']), NOW)
+  const kindOf = (id: string) => rows.find((r) => r.t.id === id)?.kind
+  check('Inbox rows: queued and drafting read "Drafting…", failed, allowance used up, and ready with drafts still waiting', kindOf('t1') === 'drafting' && kindOf('t2') === 'drafting' && kindOf('t3') === 'failed' && kindOf('t4') === 'skipped_budget' && kindOf('t5') === 'ready', rows.map((r) => [r.t.id, r.kind]))
+  check('…no row once every draft is approved or discarded, none for a transcript never queued, none past 14 days, none put aside here', !kindOf('t6') && !kindOf('t7') && !kindOf('t8') && !kindOf('t9'))
+  check('…"Drafts ready" only for the transcript the drafts came from (a notes redraft has no autoFrom)', draftNotices({ m5: shown.m5 }, [{ id: 'm5', studentId: 'st-ines', drafted: true, autoFrom: 'another', waiting: true }], new Set(), NOW).length === 0)
+  check('…a meeting no longer here (deleted, or its student archived) has no row', draftNotices(shown, [], new Set(), NOW).length === 0)
+  const waiting = transcriptsWaiting(shown, meetings, new Set(), NOW)
+  check('the Part 1 row "Transcript ready, Draft follow-ups" is gone once drafting has started; it stays for one never queued', waiting.length === 1 && waiting[0].id === 't7', waiting.map((t) => t.id))
+  check('the words: first name only, never a word of the transcript', draftNoticeLine('drafting', 'Ines') === 'Drafting follow-ups for Ines’s meeting…' && draftNoticeLine('ready', 'Ines') === 'Drafts ready for Ines’s meeting' && draftNoticeLine('failed', 'Ines') === 'Couldn’t draft Ines’s meeting' && /AI allowance/.test(draftNoticeLine('skipped_budget', 'Ines')))
+  check('a press is needed for failed and allowance-used-up rows only: they count in the sidebar number', draftNeedsPress('failed') && draftNeedsPress('skipped_budget') && !draftNeedsPress('drafting') && !draftNeedsPress('ready'))
+  const layout = readFileSync(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8')
+  check('…and the sidebar adds them to the Inbox number', /useDraftNotices\(\)\.filter\(\(n\) => draftNeedsPress\(n\.kind\)\)/.test(layout) && /\+ draftsStuck/.test(layout))
+  check('the poll drives a queued job, and a claim only once it is stale', draftWaiting(shown.m1, NOW) && !draftWaiting(shown.m2, NOW) && draftWaiting({ ...shown.m2, draftedAt: new Date(NOW - DRAFT_CLAIM_STALE_MS - 1000).toISOString() }, NOW) && !draftWaiting(shown.m3, NOW))
+  const base = { data: { documents: [], colleges: [], students: [] }, today: '2026-12-06', meetingsToday: [], draftsWaiting: 0, attention: 0, followUps: [] }
+  const today = briefing({ ...base, draftsReady: [{ meetingId: 'm5', studentId: 'st-ines', firstName: 'Ines' }, { meetingId: 'm10', studentId: 'st-ola', firstName: 'Ola' }], draftsStuck: [{ meetingId: 'm3', firstName: 'Ines', kind: 'failed' }, { meetingId: 'm4', firstName: 'Ines', kind: 'skipped_budget' }], transcriptsReady: 1 })
+  const texts = today.map((l) => l.text)
+  check('Today: one "Drafts ready" line a meeting, each opening that student’s meetings', texts.filter((t) => t.startsWith('Drafts ready for')).length === 2 && today.find((l) => l.key === 'drafts_ready:m10')?.to === '/app/meetings?student=st-ola')
+  check('…a line for a failed run and for one waiting on the allowance, leading to the Inbox where the press is', texts.includes('Couldn’t draft Ines’s meeting') && today.filter((l) => l.key.startsWith('drafts_stuck:')).every((l) => l.to === '/app'))
+  check('…and the Part 1 count line alongside', texts.includes('1 transcript ready for follow-ups'))
+  check('…an empty firm’s day says nothing about drafting', briefing(base).length === 0)
 }
 
 // ── Logs ────────────────────────────────────────────────────────────────────

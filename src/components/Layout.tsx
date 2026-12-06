@@ -46,7 +46,8 @@ import { RecorderBar } from './meeting/Recorder'
 import { startArming } from '../services/recorder'
 import { useZoomRecordingsCheck } from '../services/zoom'
 import { watchTranscripts } from '../services/transcripts'
-import { useTranscriptsWaiting } from './inbox/TranscriptsReady'
+import { useDraftNotices, useTranscriptsWaiting } from './inbox/TranscriptsReady'
+import { draftNeedsPress } from '../../shared/transcriptView'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -151,7 +152,9 @@ export function CounselorLayout() {
   const inAppUnread = useUnreadInApp()
   // Ready transcripts waiting for follow-ups count too: they leave once their meeting has drafts.
   const transcriptsWaiting = useTranscriptsWaiting().length
-  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread + transcriptsWaiting
+  // Automatic drafting that failed or waits on the allowance needs a press (Try again, Draft follow-ups): it counts until pressed or put aside.
+  const draftsStuck = useDraftNotices().filter((n) => draftNeedsPress(n.kind)).length
+  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread + transcriptsWaiting + draftsStuck
   const places: Place[] = [
     { to: '/app/today', label: 'Today', icon: Sun },
     { to: '/app', label: 'Inbox', icon: Inbox, end: true, count: waiting },

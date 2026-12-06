@@ -19,6 +19,7 @@ import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
 import { Button, Section } from '../ui'
 import { useDraftNotices, useTranscriptsWaiting } from '../inbox/TranscriptsReady'
+import { draftNeedsPress } from '../../../shared/transcriptView'
 
 export const BRIEF_ME = 'Brief me on today'
 
@@ -58,6 +59,14 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       }),
     [notices, data.meetings, data.students],
   )
+  const draftsStuck = useMemo(
+    () =>
+      notices.flatMap((n) => {
+        const student = data.students.find((s) => s.id === n.t.studentId)
+        return draftNeedsPress(n.kind) && student ? [{ meetingId: n.t.meetingId, firstName: student.firstName, kind: n.kind }] : []
+      }),
+    [notices, data.students],
+  )
   const lines = useMemo(() => {
     const all = summarizeAll(data)
     const today = todayISO()
@@ -68,13 +77,14 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       draftsWaiting: inboxSize(inboxContents(data)),
       transcriptsReady,
       draftsReady,
+      draftsStuck,
       unreadStudentMessages,
       essaysWithActivity,
       essayChanges,
       attention: slippingStudents(all).length,
       followUps: followUps(data, all, today),
     })
-  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, transcriptsReady, draftsReady])
+  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, transcriptsReady, draftsReady, draftsStuck])
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>
