@@ -8,7 +8,7 @@
 // (refuseEssayText against the student's essays), and the essay line in the
 // meeting brief.
 
-import { refuseEssayText } from '../../shared/essayGuard.js'
+import { ESSAY_CHECK_FAILED, refuseEssayText } from '../../shared/essayGuard.js'
 import { diffCounts, wordDiff } from '../../shared/essays.js'
 import { EssayReadError, readEssayDoc, readVersion, readVersions, studentEssayTexts, type EssayDoc } from '../essays/read.js'
 import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
@@ -148,10 +148,19 @@ export async function essayActivity(ctx: AgentContext, input: Record<string, unk
   }
 }
 
-/** For propose_message and propose_parent_update: the refusal when the draft carries any of the student's essay text. */
+/**
+ * For propose_message, propose_parent_update and propose_student_reply: the
+ * refusal when the draft carries any of the student's essay text. Fails
+ * closed: when the essays cannot be read, the draft is refused too, since a
+ * draft checked against nothing has not been checked.
+ */
 export async function essayTextRefusal(ctx: AgentContext, studentId: string, body: string): Promise<string | undefined> {
-  // A failed read checks the draft against nothing, so it passes: a database hiccup does not block every message. The counselor still approves each draft.
-  const essays = await studentEssayTexts(ctx.user, ctx.firmId, studentId).catch(() => [])
+  let essays: string[]
+  try {
+    essays = await studentEssayTexts(ctx.user, ctx.firmId, studentId)
+  } catch {
+    return ESSAY_CHECK_FAILED
+  }
   return refuseEssayText(body, essays)
 }
 

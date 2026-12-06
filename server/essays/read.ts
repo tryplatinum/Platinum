@@ -95,14 +95,14 @@ export async function studentEssayTexts(client: Db, firmId: string, studentId: s
       .eq('student_id', studentId)
       .order('created_at', { ascending: false })
       .limit(400)
-    if (!versionError) {
-      const seen = new Set<string>()
-      const current = new Set(rows.map((d) => d.current_version_id).filter(Boolean))
-      for (const v of (versions ?? []) as { id: string; document_id: string; body: string }[]) {
-        // Each essay's current version, or its newest when none is named.
-        if (current.has(v.id) || !seen.has(v.document_id)) texts.push(v.body)
-        seen.add(v.document_id)
-      }
+    // A check against only some of the essays is no check: the caller refuses.
+    if (versionError) throw new EssayReadError('database', 'The student’s essays could not be read.')
+    const seen = new Set<string>()
+    const current = new Set(rows.map((d) => d.current_version_id).filter(Boolean))
+    for (const v of (versions ?? []) as { id: string; document_id: string; body: string }[]) {
+      // Each essay's current version, or its newest when none is named.
+      if (current.has(v.id) || !seen.has(v.document_id)) texts.push(v.body)
+      seen.add(v.document_id)
     }
   }
   return texts.filter((t) => t.trim())

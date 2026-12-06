@@ -91,6 +91,9 @@ export function essayEcho(output: string, essays: readonly string[]): string | u
 /** Said when a message carries essay text. */
 export const ESSAY_TEXT_REFUSAL = 'This message repeats the student’s essay. Messages never carry essay text: point to the essay instead.'
 
+/** Said when a draft cannot be checked because the student's essays could not be read. The draft is refused (fail closed). */
+export const ESSAY_CHECK_FAILED = 'Couldn’t check this draft against the student’s essays. Try again.'
+
 /**
  * For a message: the refusal when `body` carries 8 or more words in a row of
  * any of the student's essays, quoted or not; undefined when it does not.

@@ -56,10 +56,14 @@ delete process.env.GOOGLE_FAKE
 const db = fakeSupabase()
 /** Every request made to the stand-in, so a check can say which client asked for what. */
 const asked: { as: 'user' | 'service'; url: URL }[] = []
+/** When set, a read of a matching table fails, as a database error would. */
+let failReads: RegExp | undefined
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input))
   const key = new Headers(input instanceof Request ? input.headers : init?.headers).get('apikey')
   if (url.origin === FAKE_SUPABASE_URL) asked.push({ as: key === 'service' ? 'service' : 'user', url })
+  const method = (input instanceof Request ? input.method : init?.method) ?? 'GET'
+  if (url.origin === FAKE_SUPABASE_URL && method === 'GET' && failReads?.test(url.pathname)) return new Response(JSON.stringify({ code: 'XX000', message: 'stand-in read failure' }), { status: 500, headers: { 'content-type': 'application/json' } })
   const answer = await db.fetch(input, init)
   if (answer) return answer
   throw new Error(`An offline test tried to reach ${url.origin}`)
@@ -664,6 +668,27 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('propose_parent_update: a draft carrying essay text is refused, nothing made', parent === ESSAY_TEXT_REFUSAL && proposals().length === n, parent ?? 'it was drafted')
   const plain = await error(emily(), 'propose_parent_update', { parentId: DAD, body: 'Emily saved a new version of her personal statement this week. I will send notes on Friday.', rationale: 'r' })
   check('propose_parent_update: a draft about the essay, without its words, is made', plain === undefined && proposals().length === n + 1, plain)
+  // Fail closed: when the student's essays cannot be read, every drafting tool refuses, and nothing is made.
+  const { ESSAY_CHECK_FAILED } = await import('../shared/essayGuard.js')
+  const harmless = 'Emily saved a new version of her personal statement this week. I will send notes on Friday.'
+  for (const [what, pattern] of [['the essays', /\/rest\/v1\/documents$/], ['the essay versions', /\/rest\/v1\/essay_versions$/]] as const) {
+    failReads = pattern
+    const m = proposals().length
+    const asMessage = await error(emily(), 'propose_message', { recipient: { kind: 'student' }, language: 'en', body: harmless, rationale: 'r' })
+    const asParent = await error(emily(), 'propose_parent_update', { parentId: DAD, body: harmless, rationale: 'r' })
+    const asReply = await error(emily(), 'propose_student_reply', { body: harmless, reason: 'r' })
+    failReads = undefined
+    check(`fail closed (${what} unreadable): propose_message refuses with the try-again sentence`, asMessage === ESSAY_CHECK_FAILED, asMessage ?? 'it was drafted')
+    check(`fail closed (${what} unreadable): propose_parent_update refuses with the try-again sentence`, asParent === ESSAY_CHECK_FAILED, asParent ?? 'it was drafted')
+    check(`fail closed (${what} unreadable): propose_student_reply refuses with the try-again sentence`, asReply === ESSAY_CHECK_FAILED, asReply ?? 'it was drafted')
+    check(`fail closed (${what} unreadable): no proposal was made`, proposals().length === m)
+  }
+  check('the try-again sentence is the one asked for', ESSAY_CHECK_FAILED === 'Couldn’t check this draft against the student’s essays. Try again.')
+  const replyMade = await error(emily(), 'propose_student_reply', { body: harmless, reason: 'r' })
+  check('…and once the essays read again, the same reply is drafted', replyMade === undefined, replyMade)
+  const studentThread = readFileSync(new URL('../server/agent/studentThread.ts', import.meta.url), 'utf8')
+  check('propose_student_reply makes the same essay check', /await essayTextRefusal\(ctx, studentId, parsed\.data\.body\)/.test(studentThread))
+  check('the essay check has no fallback that passes a draft', !/studentEssayTexts\([^)]*\)\.catch/.test(readFileSync(new URL('../server/agent/essayTools.ts', import.meta.url), 'utf8')))
   for (const [name, value] of [['ALLOW_LOG_TRANSPORT', before.allow], ['TRANSPORT_EMAIL', before.email]] as const) {
     if (value === undefined) delete process.env[name]
     else process.env[name] = value
