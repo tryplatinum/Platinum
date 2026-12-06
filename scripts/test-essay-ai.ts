@@ -6,7 +6,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { ECHO_WORDS, ESSAY_TEXT_REFUSAL, QUOTE_WORDS, essayEcho, guardWords, refuseEssayText } from '../shared/essayGuard'
+import { ECHO_WORDS, ESSAY_TEXT_REFUSAL, ESSAY_TEXT_REMOVED, QUOTE_WORDS, essayEcho, guardWords, refuseEssayText, removeEssayEcho } from '../shared/essayGuard'
 import { ESSAY_AI_CAPS, ESSAY_AI_FEATURES, ESSAY_AI_INPUTS, ESSAY_ECHO_MESSAGE, ESSAY_MODEL_OUTPUTS, isEssayAiFeature } from '../shared/essayAi'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase'
 
@@ -54,6 +54,21 @@ const ZH = '那年夏天我在外婆的小镇上学会了做豆腐。每天清�
   check('refuseEssayText refuses a message carrying essay text', refuseEssayText('Kevin wrote: "the robot stopped moving eleven seconds into the regional final." Lovely.', [ROBOT]) === ESSAY_TEXT_REFUSAL)
   check('refuseEssayText lets a message about the essay through', refuseEssayText('Kevin finished a new draft of his robotics essay this week; I will send notes Friday.', [ROBOT]) === undefined)
   check('refuseEssayText: Chinese message with essay text refused', refuseEssayText('您好，她写道：那年夏天我在外婆的小镇上学会了做豆腐。', [ZH]) === ESSAY_TEXT_REFUSAL)
+
+  // removeEssayEcho: the assistant's own reply, with each run taken out in place.
+  const one = removeEssayEcho('Strong start. The robot stopped moving eleven seconds into the regional final. What happened next?', [ROBOT])
+  check('removeEssayEcho: the run is replaced, the rest kept', one.removed && one.text === `Strong start. ${ESSAY_TEXT_REMOVED}. What happened next?`, one)
+  const two = removeEssayEcho('First: the robot stopped moving eleven seconds into the regional final. Then: fixing things was less about tools than about patience.', [ROBOT])
+  check('removeEssayEcho: two runs, both taken out', two.removed && two.text.split(ESSAY_TEXT_REMOVED).length === 3 && essayEcho(two.text, [ROBOT]) === undefined, two)
+  const cased = removeEssayEcho('she wrote THE ROBOT, stopped moving — eleven seconds into the regional final!', [ROBOT])
+  check('removeEssayEcho: case and punctuation changes are taken out too', cased.removed && essayEcho(cased.text, [ROBOT]) === undefined && cased.text.startsWith('she wrote '), cased)
+  const located = 'Look at “I knelt beside it with a screwdriver” there.'
+  check('removeEssayEcho: a short quoted location is left alone', JSON.stringify(removeEssayEcho(located, [ROBOT])) === JSON.stringify({ text: located, removed: false }))
+  const long = 'She writes “I knelt beside it with a screwdriver while the crowd went quiet, and for the first time” and stops.'
+  check('removeEssayEcho: a quotation over 12 words is taken out', removeEssayEcho(long, [ROBOT]).removed && essayEcho(removeEssayEcho(long, [ROBOT]).text, [ROBOT]) === undefined)
+  const zh = removeEssayEcho('她写道：每天清晨五点，石磨转动的声音把整条街叫醒。很好。', [ZH])
+  check('removeEssayEcho: Chinese runs are taken out', zh.removed && essayEcho(zh.text, [ZH]) === undefined && zh.text.endsWith('很好。'), zh)
+  check('removeEssayEcho: nothing to take out, nothing changed', JSON.stringify(removeEssayEcho('Ask her about the gym.', [ROBOT])) === JSON.stringify({ text: 'Ask her about the gym.', removed: false }))
 }
 
 // ── Phase 2: the essay tab's AI ──────────────────────────────────────────────

@@ -101,3 +101,81 @@ export const ESSAY_CHECK_FAILED = 'Couldn’t check this draft against the stude
 export function refuseEssayText(body: string, essays: readonly string[]): string | undefined {
   return sharedRun(body, essays, ECHO_WORDS) ? ESSAY_TEXT_REFUSAL : undefined
 }
+
+// ── Taking an echo out of a reply ───────────────────────────────────────────
+
+/** Put where a run of essay text was taken out of the assistant's reply. */
+export const ESSAY_TEXT_REMOVED = '[essay text removed]'
+/** Added once to a reply that had essay text taken out. */
+export const ESSAY_ECHO_NOTE = 'I can’t quote the student’s essay, so I took out the part of my answer that repeated it.'
+
+type Placed = { word: string; weight: number; start: number; end: number }
+/** As TOKEN, matched on the text as written so each token keeps its place: an apostrophe inside a word stays in the match. */
+const PLACED_TOKEN = /[㐀-鿿豈-﫿]|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu
+const BREAK = '\u0000'
+
+/** The tokens of `text` with where each sits in it. A token inside a short quotation is a break, as in essayEcho. */
+function placedTokens(text: string): Placed[] {
+  const quoted: [number, number][] = []
+  for (const m of text.matchAll(QUOTED)) {
+    const inside = m[1] ?? m[2] ?? m[3] ?? m[4] ?? ''
+    if (guardWords(inside) <= QUOTE_WORDS) quoted.push([m.index, m.index + m[0].length])
+  }
+  const out: Placed[] = []
+  for (const m of text.matchAll(PLACED_TOKEN)) {
+    const start = m.index
+    const end = start + m[0].length
+    if (quoted.some(([a, b]) => start >= a && start < b)) {
+      if (out.at(-1)?.word !== BREAK) out.push({ word: BREAK, weight: 0, start, end })
+      continue
+    }
+    // The same token, compared the same way: tokens() of the one match.
+    const parts = tokens(m[0])
+    if (parts.length === 1) out.push({ ...parts[0], start, end })
+    // An apostrophe between digits splits in tokens(): keep each piece, all placed on the whole match.
+    else for (const p of parts) out.push({ ...p, start, end })
+  }
+  return out
+}
+
+/** Where in `output` the first run of ECHO_WORDS or more shared with an essay lies; undefined when none is found. */
+function echoSpan(output: string, essays: readonly string[]): { start: number; end: number } | undefined {
+  const out = placedTokens(output)
+  for (const essay of essays) {
+    const es = tokens(essay)
+    if (!es.length) continue
+    const at = new Map<string, number[]>()
+    es.forEach((t, j) => (at.get(t.word) ?? at.set(t.word, []).get(t.word)!).push(j))
+    for (let i = 0; i < out.length; i++) {
+      for (const j of at.get(out[i].word) ?? []) {
+        if (i > 0 && j > 0 && out[i - 1].word === es[j - 1].word) continue
+        let k = 0
+        let weight = 0
+        while (i + k < out.length && j + k < es.length && out[i + k].word === es[j + k].word) {
+          weight += out[i + k].weight
+          k++
+        }
+        if (weight >= ECHO_WORDS) return { start: out[i].start, end: out[i + k - 1].end }
+      }
+    }
+  }
+  return undefined
+}
+
+/**
+ * The assistant's own reply, with each run that essayEcho finds replaced by
+ * "[essay text removed]". When a run is found but cannot be placed in the
+ * text, the whole reply is dropped: nothing that repeats an essay is returned.
+ */
+export function removeEssayEcho(output: string, essays: readonly string[]): { text: string; removed: boolean } {
+  let text = output
+  let removed = false
+  for (let n = 0; n < 50; n++) {
+    if (essayEcho(text, essays) === undefined) return { text, removed }
+    const span = echoSpan(text, essays)
+    if (!span) break
+    text = `${text.slice(0, span.start)}${ESSAY_TEXT_REMOVED}${text.slice(span.end)}`
+    removed = true
+  }
+  return { text: '', removed: true }
+}

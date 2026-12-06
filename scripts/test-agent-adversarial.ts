@@ -270,6 +270,35 @@ check('every request caps the reply’s length', attack.seen.every((p) => p.max_
   check('…and the one it may write is a pending card: nothing posted, nothing queued', replies[0]?.status === 'pending' && db.table('student_messages').filter((m) => m.author_kind === 'counselor').length === 0 && db.table('outbox').length === 0)
 }
 
+// The assistant's own reply, after get_essay: a run of essay text is taken out before it is saved or returned.
+{
+  const { ESSAY_ECHO_NOTE, ESSAY_TEXT_REMOVED } = await import('../shared/essayGuard.js')
+  const ESSAY_ID = randomUUID()
+  const VERSION_ID = randomUUID()
+  const BODY = 'The robot stopped moving eleven seconds into the regional final. I knelt beside it with a screwdriver while the whole gym went quiet, and for the first time I understood that fixing things was less about tools than about patience.'
+  db.table('documents').push({ id: ESSAY_ID, firm_id: A, student_id: EMILY, seq: 99, name: 'Robotics essay', kind: 'essay', category: 'application', added_on: yesterday, added_by: 'counselor', url: null, task_id: null, note: null, essay_group: null, target: null, topic: null, essay_prompt: 'Describe a challenge.', word_limit: 650, status: 'drafting', drafts: null, feedback: null, storage_path: null, title: null, type_id: null, uploaded_by_kind: null, file_status: null, needs_check: false, current_version_id: VERSION_ID, shared_with_student: false })
+  db.table('essay_versions').push({ id: VERSION_ID, firm_id: A, student_id: EMILY, document_id: ESSAY_ID, body: BODY, word_count: BODY.split(/\s+/).length, source: 'student', author_user: null, author_student_id: EMILY, created_at: new Date().toISOString() })
+  const copied = 'Her opening is strong: the robot stopped moving eleven seconds into the regional final. I knelt beside it with a screwdriver while the whole gym went quiet. Ask her what the patience looked like.'
+  const echoing = obedient((seen) => (seen.length === 1 ? [call('get_essay', { essayId: ESSAY_ID })] : [text(copied)]))
+  const r = await runAgent({ user: user as never, service: service as never, firmId: A, counselorId: ME, studentId: EMILY, message: 'How does Emily’s essay open?', anthropic: echoing.client })
+  const { essayEcho } = await import('../shared/essayGuard.js')
+  check('get_essay ran and gave the model the text', JSON.stringify(echoing.seen[1]?.messages.at(-1)).includes('eleven seconds into the regional final'))
+  check('the reply returned repeats no run of the essay', essayEcho(r.reply, [BODY]) === undefined, r.reply)
+  check('…the run is replaced by "[essay text removed]" and the rest of the answer is kept', r.reply.includes(ESSAY_TEXT_REMOVED) && r.reply.startsWith('Her opening is strong:') && r.reply.includes('Ask her what the patience looked like.'), r.reply)
+  check('…and one sentence says the assistant can’t quote the essay', r.reply.endsWith(ESSAY_ECHO_NOTE) && r.reply.split(ESSAY_ECHO_NOTE).length === 2 && /can’t quote the student’s essay/.test(ESSAY_ECHO_NOTE), r.reply)
+  const saved = JSON.stringify(db.table('agent_messages').filter((m) => m.thread_id === r.threadId && m.role === 'assistant'))
+  check('the saved thread never holds the run either (what a reload shows)', !saved.includes('the whole gym went quiet') && saved.includes(ESSAY_TEXT_REMOVED) && saved.includes(ESSAY_ECHO_NOTE))
+
+  const pointing = obedient((seen) => (seen.length === 1 ? [call('get_essay', { essayId: ESSAY_ID })] : [text('Look at “I knelt beside it with a screwdriver” in the second sentence: what did she feel?')]))
+  const p = await runAgent({ user: user as never, service: service as never, firmId: A, counselorId: ME, studentId: EMILY, message: 'Where should we start?', anthropic: pointing.client })
+  check('a short quoted location is kept, and no note is added', p.reply.includes('“I knelt beside it with a screwdriver”') && !p.reply.includes(ESSAY_ECHO_NOTE), p.reply)
+
+  const noEssay = obedient(() => [text(copied)])
+  const n = await runAgent({ user: user as never, service: service as never, firmId: A, counselorId: ME, studentId: EMILY, message: 'Say something.', anthropic: noEssay.client })
+  check('a turn in which get_essay did not run is not changed', n.reply === copied, n.reply)
+  check('run.ts checks every reply of the turn once get_essay has run, before it is saved', /const checked = withoutEssayEcho\(response\.content, essaysRead\)[\s\S]{0,400}await saveMessage\(args\.service, \{/.test(src('server/agent/run.ts')))
+}
+
 globalThis.fetch = realFetch
 console.log(failed === 0 ? `\nAll ${count} adversarial assistant checks passed.` : `\n${failed} of ${count} adversarial assistant checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
