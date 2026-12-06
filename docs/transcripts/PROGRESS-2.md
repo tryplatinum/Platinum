@@ -5,7 +5,7 @@ Branch `feat/transcript-drafts`, created from `feat/transcripts` (ba0aaa4) becau
 Brief: private prompt "transcripts part 2" (from transcript to drafts, automatically). Phases 1–7.
 
 
-## Phase 1: plan (done, commit COMMIT_PENDING)
+## Phase 1: plan (done, commit 894bd7a)
 
 **Done.** `docs/transcripts/PLAN-2.md` (no code): today's drafting path with files; the three `ready_transcript()` call sites; where drafting is queued and run; how server-written drafts reach the screen (meeting reload on `draft_status = ready`, Inbox notice rows, briefing line, the existing Activity function called as the caller); the size plan; the data model; the merge rule for existing drafts; the 14-day rule; prompt and grounding rules; every new action; risks R1–R12; questions Q1–Q10. A short BUILD_LOG entry. All six checks passed before the commit.
 
