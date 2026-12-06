@@ -213,8 +213,8 @@ Needs migration `20261215000021_meeting_transcripts` on the database, `RECORDING
     *Afterwards:* Verbal and today's date, "Recorded by you.", with Remove and "No recording for this family". The meeting's Recording row now offers Record.
 68. **Automatic recording. (live)** Settings › You: turn on "Start recording automatically when a meeting starts". Stay on any page until the meeting's time.
     *Afterwards:* a bar "Recording Kevin's meeting in 5" counts down with Cancel and "Don't record this meeting"; at 0 the browser asks for the microphone once, then "Recording" with the elapsed time, Pause and Stop. Open Platinum in a second tab: it does not start a second recording.
-69. **The call's audio. (live, Chrome or Edge on a computer)** On a meeting with a video link, press "Add the call's audio" in the bar and pick the meeting's tab with "Share tab audio".
-    *Afterwards:* the banner "Add the call’s audio for a full transcript." goes away. Skipping it leaves "Your microphone only: …" in the bar.
+69. **The call's audio, a tab. (live, Chrome or Edge on a computer)** On a meeting with a video link (a call in a browser tab, such as Meet), the bar says "Share the call’s tab, or your entire screen with system audio (needed for the Zoom app)." Press "Add the call's audio"; the picker offers tabs, windows and the entire screen, never Platinum's own tab. Pick the meeting's tab with "Share tab audio" on.
+    *Afterwards:* the banner goes away, the bar reads "Recording · Kevin's meeting · 0:42 · Mic + tab audio", and no screen video is kept (the browser's "sharing" strip may stay while the audio is recorded). Pick a tab with "Share tab audio" off instead: the bar reads "· Mic" with "The call’s audio wasn’t shared: …". Skipping it leaves "Your microphone only: …". The transcript says "Microphone and the call’s audio" for a tab or the computer's audio.
 70. **Stop.** Talk for a minute, press Stop.
     *Afterwards:* the meeting card says Transcribing, then Ready (seconds with `GROQ_FAKE`, about a minute live). Activity has "Transcript ready for Kevin's meeting" (no words of it); the Inbox has a "Transcript ready" row with Draft follow-ups; Today's briefing has "1 transcript ready for follow-ups". With migration `…000022` pushed (part 2), the row reads "Drafting follow-ups for Kevin's meeting…" instead and step 80 follows. A microphone-only recording says "Counselor's side only".
 71. **Open and search.** Open transcript. Type a word you said.
@@ -323,6 +323,15 @@ In the preview the plan is built by a stand-in that reads the page line by line,
     *Afterwards:* the dialog asks for "Kevin’s Google address" ("The doc is shared with this address so they can edit it. Google will not email them."). Press `Share`: the item reads `Shared with Kevin`. As Kevin on a laptop, the essay is the Google Doc in a frame, with `Back to your essays`, `Saved to Google Docs`, and `Chat` and `Plan` on the right. If the doc does not show, `Having trouble?` gives Platinum's last copy with "Google Docs did not open here." and `Open in Google Docs`.
 110. **Kevin on a phone.** Open Kevin's link on a phone, Essays, then the Google Doc essay (in the preview, the student address above at under 768px).
     *Afterwards:* a header with `Essays`, the essay's name and its count, and three tabs, `Next step`, `Essay` and `Chat`, opening on `Next step`: Kevin's step from step 97 ("Your turn · due …"), `Open the essay`, `I finished this step`, the plan's points, and `Open the plan`. `Essay` is the latest copy, read only, with "The latest copy. You write in Google Docs." and `Open in Google Docs`. `Open the plan` gives the plan page full screen with `Save plan` and no assistant row. Press `I finished this step`: the tab says "No step set", and on the laptop the queue's `Read` group has "Finished the step: Rewrite the ending".
+
+## Recording the call's audio from the whole computer
+
+With `RECORDING=on`. Follows step 69; numbered after the essay workspace's steps.
+
+111. **A Zoom desktop-app call. (live, Chrome on a Mac)** Hold a short Zoom call for Kevin in the Zoom app (not a browser tab), someone else talking on the other side. In Platinum in Chrome press Record, then "Add the call's audio", choose "Entire screen" and tick "Also share system audio". macOS may first ask to allow Chrome under System Settings › Privacy & Security › Screen Recording (or Screen & System Audio Recording); allow it, restart Chrome if asked, and try again.
+    *Afterwards:* the bar reads "· Mic + computer audio"; Stop gives a transcript with both sides, labelled "Microphone and the call’s audio" (not "Counselor's side only"). Without the system audio tick the bar reads "· Mic" with "The call’s audio wasn’t shared: …".
+112. **Safari or Firefox.** Start a recording on a meeting with a video link in Safari, then in Firefox.
+    *Afterwards:* no "Add the call's audio" banner; the bar says "Use Chrome or Edge to record the call’s audio." and the microphone records as before. Brave or another Chromium browser gets the Chrome banner.
 
 ## If something is off
 

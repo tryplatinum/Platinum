@@ -1,7 +1,7 @@
 // The meeting recorder in the browser: the microphone (and, for an online
-// meeting, the call's tab audio mixed in), cut into slices that go straight to
-// the private `recordings` bucket through one-time signed URLs, then "Stop"
-// hands the recording to the server to transcribe.
+// meeting, the call's audio from a tab or the computer mixed in), cut into
+// slices that go straight to the private `recordings` bucket through one-time
+// signed URLs, then "Stop" hands the recording to the server to transcribe.
 //
 // Every decision (when to arm, the countdown, the tab lock, slice addresses,
 // when to stop by itself) is a pure function in shared/recorder.ts; this file
@@ -22,7 +22,12 @@ import {
   QUEUE_WARN,
   SILENCE_LEVEL,
   SLICE_MS,
+  CALL_AUDIO_HELP,
   autoStop,
+  callAudioOptions,
+  callAudioPossible,
+  callAudioShared,
+  captureForCallAudio,
   countdownLeft,
   leaseFor,
   lockState,
@@ -33,6 +38,7 @@ import {
   rms,
   shouldArm,
   storedAudioType,
+  type CallAudioShared,
 } from '../../shared/recorder'
 import { RECORDINGS_BUCKET, type TranscriptCapture } from '../../shared/transcripts'
 import { supabase } from '../lib/supabase'
@@ -66,8 +72,12 @@ export interface RecorderState {
   /** Recorded time, pauses left out. */
   elapsedMs: number
   capture: TranscriptCapture
-  /** The meeting has a video link and this browser can share a tab's audio. */
+  /** The meeting has a video link and this browser can share a tab's or the computer's audio. */
   tabAudioOffered: boolean
+  /** The meeting has a video link but this browser's share picker gives no audio (Safari, Firefox). */
+  callAudioUnsupported: boolean
+  /** What the last share gave back (undefined until "Add the call's audio" was answered with a share). */
+  callAudio?: CallAudioShared
   /** The banner was answered (shared, skipped, or nothing was shared). */
   tabAudioAnswered: boolean
   silenceWarning: boolean
@@ -99,6 +109,7 @@ export const useRecorder = create<RecorderState>(() => ({
   elapsedMs: 0,
   capture: 'mic',
   tabAudioOffered: false,
+  callAudioUnsupported: false,
   tabAudioAnswered: false,
   silenceWarning: false,
   notSaving: false,
@@ -225,12 +236,8 @@ function pickMime(): string {
   return ''
 }
 
-/** Whether this browser can add a tab's audio: Chrome and Edge on a computer. */
-export function tabAudioPossible(): boolean {
-  if (typeof navigator === 'undefined' || typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return false
-  const ua = navigator.userAgent
-  return /Chrome\/|Edg\//.test(ua) && !/Mobile|Android|CriOS|EdgiOS/.test(ua)
-}
+/** Whether this browser's share picker can give the call's audio (shared/recorder.ts callAudioPossible). */
+export const tabAudioPossible = (): boolean => typeof navigator !== 'undefined' && callAudioPossible(navigator.mediaDevices)
 
 /** A phone or tablet: locking the screen or leaving the page stops the recording. */
 export const onPhone = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
@@ -321,7 +328,7 @@ function resetToIdle(patch: Partial<RecorderState> = {}): void {
   clearInterval(countdownTimer)
   ticker = countdownTimer = undefined
   releaseLock()
-  set({ phase: 'idle', meetingId: undefined, studentName: undefined, countdownFrom: undefined, elapsedMs: 0, capture: 'mic', tabAudioOffered: false, tabAudioAnswered: false, silenceWarning: false, notSaving: false, ...patch })
+  set({ phase: 'idle', meetingId: undefined, studentName: undefined, countdownFrom: undefined, elapsedMs: 0, capture: 'mic', tabAudioOffered: false, callAudioUnsupported: false, callAudio: undefined, tabAudioAnswered: false, silenceWarning: false, notSaving: false, ...patch })
 }
 
 // ── Each second while recording ─────────────────────────────────────────────
@@ -439,7 +446,9 @@ export async function startRecording(target: Target, auto = false): Promise<void
   lastTick = Date.now()
   clearInterval(ticker)
   ticker = setInterval(tick, 1_000)
-  set({ phase: 'recording', elapsedMs: 0, capture: 'mic', tabAudioOffered: Boolean(target.meeting.videoLink) && tabAudioPossible(), tabAudioAnswered: false, silenceWarning: false, notSaving: false })
+  const online = Boolean(target.meeting.videoLink)
+  const possible = tabAudioPossible()
+  set({ phase: 'recording', elapsedMs: 0, capture: 'mic', tabAudioOffered: online && possible, callAudioUnsupported: online && !possible, callAudio: undefined, tabAudioAnswered: false, silenceWarning: false, notSaving: false })
 }
 
 /** The microphone stopped by itself (a phone locked, the device unplugged). The slices so far are kept. */
@@ -485,26 +494,32 @@ export function resumeRecording(): void {
 }
 
 /**
- * "Add the call's audio": the browser's share picker (a click is needed), the
- * tab's audio mixed with the microphone, and a new part from here on. Nothing
- * shared, or a tab shared without its audio, keeps the microphone alone.
+ * "Add the call's audio": the browser's share picker (a click is needed), offering
+ * a tab (its audio), a window or the entire screen (system audio, for the Zoom
+ * app). The video track is read for what was shared, then stopped; the audio is
+ * mixed with the microphone, and a new part starts from here on. Nothing shared,
+ * or a share without its audio, keeps the microphone alone.
  */
 export async function addTabAudio(): Promise<void> {
   if ((get().phase !== 'recording' && get().phase !== 'paused') || !mic) return
   let stream: MediaStream
   try {
-    const options = { video: true, audio: true, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' } as DisplayMediaStreamOptions
-    stream = await navigator.mediaDevices.getDisplayMedia(options)
+    stream = await navigator.mediaDevices.getDisplayMedia(callAudioOptions())
   } catch {
     set({ tabAudioAnswered: true })
     notify('No call audio was added. The transcript will have your side only.')
     return
   }
-  stream.getVideoTracks().forEach((t) => t.stop())
-  if (stream.getAudioTracks().length === 0 || !ctx || !analyser || !micSource) {
+  const audio = stream.getAudioTracks()
+  const shared = callAudioShared({ audioTracks: audio.length, displaySurface: stream.getVideoTracks()[0]?.getSettings().displaySurface, audioLabel: audio[0]?.label })
+  stream.getVideoTracks().forEach((t) => {
+    t.stop()
+    stream.removeTrack(t)
+  })
+  if (shared === 'none' || !ctx || !analyser || !micSource) {
     stream.getTracks().forEach((t) => t.stop())
-    set({ tabAudioAnswered: true })
-    notify('That share had no sound. Choose the call’s tab and turn on “Share tab audio”.')
+    set({ tabAudioAnswered: true, callAudio: 'none' })
+    notify(`That share had no sound. ${CALL_AUDIO_HELP}.`)
     return
   }
   tab = stream
@@ -524,8 +539,8 @@ export async function addTabAudio(): Promise<void> {
   }
   nextPart(mixed.stream)
   if (get().phase === 'paused') recorder?.pause()
-  set({ capture: 'mic_and_tab', tabAudioAnswered: true })
-  notify('The call’s audio is being recorded with your microphone.')
+  set({ capture: captureForCallAudio(shared), callAudio: shared, tabAudioAnswered: true })
+  notify(shared === 'system' ? 'The computer’s audio is being recorded with your microphone.' : 'The call’s audio is being recorded with your microphone.')
 }
 
 /** Closes the line saying why recording could not start. */

@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { elapsedText, whyNoRecording } from '../../../shared/recorder'
+import { CALL_AUDIO_HELP, CALL_AUDIO_INDICATOR, CALL_AUDIO_NOT_SHARED, CALL_AUDIO_UNSUPPORTED, elapsedText, whyNoRecording } from '../../../shared/recorder'
 import { formatTime } from '../../lib/dates'
 import { fullName } from '../../lib/derive'
 import {
@@ -100,6 +100,7 @@ export function RecorderBar() {
               <>
                 {' '}
                 · {name}’s meeting · <span className="nums">{elapsedText(r.elapsedMs)}</span>
+                {r.callAudio && (recording || paused) && <> · {CALL_AUDIO_INDICATOR[r.callAudio]}</>}
               </>
             )}
           </span>
@@ -123,14 +124,16 @@ export function RecorderBar() {
       </div>
       {(recording || paused) && r.tabAudioOffered && !r.tabAudioAnswered && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="text-body min-w-0 flex-1">Add the call’s audio for a full transcript.</span>
+          <span className="text-body min-w-0 flex-1">{CALL_AUDIO_HELP}.</span>
           <Button onClick={() => void addTabAudio()}>Add the call’s audio</Button>
           <Button variant="text" onClick={skipTabAudio}>
             Not now
           </Button>
         </div>
       )}
-      {(recording || paused) && r.capture === 'mic' && (!r.tabAudioOffered || r.tabAudioAnswered) && <span className="text-caption text-muted">Your microphone only: the transcript will have your side of an online call.</span>}
+      {(recording || paused) && r.callAudio === 'none' && <span className="text-caption text-muted">{CALL_AUDIO_NOT_SHARED}</span>}
+      {(recording || paused) && r.callAudioUnsupported && <span className="text-caption text-muted">{CALL_AUDIO_UNSUPPORTED}.</span>}
+      {(recording || paused) && r.capture === 'mic' && r.callAudio === undefined && !r.callAudioUnsupported && (!r.tabAudioOffered || r.tabAudioAnswered) && <span className="text-caption text-muted">Your microphone only: the transcript will have your side of an online call.</span>}
       {r.silenceWarning && (
         <span role="alert" className="text-caption text-warn">
           It has been quiet for 9 minutes. The recording stops after 10.
