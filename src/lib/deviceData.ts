@@ -32,6 +32,9 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   { key: 'platinum.touches.opened.', prefix: true, storage: 'local', holds: 'Which students were opened today, so each counts once', personal: true },
   { key: 'platinum.collegeMatchesDismissed.', prefix: true, storage: 'local', holds: 'College suggestions turned down', personal: true },
   { key: 'platinum.documents.driveUsed.', prefix: true, storage: 'local', holds: 'This person has used Google Drive here', personal: true },
+  { key: 'platinum.recorder.declined.', prefix: true, storage: 'local', holds: 'Meetings this person chose not to record on this device', personal: true },
+  // The meeting recorder's lock between tabs: a tab id and a time, nothing about anyone.
+  { key: 'platinum.recorder.lock', prefix: false, storage: 'local', holds: 'Which tab of this browser is recording, so only one does', personal: false },
   { key: 'platinum.device.user', prefix: false, storage: 'local', holds: 'Who last signed in on this browser, to know when someone else does', personal: false },
   { key: 'pending-firm', prefix: false, storage: 'local', holds: 'The firm, name and address typed at sign-up, until the address is confirmed', personal: true },
   { key: 'platinum-v0', prefix: false, storage: 'local', holds: 'An old copy of data saved before accounts. Never read; removed with the rest on sign-out', personal: true },

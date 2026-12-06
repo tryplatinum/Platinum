@@ -8,6 +8,7 @@ import type { ISODate } from './lib/dates'
 import type { DeliveryDetail } from '../shared/phoneGateway'
 import type { TemplateContent, TemplateKind } from '../shared/templates'
 import type { VideoProvider } from '../shared/meetingLinks'
+import type { RecordingConsent } from '../shared/transcripts'
 
 export type ID = string
 /** A moment, as an ISO string ending in Z. */
@@ -187,6 +188,8 @@ export interface Student {
   parentCopy?: ParentCopySetting
   /** Archived students keep their history but leave every list. */
   archived?: boolean
+  /** The family's consent to recording meetings. Changed only through set_recording_consent; never saved with the student. */
+  recordingConsent?: RecordingConsent
 }
 
 // ── Work ────────────────────────────────────────────────────────────────────

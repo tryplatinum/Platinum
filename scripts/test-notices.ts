@@ -206,7 +206,10 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   walk(new URL('../src/', import.meta.url))
   const all = files.join('\n')
   check('nothing leaves the page: no browser notification and no permission prompt', !/Notification\.requestPermission|new Notification\(|serviceWorker\.register|showNotification\(/.test(all))
-  check('no sound', !/new Audio\(|AudioContext|\.play\(\)/.test(all))
+  // The meeting recorder's AudioContext only measures the room and mixes the call's audio in: it is never connected to the speakers.
+  const recorder = src('services/recorder.ts')
+  const others = all.replace(recorder, '')
+  check('no sound', !/new Audio\(|AudioContext|\.play\(\)/.test(others) && !/new Audio\(|\.play\(\)|\.destination\b/.test(recorder))
   check('"Approved." and "Discarded." are not said: the row leaving is the sign', !/toast\(\s*'(Approved|Discarded)\.'\s*\)/.test(all) && !all.includes("'Skipped this week.'"))
   check('…and an approval that queues says nothing beside its countdown', !/toast\([^)\n]*Approved\. Sending in/.test(all) && !all.includes('Queued again. Undo is on the toast.'))
   check('the Inbox’s "Approve all" says only what did not happen', /if \(unsaid\) toast\(unsaid\)/.test(src('components/ApprovalCard.tsx')) && !src('components/ApprovalCard.tsx').includes('`Approved ${'))

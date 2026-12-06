@@ -80,6 +80,15 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/documents open` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents settle` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents delete` | yes | yes | — | — | — | One file: anyone who may open it. A student’s or the whole firm’s files: owner only (the server checks). Decided by `screen.delete_student_files`. |
+| `POST /api/documents rec_status` | yes | yes | — | — | — | Whether recording is on, and the caller's own auto_record. Answers off and reads nothing else while RECORDING is not on. |
+| `POST /api/documents rec_auto` | yes | yes | — | — | — | The caller's own "Start recording automatically", on their private counselor_profiles row. Refused while RECORDING is not on. |
+| `POST /api/documents rec_start` | yes | yes | — | — | — | A recording row for a meeting of the caller's firm, only with the family's recording consent on record and no opt-out; one at a time per meeting. 20 an hour. Refused while RECORDING is not on. |
+| `POST /api/documents rec_chunk` | yes | yes | — | — | — | A one-time signed upload URL for one slice (firm/meeting/transcript/chunk-PPP-NNN) of a recording the caller is making, while it records. At most 25 MB a slice, 500 MB of waiting audio a firm, 200 an hour. |
+| `POST /api/documents rec_finish` | yes | yes | — | — | — | The caller's own recording: its parts, and status transcribing. |
+| `POST /api/documents rec_cancel` | yes | yes | — | — | — | The caller's own recording: cancelled, and its audio removed. |
+| `POST /api/documents transcribe` | yes | yes | — | — | — | The next part of a waiting transcript of the caller's firm, through Groq. Any member, so a colleague's open app can finish it. 120 an hour. |
+| `POST /api/documents transcript_retry` | yes | yes | — | — | — | A failed transcript back to transcribing while its audio is kept (24 hours): the firm's owner or the person who made it. |
+| `POST /api/documents transcripts_sweep` | yes | yes | — | — | — | Finishes the firm's recordings whose tab closed (no slice for 15 minutes) and lists the transcripts still waiting. Does nothing while RECORDING is not on. |
 | `POST /api/google status` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google picker` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google connect` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |

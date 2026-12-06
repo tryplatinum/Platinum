@@ -5,6 +5,8 @@
 import { refusedWhileHeld } from '../lib/heldGuard'
 import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
+import { useRecordingStatus } from './meeting/Recorder'
+import { recordingAllowed } from '../../shared/transcripts'
 import { useFirmVideo } from '../services/firmVideo'
 import { useGoogleStatus } from '../services/google'
 import { useZoomStatus } from '../services/zoom'
@@ -353,6 +355,9 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   // A link Google Meet makes is not there yet when the dialog shows: the preview says it will be, and the notices wait for it.
   const zoomWill = zoomActive(zoomStatus, firmVideo) && link !== 'meet' && link !== 'paste'
   const providerActive = link === 'meet' || zoomWill
+  // Recording will start by itself for this meeting: the notice says so (in the reader's language).
+  const recordingStatus = useRecordingStatus()
+  const recorded = Boolean(recordingStatus?.on && recordingStatus.autoRecord && student && recordingAllowed(student.recordingConsent))
   const previewMeeting = { ...when, videoLink: meeting?.videoLink ?? (pastedLink?.ok ? pastedLink.link : undefined) }
   const [cancelling, setCancelling] = useState(false)
 
@@ -387,7 +392,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             }).then((saved) => {
               if (!saved.ok) return
               onClose()
-              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive, linkComing: () => (link === 'meet' ? meetLinkComing(saved.value) : zoomLinkComing(saved.value)) })
+              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive, recorded, linkComing: () => (link === 'meet' ? meetLinkComing(saved.value) : zoomLinkComing(saved.value)) })
             })
           }}
         >
@@ -470,7 +475,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
                 else keys.delete(key)
                 setTickedFor({ studentId: student.id, keys })
               }}
-              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone }, zoomWill ? 'zoom' : providerActive)}
+              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone, recorded }, zoomWill ? 'zoom' : providerActive)}
               action={meeting ? 'Save' : 'Schedule'}
             />
           )}

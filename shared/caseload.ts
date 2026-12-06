@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
 import { keepRows, noteSkipped, type CheckedTable } from './rowContracts.js'
 import { VIDEO_PROVIDERS, type VideoProvider } from './meetingLinks.js'
+import type { RecordingConsentMethod } from './transcripts.js'
 import type { Database, Json } from '../src/lib/database.types.js'
 import type {
   ActivityEvent,
@@ -105,6 +106,11 @@ export const studentFrom = (r: Row<'students'>, parents: Parent[]): Student => (
   weeklyText: r.weekly_text ? undefined : false,
   parentCopy: r.parent_copy === 'when_slipping' ? undefined : (r.parent_copy as Student['parentCopy']),
   archived: r.archived || undefined,
+  // Absent before migration 20261215000021: no consent, nothing arms.
+  recordingConsent:
+    r.recording_consent_at || r.recording_opt_out
+      ? { at: u(r.recording_consent_at), by: u(r.recording_consent_by), method: u(r.recording_consent_method) as RecordingConsentMethod | undefined, optOut: Boolean(r.recording_opt_out) }
+      : undefined,
 })
 
 export const taskFrom = (r: Row<'tasks'>): Task => ({

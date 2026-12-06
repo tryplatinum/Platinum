@@ -21,6 +21,7 @@ import { CalendarLine, GoogleChangeNote, GoogleEventRow, looseEvents } from '../
 import { Line, type DotKind, type LineEntry } from '../Line'
 import { usePeek } from '../Peek'
 import { Button, Section, SectionLink, useAi } from '../ui'
+import { RecordButton } from '../meeting/Recorder'
 
 export interface ScheduleActions {
   onLog: (studentId: ID, meetingId: ID) => void
@@ -77,6 +78,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
         <>
           <CalendarLine meeting={m} />
           {m.googleEventId && <GoogleChangeNote meeting={m} events={google.events} />}
+          {m.date === today && m.status === 'scheduled' && <RecordButton meeting={m} student={student} />}
         </>
       ),
     }

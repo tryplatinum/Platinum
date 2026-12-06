@@ -225,6 +225,8 @@ export function fakeSupabase() {
       if (!objects.has(name)) return json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 404)
       return json({ signedURL: `/object/sign/${name}?token=fake` })
     }
+    // A one-time signed upload URL (createSignedUploadUrl): supabase-js reads the token from it.
+    if (method === 'POST' && path.startsWith('upload/sign/')) return json({ url: `/object/${path}?token=fake-upload-token` })
     // One folder's listing (list): its objects with an id, its folders without.
     if (method === 'POST' && path.startsWith('list/')) {
       const bucket = path.slice('list/'.length)

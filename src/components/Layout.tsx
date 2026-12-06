@@ -42,6 +42,8 @@ import { Peek } from './Peek'
 import { Portrait } from './Portrait'
 import { StudentColumn } from './StudentColumn'
 import { IconButton, cx, textSelectClass, usePageTitle, useToast } from './ui'
+import { RecorderBar } from './meeting/Recorder'
+import { startArming } from '../services/recorder'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -107,6 +109,8 @@ export function CounselorLayout() {
   const panel = useAgentPanel()
   const laptop = useIsLaptop()
   const aiOff = useAiOff()
+  // Any open Platinum page can start a meeting's recording; one tab records at a time.
+  useEffect(() => startArming(), [])
   const { appearance } = useAppearance()
   const rail = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ kind: 'new' | 'more' | 'account'; at: ReturnType<typeof under> | ReturnType<typeof above> }>()
@@ -285,6 +289,8 @@ export function CounselorLayout() {
           </div>
         )}
         <div className="page-content flex max-w-[1040px] flex-col gap-8">
+          {/* The meeting recorder: its countdown, then Recording with Pause and Stop, on every page. */}
+          <RecorderBar />
           {/* A new page rises in. Filters and tabs change only the query, and do not. */}
           <div key={location.pathname} className="motion-page flex min-w-0 flex-col gap-8">
             <PageBoundary>

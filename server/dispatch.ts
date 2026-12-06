@@ -18,6 +18,7 @@ import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
 import { sweepRecordings } from './transcribe/audio.js'
+import { finishAbandoned } from './transcribe/recorder.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
@@ -370,6 +371,8 @@ export async function dispatchFirm(firmId: string, options: { now?: Date } = {})
   // Meeting audio no longer needed (a saved, cancelled or long-failed transcript, or a deleted row) is removed. It sends nothing.
   try {
     await sweepRecordings(serviceClient(), firmId)
+    // A recording whose tab closed (no slice for 15 minutes) goes on to be transcribed.
+    if (env.recording()) await finishAbandoned(serviceClient(), firmId)
   } catch (error) {
     log.error('[dispatch] recordings sweep', {}, error)
   }
