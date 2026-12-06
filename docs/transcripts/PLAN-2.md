@@ -48,6 +48,8 @@ Idempotent by transcript id: a second call, a second tab or a retry of the same 
 
 Also in the sweep: `transcripts_sweep` and `dispatchFirm`'s recordings step queue any `ready` row with `draft_status is null` and `ready_at` after part 2 shipped (`ready_at > DRAFTS_SINCE`, a constant, so old transcripts are not drafted in bulk on the first deploy).
 
+> Later: `DRAFTS_SINCE` was replaced by a rolling 48-hour window (`DRAFT_SWEEP_HOURS` in `queue.ts`; PROGRESS-2 follow-up 4).
+
 ### 3.2 Run: one step a call, on `/api/ai` (120 s)
 
 Drafting cannot run inside the request that marked the transcript ready: `/api/documents` has 60 seconds and Groq may already have used 40 of them, while one `draftFromMeeting` call can take most of a minute (two model tries of 50 s fit only the 120-second routes). `waitUntil` keeps a function alive only up to its own `maxDuration`, so it does not help. A self-call to another route is not used (it would forward a token and its survival after the first function ends is unverified).

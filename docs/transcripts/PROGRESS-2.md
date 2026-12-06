@@ -117,7 +117,7 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 **Questions (recommended answers).**
 - Q14. Should a failed or skipped run count toward the sidebar Inbox number? Recommended yes for failed (it needs a press), no for "drafting".
 - Q15. A paste on Log a meeting is now waited on server-side: if the server is slow, the form waits up to 150 s as before. Keep, or open the review at once and let the drafts arrive? Recommended keep (same as today).
-- Q16. `DRAFTS_SINCE` is set to 2026-12-07. Set it to the real deploy day when this ships? Recommended yes.
+- Q16. `DRAFTS_SINCE` is set to 2026-12-07. Set it to the real deploy day when this ships? Recommended yes. (Answered by follow-up 4: no day to set; a rolling 48-hour sweep window.)
 
 **Fix after Phase 4 (commit 24ac599).** `scripts/test-transcript-drafts.ts` failed about 2 runs in 3 on "…the untouched ones are replaced by the new run's". Cause: draft ids were `prefix-<Date.now() base 36>-<first 4 chars of the transcript id><n>`. The check's two transcripts share their first 4 characters (as two real UUIDs can), so when the replacing run fell in the same millisecond as the first, its new task got the old untouched task's id. The merge itself was right. Fix: `server/transcriptDrafts/run.ts` makes draft ids with `randomUUID()` (both the run and "Draft messages too"); the check is unchanged. 15 runs in a row pass; typecheck, lint, test:notes, test:outbox, build, check:bundle pass.
 
@@ -245,3 +245,10 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 - D41. Units are recorded as they are taken (before each call), not in `save_transcript_drafts`, so a stop, failure, put-back or retry never loses one; a forced run's put-back leaves them.
 - D42. Time basis `ready_at` (no second column): a retry days later counts in the week its transcript became ready.
 - D43. "Counselors don't see it" made true in the database: members' table-wide select is replaced by a column grant of the 23 other columns (owners read the sum only through the function). A later column on `meeting_transcripts` must be added to that grant for members to read it.
+
+## Follow-up 4: rolling 48-hour sweep window (supersedes follow-up 1; answers Q8 and Q16)
+
+- `DRAFTS_SINCE` is gone: no setting in `server/env.ts` (`draftsSince`, `draftsSinceOf` removed), nothing in `/api/health` (`settings.transcriptDrafts` removed; five groups again), `.env.example`, `docs/DEPLOY.md`, `docs/access.json`/`ACCESS.md` ("five yes-or-no settings").
+- A transcript is still queued when it becomes ready (`queueDrafting`, no setting, no window). The sweep (`queueMissed`, from `transcripts_sweep` and a run with no transcript id) queues only `status = 'ready'`, `draft_status is null` rows with `ready_at` within the last `DRAFT_SWEEP_HOURS = 48` (a constant exported by `server/transcriptDrafts/queue.ts`; the run passes its own clock). Older unqueued transcripts are never drafted automatically; the counselor's "Draft follow-ups" press (`transcriptDraftRetry`) still drafts them. `needOn` in `run.ts` keeps only the RECORDING and server checks; no 503 for a missing day.
+- Q8 answered: part 1's old ready transcripts are not drafted in bulk because they fall outside the 48 hours. Q16 answered: there is no day to set at deploy.
+- Checks: `test-transcript-drafts` (sweep: 47 h and exactly 48 h queued, 49 h not, queued/drafting/ready/failed/skipped_budget untouched, not-ready untouched, another firm none, a second sweep none, queueing on ready immediate with no setting; route: an old unqueued transcript is left alone by a sweeping run and drafted after "Draft follow-ups"; source: `DRAFT_SWEEP_HOURS = 48`, no setting or day in `queue.ts`, `env.ts`/`health.ts`/`run.ts` no longer name `DRAFTS_SINCE`), `test-health` (five groups with RECORDING on or off). `test-transcripts`, `test-uploads`, `test-zoom-recordings` no longer set a day. No migration change.

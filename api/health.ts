@@ -43,8 +43,6 @@ export const GET = route({ name: 'health', method: 'GET', limit: { address: MAX_
     google: Boolean(env.googleClientId() && env.googleClientSecret() && env.googleTokenKey()),
     email: env.emailViaGmail(),
     text: env.textViaPhone(),
-    // Drafting from transcripts: RECORDING on and DRAFTS_SINCE a real date. Never the date itself.
-    transcriptDrafts: env.recording() && Boolean(env.draftsSince()),
   }
   return ok({ ok: database, database, settings, commit: platform.commit() || null }, database ? 200 : 503)
 })
