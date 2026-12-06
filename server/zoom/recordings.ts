@@ -63,6 +63,8 @@ export const CHECKS_PER_PERSON = 20
 const ZOOM_ID = /^\d{1,20}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 const LIVE = ['recording', 'uploading', 'transcribing', 'ready']
+/** A ready transcript of the counselor's microphone only (no call audio): a Zoom cloud recording may replace it. */
+export const micOnlyReady = (r: { source: string; status: string; capture?: string | null }): boolean => r.source === 'recorder' && r.capture === 'mic' && r.status === 'ready'
 
 const off = () => new ZoomError(RECORDINGS_OFF.code, RECORDINGS_OFF.message, RECORDINGS_OFF.status)
 
@@ -236,7 +238,7 @@ export async function checkRecordings(d: Db, who: Who, options: CheckOptions = {
 
   const ids = meetings.map((m) => m.id)
   const [rowsRead, studentsRead] = await Promise.all([
-    d.from('meeting_transcripts').select('id, meeting_id, source, status, error_code, created_at').eq('firm_id', who.firmId).in('meeting_id', ids).order('created_at', { ascending: false }),
+    d.from('meeting_transcripts').select('id, meeting_id, source, status, capture, error_code, created_at').eq('firm_id', who.firmId).in('meeting_id', ids).order('created_at', { ascending: false }),
     d.from('students').select('id, recording_consent_at, recording_consent_method, recording_opt_out').eq('firm_id', who.firmId).in('id', [...new Set(meetings.map((m) => m.student_id))]),
   ])
   if (rowsRead.error) throw new Error(`reading transcripts failed: ${rowsRead.error.message}`)
@@ -247,8 +249,10 @@ export async function checkRecordings(d: Db, who: Who, options: CheckOptions = {
   let downloads = 0
   for (const meeting of meetings) {
     const rows = rowsRead.data.filter((r) => r.meeting_id === meeting.id)
-    // A transcript from another source (the recorder, an upload, a paste) is the meeting's: Zoom is not fetched as well.
-    if (rows.some((r) => r.source !== 'zoom_cloud' && LIVE.includes(r.status))) continue
+    // A transcript from another source (the recorder with the call's audio, an upload, a paste) is the meeting's: Zoom is not
+    // fetched as well. The one exception is a ready recording of the counselor's microphone alone: Zoom's recording hears
+    // both sides, so it is fetched and, once ready, replaces it (ready_transcript marks the older one replaced).
+    if (rows.some((r) => r.source !== 'zoom_cloud' && LIVE.includes(r.status) && !micOnlyReady(r))) continue
     const own = rows.find((r) => r.source === 'zoom_cloud')
     const family = consent.get(meeting.student_id)
     const allowed = recordingAllowed(family)

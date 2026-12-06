@@ -51,7 +51,7 @@ const { ZOOM_RECORDING_SCOPE, ZOOM_SCOPES, pickZoomAudio, zonedInstant, zoomReco
 const { zoom } = await import('../server/zoom/config.js')
 const { STATE_COOKIE, ZoomError, forgetAccessTokens, startConnect } = await import('../server/zoom/connection.js')
 const { fakeZoomRecordingCalls, resetFakeZoom } = await import('../server/zoom/fake.js')
-const { checkFirmRecordings, checkRecordings } = await import('../server/zoom/recordings.js')
+const { checkFirmRecordings, checkRecordings, micOnlyReady } = await import('../server/zoom/recordings.js')
 const { newNonce, signState } = await import('../server/zoom/secrets.js')
 const { transcribeNextPart } = await import('../server/transcribe/job.js')
 const { serviceClient } = await import('../server/supabase.js')
@@ -272,6 +272,42 @@ check('the audio waits in the private bucket under firm/meeting/transcript/chunk
   const data = answer.json.data as typeof firstData
   const rows = zoomRows(M(2))
   check('once consent is on record, the recording is fetched and the note gives way', stateOf(data, M(2)) === 'fetched' && rows.some((r) => r.status === 'transcribing') && rows.some((r) => r.status === 'cancelled' && r.error_code === 'consent'))
+}
+
+// ── A microphone-only transcript gives way to Zoom's ───────────────────────
+
+{
+  const T = (n: number) => `dddddddd-0000-4000-8000-0000000000a${n}`
+  const MIC = 'dddddddd-0000-4000-8000-0000000000d1'
+  const TAB = 'dddddddd-0000-4000-8000-0000000000d2'
+  const UPLOADED = 'dddddddd-0000-4000-8000-0000000000d3'
+  const STILL = 'dddddddd-0000-4000-8000-0000000000d4'
+  meeting(MIC, F.consented, 1.5, { video_external_id: '90000006661' })
+  meeting(TAB, F.consented, 1.5, { video_external_id: '90000006671' })
+  meeting(UPLOADED, F.consented, 1.5, { video_external_id: '90000006681' })
+  meeting(STILL, F.consented, 1.5, { video_external_id: '90000006691' })
+  const at = new Date(NOW - 3_600_000).toISOString()
+  const done = { firm_id: F.firm, student_id: F.consented, created_by: F.owner, created_at: at, parts: null, error_code: null, body: 'Counselor side.', ready_at: at }
+  db.table('meeting_transcripts').push(
+    { ...done, id: T(1), meeting_id: MIC, source: 'recorder', capture: 'mic', status: 'ready' },
+    { ...done, id: T(2), meeting_id: TAB, source: 'recorder', capture: 'mic_and_tab', status: 'ready' },
+    { ...done, id: T(3), meeting_id: UPLOADED, source: 'upload_audio', capture: null, status: 'ready' },
+    { ...done, id: T(4), meeting_id: STILL, source: 'recorder', capture: 'mic', status: 'transcribing', ready_at: null, body: null },
+  )
+  check('micOnlyReady: only a ready recording of the microphone alone', micOnlyReady({ source: 'recorder', capture: 'mic', status: 'ready' }) && !micOnlyReady({ source: 'recorder', capture: 'mic_and_tab', status: 'ready' }) && !micOnlyReady({ source: 'upload_audio', capture: null, status: 'ready' }) && !micOnlyReady({ source: 'recorder', capture: 'mic', status: 'transcribing' }))
+  limiter.forget()
+  const data = (await post('recordings_check')).json.data as typeof firstData
+  const zoomOf = (id: string) => zoomRows(id)[0]
+  check('a ready microphone-only transcript: Zoom’s recording is fetched all the same', stateOf(data, MIC) === 'fetched' && zoomOf(MIC)?.status === 'transcribing', data)
+  check('…but not over one with the call’s audio', stateOf(data, TAB) === undefined && zoomRows(TAB).length === 0 && !v2Calls().some((c) => c.path.includes('90000006671')))
+  check('…nor over an upload', stateOf(data, UPLOADED) === undefined && zoomRows(UPLOADED).length === 0 && !v2Calls().some((c) => c.path.includes('90000006681')))
+  check('…nor while a microphone recording is still being transcribed', stateOf(data, STILL) === undefined && zoomRows(STILL).length === 0)
+  const result = await transcribeNextPart(serviceClient(), F.firm, String(zoomOf(MIC).id))
+  const mic = db.table('meeting_transcripts').find((r) => r.id === T(1))
+  check('once Zoom’s transcript is ready, it replaces the microphone-only one', result.status === 'ready' && zoomOf(MIC).status === 'ready' && mic?.status === 'replaced', { result, mic: mic?.status })
+  limiter.forget()
+  const again = (await post('recordings_check')).json.data as typeof firstData
+  check('…and a Zoom transcript is not fetched twice', stateOf(again, MIC) === 'fetched' && zoomRows(MIC).length === 1)
 }
 
 // ── None yet, too large, no scope, expired ──────────────────────────────────
