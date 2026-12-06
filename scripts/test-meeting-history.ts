@@ -5,11 +5,14 @@
 // overdue; Done and Reopen on a promise), drop and unlink as shown, a deleted
 // task, Make a task, counts and paging. The database's part (creation in
 // save_transcript_drafts, replacement, the functions' rules) is in
-// scripts/test-meeting-promises-db.ts. Only invented people.
+// scripts/test-meeting-promises-db.ts. Phase 4: the History tab's decisions
+// (src/lib/meetingHistory.ts: which meetings, captured, follow-up, promises,
+// the chosen student's line, the type-ahead) and the screens' wiring. Only
+// invented people.
 //
 //   node --import tsx scripts/test-meeting-history.ts      (also run by npm run test:notes)
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import {
   NO_DATE_DAYS,
   PAGE_FIRST,
@@ -33,6 +36,9 @@ import {
   type PromiseDraft,
   type PromiseMeeting,
 } from '../shared/meetingPromises.js'
+import { CAPTURED_LABEL, FOLLOW_UP_LABEL, capturedKind, findStudents, followUpKind, historyMeetings, historyRows, historyStudents, lastMetText, meetingHref, promiseParts, studentLine } from '../src/lib/meetingHistory.js'
+import type { TranscriptSummary } from '../shared/transcriptView.js'
+import type { Meeting, MeetingAI, ParentReport, Student } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -199,6 +205,167 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   check('a student’s promises, in the order they were said', mine.map((p) => p.what).join(',') === 'first,second')
   const rows = Array.from({ length: 27 }, (_, i) => i)
   check('5 first, then 20 more each time', paged(rows, PAGE_FIRST).rows.length === 5 && paged(rows, PAGE_FIRST).left === 22 && paged(rows, PAGE_FIRST + PAGE_MORE).left === 2 && paged(rows, PAGE_FIRST + 2 * PAGE_MORE).rows.length === 27)
+}
+
+// ── History (phase 4) ────────────────────────────────────────────────────────
+{
+  const ME = 'user-me'
+  const person = (id: string, firstName: string, lastName: string, extra: Partial<Student> = {}): Student => ({ id, firstName, lastName, parents: [], ...extra }) as unknown as Student
+  const emily = person(STUDENT, 'Emily', 'Hart')
+  const ava = person('student-ava', 'Ava', 'Lindqvist', { localName: '林雅' })
+  const noah = person('student-noah', 'Noah', 'Emery')
+  const students = [emily, ava, noah]
+  const meeting = (id: string, date: string, extra: Partial<Meeting> = {}): Meeting => ({ id, studentId: STUDENT, title: 'Check-in', date, time: '16:00', durationMin: 45, status: 'completed', counselorId: ME, ...extra })
+  const meetings = [
+    meeting('m-old', '2026-11-01'),
+    meeting('m-new', '2026-12-01'),
+    meeting('m-later-same-day', '2026-12-01', { time: '18:30' }),
+    meeting('m-unclaimed', '2026-11-20', { counselorId: undefined, studentId: 'student-ava' }),
+    meeting('m-theirs', '2026-11-25', { counselorId: 'user-other' }),
+    meeting('m-coming', '2026-12-10', { status: 'scheduled' }),
+    meeting('m-passed-unlogged', '2026-12-03', { status: 'scheduled' }),
+    meeting('m-gone-student', '2026-11-28', { studentId: 'student-removed' }),
+  ]
+  const ids = historyMeetings(meetings, students, ME, TODAY).map((m) => m.id)
+  check('History: mine and unclaimed, held or past, newest first (date then time)', ids.join() === 'm-passed-unlogged,m-later-same-day,m-new,m-unclaimed,m-old', ids.join())
+  check('…never another counselor’s meeting, one still to come, or one of a student not in the caseload', !ids.includes('m-theirs') && !ids.includes('m-coming') && !ids.includes('m-gone-student'))
+  check('…signed out (no member): only the unclaimed ones', historyMeetings(meetings, students, undefined, TODAY).map((m) => m.id).join() === 'm-unclaimed')
+
+  const t = (source: TranscriptSummary['source'], extra: Partial<TranscriptSummary> = {}): TranscriptSummary => ({ id: `t-${source}`, studentId: STUDENT, meetingId: 'm', source, status: 'ready', consentTicked: true, createdAt: '2026-12-01T17:00:00Z', ...extra }) as TranscriptSummary
+  const bare = { transcript: undefined }
+  check('captured: recorded, microphone only', capturedKind(bare, t('recorder', { capture: 'mic' })) === 'mic' && CAPTURED_LABEL.mic === 'Recorded, microphone only')
+  check('captured: recorded with call audio', capturedKind(bare, t('recorder', { capture: 'mic_and_tab' })) === 'call' && CAPTURED_LABEL.call === 'Recorded with call audio')
+  check('captured: uploaded audio or text, Zoom, Meet', capturedKind(bare, t('upload_audio')) === 'upload' && capturedKind(bare, t('upload_text')) === 'upload' && capturedKind(bare, t('zoom_cloud')) === 'zoom' && capturedKind(bare, t('meet_drive')) === 'meet')
+  check('captured: pasted notes, or notes on the meeting with no transcript, are notes only', capturedKind(bare, t('paste')) === 'notes' && capturedKind({ transcript: 'We talked about the list.' }, undefined) === 'notes' && CAPTURED_LABEL.notes === 'Notes only')
+  check('captured: a failed transcript counts for nothing; nothing at all is none', capturedKind(bare, t('zoom_cloud', { status: 'failed' })) === 'none' && capturedKind({ transcript: '  ' }, undefined) === 'none' && CAPTURED_LABEL.none === 'None')
+  check('captured: one still transcribing already says how it was captured', capturedKind(bare, t('recorder', { status: 'transcribing', capture: 'mic' })) === 'mic')
+
+  const ai = (extra: Partial<MeetingAI> = {}): MeetingAI => ({ decided: [], progress: [], watch: [], notes: [], notesReview: 'approved', draftTasks: [], parentUpdates: [], profileChanges: [], source: { model: 'stand-in', at: '2026-12-01T17:00:00Z' }, ...extra }) as unknown as MeetingAI
+  const update = (review: 'pending' | 'approved' | 'dismissed') => ({ id: `u-${review}`, parentId: 'parent-helen', bodyEn: 'Hello', review })
+  const recap = (review: 'pending' | 'approved') => ({ summary: 'We met.', nextSteps: [], review })
+  check('follow-up: drafts waiting comes first', followUpKind(meeting('f1', '2026-12-01', { ai: ai({ notesReview: 'pending' }), recap: recap('approved') }), []) === 'waiting' && FOLLOW_UP_LABEL.waiting === 'Drafts waiting')
+  check('follow-up: recap sent', followUpKind(meeting('f2', '2026-12-01', { ai: ai(), recap: recap('approved') }), []) === 'recap' && FOLLOW_UP_LABEL.recap === 'Recap sent')
+  check('follow-up: parent update sent, from the approved draft or a sent report of the meeting', followUpKind(meeting('f3', '2026-12-01', { ai: ai({ parentUpdates: [update('approved')] as MeetingAI['parentUpdates'] }) }), []) === 'parent' && followUpKind(meeting('f4', '2026-12-01'), [{ meetingId: 'f4', status: 'sent' } as ParentReport]) === 'parent' && FOLLOW_UP_LABEL.parent === 'Parent update sent')
+  check('follow-up: both', followUpKind(meeting('f5', '2026-12-01', { ai: ai({ parentUpdates: [update('approved')] as MeetingAI['parentUpdates'] }), recap: recap('approved') }), []) === 'both')
+  check('follow-up: a dismissed update and a draft report are not a follow-up', followUpKind(meeting('f6', '2026-12-01', { ai: ai({ parentUpdates: [update('dismissed')] as MeetingAI['parentUpdates'] }) }), [{ meetingId: 'f6', status: 'draft' } as ParentReport]) === 'none' && FOLLOW_UP_LABEL.none === 'No follow-up yet')
+
+  const ps = [
+    promise('a', { meetingId: 'm-new', due: '2026-12-01' }),
+    promise('b', { meetingId: 'm-new' }),
+    promise('c', { meetingId: 'm-new', status: 'done', doneAt: 'x' }),
+    promise('d', { meetingId: 'm-old', taskId: 't-open', linkKind: 'manual' }),
+  ]
+  const tasksById: Record<string, { id: string; status: string; dueDate?: string }> = { 't-open': { id: 't-open', status: 'todo', dueDate: '2026-11-15' } }
+  const rows = historyRows({ data: { meetings, students, reports: [] }, transcripts: { 'm-new': t('recorder', { meetingId: 'm-new', capture: 'mic_and_tab' }) }, promises: ps, taskOf: (id) => (id ? tasksById[id] : undefined), me: ME, today: TODAY })
+  const row = (id: string) => rows.find((r) => r.meeting.id === id)!
+  check('a row: captured from its transcript, promises counted with their tasks', row('m-new').captured === 'call' && row('m-new').promises?.agreed === 3 && row('m-new').promises?.overdue === 1 && row('m-old').promises?.overdue === 1 && row('m-old').captured === 'none')
+  check('…an unclaimed row says so', row('m-unclaimed').unclaimed && !row('m-new').unclaimed)
+  check('promise cell: “3 agreed · 1 open · 1 overdue · 1 done”, overdue marked for the alert colour, nothing agreed is empty', promiseParts(row('m-new').promises!).map((p) => p.text).join(' · ') === '3 agreed · 1 open · 1 overdue · 1 done' && promiseParts(row('m-new').promises!).filter((p) => p.bad).map((p) => p.text).join() === '1 overdue' && promiseParts(row('m-later-same-day').promises!).length === 0)
+  const fallback = historyRows({ data: { meetings, students, reports: [] }, transcripts: { 'm-new': t('recorder', { meetingId: 'm-new', agreements: [{}, {}] as TranscriptSummary['agreements'] }) }, promises: undefined, taskOf: () => undefined, me: ME, today: TODAY })
+  check('before promises can be read: no counts, the transcript’s agreements are counted instead', fallback.every((r) => r.promises === undefined) && fallback.find((r) => r.meeting.id === 'm-new')!.agreed === 2)
+
+  const emilyRows = rows.filter((r) => r.student.id === STUDENT)
+  check('the chosen student’s line: “Last met N days ago · M meetings · K promises open” (overdue counts as open)', studentLine(emilyRows, TODAY) === 'Last met 3 days ago · 4 meetings · 3 promises open', studentLine(emilyRows, TODAY))
+  check('…one meeting, one promise: singular; none: “No meetings yet”', studentLine([{ ...row('m-old') }], TODAY) === 'Last met 35 days ago · 1 meeting · 1 promise open' && studentLine([], TODAY) === 'No meetings yet')
+  check('…without promises the promise part is left out', studentLine(fallback.filter((r) => r.student.id === STUDENT), TODAY) === 'Last met 3 days ago · 4 meetings')
+  check('Last met: today, yesterday, N days ago, or no meetings yet', lastMetText(TODAY, TODAY) === 'Last met today' && lastMetText('2026-12-05', TODAY) === 'Last met yesterday' && lastMetText('2026-11-24', TODAY) === 'Last met 12 days ago' && lastMetText(undefined, TODAY) === 'No meetings yet')
+
+  check('Find a student: the start of a first or last name, first names first', findStudents(students, 'em').map((s) => s.firstName).join() === 'Emily,Noah' && findStudents(students, 'lind').map((s) => s.firstName).join() === 'Ava')
+  check('…a full name, a local name, any case and spaces', findStudents(students, '  EMILY   hart ').length === 1 && findStudents(students, '林').map((s) => s.firstName).join() === 'Ava')
+  check('…nothing typed lists nobody; no match lists nobody; never more than the limit', findStudents(students, '  ').length === 0 && findStudents(students, 'zz').length === 0 && findStudents(students, 'e', 1).length === 1)
+  check('…over the students with a row in History, once each, A to Z', historyStudents(rows).map((s) => s.firstName).join() === 'Ava,Emily')
+  check('a row opens the meeting on the student’s Meetings tab', meetingHref({ id: 'm-new', studentId: STUDENT }) === `/app/students/${STUDENT}?tab=meetings&meeting=m-new`)
+}
+
+// ── History on screen (phase 4) ──────────────────────────────────────────────
+{
+  const read = (f: string) => readFileSync(f, 'utf8')
+  const meetingsScreen = read('src/screens/counselor/Meetings.tsx')
+  const history = read('src/screens/counselor/meetings/History.tsx')
+  check('Meetings has a History tab beside Calendar (?tab=history)', /\{ key: 'calendar', label: 'Calendar' \},\s*\{ key: 'history', label: 'History' \}/.test(meetingsScreen) && /view === 'history' \? <History \/>/.test(meetingsScreen))
+  check('History: “Find a student…” is a combobox with arrow keys, Enter, Escape and a × to clear', history.includes('placeholder="Find a student…"') && history.includes('role="combobox"') && /ArrowDown/.test(history) && /'Enter'/.test(history) && /'Escape'/.test(history) && history.includes('aria-label="Clear student"'))
+  check('…the chosen student is kept in the address and the line sits above the table', /next\.set\('student', id\)/.test(history) && /studentLine\(rows, today\)[\s\S]*HistoryTable/.test(history))
+  check('…the columns: date and time, student, length, captured, follow-up, promises', ['Date and time', 'Student', 'Length', 'Captured', 'Follow-up', 'Promises'].every((h) => history.includes(`>\n            ${h}\n          </th>`)))
+  check('…captured icons are hidden from a screen reader, which reads the words', /<Icon [^>]*aria-hidden/.test(history) && /words \? 'min-w-0' : 'sr-only'/.test(history))
+  check('…5 first, then More adds 20', /useState\(PAGE_FIRST\)/.test(history) && /setShown\(shown \+ PAGE_MORE\)/.test(history))
+  check('…an unclaimed row says “No counselor set” and Claim calls claim_meeting through the service', history.includes('No counselor set') && /await claimMeeting\(meetingId\)/.test(history))
+  check('…empty states', history.includes("'No meetings held yet.'") && history.includes('`No meetings with ${student.firstName} yet.`') && history.includes('No student matches “{typed.trim()}”.'))
+  check('…two lines a meeting where the table has no room', /wide \? \(\s*<HistoryTable/.test(history) && history.includes('<HistoryList'))
+  check('…promise counts come from the store of promises only when readable', /s\.available && s\.loaded && !s\.failed/.test(history))
+  const tab = read('src/screens/counselor/student/MeetingsTab.tsx')
+  check('the student’s Meetings tab opens ?meeting= in place and brings it into view', /params\.get\('meeting'\)/.test(tab) && /setViewing\(asked\)/.test(tab) && /data-meeting-card=\{m\.id\}/.test(tab) && /data-meeting-card=\{recent\.id\}/.test(tab) && /scrollIntoView/.test(tab))
+  const table = read('src/components/StudentTable.tsx')
+  check('Students: a sortable “Days since last meeting” column', /<Heading id="meeting" label="Days since last meeting"[^>]*sort=\{sort\}/.test(table) && /data-last-met/.test(table))
+  const page = read('src/screens/counselor/StudentPage.tsx')
+  check('the student page header says “Last met N days ago” or “No meetings yet”', /lastMetText\(summary\.lastMeeting\?\.date, todayISO\(\)\)/.test(page))
+  const studentSide = ['src/screens/student', 'src/screens/me'].flatMap((dir) => {
+    try {
+      return readdirSync(dir, { recursive: true }).map((f) => `${dir}/${f}`).filter((f) => /\.tsx?$/.test(f))
+    } catch {
+      return []
+    }
+  })
+  check('nothing on the student side reads History', studentSide.every((f) => !/meetingHistory|meetings\/History/.test(read(f))))
+}
+
+// ── History rendered with the invented seed (phase 4) ───────────────────────
+{
+  // The screen reads the browser's store and Vite's settings, so it is loaded through Vite's own loader
+  // (no server listening, nothing fetched) and rendered to markup. Server rendering reads a store's
+  // initial state, so the seed is put there. The room the table needs is read from the window's width.
+  const win = { innerWidth: 1280, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {} }
+  ;(globalThis as { window?: unknown }).window ??= win
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { MemoryRouter } = await import('react-router-dom')
+  const { createServer } = await import('vite')
+  const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
+  try {
+    const { History } = (await vite.ssrLoadModule('/src/screens/counselor/meetings/History.tsx')) as typeof import('../src/screens/counselor/meetings/History')
+    const { useStore } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+    const { useMeetingPromises } = (await vite.ssrLoadModule('/src/services/meetingPromises.ts')) as typeof import('../src/services/meetingPromises')
+    const { buildSeed } = (await vite.ssrLoadModule('/src/data/seed.ts')) as typeof import('../src/data/seed')
+    const seed = buildSeed()
+    const put = (data: typeof seed) => Object.assign(useStore.getInitialState(), { data })
+    const html = (url: string) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [url] }, createElement(History)))
+    const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim()
+    const rowsIn = (h: string) => (h.match(/data-history-row=/g) ?? []).length
+
+    put(seed)
+    const held = seed.meetings.filter((m) => m.status === 'completed' || m.date < TODAY).length
+    const desk = html('/app/meetings?tab=history')
+    check('rendered: the table with its six headings, the five newest rows, then More', desk.includes('data-history-table') && rowsIn(desk) === Math.min(PAGE_FIRST, held) && (held <= PAGE_FIRST || desk.includes('data-history-more')) && ['Date and time', 'Student', 'Length', 'Captured', 'Follow-up', 'Promises'].every((h) => desk.includes(`>${h}</th>`)), `${rowsIn(desk)} rows of ${held}`)
+    check('…the seed’s meetings were made before counselors were recorded: each says “No counselor set” with Claim', (desk.match(/No counselor set/g) ?? []).length === rowsIn(desk) && (desk.match(/data-history-claim=/g) ?? []).length === rowsIn(desk))
+    check('…each row links to its meeting on the student’s page', (desk.match(/href="\/app\/students\/[^"?]+\?tab=meetings&amp;meeting=/g) ?? []).length === rowsIn(desk))
+    check('…captured words are on screen beside a hidden icon', /<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="min-w-0">(Notes only|None|Uploaded|Zoom|Meet|Recorded[^<]*)<\/span>/.test(desk))
+
+    const kevin = seed.students.find((s) => seed.meetings.some((m) => m.studentId === s.id))!
+    const one = html(`/app/meetings?tab=history&student=${kevin.id}`)
+    const kevinHeld = seed.meetings.filter((m) => m.studentId === kevin.id && (m.status === 'completed' || m.date < TODAY)).length
+    check('rendered with a student chosen: the chip with × and the line above the table', one.includes('data-history-chosen') && one.includes('aria-label="Clear student"') && /data-history-student-line[^>]*>Last met [^<]* · \d+ meetings?</.test(one) && one.indexOf('data-history-student-line') < one.indexOf('data-history-table'))
+    check('…only that student’s meetings', rowsIn(one) === Math.min(PAGE_FIRST, kevinHeld) && (one.match(/data-history-row=/g) ?? []).length > 0)
+
+    put({ ...seed, meetings: seed.meetings.filter((m) => m.studentId !== kevin.id) })
+    check('rendered: a chosen student with no meetings says so', text(html(`/app/meetings?tab=history&student=${kevin.id}`)).includes(`No meetings with ${kevin.firstName} yet.`))
+    put({ ...seed, meetings: [] })
+    check('rendered: no meetings held yet', text(html('/app/meetings?tab=history')).includes('No meetings held yet.') && !html('/app/meetings?tab=history').includes('data-history-table'))
+
+    // Promises readable: the cell counts them.
+    const first = historyMeetings(seed.meetings, seed.students, undefined, TODAY)[0]
+    put(seed)
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: false, byId: { pr1: promise('Send the draft', { id: 'pr1', studentId: first.studentId, meetingId: first.id, due: '2026-12-01' }), pr2: promise('Book the visit', { id: 'pr2', studentId: first.studentId, meetingId: first.id }) } })
+    const counted = html('/app/meetings?tab=history')
+    check('rendered with promises: “2 agreed · 1 open · 1 overdue”, the overdue part in the alert colour', text(counted).includes('2 agreed · 1 open · 1 overdue') && /<span class="font-semibold text-bad">1 overdue<\/span>/.test(counted))
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: false, available: false, byId: {} })
+
+    win.innerWidth = 390
+    const phone = html('/app/meetings?tab=history')
+    check('rendered at 390px: two lines a meeting, no table, captured words for a screen reader only', phone.includes('data-history-list') && !phone.includes('data-history-table') && rowsIn(phone) === Math.min(PAGE_FIRST, held) && /<span class="sr-only">(Notes only|None|Uploaded|Zoom|Meet|Recorded[^<]*)<\/span>/.test(phone))
+    const buttons = [...phone.matchAll(/<button [^>]*class="([^"]*)"/g)].map((m) => m[1])
+    check('…every button is at least 44px under a finger', buttons.length > 0 && buttons.every((c) => /pointer-coarse:min-h-11|pointer-coarse:h-11/.test(c)), buttons.join(' / '))
+  } finally {
+    await vite.close()
+  }
 }
 
 // ── Counselors only ──────────────────────────────────────────────────────────

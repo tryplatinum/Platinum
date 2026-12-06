@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting history, promises and the student timeline: phase 4, the History tab (branch `feat/meeting-history`)
+
+Meetings has a History tab (`?tab=history`): the signed-in counselor's past meetings plus unclaimed ones (Claim), newest first, 5 then More (+20); "Find a student…" narrows it with a line "Last met N days ago · M meetings · K promises open"; columns date and time, student, length, captured, follow-up, promises; a row opens the meeting on the student's Meetings tab (`?meeting=`). Students has a sortable "Days since last meeting" column; the student page header says "Last met N days ago" or "No meetings yet". Logic in `src/lib/meetingHistory.ts`; checks in `scripts/test-meeting-history.ts`. Details and decisions D20–D25: `docs/meetings/PROGRESS.md`.
+
 ## Meeting history, promises and the student timeline: phase 2, data (branch `feat/meeting-history`)
 
 Migration `20261215000025_meeting_promises.sql`, **not pushed** (remote and local both ended at …024 on Dec 6): the `meeting_promises` table (members read, nobody writes directly), new unique keys on `tasks` and `meetings`, `claim_meeting`, `set_promise_status`, `link_promise`, `unlink_promise`, promises made inside `save_transcript_drafts` (same six arguments, 022's body plus one call) and a backfill from every ready transcript's agreements (decided, undated lines starting with a decision word are made done; everything else open). `promises.csv` in Download my data. Access table, types, isolation sweep, student-account checks and a new PGlite suite `scripts/test-meeting-promises-db.ts` (in `test:notes`). Details and decisions D8–D14: `docs/meetings/PROGRESS.md`.

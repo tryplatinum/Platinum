@@ -14,6 +14,8 @@ import { PageHelp } from '../../components/PageHelp'
 import { Button, HeaderActions, LinkButton, Status, TabPanel, Tabs, usePageTitle, useTab, type TabItem } from '../../components/ui'
 import { MEETING_APPROVAL_KINDS, essaysFor, findStudent, fullName, summarize } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
+import { todayISO } from '../../lib/dates'
+import { lastMetText } from '../../lib/meetingHistory'
 import { touch } from '../../services/touches'
 import { useData } from '../../store/store'
 import DocumentsTab from './student/DocumentsTab'
@@ -55,7 +57,7 @@ export default function StudentPage() {
   const summary = summarize(data, student)
   // What the Inbox shows when it is filtered to this student.
   const waiting = inboxSize(inbox)
-  const facts = [`Class of ${student.gradYear}`, student.school, student.gpa ? `GPA ${student.gpa.toFixed(2)}` : '', student.tests.sat ? `SAT ${student.tests.sat}` : student.tests.act ? `ACT ${student.tests.act}` : ''].filter(Boolean)
+  const facts = [`Class of ${student.gradYear}`, student.school, student.gpa ? `GPA ${student.gpa.toFixed(2)}` : '', student.tests.sat ? `SAT ${student.tests.sat}` : student.tests.act ? `ACT ${student.tests.act}` : '', lastMetText(summary.lastMeeting?.date, todayISO())].filter(Boolean)
   const more: MenuItem[] = [
     { label: 'Student link', onChoose: () => setModal('link') },
     { label: 'Sign-in', onChoose: () => setModal('signin') },

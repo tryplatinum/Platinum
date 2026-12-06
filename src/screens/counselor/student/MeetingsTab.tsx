@@ -1,8 +1,10 @@
 // A student's meetings. Main column: the most recent meeting as a full report
 // (or its review, if drafts are waiting), then past meetings. Right column: the
-// upcoming meeting with its brief.
+// upcoming meeting with its brief. `?meeting=` (from Meetings › History) opens
+// that meeting in place and brings it into view.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { LogMeetingModal, MeetingFormModal } from '../../../components/forms'
 import { BriefCard, NoMeeting } from '../../../components/meeting/BriefCard'
 import { MeetingReport, meetingHeading } from '../../../components/meeting/MeetingReport'
@@ -43,6 +45,30 @@ export default function MeetingsTab({ student }: { student: Student }) {
   )
   const [showAll, setShowAll] = useState(false)
   const { upcoming, later, recent, past } = meetingBuckets(data, student.id)
+  // A meeting asked for by the address: an older one is opened in the list, and the page goes to it.
+  const [params] = useSearchParams()
+  const asked = params.get('meeting')
+  const present = Boolean(asked && (recent?.id === asked || past.some((m) => m.id === asked)))
+  const handled = useRef<string>(undefined)
+  useEffect(() => {
+    if (!asked || !present || handled.current === asked) return
+    handled.current = asked
+    const index = past.findIndex((m) => m.id === asked)
+    if (index >= 0) {
+      setViewing(asked)
+      if (index >= 4) setShowAll(true)
+    }
+    // After the opened meeting is drawn: two frames.
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-meeting-card="${CSS.escape(asked)}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      el.focus({ preventScroll: true })
+    })))
+    return () => cancelAnimationFrame(frame)
+    // Once for each meeting asked for, as soon as the store holds it: the lists themselves change as the store saves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, present])
   const needsDrafting = recent && !recent.ai && !recent.recap
   const reviewing = recent && (pendingInMeeting(recent) > 0 || (needsDrafting && recent.transcript))
 
@@ -50,6 +76,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
   const main = (
       <div className="flex min-w-0 flex-col gap-12">
         {recent ? (
+          <div data-meeting-card={recent.id} tabIndex={-1} className="focus:outline-none">
           <Section
             title={meetingHeading(recent)}
             count={
@@ -62,6 +89,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
           >
             {reviewing ? <MeetingReview meeting={recent} student={student} /> : <MeetingReport meeting={recent} student={student} />}
           </Section>
+          </div>
         ) : (
           <Empty title="No meetings yet.">
             <div className="flex flex-wrap gap-2">
@@ -107,7 +135,7 @@ export default function MeetingsTab({ student }: { student: Student }) {
                     </Button>
                   ),
                   children: open ? (
-                    <div className="motion-rise mt-3 flex flex-col gap-3">
+                    <div data-meeting-card={m.id} tabIndex={-1} className="motion-rise mt-3 flex scroll-mt-6 flex-col gap-3 focus:outline-none">
                       {waiting > 0 ? <MeetingReview meeting={m} student={student} /> : <MeetingReport meeting={m} student={student} />}
                       <div className="flex flex-wrap items-center gap-x-4">{held(m)}</div>
                     </div>

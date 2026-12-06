@@ -59,3 +59,28 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 **Questions (recommended answer taken).**
 - Q12. Make a task's category: always `planning`, or guess from the words (essay, testing…)? **planning** (PLAN 5.3); the counselor can change it.
 - Q13. Should an auto-link run for every member's tab (any member may link another counselor's meeting's promise)? **Yes**: it is idempotent and only links the drafted task that member's firm approved; restricting to the meeting's counselor would delay links when a colleague approves.
+
+## Phase 4: the History tab (done, commit see below)
+
+**Done.**
+- `src/lib/meetingHistory.ts` (new, pure): `historyMeetings` (mine plus unclaimed, held or day passed, student still in the caseload, newest first by date then time), `capturedKind` + `CAPTURED_LABEL` (recorded mic only / with call audio / recorded, uploaded, Zoom, Meet, notes only, none; a failed transcript counts for nothing), `followUpKind` + `FOLLOW_UP_LABEL` (Drafts waiting first; Recap sent, Parent update sent, both; No follow-up yet), `promisesByMeeting`, `promiseParts` (overdue marked), `historyRows`, `lastMetText`, `studentLine`, `findStudents` (word-start match on first/last/full/local name, first names first, 8 at most), `historyStudents`, `meetingHref`.
+- `src/screens/counselor/meetings/History.tsx` (new): "Find a student…" combobox (arrows, Enter, Escape; chip with × "Clear student"; choice in `?student=`), the line "Last met N days ago · M meetings · K promises open", a real `<table>` (Date and time · Student · Length · Captured · Follow-up · Promises; the date is the link, the row answers a pointer) and below 760 px of room a two-line list (captured words `sr-only`); 5 rows then More (+20, says how many are left); unclaimed rows "No counselor set" + Claim (`claimMeeting`, busy, error sentence in place); empty states "No meetings held yet.", "No meetings with X yet.", "No student matches “…”.".
+- `src/screens/counselor/Meetings.tsx`: History tab after Calendar (`?tab=history`); the header's Schedule/Log act on History's chosen student.
+- `src/screens/counselor/student/MeetingsTab.tsx`: `?meeting=` opens that past meeting in place (expands the list when needed) and scrolls/focuses it once the store holds it (`data-meeting-card`).
+- `src/components/StudentTable.tsx`: sortable "Days since last meeting" column (drawn "Last met", the full label read; sort key `meeting`; > 30 days in the alert colour); roster min width 892 px. `src/lib/studentViews.ts`: the sort menu says "Days since last meeting".
+- `src/screens/counselor/StudentPage.tsx`: header facts end with "Last met N days ago" / "No meetings yet". `src/lib/pageHelp.ts`: History and Claim in the Meetings "?".
+- Checks: `scripts/test-meeting-history.ts` 65 → 117: the pure decisions, source guards for the screens, and History rendered with the invented seed through Vite's loader (desktop table, chosen student, empty states, promise counts with overdue in the alert colour, 390 px list, touch targets).
+
+**Decisions.**
+- D20. History includes a scheduled meeting whose day has passed (never logged) as well as completed ones (PLAN 7.1); its follow-up says "No follow-up yet". "Last met" on the student page and the Students column stay on completed meetings (`summary.lastMeeting`), as before.
+- D21. Signed out / no member id: only unclaimed meetings show (never someone else's).
+- D22. Promise cell before promises are readable (`available && loaded && !failed` false): the ready transcript's agreements count ("N agreed") or "None agreed"; the student line then leaves the promise part out.
+- D23. "Sent from this meeting" (PLAN 7.1) was not added: `MeetingReport` already shows the sent parent update(s) and the approved recap; recap outbox rows carry no meeting id, so a date-window guess would mislead. Phase 6's timeline lists messages between meetings.
+- D24. "Not known" for Captured on meetings older than the newest 500 transcript summaries (R5) was not added; such a meeting reads "None" or "Notes only".
+- D25. Not eyeballed in a browser: the app needs a real sign-in (no offline demo mode); instead the screen is rendered to markup with the seed in the checks.
+
+**Left.** Phases 5–7. Phase 5/6: `meetingHref` and `?meeting=` on the student tab are the "Open meeting" target; Phase 6 must keep `data-meeting-card` and the `?meeting=` effect when the tab becomes a timeline (the check in test-meeting-history reads them). Phase 7: CLICK_THROUGH steps for History (choose a student, ×, More, Claim, row opens the meeting), OVERVIEW.
+
+**Questions (recommended answer taken).**
+- Q14. Should History also offer a date range or "only unclaimed" filter? **No** until asked; the student filter and paging cover the brief.
+- Q15. Claim on every seed meeting: firms with meetings from before `counselor_id` see Claim on each. Offer "Claim all of mine" later? **No** for now; one press a row.

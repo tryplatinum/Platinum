@@ -50,7 +50,7 @@ export function pageHelp(page: HelpPage, { name = 'the student', mod = 'Ctrl ' }
       return [
         'After a meeting, press Log meeting and paste your notes. The notes, tasks, parent update and recap are drafted for you.',
         'Read the parent update and the recap, then press Approve all. You can edit or discard any part first. Nothing reaches a student or a family before you approve, and Undo gives a message back for 10 seconds.',
-        `Schedule adds a meeting that has not happened yet. In a review, J and K move, Enter opens a part and ${mod}↵ approves it.`,
+        `Schedule adds a meeting that has not happened yet. History lists your past meetings, newest first; Claim takes one with no counselor set. In a review, J and K move, Enter opens a part and ${mod}↵ approves it.`,
       ]
     case 'messages':
       return [

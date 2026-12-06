@@ -3,7 +3,8 @@
 // later), and that student's meeting work on the right: the review of new
 // drafts as one document, or the next meeting, the last one's record and the
 // meetings before it as a line. "Calendar": the week at a glance, as dots; a
-// meeting still to come opens in place, with its brief and link.
+// meeting still to come opens in place, with its brief and link. "History":
+// your own past meetings and the unclaimed ones, newest first (meetings/History.tsx).
 
 import { GoogleChangeNote, GoogleEventRow, looseEvents } from '../../components/google/CalendarBits'
 import { useCalendarEvents } from '../../lib/calendarSync'
@@ -28,10 +29,12 @@ import { reminderQueue } from '../../lib/reminders'
 import { useData } from '../../store/store'
 import type { ID, Meeting } from '../../types'
 import { useZoomRecordingsCheck } from '../../services/zoom'
+import { History } from './meetings/History'
 
-const VIEWS: TabItem<'students' | 'calendar'>[] = [
+const VIEWS: TabItem<'students' | 'calendar' | 'history'>[] = [
   { key: 'students', label: 'By student' },
   { key: 'calendar', label: 'Calendar' },
+  { key: 'history', label: 'History' },
 ]
 
 /** "Sat, Dec 5" */
@@ -63,6 +66,8 @@ export default function Meetings() {
   const shown = view === 'students' ? chosen(summaries, params.get('student'), laptop, meetingList(data, summaries)) : undefined
   // A meeting chosen from the list is shown in place of the review.
   const reviewing = Boolean(shown?.lastMeeting && pendingInMeeting(shown.lastMeeting) > 0) && !params.get('meeting')
+  // History's chosen student is the one the header's buttons act on there.
+  const acting = shown?.student.id ?? (view === 'history' ? summaries.find((s) => s.student.id === params.get('student'))?.student.id : undefined)
 
   return (
     <>
@@ -73,8 +78,8 @@ export default function Meetings() {
         actions={
           summaries.length > 0 && (
             <>
-              <Button onClick={() => setModal({ kind: 'schedule', studentId: shown?.student.id })}>Schedule</Button>
-              <Button variant={reviewing ? 'quiet' : 'primary'} onClick={() => setModal({ kind: 'log', studentId: shown?.student.id })}>
+              <Button onClick={() => setModal({ kind: 'schedule', studentId: acting })}>Schedule</Button>
+              <Button variant={reviewing ? 'quiet' : 'primary'} onClick={() => setModal({ kind: 'log', studentId: acting })}>
                 Log meeting
               </Button>
             </>
@@ -92,8 +97,8 @@ export default function Meetings() {
           </LinkButton>
         </Empty>
       ) : (
-        <TabPanel tab={view} label={view === 'calendar' ? 'Calendar' : 'By student'}>
-          {view === 'calendar' ? <Calendar summaries={summaries} onSchedule={(studentId) => setModal({ kind: 'schedule', studentId })} /> : <ByStudent summaries={summaries} />}
+        <TabPanel tab={view} label={view === 'calendar' ? 'Calendar' : view === 'history' ? 'History' : 'By student'}>
+          {view === 'calendar' ? <Calendar summaries={summaries} onSchedule={(studentId) => setModal({ kind: 'schedule', studentId })} /> : view === 'history' ? <History /> : <ByStudent summaries={summaries} />}
         </TabPanel>
       )}
 
