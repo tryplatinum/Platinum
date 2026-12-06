@@ -9,21 +9,22 @@
 // gives every refusal the same shape; this file limits by person.
 //
 // Nothing is stored here. The request carries the facts, the response carries
-// the draft, and neither is logged. This function never writes to the database,
-// except for the essay features (shared/essayAi.ts, server/essays/ai.ts): those
-// read the essay as the caller, and "essayGuide" saves its margin notes as
-// essay comments of kind 'ai'; "essayDismiss" deletes one.
+// the draft, and neither is logged. This function never writes to the database.
+// The plan page's two essay features (shared/essayAi.ts, server/essays/ai.ts)
+// read the essay as the caller and save nothing.
 
 import { z } from 'zod'
 import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
 import { AiError, hasAnthropicKey, modelName, runFeature } from '../server/claude.js'
-import { HttpError, failure, member, ok, route } from '../server/http.js'
+import { HttpError, failure, limit, member, ok, route } from '../server/http.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf, profileFor } from '../server/profilePrompt.js'
 import { keepQuotes } from '../server/promisePrompt.js'
 import { spendAi } from '../server/aiBudget.js'
 import { authConfigured } from '../server/supabase.js'
 import { isEssayAiFeature } from '../shared/essayAi.js'
 import { runEssayAi } from '../server/essays/ai.js'
+import { TRANSCRIPT_DRAFT_INPUTS, isTranscriptDraftFeature } from '../shared/transcriptDrafts.js'
+import { transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun } from '../server/transcriptDrafts/run.js'
 
 /** Vercel: allow time for a long draft. */
 export const config = { maxDuration: 120 }
@@ -32,6 +33,8 @@ export const config = { maxDuration: 120 }
 const MAX_PER_USER = 30
 /** Requests per address per five minutes, counted before sign-in is checked. */
 const MAX_PER_ADDRESS = 120
+/** Automatic drafting runs per person per five minutes (inside MAX_PER_USER): the 15-second poll of one tab is 20. */
+const DRAFT_RUNS_PER_USER = 25
 
 /** The envelope. Each feature's input has its own schema in shared/contract.ts. */
 const ENVELOPE = z.object({ feature: z.string().max(40), input: z.unknown() })
@@ -68,6 +71,20 @@ export const POST = route(
     if (!hasAnthropicKey()) return failure(503, 'no_key', 'Drafting with AI is not working on this server right now. Please try again later.')
 
     const body = ctx.body(ENVELOPE, { invalid: ['bad_request', 'Unknown AI feature.'] })
+    // Automatic drafting from a ready transcript: run, try again, draft messages too. Each takes its own units.
+    if (isTranscriptDraftFeature(body.feature)) {
+      const parsed = TRANSCRIPT_DRAFT_INPUTS[body.feature].safeParse(body.input)
+      if (!parsed.success) throw new HttpError(400, 'bad_request', `The request for ${body.feature} is missing or has an invalid field.`)
+      await limit(ctx, `transcript-drafts:${caller.userId}`, DRAFT_RUNS_PER_USER)
+      const input = parsed.data as Record<string, string> & { force?: true }
+      const answer =
+        body.feature === 'transcriptDraftRun'
+          ? await transcriptDraftRun(caller, { transcriptId: input.transcriptId })
+          : body.feature === 'transcriptDraftRetry'
+            ? await transcriptDraftRetry(caller, { transcriptId: input.transcriptId, ...(input.force ? { force: true } : {}) })
+            : await transcriptDraftFamily(caller, { meetingId: input.meetingId })
+      return ok({ ok: true, feature: body.feature, draft: answer, model: modelName() })
+    }
     // The essay tab: read and checked on the server, inside the same allowance (spent there, once a request).
     if (isEssayAiFeature(body.feature)) {
       const draft = await runEssayAi(caller, body.feature, body.input)

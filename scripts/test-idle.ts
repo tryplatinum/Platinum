@@ -56,7 +56,8 @@ const fakeWindow = Object.assign(new EventTarget(), {
   setInterval,
   clearInterval,
 })
-const fakeDocument = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+// documentElement.style: the essay editor's library (prosemirror-view) reads it once when App.tsx is loaded below.
+const fakeDocument = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { style: {} } })
 Object.assign(globalThis, { localStorage: storage, sessionStorage: new MemoryStorage(), window: fakeWindow, document: fakeDocument })
 
 // The Supabase Auth endpoints the session uses, answered here.

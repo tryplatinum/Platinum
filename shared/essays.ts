@@ -15,7 +15,7 @@ export const COMMENT_QUOTE_MAX = 200
 export const COMMENT_BODY_MAX = 2_000
 export const STUDENT_MESSAGE_MAX = 4_000
 
-export const ESSAY_VERSION_SOURCES = ['counselor', 'import', 'student'] as const
+export const ESSAY_VERSION_SOURCES = ['counselor', 'import', 'student', 'google'] as const
 export const ESSAY_COMMENT_KINDS = ['counselor', 'ai', 'student'] as const
 export const STUDENT_MESSAGE_AUTHORS = ['student', 'counselor'] as const
 

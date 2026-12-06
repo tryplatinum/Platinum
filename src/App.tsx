@@ -5,6 +5,7 @@
 //   /me               a student's own page, with a student sign-in
 //   /app/…            counselor screens, behind sign-in and a firm (RequireFirm)
 //   /app/students/:studentId/essays/:essayId   the essay editor, opened from the student's Essays tab
+//   /app/students/:studentId/stories/:storyId  one of the student's stories
 //   /app/styleguide   every shared component in each state; not in the navigation
 //   /student/:id      the counselor's preview of a student's page, also behind sign-in
 //   /s#<secret>       the student's own page, opened from their secret link, no login (/s/<secret> opens nothing);
@@ -20,6 +21,7 @@ import { loadPart } from './lib/updated'
 import { homeOf } from './store/session'
 import { useStore } from './store/store'
 import Activity from './screens/counselor/Activity'
+import EssayQueue from './screens/counselor/EssayQueue'
 import Inbox from './screens/counselor/Approvals'
 import Billing from './screens/counselor/Billing'
 import Documents from './screens/counselor/Documents'
@@ -42,7 +44,8 @@ import { OldStudentLink, StudentLinkLayout } from './screens/student/StudentLink
 import { StudentHome, StudentProfile } from './screens/student/StudentView'
 import { StudentEssay, StudentEssays, StudentFiles, StudentLinkAccount, StudentMessages } from './screens/student/StudentTabsScreens'
 import ListDraft from './screens/counselor/ListDraft'
-import EssayEditor from './screens/counselor/essay/EssayEditor'
+import EssayWorkspace from './screens/counselor/essay/EssayWorkspace'
+import StoryPage from './screens/counselor/essay/StoryPage'
 import Styleguide from './screens/counselor/Styleguide'
 
 // ── Redirects from earlier URLs, so old links and bookmarks keep working ──
@@ -133,10 +136,12 @@ export default function App() {
             <Route index element={<Inbox />} />
             <Route path="today" element={<Today />} />
             <Route path="activity" element={<Activity />} />
+            <Route path="essays" element={<EssayQueue />} />
             <Route path="students" element={<Students />} />
             <Route path="students/import" element={<ImportStudents />} />
             <Route path="students/:studentId" element={<StudentPage />} />
-            <Route path="students/:studentId/essays/:essayId" element={<EssayEditor />} />
+            <Route path="students/:studentId/essays/:essayId" element={<EssayWorkspace />} />
+            <Route path="students/:studentId/stories/:storyId" element={<StoryPage />} />
             <Route path="meetings" element={<Meetings />} />
             <Route path="messages" element={<Messages />} />
             <Route path="documents" element={<Documents />} />

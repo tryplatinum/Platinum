@@ -13,7 +13,7 @@
 // history.
 
 import { useCallback, useContext, useEffect, useRef } from 'react'
-import { UNSAFE_NavigationContext as NavigationContext } from 'react-router-dom'
+import { UNSAFE_NavigationContext as NavigationContext, useLocation } from 'react-router-dom'
 import { useConfirm, type ConfirmRequest } from './ui'
 
 export const DISCARD_TYPED: ConfirmRequest = { title: 'Discard what you typed?', body: 'It has not been saved. Closing now loses it.', action: 'Discard' }
@@ -89,10 +89,13 @@ export function useAskBeforeUnload(dirty: boolean): void {
 }
 
 /** While `dirty`, going anywhere else inside the app asks first. Reload and close ask through the browser. */
-export function useLeaveGuard(dirty: boolean, request: ConfirmRequest): void {
+export function useLeaveGuard(dirty: boolean, request: ConfirmRequest, options: { /** A change of the address on the same page (a tab, a peek) is not leaving. */ samePage?: boolean } = {}): void {
   const confirm = useConfirm()
   const { navigator } = useContext(NavigationContext)
   const latest = useRef(request)
+  const samePage = options.samePage === true
+  const here = useRef('')
+  here.current = useLocation().pathname
   useEffect(() => {
     latest.current = request
   })
@@ -103,10 +106,16 @@ export function useLeaveGuard(dirty: boolean, request: ConfirmRequest): void {
     const { push, replace } = held
     let asking = false
     let released = false
+    // Where a navigation goes: a string, or an object with a pathname. One with no pathname of its own stays on this page.
+    const staysHere = (to: unknown): boolean => {
+      const path = typeof to === 'string' ? to.split(/[?#]/)[0] : (to as { pathname?: string } | null)?.pathname
+      return !path || path === here.current
+    }
     const guard =
       (go: (...args: never[]) => void) =>
       (...args: never[]) => {
         if (released) return go.apply(held, args)
+        if (samePage && staysHere(args[0])) return go.apply(held, args)
         if (asking) return
         asking = true
         void confirm(latest.current)
@@ -125,5 +134,5 @@ export function useLeaveGuard(dirty: boolean, request: ConfirmRequest): void {
       held.push = push
       held.replace = replace
     }
-  }, [dirty, navigator, confirm])
+  }, [dirty, navigator, confirm, samePage])
 }

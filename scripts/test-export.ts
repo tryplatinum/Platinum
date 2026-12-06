@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSeed } from '../src/data/seed.js'
 import { parseDelimited } from '../src/lib/csv'
-import { exportCsv, exportFileName, exportFiles, exportMoreFiles, exportedFileName, forStudent, parentsInOrder, safeCell, storedFilesForExport, STUDENT_HEADERS } from '../src/lib/exportData'
+import { exportCsv, exportFileName, exportFiles, exportMoreFiles, exportedFileName, forStudent, parentsInOrder, safeCell, storedFilesForExport, STUDENT_HEADERS, TRANSCRIPT_HEADERS, AGREEMENT_HEADERS } from '../src/lib/exportData'
+import { agreementsFromRows, type MeetingTranscript } from '../shared/transcripts'
 import { buildRows, checkRows, matchHeaders, missingRequired, readSheet, toImportStudent } from '../src/lib/importStudents'
 import { crc32, zipFiles } from '../src/lib/zip'
 import type { AppData, Student } from '../src/types'
@@ -165,6 +166,35 @@ const seed: AppData = {
   check('…and with no profile given there is no profile file', !exportMoreFiles(seed).some((f) => f.name === 'my-profile.json'))
   const ids = [...seed.students.map((s) => s.id), ...seed.outbox.map((m) => m.id)].filter((id) => id.length >= 6)
   check('no record id is in these files either', !ids.some((id) => more.some((f) => f.text.includes(id))))
+
+  // Meeting transcripts: text with its times, never audio; another firm's student left out.
+  const meeting = seed.meetings[0]
+  const transcripts: MeetingTranscript[] = [
+    { id: 'tr-1', studentId: meeting.studentId, meetingId: meeting.id, source: 'recorder', status: 'ready', capture: 'mic', language: 'en', body: 'We went over the essay.', segments: [{ start: 0, end: 4, speaker: null, text: 'We went over the essay.' }, { start: 65, end: 70, speaker: 'Counselor', text: 'Send the draft Friday.' }], audioSeconds: 70, consentTicked: false, createdAt: '2026-12-03T10:00:00Z', readyAt: '2026-12-03T10:05:00Z' },
+    { id: 'tr-2', studentId: 'another-firms-student', meetingId: 'm-x', source: 'paste', status: 'ready', body: 'Not ours.', segments: [], consentTicked: false, createdAt: '2026-12-03T11:00:00Z', readyAt: '2026-12-03T11:00:00Z' },
+  ]
+  const withTranscripts = exportMoreFiles(seed, { transcripts })
+  const transcriptRows = parseDelimited(withTranscripts.find((f) => f.name === 'transcripts.csv')?.text ?? '')
+  check('transcripts.csv is there when transcripts were read, one row each of this firm’s', transcriptRows.length === 2 && same(transcriptRows[0], TRANSCRIPT_HEADERS))
+  check('…with the meeting, the source, what was heard, and the text with its times', transcriptRows[1]?.[2] === meeting.title && transcriptRows[1]?.[4] === 'Recorded in Platinum' && transcriptRows[1]?.[5] === 'Counselor’s side only' && transcriptRows[1]?.[10] === '[0:00] We went over the essay.\n[1:05] Counselor: Send the draft Friday.')
+  check('…and no transcript file when they could not be read', !exportMoreFiles(seed).some((f) => f.name === 'transcripts.csv'))
+  check('…and no audio or record id in it', !withTranscripts.some((f) => /\.(webm|m4a|mp3|wav|ogg)\b|tr-1|recordings\//.test(f.name + f.text)))
+
+  // "What was agreed": one row a line, in time order; another firm's student and a misshapen list left out; never the transcript's text.
+  const agreements = agreementsFromRows([
+    { id: 'tr-1', student_id: meeting.studentId, meeting_id: meeting.id, agreements: [
+      { who: 'parent', name: 'A parent', what: 'Book the campus visit', due: null, decided: false, at_seconds: 3725, quote: 'We can book it next week' },
+      { who: 'student', name: null, what: 'Send the essay draft', due: '2026-12-11', decided: true, at_seconds: 65, quote: 'Send the draft Friday' },
+    ] },
+    { id: 'tr-2', student_id: 'another-firms-student', meeting_id: 'm-x', agreements: [{ who: 'student', name: null, what: 'Not ours', due: null, decided: true, at_seconds: null, quote: 'Not ours' }] },
+    { id: 'tr-3', student_id: meeting.studentId, meeting_id: meeting.id, agreements: [{ who: 'teacher', what: 'Misshapen', decided: true, quote: 'x' }] },
+  ])
+  check('agreements read from rows keep only well-shaped lists', agreements.length === 2 && agreements[0].items.length === 2)
+  const withAgreements = exportMoreFiles(seed, { transcripts, agreements })
+  const agreementRows = parseDelimited(withAgreements.find((f) => f.name === 'agreements.csv')?.text ?? '')
+  check('agreements.csv is there when agreements were read, one row a line of this firm’s', agreementRows.length === 3 && same(agreementRows[0], AGREEMENT_HEADERS))
+  check('…in time order, with who, what, due, decided or open, the time and the quote', same(agreementRows[1], [agreementRows[1][0], meeting.title, meeting.date, 'Student', '', 'Send the essay draft', '2026-12-11', 'Decided', '1:05', 'Send the draft Friday']) && same(agreementRows[2].slice(3), ['Parent', 'A parent', 'Book the campus visit', '', 'Still open', '1:02:05', 'We can book it next week']))
+  check('…no agreements file when they could not be read, and no record id in it', !exportMoreFiles(seed, { transcripts }).some((f) => f.name === 'agreements.csv') && !/tr-1|tr-3/.test(withAgreements.find((f) => f.name === 'agreements.csv')!.text))
 
   const one = seed.students[0]
   const scoped = forStudent(seed, one.id)

@@ -12,7 +12,7 @@
 
 import type { FeatureInput, NoteFact, StudentFacts } from '../../shared/contract'
 import type { AppData, Channel, ID, Language, Meeting, Parent, PersonalNote, Student, Task } from '../types'
-import { addDays, daysBetween, formatDate, formatDateLong, formatDateZh, todayISO } from './dates'
+import { addDays, daysBetween, formatDate, formatDateLong, formatDateZh, todayISO } from './dates.js'
 import {
   classLabel,
   daysLate,
@@ -27,8 +27,8 @@ import {
   pendingApprovals,
   tasksFor,
   type Deadline,
-} from './derive'
-import { studentLanguage, zhGiven, zhGreeting } from './language'
+} from './derive.js'
+import { studentLanguage, zhGiven, zhGreeting } from './language.js'
 import type { ReminderKind } from './reminders'
 
 const RECENT_DAYS = 21

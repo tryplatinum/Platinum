@@ -153,7 +153,7 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   check('…nothing for one already seen, or already here', replyLine({ before: [], now: [{ ...reply, seenAt: '2026-12-03T10:00:00Z' }], where: at('/app') }) === null && replyLine({ before: ['r1'], now: [reply], where: at('/app') }) === null)
   check('…several are one line', replyLine({ before: [], now: [reply, { ...reply, id: 'r2' }], where: at('/app/today') })?.message === '2 replies')
 
-  check('Log meeting waits for its own drafts and opens the review itself, with no line', /draftMeetingNow\(id, mode, \(\) => here\.current\)/.test(src('components/forms.tsx')) && !src('components/forms.tsx').includes('Drafts are ready for your review'))
+  check('Log meeting waits for its own drafts and opens the review itself, with no line', /draftMeetingNow\(id, mode, \(\) => here\.current[,)]/.test(src('components/forms.tsx')) && !src('components/forms.tsx').includes('Drafts are ready for your review'))
   check('the reminders line is said once a load, and remembered on the device by firm', /if \(!toldAtLoad\)/.test(src('services/draftNotices.ts')) && src('services/draftNotices.ts').includes('platinum.reminders-told.'))
 }
 
@@ -206,7 +206,11 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   walk(new URL('../src/', import.meta.url))
   const all = files.join('\n')
   check('nothing leaves the page: no browser notification and no permission prompt', !/Notification\.requestPermission|new Notification\(|serviceWorker\.register|showNotification\(/.test(all))
-  check('no sound', !/new Audio\(|AudioContext|\.play\(\)/.test(all))
+  // The meeting recorder's AudioContext only measures the room and mixes the call's audio in: it is never connected to the speakers.
+  // An uploaded recording is decoded in an OfflineAudioContext, which renders to memory and never plays.
+  const recorder = src('services/recorder.ts') + src('services/transcriptUpload.ts')
+  const others = all.replace(src('services/recorder.ts'), '').replace(src('services/transcriptUpload.ts'), '')
+  check('no sound', !/new Audio\(|AudioContext|\.play\(\)/.test(others) && !/new Audio\(|\.play\(\)|\.destination\b|new AudioContext\b/.test(src('services/transcriptUpload.ts')) && !/new Audio\(|\.play\(\)|\.destination\b/.test(recorder))
   check('"Approved." and "Discarded." are not said: the row leaving is the sign', !/toast\(\s*'(Approved|Discarded)\.'\s*\)/.test(all) && !all.includes("'Skipped this week.'"))
   check('…and an approval that queues says nothing beside its countdown', !/toast\([^)\n]*Approved\. Sending in/.test(all) && !all.includes('Queued again. Undo is on the toast.'))
   check('the Inbox’s "Approve all" says only what did not happen', /if \(unsaid\) toast\(unsaid\)/.test(src('components/ApprovalCard.tsx')) && !src('components/ApprovalCard.tsx').includes('`Approved ${'))

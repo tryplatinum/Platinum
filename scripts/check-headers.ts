@@ -64,7 +64,8 @@ const REQUIRED: Record<string, (value: string) => boolean> = {
   'Strict-Transport-Security': (v) => /max-age=(\d+)/.test(v) && Number(/max-age=(\d+)/.exec(v)![1]) >= 31536000,
   'X-Content-Type-Options': (v) => v === 'nosniff',
   'Referrer-Policy': (v) => v === 'strict-origin-when-cross-origin' || v === 'no-referrer',
-  'Permissions-Policy': (v) => /\bmicrophone=\(\)/.test(v) && /\bgeolocation=\(\)/.test(v) && /\bpayment=\(\)/.test(v),
+  // The meeting recorder needs the microphone and the call's tab audio, on our own pages only, never a frame's.
+  'Permissions-Policy': (v) => /\bmicrophone=\(self\)(,|$)/.test(v) && /\bdisplay-capture=\(self\)(,|$)/.test(v) && /\bgeolocation=\(\)/.test(v) && /\bpayment=\(\)/.test(v),
   'Cross-Origin-Opener-Policy': (v) => v === 'same-origin-allow-popups',
   'Content-Security-Policy': (v) => v.length > 0,
 }

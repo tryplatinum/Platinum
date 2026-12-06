@@ -19,7 +19,11 @@ import { usePhoneOffered } from '../../services/phone'
 import { ReminderSettings } from '../../components/ReminderSettings'
 import { HowIWork } from '../../components/HowIWork'
 import { useProfileKept } from '../../services/profile'
-import { SettingRow } from '../../components/settings'
+import { SettingRow, Toggle } from '../../components/settings'
+import { useRecordingStatus } from '../../components/meeting/Recorder'
+import { setAutoRecord } from '../../services/recorder'
+import { useTranscriptUnits } from '../../services/transcriptUnits'
+import { transcriptUnitsLine } from '../../../shared/transcriptView'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { allSampleStudents } from '../../lib/sample'
@@ -197,7 +201,55 @@ function FirmForm() {
         )}
       </form>
       <FirmTimeZone />
+      <AutoRecordSetting />
+      <TranscriptUnitsLine />
     </Section>
+  )
+}
+
+/** The counselor's own "Start recording automatically". Shown only while recording is on on the server. */
+function AutoRecordSetting() {
+  const status = useRecordingStatus()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (!status?.on) return null
+  return (
+    <SettingRow
+      label="Start recording automatically when a meeting starts"
+      caption="Only for families whose recording consent is on record. You get 5 seconds to cancel. The audio is deleted once its transcript is saved."
+    >
+      <Toggle
+        checked={status.autoRecord}
+        disabled={busy}
+        label="Start recording automatically when a meeting starts"
+        onChange={(on) => {
+          setBusy(true)
+          setAutoRecord(on)
+            .then(() => toast(on ? 'Meetings will start recording by themselves.' : 'Meetings record only when you press Record.'))
+            .catch((error: unknown) => toast(error instanceof Error ? error.message : 'Not saved. Try again.'))
+            .finally(() => setBusy(false))
+        }}
+      />
+    </SettingRow>
+  )
+}
+
+/**
+ * The owner's "Recording and drafting" line: AI units taken for transcripts
+ * ready in the last 7 days. Settings shows no daily allowance figure, so it
+ * stands on its own. Never asked for or shown to a counselor; shown while
+ * recording is on, or when the week has any units.
+ */
+function TranscriptUnitsLine() {
+  const account = useStore((s) => s.account)
+  const owner = account.status === 'ready' && account.role === 'owner'
+  const units = useTranscriptUnits(account.status === 'ready' ? account.firmId : undefined, owner)
+  const status = useRecordingStatus()
+  if (!owner || !units || (!status?.on && units.units === 0)) return null
+  return (
+    <SettingRow label="AI use" caption="Units of the firm’s daily AI allowance taken to condense transcripts, draft from them and list what was agreed.">
+      <span className="text-body">{transcriptUnitsLine(units)}</span>
+    </SettingRow>
   )
 }
 

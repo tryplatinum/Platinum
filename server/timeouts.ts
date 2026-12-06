@@ -37,6 +37,11 @@ export const STORAGE_CALL_MS = 25_000
 export const GOOGLE_CALL_MS = 25_000
 /** One call to Zoom (server/zoom/config.ts). The Zoom route has 60 seconds. A revocation uses a shorter limit of its own. */
 export const ZOOM_CALL_MS = 25_000
+/**
+ * One request to Groq's speech-to-text (server/transcribe/groq.ts): at most 24 MB and about 10
+ * minutes of audio. A call that timed out is not tried again inside the same 60-second route.
+ */
+export const GROQ_CALL_MS = 40_000
 
 /**
  * The model client's own defaults, for every Anthropic client the server makes.

@@ -134,10 +134,19 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   student_drive_folders: (f) => ({ drive_folder_id: `folder-${f.key}` }),
   college_programs: () => ({ cip_code: '1107', credential_level: 3 }),
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
+  recordings_to_remove: (f) => ({ prefix: `${f.id}/${randomUUID()}/${randomUUID()}/` }),
+  // A ready transcript drafted from, with "what was agreed", so the part 2 columns are read across firms too.
+  meeting_transcripts: () => ({ source: 'paste', status: 'ready', capture: null, body: 'Notes.', segments: [], ready_at: new Date().toISOString(), failed_at: null, error_code: null, condensed: null, draft_status: 'ready', drafted_at: new Date().toISOString(), draft_error: null, agreements: [{ who: 'student', name: null, what: 'Send the draft', due: null, decided: true, at_seconds: 0, quote: 'Send the draft' }] }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
   contact_consents: () => ({ contact_kind: 'student', parent_id: null, agreed_by: 'self' }),
   // A rate is by counselor or by service, never both.
   billing_rates: () => ({ service_id: null }),
+  // The essay workspace (20261215000023). A link is an essay that uses a story; a held comment has no Google id.
+  workspace_links: () => ({ from_kind: 'essay', to_kind: 'story', relation: 'uses' }),
+  essay_review_items: () => ({ kind: 'comment', comment: 'Be specific.', replacement: null, place: 'held', google_id: null }),
+  essay_comments: () => ({ review_id: null }),
+  student_stories: () => ({ source: 'counselor', meeting_id: null }),
+  saved_comments: (f) => ({ user_id: f.owner }),
 }
 
 /** The row a foreign key points at, for this firm (or the shared row). */
@@ -288,6 +297,9 @@ for (const who of [asOwner(A), asCounselor(A)]) {
 
 // ── Moving a row of firm A to firm B, or pointing it at firm B's rows ────────
 
+/** Columns a signed-in person's write never sets: a trigger keeps what was there. */
+const SERVER_SET = new Set(['tasks.essay_id', 'essay_comments.review_id'])
+
 for (const who of [asOwner(A), asCounselor(A)]) {
   for (const t of scoped) {
     const mine = A.rows[t]
@@ -300,6 +312,26 @@ for (const who of [asOwner(A), asCounselor(A)]) {
       const target = B.rows[ref.refTable] ?? (ref.refTable === 'firm_members' ? B.rows.firm_members : undefined)
       if (!target) continue
       const sets = ref.cols.map((c, i) => `"${c}" = $${id.params.length + i + 1}`).join(', ')
+      // A column only the server sets: a signed-in person's write goes in with the column kept as it was.
+      // What matters is that no row ends up naming firm B's row.
+      if (ref.cols.length === 1 && SERVER_SET.has(`${t}.${ref.cols[0]}`)) {
+        const col = ref.cols[0]
+        const value = target[ref.refCols[0]]
+        const crossedRow = copyOf(t, mine)
+        crossedRow[col] = value
+        const insert = insertSql(t, crossedRow)
+        const held = await as(who, async (tx) => {
+          await tx.query(`update public.${t} set ${sets} where ${id.where}`, [...id.params, value])
+          return tx.query(`select 1 from public.${t} where "${col}" = $1`, [value])
+        })
+        check(`${who.name} cannot point a ${t} row at firm B's ${ref.refTable} (${col})`, !held.ok || held.value.rows.length === 0, held.ok ? 'a row names it' : '')
+        const added = await as(who, async (tx) => {
+          await tx.query(insert.sql, insert.params)
+          return tx.query(`select 1 from public.${t} where "${col}" = $1`, [value])
+        })
+        check(`${who.name} cannot add a ${t} row that names firm B's ${ref.refTable} (${col})`, !added.ok || added.value.rows.length === 0, added.ok ? 'a row names it' : '')
+        continue
+      }
       const point = await as(who, (tx) => tx.query(`update public.${t} set ${sets} where ${id.where}`, [...id.params, ...ref.refCols.map((c) => target[c])]))
       check(`${who.name} cannot point a ${t} row at firm B's ${ref.refTable} (${ref.cols.join(', ')})`, refused(point), why(point))
 
@@ -324,13 +356,15 @@ for (const who of [asOwner(A), asCounselor(A)]) {
 const PERSONAL: Record<string, true> = {
   counselor_profiles: true, counselor_touches: true, observations: true, google_connections: true, zoom_connections: true,
   phone_devices: true, phone_setup_codes: true, phone_send_jobs: true, phone_job_events: true,
-  agent_threads: true, agent_messages: true,
+  agent_threads: true, agent_messages: true, saved_comments: true,
 }
 // Tables with a user column that are not one person's own: the column records who did something.
 const SHARED_WITH_A_USER_COLUMN = new Set([
   'firm_members', 'student_accounts', 'invitations', 'documents', 'document_events', 'activity', 'outbox', 'templates',
   'student_links', 'student_drive_folders', 'reminder_skips', 'agent_proposals', 'college_list_drafts', 'inbound_messages',
-  'student_account_consents', 'time_entries', 'billing_rates', 'meeting_counselors',
+  'student_account_consents', 'time_entries', 'billing_rates', 'meeting_counselors', 'meeting_transcripts',
+  // counselor_id names who scheduled the meeting; every member of the firm reads and works on it.
+  'meetings',
 ])
 {
   const userish = tables.filter((t) => columns[t].some((c) => /^(user_id|counselor_id|owner_user|created_by|approved_by|decided_by|linked_by|skipped_by|actor_user|uploaded_by_user|accepted_by|disabled_by|by_user)$/.test(c.name)))
@@ -507,14 +541,21 @@ const CALLS: Record<string, Call> = {
   add_essay_version: async ({ other }) => [fails('add_essay_version refuses another firm’s essay', await one(asOwner(A), `select public.add_essay_version(null, $1, 'Text', 1, 'counselor', $2)`, [other.rows.documents.id, other.rows.documents.current_version_id ?? null]))],
   set_document_shared: async ({ other }) => [fails('set_document_shared refuses another firm’s document', await one(asOwner(A), `select public.set_document_shared($1, true)`, [other.rows.documents.id]))],
   set_essay_comment_resolved: async ({ other }) => [fails('set_essay_comment_resolved refuses another firm’s comment', await one(asOwner(A), `select public.set_essay_comment_resolved($1, true)`, [other.rows.essay_comments.id]))],
+  add_essay_version_rich: async ({ other }) => [fails('add_essay_version_rich refuses another firm’s essay', await one(asOwner(A), `select public.add_essay_version_rich(null, $1, 'Text', null, 1, 'counselor', $2)`, [other.rows.documents.id, other.rows.documents.current_version_id ?? null]))],
+  name_essay_version: async ({ other }) => [fails('name_essay_version refuses another firm’s version', await one(asOwner(A), `select public.name_essay_version($1, 'Mine')`, [other.rows.essay_versions.id]))],
   mark_essay_seen: async ({ other }) => [fails('mark_essay_seen refuses another firm’s essay', await one(asOwner(A), `select public.mark_essay_seen($1, null)`, [other.rows.documents.id]))],
   mark_student_messages_read: async ({ other }) => {
     const r = await one<{ v: number }>(asOwner(A), `select public.mark_student_messages_read($1) v`, [other.rows.students.id])
     return [{ name: 'mark_student_messages_read marks nothing of another firm’s', pass: !r.ok || r.value?.v === 0 }]
   },
+  set_recording_consent: async ({ other }) => {
+    const r = await one(asOwner(A), `select public.set_recording_consent($1, 'written', null, false, 'student_adult', null)`, [other.rows.students.id])
+    const kept = (await service(`select recording_consent_at from public.students where id = $1`, [other.rows.students.id])).rows[0] as { recording_consent_at: string | null }
+    return [fails('set_recording_consent refuses another firm’s student', r), { name: '…and that student’s consent is unchanged', pass: kept.recording_consent_at === null }]
+  },
   set_member_role: async ({ other }) => [fails('set_member_role refuses another firm’s member', await one(asOwner(A), `select public.set_member_role($1, 'owner')`, [other.counselor]))],
   set_student_account_disabled: async ({ other }) => [fails('set_student_account_disabled refuses another firm’s student', await one(asOwner(A), `select public.set_student_account_disabled($1, true)`, [other.rows.students.id]))],
-  // Billing (20261215000022).
+  // Billing (20261215000024).
   sync_meeting_entries: async ({ other }) => {
     const count = `select count(*)::int n from public.time_entries where firm_id = $1`
     const before = (await rows<{ n: number }>(count, [other.id]))[0].n
@@ -556,6 +597,7 @@ const CALLS: Record<string, Call> = {
   void_invoice: async ({ other }) => [fails('void_invoice refuses another firm’s invoice', await one(asOwner(A), `select public.void_invoice($1)`, [other.rows.invoices.id]))],
   record_payment: async ({ other }) => [fails('record_payment refuses another firm’s invoice', await one(asOwner(A), `select public.record_payment($1, '{"cents": 1, "paidOn": "2026-12-01", "method": "cash"}'::jsonb)`, [other.rows.invoices.id]))],
   revoke_invoice_link: async ({ other }) => [fails('revoke_invoice_link refuses another firm’s invoice', await one(asOwner(A), `select public.revoke_invoice_link($1)`, [other.rows.invoices.id]))],
+  transcript_ai_units_week: async ({ other }) => [fails('transcript_ai_units_week refuses another firm', await one(asOwner(A), `select public.transcript_ai_units_week($1)`, [other.id]))],
 }
 
 {

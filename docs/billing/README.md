@@ -229,7 +229,7 @@ Sending only runs while someone is signed in. So after an automatic sign-out, au
 
 ### Tables
 
-All in one migration, `supabase/migrations/20261215000022_billing.sql`. It only adds. It is written and **not pushed**.
+All in one migration, `supabase/migrations/20261215000024_billing.sql`. It only adds. It is written and **not pushed**.
 
 | Table | Holds | Read | Write |
 | --- | --- | --- | --- |

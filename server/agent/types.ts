@@ -23,6 +23,12 @@ export interface AgentContext {
   service: Db
   /** Today's date in the firm's time zone, read once a turn (server/firmTime.ts). Absent only in checks: then the default zone's date. */
   today?: string
+  /** Where the assistant was opened, checked on the server (run.ts). Absent means caseload. */
+  mode?: import('../../shared/agent.js').AgentMode
+  /** Essay mode: the essay it was opened on, read as the counselor before the turn began. */
+  essay?: { id: string; name: string; studentId: string }
+  /** Essay mode: the words the counselor has selected and the paragraph around them, as their editor sent them. Data. */
+  selection?: { text: string; paragraph: string }
   /** Proposals created in this request. */
   createdProposals: CreatedProposal[]
   /** How this counselor works, read once a request as them (server/profilePrompt.ts). Absent means nothing is known. */

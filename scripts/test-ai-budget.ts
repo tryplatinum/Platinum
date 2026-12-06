@@ -214,7 +214,7 @@ const promise = { feature: 'promises', input: { notes: 'I will send Emily the sc
   const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
   check('the assistant’s own fallback for a 429 is the same sentence', src('src/services/agentClient.ts').includes('if (status === 429) return AI_BUDGET_MESSAGE'))
   check('the old assistant-only sentence is gone from the server and the screens', !/Daily assistant limit reached/.test(src('server/agent/run.ts') + src('src/services/agentClient.ts') + src('src/services/agentClient.mock.ts')))
-  const callers = ['api/ai.ts', 'api/translate.ts', 'server/documentSorting.ts', 'server/collegeListDrafts.ts', 'server/agent/run.ts', 'server/agent/brief.ts', 'server/agent/tools.ts']
+  const callers = ['api/ai.ts', 'api/translate.ts', 'server/documentSorting.ts', 'server/collegeListDrafts.ts', 'server/agent/run.ts', 'server/agent/brief.ts', 'server/agent/tools.ts', 'server/transcriptDrafts/condense.ts', 'server/transcriptDrafts/run.ts']
   check('every place that asks the model takes a unit first', callers.every((f) => /spendAi|takeAi/.test(src(f))), callers.filter((f) => !/spendAi|takeAi/.test(src(f))))
   const clients = ['server/claude.ts', 'server/agent/essay.ts', 'server/agent/translate.ts', 'server/agent/run.ts']
   check('no model client is made anywhere but server/anthropicClient.ts', clients.every((f) => !src(f).includes('new Anthropic(')), clients.filter((f) => src(f).includes('new Anthropic(')))

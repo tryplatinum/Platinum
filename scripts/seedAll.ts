@@ -15,6 +15,9 @@ export const SOFT_REFS: Array<{ table: string; col: string; refTable: string }> 
   { table: 'outbox', col: 'parent_id', refTable: 'parents' },
   { table: 'outbox', col: 'task_id', refTable: 'tasks' },
   { table: 'document_events', col: 'document_id', refTable: 'documents' },
+  // A link's two ends are a kind and an id: seeded as an essay that uses a story.
+  { table: 'workspace_links', col: 'from_id', refTable: 'documents' },
+  { table: 'workspace_links', col: 'to_id', refTable: 'student_stories' },
 ]
 
 /**
@@ -22,7 +25,11 @@ export const SOFT_REFS: Array<{ table: string; col: string; refTable: string }> 
  * one (an essay's current version is saved after the essay). They are left empty
  * when seeding and do not order the tables.
  */
-export const LATER_REFS: Array<{ table: string; col: string }> = [{ table: 'documents', col: 'current_version_id' }]
+export const LATER_REFS: Array<{ table: string; col: string }> = [
+  { table: 'documents', col: 'current_version_id' },
+  // The parent who agreed to recording: students come before their parents.
+  { table: 'students', col: 'recording_consent_parent_id' },
+]
 const later = (f: Fk) => LATER_REFS.some((l) => l.table === f.table && f.cols.includes(l.col))
 
 const hex64 = () => randomBytes(32).toString('hex')

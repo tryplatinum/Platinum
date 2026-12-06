@@ -5,6 +5,8 @@
 import { refusedWhileHeld } from '../lib/heldGuard'
 import { cancelMeeting, changeMeeting, notifyAboutMeeting, removeMeeting, scheduleMeeting } from '../lib/meetings'
 import { noticeBody, noticeRows, timeChanged } from '../lib/meetingNotify'
+import { useRecordingStatus } from './meeting/Recorder'
+import { recordingAllowed } from '../../shared/transcripts'
 import { useFirmVideo } from '../services/firmVideo'
 import { useGoogleStatus } from '../services/google'
 import { useZoomStatus } from '../services/zoom'
@@ -28,6 +30,8 @@ import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE } from '../lib/language'
 import { adoptLegacyDrafts, clearDraft, draftKey, draftScope, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
 import { billing } from '../services/billing'
+import { loadRecordingStatus } from '../services/recorder'
+import { keepPastedTranscript } from '../services/transcriptUpload'
 import type { DraftMode } from '../services/workflows'
 import { attempt, removedParent, useData, useStore, type Attempt } from '../store/store'
 import { notifyUndo } from '../lib/notify'
@@ -354,6 +358,12 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
   // A link Google Meet makes is not there yet when the dialog shows: the preview says it will be, and the notices wait for it.
   const zoomWill = zoomActive(zoomStatus, firmVideo) && link !== 'meet' && link !== 'paste'
   const providerActive = link === 'meet' || zoomWill
+  // Recording will start by itself for this meeting: the notice says so (in the reader's language).
+  const recordingStatus = useRecordingStatus()
+  // Only the meeting's own counselor's browser records by itself: a new meeting is the caller's; an existing one is theirs if they scheduled it.
+  const me = useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
+  const mine = !meeting || (Boolean(meeting.counselorId) && meeting.counselorId === me)
+  const recorded = Boolean(recordingStatus?.on && recordingStatus.autoRecord && mine && student && recordingAllowed(student.recordingConsent))
   const previewMeeting = { ...when, videoLink: meeting?.videoLink ?? (pastedLink?.ok ? pastedLink.link : undefined) }
   const [cancelling, setCancelling] = useState(false)
 
@@ -388,7 +398,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
             }).then((saved) => {
               if (!saved.ok) return
               onClose()
-              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive, linkComing: () => (link === 'meet' ? meetLinkComing(saved.value) : zoomLinkComing(saved.value)) })
+              notifyAboutMeeting({ meetingId: saved.value, kind: noticeKind, rows: telling, ticked: tickedNow, zone: firmZone, providerActive, recorded, linkComing: () => (link === 'meet' ? meetLinkComing(saved.value) : zoomLinkComing(saved.value)) })
             })
           }}
         >
@@ -471,7 +481,7 @@ export function MeetingFormModal({ studentId, meeting, onClose }: { studentId?: 
                 else keys.delete(key)
                 setTickedFor({ studentId: student.id, keys })
               }}
-              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone }, zoomWill ? 'zoom' : providerActive)}
+              preview={(row) => noticeBody(row, student, previewMeeting, { kind: noticeKind, counselorName: data.firm.counselorName, zone: firmZone, recorded }, zoomWill ? 'zoom' : providerActive)}
               action={meeting ? 'Save' : 'Schedule'}
             />
           )}
@@ -714,6 +724,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
       if (!student) return
       // Log the meeting first so nothing typed is lost if drafting fails.
       let id = logged
+      let kept: string | undefined
       if (!id) {
         // A meeting logged after it was held is a record, not an appointment: it does not go on the calendar.
         keep()
@@ -733,6 +744,15 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
         }
         id = saved.value
         setLogged(id)
+        // The pasted notes are also kept as the meeting's transcript, when recording is on here and it has none.
+        // Kept, its follow-ups are drafted from it on the server (transcripts part 2): waited on below, once.
+        const pasted = notes
+        const meetingId = id
+        kept = notes.trim()
+          ? await loadRecordingStatus()
+              .then((s) => (s.on ? keepPastedTranscript(meetingId, pasted, mode === 'full') : undefined))
+              .catch(() => undefined)
+          : undefined
         // The draft goes only once the save has landed.
         clearDraft(key)
         // Quiet: with billing off, or the entry refused, the meeting is logged all the same.
@@ -741,7 +761,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
       // The meeting is saved either way. If the drafts cannot be written, its review says so and offers "Try again".
       // While this form is open the counselor is waiting here, and it opens the review itself: the drafts, or the
       // sentence that they could not be written, are there. Closed meanwhile, a notification says when they are ready.
-      const drafted = notes.trim() ? await draftMeetingNow(id, mode, () => here.current) : undefined
+      const drafted = notes.trim() ? await draftMeetingNow(id, mode, () => here.current, kept && mode === 'full' ? 'transcript' : undefined) : undefined
       if (!here.current) return
       if (drafted === undefined) toast('Meeting logged.')
       open(student)

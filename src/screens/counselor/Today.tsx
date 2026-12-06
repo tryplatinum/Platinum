@@ -12,7 +12,7 @@
 // approved; a reminder is drafted by the same composer and waits in the Inbox.
 
 import { ChevronDown } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { openAssistant } from '../../components/agent/AgentPanel'
 import { ApprovalCard } from '../../components/ApprovalCard'
@@ -34,6 +34,7 @@ import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Columns, HeaderActions, Late, STATUS_DOT, STATUS_LABEL, Section, SectionLink, StatTile, cx, textSelectClass, usePageTitle } from '../../components/ui'
+import { checkEssayDocsOnce } from '../../services/essayDoc'
 import { formatDateLong, todayISO } from '../../lib/dates'
 import { InventedLine } from '../../components/InventedLine'
 import { gettingStarted } from '../../lib/gettingStarted'
@@ -44,6 +45,7 @@ import { useGoogleStatus } from '../../services/google'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData } from '../../store/store'
 import type { ID } from '../../types'
+import { useZoomRecordingsCheck } from '../../services/zoom'
 
 /** Enough to clear a few before the first meeting, and no more than a screen. */
 const SHOWN = 3
@@ -65,6 +67,9 @@ export default function Today() {
   // The tile counts what the list under it shows: students waiting on someone, and how many of those are late.
   const lateRows = chase.filter((row) => row.daysLate > 0).length
   usePageTitle('Today')
+  // Google Doc essays the student may have written in since anyone opened them: looked at in the background, never waited for.
+  useEffect(() => checkEssayDocsOnce(), [])
+  useZoomRecordingsCheck()
   // J and K in the peek move through the students in the order Follow-ups lists them.
   usePeekList(chase.map((row) => row.student.id))
 

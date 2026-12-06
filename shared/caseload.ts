@@ -11,8 +11,10 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
+import { isEssayProposal } from './agent.js'
 import { keepRows, noteSkipped, type CheckedTable } from './rowContracts.js'
 import { VIDEO_PROVIDERS, type VideoProvider } from './meetingLinks.js'
+import type { RecordingConsentMethod, RecordingConsentParty } from './transcripts.js'
 import type { Database, Json } from '../src/lib/database.types.js'
 import type {
   ActivityEvent,
@@ -105,6 +107,11 @@ export const studentFrom = (r: Row<'students'>, parents: Parent[]): Student => (
   weeklyText: r.weekly_text ? undefined : false,
   parentCopy: r.parent_copy === 'when_slipping' ? undefined : (r.parent_copy as Student['parentCopy']),
   archived: r.archived || undefined,
+  // Absent before migration 20261215000021: no consent, nothing arms.
+  recordingConsent:
+    r.recording_consent_at || r.recording_opt_out
+      ? { at: u(r.recording_consent_at), by: u(r.recording_consent_by), method: u(r.recording_consent_method) as RecordingConsentMethod | undefined, party: u(r.recording_consent_party) as RecordingConsentParty | undefined, parentId: u(r.recording_consent_parent_id), optOut: Boolean(r.recording_opt_out) }
+      : undefined,
 })
 
 export const taskFrom = (r: Row<'tasks'>): Task => ({
@@ -149,6 +156,8 @@ export const meetingFrom = (r: Row<'meetings'>): Meeting => ({
   videoLink: u(r.video_link ?? null),
   videoProvider: (VIDEO_PROVIDERS as readonly (string | null | undefined)[]).includes(r.video_provider) ? (r.video_provider as VideoProvider) : undefined,
   videoExternalId: u(r.video_external_id ?? null),
+  // Absent before migration 20261215000021: no counselor, nothing arms by itself.
+  counselorId: u(r.counselor_id ?? null),
 })
 
 export const collegeFrom = (r: Row<'colleges'>): CollegeApp => ({
@@ -520,7 +529,8 @@ export async function loadCaseload(
     collegeListDrafts: listDrafts.map(listDraftFrom),
     collegeListDraftItems: keepRows('college_list_draft_items', listDraftItems.data, skipped).map(listDraftItemFrom),
     reminderSkips: keepRows('reminder_skips', skips.data, skipped).map(reminderSkipFrom),
-    agentProposals: keepRows('agent_proposals', proposals.data, skipped).map(agentProposalFrom),
+    // What the assistant proposed in an essay's Assistant tab is accepted there: it is not a draft for the Inbox.
+    agentProposals: keepRows('agent_proposals', (proposals.data ?? []).filter((row) => !isEssayProposal(row.kind)), skipped).map(agentProposalFrom),
     templates: templateRows.map(templateFrom),
     messageDrafts: keepRows('message_drafts', messageDrafts.data, skipped).map(messageDraftFrom),
   }

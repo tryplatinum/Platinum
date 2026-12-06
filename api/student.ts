@@ -51,7 +51,7 @@ import { z } from 'zod'
 import { INVOICE_ACTION, InvoiceRequest } from '../shared/billing.js'
 import { STUDENT_TOKEN_HEADER } from '../shared/constants.js'
 import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } from '../shared/student.js'
-import { STUDENT_BODY_MAX_BYTES, STUDENT_ESSAY_BODY_MAX_BYTES, STUDENT_PLATFORM, STUDENT_PLATFORM_ACTIONS, type StudentPlatformAction } from '../shared/studentApi.js'
+import { STUDENT_BODY_MAX_BYTES, STUDENT_ESSAY_BODY_MAX_BYTES, STUDENT_LARGE_ACTIONS, STUDENT_PLATFORM, STUDENT_PLATFORM_ACTIONS, type StudentPlatformAction } from '../shared/studentApi.js'
 import { inBackground } from '../server/documentSorting.js'
 import { DEFAULTS, HttpError, failure, limit, missingFor, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
 import { MissingSetting } from '../server/env.js'
@@ -59,7 +59,9 @@ import { hashSecret, invoicePage } from '../server/invoiceLink.js'
 import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentHoursLeft, studentPage, studentWrite, type Link } from '../server/studentLink.js'
 import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
-import { commentEssay, getEssay, listEssays, replyEssay, seeEssay, saveEssay } from '../server/student/essays.js'
+import { commentEssay, getEssay, listEssays, replyEssay, seeEssay, threadSince, saveEssay } from '../server/student/essays.js'
+import { addStory, editStory, getPlan, listLinks, listReviews, listStories, finishMyStep, savePlan } from '../server/student/workspace.js'
+import { firmToday } from '../server/firmTime.js'
 import { listFiles, openFile } from '../server/student/files.js'
 import { homeCounts } from '../server/student/home.js'
 import { listMessages, markRead, postStudentMessage } from '../server/student/messages.js'
@@ -180,11 +182,20 @@ const PLATFORM: Handlers = {
   essay_comment: (link, b) => commentEssay(link, b),
   essay_reply: (link, b) => replyEssay(link, b),
   essay_seen: (link, b) => seeEssay(link, b),
+  essay_thread_since: (link, b) => threadSince(link, b),
   files_list: (link) => listFiles(link),
   file_open: (link, b) => openFile(link, b.documentId),
   messages_list: (link) => listMessages(link),
   message_send: (link, b) => postStudentMessage(link, b.body),
   messages_read: (link) => markRead(link),
+  plan_get: (link, b) => getPlan(link, b.essayId),
+  plan_save: (link, b) => savePlan(link, b),
+  reviews_list: (link, b) => listReviews(link, b.essayId),
+  step_done: async (link, b) => finishMyStep(link, b.essayId, await firmToday(link.firmId)),
+  stories_list: (link) => listStories(link),
+  story_add: (link, b) => addStory(link, b),
+  story_edit: (link, b) => editStory(link, b),
+  links: (link, b) => listLinks(link, b.kind, b.id),
 }
 const isPlatform = (action: unknown): action is StudentPlatformAction['action'] => (STUDENT_PLATFORM_ACTIONS as readonly unknown[]).includes(action)
 
@@ -210,7 +221,7 @@ export const POST = route({ ...SPEC, method: 'POST' }, async (ctx) => {
   // A parent's invoice link, before anything of a student's is read.
   if (action === INVOICE_ACTION) return openInvoice(ctx)
   // The older cap for every body but an essay's text, before anything is looked up.
-  if (action !== 'essay_save' && Buffer.byteLength(ctx.text) > STUDENT_BODY_MAX_BYTES) throw new HttpError(413, ...ctx.messages.tooLarge)
+  if (!STUDENT_LARGE_ACTIONS.includes(action ?? '') && Buffer.byteLength(ctx.text) > STUDENT_BODY_MAX_BYTES) throw new HttpError(413, ...ctx.messages.tooLarge)
   const link = await open(ctx)
   if (isPlatform(action)) {
     const body = ctx.body(STUDENT_PLATFORM)

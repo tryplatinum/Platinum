@@ -54,6 +54,7 @@ export const SETTINGS = {
   GOOGLE_FAKE: { secret: false, about: 'Local work only: 1 swaps Google for an invented Drive.' },
   GOOGLE_FAKE_STATE: { secret: false, about: 'Local work only: a JSON file that changes the invented Drive.' },
   GOOGLE_SYNC_BATCH: { secret: false, about: 'At most this many files per Drive sync call.' },
+  ESSAY_DOCS: { secret: false, about: 'on makes a new essay a Google Doc in the counselor’s own Drive, written through Platinum’s editor. Anything else: essays are kept in Platinum.' },
   MEET_LINKS: { secret: false, about: 'on adds a Google Meet link to a meeting’s event on the counselor’s own Google Calendar.' },
   ZOOM_LINKS: { secret: false, about: 'on lets a counselor connect their own Zoom account. Off by default.' },
   ZOOM_CLIENT_ID: { secret: false, about: 'Zoom OAuth client id.' },
@@ -61,7 +62,12 @@ export const SETTINGS = {
   ZOOM_TOKEN_KEY: { secret: true, about: 'Encrypts stored Zoom refresh tokens and signs the sign-in state.' },
   ZOOM_REDIRECT_URI: { secret: false, about: 'The redirect address registered with Zoom.' },
   ZOOM_FAKE: { secret: false, about: 'Local work only: 1 swaps Zoom for an invented account.' },
-  ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired or 500, to change the invented Zoom.' },
+  ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired, 500, recording_none, recording_large or recording_scope, to change the invented Zoom.' },
+  ZOOM_RECORDINGS: { secret: false, about: 'on lets a counselor have Platinum fetch their own Zoom cloud recordings for transcription. Needs RECORDING=on too. Off by default.' },
+  MEET_RECORDINGS: { secret: false, about: 'on shows, on a meeting with a Google Meet link, where its Meet recording is and how to add its audio. Needs RECORDING=on too. Nothing is fetched from Drive. Off by default.' },
+  RECORDING: { secret: false, about: 'on lets meetings be recorded and transcribed. Off by default.' },
+  GROQ_API_KEY: { secret: true, about: 'Groq key for transcribing meeting audio (Whisper).' },
+  GROQ_FAKE: { secret: false, about: 'Local work only: 1 swaps Groq for an invented transcriber.' },
 } as const
 
 export type SettingName = keyof typeof SETTINGS
@@ -202,6 +208,8 @@ export const env = {
   },
   /** Exactly on. Off by default, and then no Meet is ever asked for and the calendar event is written as before. */
   meetLinks: () => setting('MEET_LINKS') === 'on',
+  /** Exactly on. Off by default, and then an essay is kept in Platinum and no doc is ever made, read or written. */
+  essayDocs: () => setting('ESSAY_DOCS') === 'on',
 
   /** Exactly on. Off by default, and then every Zoom action is refused and the screen shows nothing. */
   zoomLinks: () => setting('ZOOM_LINKS') === 'on',
@@ -212,4 +220,14 @@ export const env = {
   zoomFake: () => setting('ZOOM_FAKE') === '1',
   /** `refused`, `expired` or `500`. Empty means the invented Zoom accepts the exchange and rotates on refresh. */
   zoomFakeState: () => setting('ZOOM_FAKE_STATE'),
+  /** Exactly on (and RECORDING on as well). Off by default, and then no cloud recording is looked for or fetched. */
+  zoomRecordings: () => setting('ZOOM_RECORDINGS') === 'on',
+
+  /** Exactly on (and RECORDING on as well). Off by default, and then no Meet recording guidance is shown. */
+  meetRecordings: () => setting('MEET_RECORDINGS') === 'on',
+
+  /** Exactly on. Off by default, and then nothing is recorded, uploaded or transcribed. */
+  recording: () => setting('RECORDING') === 'on',
+  groqKey: () => setting('GROQ_API_KEY'),
+  groqFake: () => setting('GROQ_FAKE') === '1',
 }

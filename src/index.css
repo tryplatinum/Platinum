@@ -476,6 +476,15 @@ table {
   }
 }
 
+/* The compact tier, for the essay workspace only: 32px with a mouse, 44px under a finger. */
+@utility control-sm {
+  min-height: 32px;
+  @media (pointer: coarse) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 /* Portraits. */
 .portrait {
   border-radius: 28% 50% 28% 50%;

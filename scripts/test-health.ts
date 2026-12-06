@@ -26,6 +26,7 @@ process.env.VITE_SUPABASE_ANON_KEY = 'anon'
 for (const [name, value] of Object.entries(SECRETS)) process.env[name] = value
 process.env.TRANSPORT_EMAIL = 'gmail'
 delete process.env.TRANSPORT_TEXT
+delete process.env.RECORDING
 process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef0123456789abcdef0123456789abcdef01'
 delete process.env.SUPABASE_URL
 delete process.env.SUPABASE_ANON_KEY
@@ -67,6 +68,17 @@ async function get(init: { method?: string; from?: string; token?: string } = {}
   check('cache-control is no-store and a request id is set', up.headers.get('cache-control') === 'no-store' && Boolean(up.headers.get('x-request-id')))
   const read = asked.find((line) => line.includes('/rest/v1/firms'))
   check('the database is read with the public key only, never the service role', Boolean(read) && !read!.includes(SECRETS.SUPABASE_SERVICE_ROLE_KEY), asked)
+}
+
+{
+  // Transcript drafting has no setting of its own any more (PROGRESS-2 follow-up 4): with RECORDING on or off, the
+  // answer still has the same five groups and nothing about drafting.
+  for (const value of ['on', 'off']) {
+    process.env.RECORDING = value
+    const answer = await get()
+    check(`with RECORDING ${value}, the settings are still the five groups, nothing about drafting`, JSON.stringify(Object.keys(answer.body.settings as Record<string, unknown>)) === JSON.stringify(['database', 'ai', 'google', 'email', 'text']) && !/drafts/i.test(answer.text), answer.body.settings)
+  }
+  delete process.env.RECORDING
 }
 
 {

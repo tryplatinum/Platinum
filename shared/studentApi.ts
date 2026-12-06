@@ -9,6 +9,7 @@
 // There is no AI anywhere on the student's side. Nothing here asks for,
 // returns or stores a model's words, and kind 'ai' comments never leave the server.
 
+import { LINK_KINDS, STORY_BODY_MAX, STORY_TITLE_MAX, essayDoc, type EssayDoc, type LinkGroup, type Review } from './essayWorkspace.js'
 import { z } from 'zod'
 import { COMMENT_BODY_MAX, COMMENT_QUOTE_MAX, ESSAY_BODY_MAX, STUDENT_MESSAGE_MAX, type EssayComment, type EssayVersion } from './essays.js'
 
@@ -35,17 +36,37 @@ export const STUDENT_PLATFORM = z.discriminatedUnion('action', [
   z.object({ action: z.literal('essay_reply'), essayId: z.uuid(), commentId: z.uuid(), body: typed(COMMENT_BODY_MAX) }),
   /** The student opened this essay, at this version (null: it has none yet). For the counselor's "seen" line. */
   z.object({ action: z.literal('essay_seen'), essayId: z.uuid(), versionId: z.uuid().nullable() }),
+  /** The Chat tab while it is open: how many items of this essay's chat are newer than `since`. A count only; the page reads the essay again when there are any. */
+  z.object({ action: z.literal('essay_thread_since'), essayId: z.uuid(), since: z.iso.datetime({ offset: true }) }),
   z.object({ action: z.literal('files_list') }),
   z.object({ action: z.literal('file_open'), documentId: z.uuid() }),
   z.object({ action: z.literal('messages_list') }),
   z.object({ action: z.literal('message_send'), body: typed(STUDENT_MESSAGE_MAX) }),
   z.object({ action: z.literal('messages_read') }),
+  /** The plan page of one shared essay. */
+  z.object({ action: z.literal('plan_get'), essayId: z.uuid() }),
+  /** The student saves the plan page. `base` is the page as they read it. Nothing reads it with a model until a counselor asks. */
+  z.object({ action: z.literal('plan_save'), essayId: z.uuid(), page: essayDoc, base: essayDoc.optional() }),
+  /** `I finished this step`: the student's own open step of a shared essay. Calls no model. */
+  z.object({ action: z.literal('step_done'), essayId: z.uuid() }),
+  /** The reviews sent to the student on one shared essay, with their items. */
+  z.object({ action: z.literal('reviews_list'), essayId: z.uuid() }),
+  /** The kept stories the student may see. */
+  z.object({ action: z.literal('stories_list') }),
+  z.object({ action: z.literal('story_add'), title: typed(STORY_TITLE_MAX), body: z.string().max(STORY_BODY_MAX).optional(), bodyRich: essayDoc.optional() }),
+  /** A story the student wrote themselves. */
+  z.object({ action: z.literal('story_edit'), storyId: z.uuid(), title: typed(STORY_TITLE_MAX).optional(), body: z.string().max(STORY_BODY_MAX).optional(), bodyRich: essayDoc.optional(), updatedAt: z.string().min(10).max(40).optional() }),
+  /** What is linked to one of the student's shared essays or visible stories; nothing they may not see. */
+  z.object({ action: z.literal('links'), kind: z.enum(LINK_KINDS), id: z.uuid() }),
 ])
 
 export type StudentPlatformAction = z.infer<typeof STUDENT_PLATFORM>
-export const STUDENT_PLATFORM_ACTIONS = ['essays_list', 'essay_get', 'essay_save', 'essay_comment', 'essay_reply', 'essay_seen', 'files_list', 'file_open', 'messages_list', 'message_send', 'messages_read'] as const satisfies readonly StudentPlatformAction['action'][]
+export const STUDENT_PLATFORM_ACTIONS = ['essays_list', 'essay_get', 'essay_save', 'essay_comment', 'essay_reply', 'essay_seen', 'essay_thread_since', 'files_list', 'file_open', 'messages_list', 'message_send', 'messages_read', 'plan_get', 'plan_save', 'step_done', 'reviews_list', 'stories_list', 'story_add', 'story_edit', 'links'] as const satisfies readonly StudentPlatformAction['action'][]
 
-/** The body of every action except essay_save is held to the page's older cap; an essay's text needs more room. */
+/** The actions whose body carries a page of writing: these may be as large as an essay's text. */
+export const STUDENT_LARGE_ACTIONS: readonly string[] = ['essay_save', 'plan_save', 'story_add', 'story_edit']
+
+/** The body of every action except those is held to the page's older cap; a page of writing needs more room. */
 export const STUDENT_BODY_MAX_BYTES = 8_000
 /** 30,000 characters of text at up to three bytes each, escaped in JSON, with room for the rest of the body. */
 export const STUDENT_ESSAY_BODY_MAX_BYTES = 200_000
@@ -109,7 +130,50 @@ export interface StudentEssay extends StudentEssaySummary {
   people: Record<string, string>
   /** When counselors last opened this essay, and at which version: "Your counselor has seen this". `viewerUser` is a key into `people`. */
   views: { viewerKind: 'counselor'; viewerUser?: string; lastSeenVersionId?: string; lastSeenAt: string }[]
+  /**
+   * Set when the essay is a Google Doc: the doc's own address, which the page
+   * shows in a frame. The student writes there, signed in to Google as
+   * themselves; Platinum saves no text for them (essay_save is refused), and
+   * `versions` are the dated copies Platinum took of the doc.
+   */
+  doc?: { url: string }
 }
+
+/** The plan page of one shared essay, as the student reads it. A story they may not see is plain words in it, never a link. */
+export interface StudentPlan {
+  essayId: string
+  page: EssayDoc
+  savedAt?: string
+  /** Who saved it last: the student, or a counselor (never which one). */
+  savedByKind?: 'counselor' | 'student'
+  /** What the assistant built from the page, once a counselor's side has built it. Absent until then. */
+  summary?: string
+  goal?: string
+  builtAt?: string
+  /** The points, in order. A point from a story the student may not see carries no story. Never who made or marked a line. */
+  points: { id: string; text: string; storyId?: string; state: 'tracked' | 'set_aside'; inDraft: boolean }[]
+  /** The essay's open step. `mine`: it is the student's to do, so they may mark it finished. */
+  step?: { what: string; mine: boolean; due?: string }
+}
+
+/** A kept story the student may see. No author's id, and not where a counselor's story came from. */
+export interface StudentStory {
+  id: string
+  title: string
+  body: string
+  bodyRich?: EssayDoc
+  /** The student wrote it, so they may change it. */
+  mine: boolean
+  createdAt: string
+  updatedAt?: string
+}
+
+/** A student's saves of one plan page are at least this far apart. */
+export const PLAN_SAVE_GAP_SECONDS = 5
+export const STORIES_PER_DAY = 30
+
+/** Said by essay_save for an essay that is a Google Doc: its text is written in the doc. */
+export const ESSAY_IN_DOC_CODE = 'essay_in_google_doc'
 
 export interface StudentFile {
   id: string
@@ -158,11 +222,17 @@ export type StudentPlatformReply =
   | { action: 'essay_save'; data: EssayVersion }
   | { action: 'essay_comment' | 'essay_reply'; data: EssayComment }
   | { action: 'essay_seen'; data: { seenAt: string } }
+  | { action: 'essay_thread_since'; data: { newer: number } }
   | { action: 'files_list'; data: StudentFile[] }
   | { action: 'file_open'; data: { url: string; download: boolean; name: string } }
   | { action: 'messages_list'; data: StudentThreadMessage[] }
   | { action: 'message_send'; data: StudentThreadMessage }
   | { action: 'messages_read'; data: { marked: number } }
+  | { action: 'plan_get' | 'plan_save' | 'step_done'; data: StudentPlan }
+  | { action: 'reviews_list'; data: Review[] }
+  | { action: 'stories_list'; data: StudentStory[] }
+  | { action: 'story_add' | 'story_edit'; data: StudentStory }
+  | { action: 'links'; data: LinkGroup[] }
 
 /** Said by essay_save when another version was saved over the one the text was typed on. `currentVersionId` names it. */
 export const ESSAY_CONFLICT_CODE = 'essay_conflict'

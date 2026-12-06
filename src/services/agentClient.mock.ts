@@ -119,6 +119,18 @@ function replyFor(phase: Exclude<Phase, 'limit' | 'network'>, threadId: string, 
   return longReply(threadId, studentId)
 }
 
+/** What the preview's assistant says on an essay. Invented, fixed, and never essay text. */
+export function essayReply(text: string, threadId: string, studentId: string, essayId: string): AgentResponse {
+  const q = text.toLowerCase()
+  const proposal = (kind: AgentResponse['proposals'][number]['kind'], payload: Record<string, unknown>, rationale: string): AgentResponse['proposals'][number] => ({ id: crypto.randomUUID(), kind, studentId, rationale, sources: [], payload: { essayId, ...payload } })
+  const base = { ok: true as const, threadId, sources: [] }
+  if (q.includes('prompt')) return { ...base, reply: 'Partly. The draft tells what went wrong and stops there: the prompt also asks what was learned from it, and the last paragraph answers that in one general sentence.', proposals: [proposal('essay_chat', { body: 'The prompt asks what you learned from this. What do you do differently now, in a way someone on the team would notice?' }, 'The second half of the prompt is not answered yet.')] }
+  if (q.includes('missing') || q.includes('plan')) return { ...base, reply: 'The plan has no ending yet, and nothing about what changed afterwards. I proposed a note for the plan page.', proposals: [proposal('plan_note', { text: 'Ending: what changed after the match, shown in one thing done differently the next season.' }, 'The plan names the failure and the fix, not what came after.')] }
+  if (q.includes('changed')) return { ...base, reply: 'Since you last opened it: 84 words added and 12 cut, in paragraphs 2 and 4. Paragraph 1 is as it was.', proposals: [] }
+  if (q.includes('length') || q.includes('long') || q.includes('cut')) return { ...base, reply: 'Paragraph 2 holds 41% of the words and most of the list of achievements. Paragraphs 3 and 4 are short. The essay is under its limit, so nothing has to go.', proposals: [proposal('essay_step', { what: 'Decide which two achievements in paragraph 2 the essay needs', whose: 'student' }, 'Paragraph 2 carries the length.')] }
+  return { ...base, reply: 'One story in the bank is not used in this draft yet. It could carry the ending.', proposals: [proposal('story', { title: 'The match that froze', body: 'The robot stopped in front of four hundred people, and the line that caused it was found that night.', from: 'the draft' }, 'It is in the draft and not in the story bank.'), proposal('follow_up', { title: 'Tell the family the first full draft is in' }, '')] }
+}
+
 function asHistory(response: AgentResponse): { sources: AgentTurnSource[]; proposals: AgentHistoryProposal[] } {
   return {
     sources: response.sources,
@@ -156,9 +168,17 @@ export const mockAgentClient: AgentClient = {
     }
   },
 
-  async send(studentId, message) {
+  async send(studentId, message, _requestId, _page, _noticed, essay) {
     const text = message.trim()
     const thread = bucket(studentId)
+    // Opened on an essay: a stand-in answer with nothing from a model, and one thing proposed for the counselor to accept.
+    if (essay && studentId) {
+      await wait()
+      const response = essayReply(text, thread.threadId, studentId, essay.essayId)
+      thread.messages.push({ id: crypto.randomUUID(), role: 'user', text, sources: [], proposals: [], essay: { id: essay.essayId, name: 'this essay' } })
+      thread.messages.push({ id: crypto.randomUUID(), role: 'assistant', text: response.reply, sources: [], proposals: response.proposals.map((item) => ({ id: item.id, kind: item.kind, studentId: item.studentId, summary: '', status: 'pending' as const, payload: item.payload })), essay: { id: essay.essayId, name: 'this essay' } })
+      return response
+    }
     const forced = forcedPhase(text)
     let phase: Phase
     if (forced) phase = forced

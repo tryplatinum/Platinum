@@ -3,11 +3,14 @@
 // always shown. The AI adds a headline, a suggested agenda and questions when
 // the counselor asks for them; that part is kept on the meeting.
 // Only the counselor reads this, so there is nothing to approve.
+// "Last time you agreed" (transcripts part 2): the previous meeting's
+// agreements from its transcript, done or still open where a task matches
+// (shared/agreements.ts). Counselors only, like the rest of the brief.
 
 import { CalendarLine } from '../google/CalendarBits'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatDateLong, formatRelative, formatTime } from '../../lib/dates'
+import { formatDate, formatDateLong, formatRelative, formatTime } from '../../lib/dates'
 import { meetingName } from '../../lib/meetingName'
 import { briefFacts } from '../../lib/facts'
 import { prepareBrief } from '../../services/workflows'
@@ -19,6 +22,12 @@ import { useMeetingNoticesOffered } from '../../services/meetingNotices'
 import type { Meeting, Student } from '../../types'
 import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
+import { RecordingFact, useRecordingStatus } from './Recorder'
+import { TranscriptFact, TranscriptTime } from './Transcript'
+import { lastTimeAgreed } from '../../../shared/agreements'
+import { useMeetingTranscript } from '../../services/transcripts'
+import { ZoomRecordingFact, useZoomRecordingShown } from './ZoomRecording'
+import { MeetRecordingFact, useMeetRecordingShown } from './MeetRecording'
 import { AddLinks, RemoveLink } from './MeetingLinkActions'
 import { meetingAhead } from '../../lib/meetingVideo'
 import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
@@ -58,6 +67,9 @@ export function BriefCard({
 }) {
   const data = useData()
   const actions = linkActions && meetingAhead(meeting)
+  const recording = useRecordingStatus()
+  const zoomRecording = useZoomRecordingShown(meeting)
+  const meetRecording = useMeetRecordingShown(meeting)
   const { busy, error, run } = useAi()
   const [modal, setModal] = useState<'reschedule' | 'log' | 'cancel'>()
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
@@ -66,6 +78,16 @@ export function BriefCard({
   const [editingAgenda, setEditingAgenda] = useState(false)
   const [menu, setMenu] = useState<ReturnType<typeof under>>()
   const facts = briefFacts(data, meeting, student)
+  const previous = facts.previous
+  const lastTranscript = useMeetingTranscript(previous?.id)
+  const agreed =
+    recording?.on && previous && lastTranscript?.status === 'ready' && lastTranscript.agreements?.length
+      ? lastTimeAgreed(
+          lastTranscript.agreements,
+          data.tasks.filter((t) => t.studentId === student.id),
+          previous,
+        )
+      : []
   const brief = meeting.brief
   const agenda = meeting.agenda ?? brief?.agenda.map((a) => a.topic) ?? []
 
@@ -150,8 +172,34 @@ export function BriefCard({
             ),
             hide: !meeting.videoLink && !actions && linkRow !== 'always',
           },
+          { label: 'Recording', value: <RecordingFact meeting={meeting} student={student} />, hide: !recording?.on || meeting.status !== 'scheduled' },
+          { label: 'Transcript', value: <TranscriptFact meeting={meeting} student={student} />, hide: !recording?.on },
+          { label: 'Zoom recording', value: <ZoomRecordingFact meeting={meeting} />, hide: !recording?.on || !zoomRecording },
+          { label: 'Meet recording', value: <MeetRecordingFact meeting={meeting} />, hide: !recording?.on || !meetRecording },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
+          {
+            label: 'Last time you agreed',
+            hide: agreed.length === 0,
+            value: previous && (
+              <ul data-last-agreed className="flex flex-col gap-1">
+                {agreed.map((a, i) => (
+                  <li key={`${i}-${a.what}`}>
+                    <span className="font-semibold text-heading">{a.who}: </span>
+                    {a.what}
+                    {a.due && <span className="text-muted"> · by {formatDate(a.due)}</span>}
+                    {a.state === 'done' ? <span className="text-good"> · Done</span> : a.state === 'open' ? <span className="text-warn"> · Still open</span> : !a.decided && <span className="text-muted"> · Not decided then</span>}
+                    {a.atSeconds !== undefined && (
+                      <span className="text-caption text-muted">
+                        {' '}
+                        · <TranscriptTime meeting={previous} student={student} at={a.atSeconds} />
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ),
+          },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },
           {
             label: 'Brief',

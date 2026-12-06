@@ -3,7 +3,8 @@
 //
 // DRAFT, written by the founders and not reviewed by a lawyer; both pages say
 // so at the top. What they say is taken from the code: server/google/
-// (connection.ts, driveFiles.ts, calendar.ts, replies.ts), server/transport/gmail.ts,
+// (connection.ts, driveFiles.ts, calendar.ts, replies.ts, docs.ts), server/essays/ (doc.ts,
+// plan.ts, build.ts, stories.ts, reviews.ts), server/agent/essayMode.ts, server/transport/gmail.ts,
 // server/documentSorting.ts, server/dispatch.ts and server/consentRules.ts (texts
 // need consent, the stop list, quiet hours: true once TEXT_CONSENT=required is
 // set, which docs/DEPLOY.md requires before the allowlist is lifted), server/log.ts,
@@ -20,7 +21,7 @@ import { Logo } from '../components/Logo'
 import { usePageTitle } from '../components/ui'
 import { SORTING_SENT } from '../lib/sortingFacts'
 
-const UPDATED = 'December 4, 2026'
+const UPDATED = 'December 6, 2026'
 const CONTACT = (import.meta.env.VITE_CONTACT_EMAIL as string | undefined)?.trim()
 
 function Contact() {
@@ -94,6 +95,9 @@ export function Privacy() {
         <ul className={list}>
           <li>Your account: your name, email address and firm. Passwords are handled by our sign-in provider and we never see them.</li>
           <li>What a counselor enters about their students and families: names, contact details, tasks, meetings and their notes, college lists, essays, files and parent updates.</li>
+          <li>
+            Essays: the text of each essay and dated copies of it as it changes; comments and suggested edits on it, who made each one and who accepted, rejected or resolved it; the essay’s chat between the student and the firm; each essay’s plan page and the summary, goal and checklist built from it; the student’s stories; which essays and stories are linked to each other; and, for an essay written in a Google Doc, which doc belongs to which essay, the address it was shared with, and when {PRODUCT_NAME} last read it.
+          </li>
           <li>Messages a counselor approves, whether each was sent, and a record of who approved each one and when.</li>
           <li>Whether a student or parent agreed to get texts: who agreed, on what day, to which wording, and who recorded it; and the firm’s list of numbers and addresses that asked not to be contacted.</li>
           <li>An Activity record of what was done in the firm and by whom. Members cannot change or delete it.</li>
@@ -128,13 +132,16 @@ export function Privacy() {
           <li>
             <strong>Zoom</strong>, only for a counselor who connects their own Zoom account, as the section after Google describes. This is off until Zoom is turned on for Platinum.
           </li>
+          <li>
+            <strong>Groq</strong> turns meeting recordings into text, only when meeting recording is turned on, as the section on meeting recordings describes. <Blank>Confirm, from Groq’s terms in force, that it does not use the audio to train its models, and say how long it keeps it</Blank>.
+          </li>
         </ul>
       </Section>
 
       <Section title="What is sent to the AI">
         <p>
-          To draft follow-up after a meeting, a reminder, a weekly text or a parent update, the AI is sent the records that draft needs: the meeting’s notes, the student’s name, class, school, grades and scores, tasks, dates and colleges, the parent’s name and language, and the counselor’s own words from “How I work”. When a counselor asks the
-          assistant something, it is sent the question and the records it looks up to answer, which can include any of these. To file an uploaded file, when automatic filing is on: {SORTING_SENT} Replies from families are never sent to the AI. A student’s password, a sign-in link, a Google token and a Zoom token never are.
+          To draft follow-up after a meeting, a reminder, a weekly text or a parent update, the AI is sent the records that draft needs: the meeting’s notes (or, once a meeting’s transcript is ready, that transcript’s text), the student’s name, class, school, grades and scores, tasks, dates and colleges, the parent’s name and language, and the counselor’s own words from “How I work”. When a counselor asks the
+          assistant something, it is sent the question and the records it looks up to answer, which can include any of these. To suggest ideas and notes for an essay’s plan, to build a summary and a checklist from the plan, to check the draft against the plan, and to answer a counselor’s questions about an essay, the AI is sent the essay’s text, its prompt, its plan page, the student’s stories and other essays, and the meeting notes and profile they draw on. The AI never writes essay text: it suggests and checks, and nothing it says is put into an essay. To file an uploaded file, when automatic filing is on: {SORTING_SENT} Replies from families are never sent to the AI. A student’s password, a sign-in link, a Google token and a Zoom token never are.
         </p>
       </Section>
 
@@ -142,7 +149,10 @@ export function Privacy() {
         <p>A counselor can choose to connect their Google account. We ask only for the permissions below, and each is used only for the feature described.</p>
         <ul className={list}>
           <li>
-            <strong>Google Drive, files you choose</strong> (<code>drive.file</code>). You pick files or a folder in Google’s own file picker. {PRODUCT_NAME} can open only what you picked. It copies those files into the student’s documents in {PRODUCT_NAME}, and keeps each file’s Drive id, link and last-changed time so it can show where the file came from. It never changes, moves or deletes anything in your Drive.
+            <strong>Google Drive, files you choose</strong> (<code>drive.file</code>). You pick files or a folder in Google’s own file picker. {PRODUCT_NAME} can open only what you picked. It copies those files into the student’s documents in {PRODUCT_NAME}, and keeps each file’s Drive id, link and last-changed time so it can show where the file came from. Apart from the essay docs described next, it never changes, moves or deletes anything in your Drive.
+          </li>
+          <li>
+            <strong>Essays as Google Docs</strong>, with the same permission, only where {PRODUCT_NAME} has turned this on. An essay is then a Google Doc in the counselor’s own Google Drive, which {PRODUCT_NAME} makes there. {PRODUCT_NAME} reads and writes that doc on the counselor’s behalf, through that counselor’s own connection: it writes what the counselor types in {PRODUCT_NAME}’s editor, and the comments and suggested edits they choose to send, and it reads what anyone writes in the doc. It keeps a dated copy of the doc’s text in {PRODUCT_NAME}. When the counselor shares the essay with a student, it shares the doc with the Google address the counselor gives, and asks Google not to email anyone; stopping takes that access away. A doc it made that could not be used is moved to the trash. It never writes anything the AI produced into a doc.
           </li>
           <li>
             <strong>Gmail, send only</strong> (<code>gmail.send</code>). When you approve a message whose channel is email, {PRODUCT_NAME} sends it from your Gmail address. With this permission alone it cannot read, search or delete your mail, and it sends nothing you have not approved.
@@ -171,13 +181,20 @@ export function Privacy() {
           , including the Limited Use requirements.
         </p>
         <p>
-          <strong>Disconnecting.</strong> Press “Disconnect” under Google account in Settings. We revoke the permission at Google and delete the stored token. Leaving a firm, being removed from it, deleting your account and deleting the firm do the same. You can also remove {PRODUCT_NAME} at any time from your Google Account’s third-party access page. Files you already imported stay in the firm’s documents until they are deleted there.
+          <strong>Disconnecting.</strong> Press “Disconnect” under Google account in Settings. We revoke the permission at Google and delete the stored token. Leaving a firm, being removed from it, deleting your account and deleting the firm do the same. You can also remove {PRODUCT_NAME} at any time from your Google Account’s third-party access page. Files you already imported stay in the firm’s documents until they are deleted there. Essay docs stay in your Google Drive, and {PRODUCT_NAME} shows its last copy of each, read only.
         </p>
       </Section>
 
       <Section title="Zoom">
         <p>
           <Blank>Draft, for review before Zoom is turned on for anyone but the people building Platinum.</Blank> A counselor can connect their own Zoom account from Settings. {PRODUCT_NAME} uses that connection to create, change and delete meetings on that account. It does not send Zoom invitations. The only thing kept from a meeting is its join link. To stay connected we store a refresh token and the permissions that were granted. The token is encrypted and can be read only by our server. We do not store a Zoom address or anything else from the account. Pressing Disconnect revokes the permission at Zoom and deletes the token. Leaving a firm, being removed from it, deleting an account and deleting the firm do the same.
+        </p>
+      </Section>
+
+      <Section title="Meeting recordings and transcripts">
+        <p>
+          <Blank>Draft, for review before meeting recording is turned on for anyone but the people building Platinum.</Blank> A counselor can record a meeting in {PRODUCT_NAME}, in their browser, or add a recording or a transcript file afterwards; a counselor who connects Zoom can
+          also have the meeting’s Zoom cloud recording fetched. A meeting is recorded, and a recording transcribed, only for a student whose family’s consent to recording the firm has recorded (who recorded it, on what day, and whether it was written, verbal or by email), and never for a family that asked not to be recorded. A transcript file is kept only when that consent is on record or the counselor confirms they have it. Recording can start by itself when a meeting begins, only if the counselor turned that on, after a 5-second countdown they can cancel. The audio is sent to Groq, which turns it into text, with a short list of the names and colleges it may hear; nothing else is sent with it. The audio is deleted as soon as its transcript is saved; if transcribing fails, it is kept for 24 hours so the counselor can try again, then deleted. The transcript is kept with the meeting, read only by the people in the firm, included in “Download my data”, and deleted with the meeting, the student or the firm, or by the counselor who made it or the firm’s owner. Students and parents do not see transcripts in {PRODUCT_NAME}. Once a transcript is ready it is sent to the AI by itself, to draft the meeting’s follow-ups and to list what was agreed; the drafts wait for a counselor’s approval, and what was agreed is kept with the transcript for the firm’s counselors only. The AI assistant can also read transcripts when a counselor asks it.
         </p>
       </Section>
 
@@ -257,7 +274,9 @@ export function Terms() {
       </Section>
 
       <Section title="Essays">
-        <p>{PRODUCT_NAME} helps a counselor give feedback on a student’s essay. It does not write essays for students to submit, and you may not use it to do so.</p>
+        <p>
+          {PRODUCT_NAME} helps a counselor plan a student’s essay and give feedback on it. Its AI reads the essay to suggest and to check the draft against the plan; it never writes essay text. It does not write essays for students to submit, and you may not use it to do so.
+        </p>
       </Section>
 
       <Section title="Connected accounts">

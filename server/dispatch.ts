@@ -22,6 +22,9 @@ import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
 import { newInvoiceLink } from './invoiceLink.js'
+import { sweepRecordings } from './transcribe/audio.js'
+import { finishAbandoned } from './transcribe/recorder.js'
+import { checkFirmRecordings } from './zoom/recordings.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
@@ -373,6 +376,7 @@ export async function settleStaleSends(firmId: string): Promise<number> {
  * status queued → sending, skip when another caller already took the row.
  */
 export async function dispatchFirm(firmId: string, options: { now?: Date } = {}): Promise<DispatchSummary> {
+  const runStarted = Date.now()
   // Texts a phone never answered for are given up on here too, so a row does not sit on
   // "Waiting for your phone" until someone opens a page. It sends nothing, and a failure
   // (the phone tables not being there, say) never stops the messages below from going out.
@@ -387,6 +391,14 @@ export async function dispatchFirm(firmId: string, options: { now?: Date } = {})
     swept += await settleStaleSends(firmId)
   } catch (error) {
     log.error('[dispatch] stale sends', {}, error)
+  }
+  // Meeting audio no longer needed (a saved, cancelled or long-failed transcript, or a deleted row) is removed. It sends nothing.
+  try {
+    await sweepRecordings(serviceClient(), firmId)
+    // A recording whose tab closed (no slice for 15 minutes) goes on to be transcribed.
+    if (env.recording()) await finishAbandoned(serviceClient(), firmId)
+  } catch (error) {
+    log.error('[dispatch] recordings sweep', {}, error)
   }
   const allowlist = parseAllowlist(env.sendAllowlist())
   // Read only when the server requires consent. Otherwise every send below is exactly as before.
@@ -431,5 +443,7 @@ export async function dispatchFirm(firmId: string, options: { now?: Date } = {})
     else if (outcome === 'waiting') summary.waiting++
     else summary.failed++
   }
+  // After the sends: Zoom cloud recordings of meetings that ended (ZOOM_RECORDINGS). Only reads Zoom; never throws.
+  await checkFirmRecordings(serviceClient(), firmId, runStarted)
   return summary
 }

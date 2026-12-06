@@ -170,7 +170,7 @@ const sent = (key: string, status: OutboxMessage['status']): OutboxMessage => ({
   check('…an invoice is a bill in Chinese, never 发票 or 發票', emailSubject('invoice', 'zh-Hans') === '您的账单' && emailSubject('invoice', 'zh-Hant') === '您的帳單')
   check('the screens call them Invoice and Billing note', KIND_LABEL.invoice === 'Invoice' && KIND_LABEL.billing_note === 'Billing note')
   check('…"an invoice" and "a billing note" in a sentence', kindPhrase({ kind: 'invoice' }) === 'an invoice' && kindPhrase({ kind: 'billing_note' }) === 'a billing note' && kindPhrase({ kind: 'parent_report' }) === 'a parent update')
-  const sql = readFileSync(new URL('../supabase/migrations/20261215000022_billing.sql', import.meta.url), 'utf8')
+  const sql = readFileSync(new URL('../supabase/migrations/20261215000024_billing.sql', import.meta.url), 'utf8')
   check('queue_message and the outbox take the same kinds as the contract', QUEUE_KINDS.every((k) => sql.includes(`'${k}'`)) && /outbox_kind_check[\s\S]{0,40}check \(kind in \([^)]*'invoice', 'billing_note'\)\)/.test(sql))
 }
 

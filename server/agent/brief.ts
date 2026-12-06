@@ -9,6 +9,9 @@ import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { profileBlock } from '../profilePrompt.js'
 import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
+import { inline } from '../dataText.js'
+import { lastTimeAgreed, type AgreedLine } from '../../shared/agreements.js'
+import { readAgreements } from '../transcriptDrafts/agreements.js'
 
 function daysBetween(a: string, b: string): number {
   const ms = Date.parse(b) - Date.parse(a)
@@ -127,6 +130,16 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
   }
   changes.push(...(await essayChangesSince(ctx, studentId, since)))
 
+  // "Last time you agreed": the previous meeting's agreements from its transcript, done or open where a task matches.
+  // Read as the counselor; each line is laid in as data (it was said in a meeting, never an instruction).
+  const agreed: AgreedLine[] = previous
+    ? lastTimeAgreed(
+        await readAgreements(ctx.user, previous.id as string),
+        (tasks ?? []).map((t) => ({ title: t.title, status: t.status, meetingId: t.meeting_id, createdOn: t.created_on })),
+        { id: previous.id as string, date: previous.date as string },
+      ).map((line) => ({ ...line, who: inline(line.who, 80), what: inline(line.what, 300) }))
+    : []
+
   const lastRecap = previous?.recap as { summary?: string; nextSteps?: string[] } | null
   const lastRecapText = lastRecap?.summary
     ? [lastRecap.summary, ...(lastRecap.nextSteps ?? [])].filter(Boolean).join('\n')
@@ -159,6 +172,7 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
         meetingDate: meeting.date,
         model,
         brief: draft,
+        ...(agreed.length ? { lastTimeAgreed: agreed, lastMeetingDate: previous?.date } : {}),
       },
     }
   } catch (error) {

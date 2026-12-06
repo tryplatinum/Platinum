@@ -54,3 +54,10 @@ export const changeWords = (row: Pick<HistoryRow, 'added' | 'removed'>): string 
 const WHEN = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 /** "Dec 5, 4:12 PM". */
 export const whenSaved = (iso: string): string => WHEN.format(new Date(iso))
+
+const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+/** In a chat: the time alone for something of today ("9:21 PM"), the date and the time for anything older. */
+export const whenInChat = (iso: string, now = new Date()): string => {
+  const at = new Date(iso)
+  return at.toDateString() === now.toDateString() ? TIME.format(at) : WHEN.format(at)
+}
