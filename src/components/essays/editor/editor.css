@@ -1,0 +1,272 @@
+/* Platinum's editor. The page is the paper: no box around the text, a 680px
+   column, the caret in the accent colour. An essay is drawn in its doc's own
+   font and size at Google's 6.5 inch text width (624px) and scaled by Zoom, so
+   a line breaks where it will in Google Docs. A story and the plan page are
+   drawn in the app's letter type. Colours are the app's tokens, but for the
+   reference's own hexes kept in the custom properties at the end. */
+
+.essay-paper {
+  position: relative;
+  margin-inline: auto;
+  color: var(--color-ink);
+}
+.essay-paper[data-groups='essay'] {
+  width: 624px;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+}
+.essay-paper[data-groups='page'] {
+  width: 100%;
+  max-width: 680px;
+}
+
+.essay-text {
+  outline: none;
+  caret-color: var(--color-accent);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  counter-reset: essay-number;
+  min-height: 12rem;
+}
+.essay-text ::selection {
+  background: var(--color-accent-soft);
+}
+
+.essay-text p {
+  position: relative;
+  margin: 0;
+  counter-reset: essay-number;
+}
+.essay-paper[data-groups='page'] .essay-text p {
+  /* The plan page and a story: the letter role's own line, whatever the paragraph says. */
+  line-height: inherit !important;
+}
+.essay-paper[data-groups='page'] .essay-text p + p {
+  margin-top: 12px;
+}
+.essay-text p[data-style='title'] {
+  font-size: 26pt;
+}
+.essay-text p[data-style='heading'] {
+  font-size: 20pt;
+}
+.essay-paper[data-groups='page'] .essay-text p[data-style] {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* A list is a property of a paragraph, as in a Google Doc. */
+.essay-text p[data-list] {
+  padding-left: 36pt;
+}
+.essay-text p[data-list]::before {
+  position: absolute;
+  left: 18pt;
+  text-indent: 0;
+  color: var(--color-ink);
+}
+.essay-text p[data-list='bullet']::before {
+  content: '•';
+}
+.essay-text p[data-list='number'] {
+  counter-reset: none;
+  counter-increment: essay-number;
+}
+.essay-text p[data-list='number']::before {
+  content: counter(essay-number) '.';
+  left: 12pt;
+}
+
+/* A note block the assistant added to the plan page: a 2px accent line and where it came from. */
+.essay-text p[data-note] {
+  border-left: 2px solid var(--color-accent);
+  padding-left: 12px;
+}
+/* Where it came from, above the first note of a run, as in the reference: 13px, medium. */
+.essay-text p[data-note]:not([data-note] + [data-note])::before {
+  content: attr(data-note);
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  text-indent: 0;
+}
+
+/* Each paragraph's count, in the left margin: on hover, and always while the essay is over its limit.
+   13px and 16px from the text whatever the zoom: the paper's scale is --essay-zoom (EssaySurface sets it). */
+.essay-paper[data-groups='essay'] .essay-text p[data-count]::after {
+  content: attr(data-count);
+  position: absolute;
+  top: 0;
+  right: calc(100% + 16px / var(--essay-zoom, 1));
+  font-family: var(--font-sans);
+  font-size: calc(13px / var(--essay-zoom, 1));
+  line-height: inherit;
+  font-weight: 400;
+  font-style: normal;
+  text-indent: 0;
+  font-variant-numeric: tabular-nums;
+  /* The reference's #7f8ca0 (.pc): the faint token. */
+  color: var(--color-faint);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.essay-paper[data-groups='essay'] .essay-text p[data-count]:hover::after,
+.essay-paper[data-groups='essay'] .essay-text p[data-count-always]::after {
+  opacity: 1;
+}
+
+.essay-text mark {
+  color: inherit;
+  border-radius: 2px;
+}
+.essay-text mark[data-color='yellow'] { background: var(--essay-mark-yellow); }
+.essay-text mark[data-color='green'] { background: var(--essay-mark-green); }
+.essay-text mark[data-color='pink'] { background: var(--essay-mark-pink); }
+.essay-text mark[data-color='blue'] { background: var(--essay-mark-blue); }
+
+.essay-text a.essay-link,
+.essay-text a.essay-story-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* The words a comment is about. */
+.essay-text .essay-comment {
+  text-decoration: underline;
+  text-decoration-color: var(--essay-comment-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  background: var(--color-accent-soft);
+  cursor: pointer;
+}
+
+/* A suggested edit: added words underlined in the accent colour, removed words struck through in muted text. */
+.essay-text ins.essay-suggestion {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.essay-text del.essay-suggestion {
+  color: var(--color-muted);
+  text-decoration: line-through;
+  cursor: pointer;
+}
+
+/* Check: a 2px dotted underline in the warn colour. They mark; they suggest nothing. */
+.essay-text .essay-check {
+  text-decoration: underline dotted var(--color-warn);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+/* A long sentence is tinted instead, with no underline (the reference's .ck.lg). */
+.essay-text .essay-check.essay-check-long {
+  text-decoration: none;
+  background: var(--essay-check-long);
+}
+/* The words past the limit: a faint warn-colour underline. */
+.essay-text .essay-over {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-warn) 45%, transparent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.essay-text .essay-reading {
+  background: var(--color-accent-soft);
+}
+.essay-text .essay-found {
+  background: var(--color-warn-soft);
+}
+.essay-text .essay-found-current {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0;
+}
+
+/* A paragraph someone else just changed: a brief accent edge and their name. */
+.essay-text p.essay-incoming {
+  box-shadow: -10px 0 0 -8px var(--color-accent);
+}
+.essay-text p.essay-incoming::before {
+  content: attr(data-incoming);
+  position: absolute;
+  right: calc(100% + 16px);
+  top: 0;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: inherit;
+  text-indent: 0;
+  color: var(--color-accent);
+}
+
+/* Anything in the doc the editor does not handle. Shown, never changed. */
+.essay-text .essay-locked {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted);
+  user-select: none;
+}
+
+/* The placeholder of an empty page. */
+.essay-text p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--color-muted);
+}
+
+:root {
+  --essay-mark-yellow: #fff2a8;
+  --essay-mark-green: #c9eed3;
+  --essay-mark-pink: #fcd3e1;
+  --essay-mark-blue: #cfe1fb;
+  /* No token holds these two of the reference's: the comment mark's line (.cm) and a long sentence's tint (.ck.lg). */
+  --essay-comment-line: #9db6d6;
+  --essay-check-long: #fff8e8;
+}
+:root[data-theme='dark'] {
+  --essay-mark-yellow: #5c4d12;
+  --essay-mark-green: #1f4a35;
+  --essay-mark-pink: #5a2a3d;
+  --essay-mark-blue: #23406b;
+  --essay-comment-line: var(--color-accent);
+  --essay-check-long: var(--color-warn-soft);
+}
+
+/* Under a finger the essay is 16/26 and as wide as the screen. */
+@media (width < 48rem) {
+  .essay-paper[data-groups='essay'] {
+    width: auto;
+    zoom: 1 !important;
+    --essay-zoom: 1 !important;
+    font-size: 16px;
+  }
+  .essay-paper[data-groups='essay'] .essay-text p {
+    line-height: 26px !important;
+  }
+  /* The read-only copy of a Google Doc (GoogleDocFrame's DocFallback), as StudentPhone.dc.html sets it. */
+  [data-fallback-copy] {
+    font-size: 16px;
+    line-height: 26px;
+    gap: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .essay-text p.essay-incoming {
+    transition: box-shadow var(--duration-fast, 160ms) ease-out;
+  }
+}

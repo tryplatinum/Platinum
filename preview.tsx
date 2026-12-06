@@ -57,9 +57,20 @@ import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
 import { setConsentBackend, type ConsentState } from './src/services/consent'
 import { setEssayBackend } from './src/services/essays'
+import { setEssayDocBackend } from './src/services/essayDoc'
+import { setLinksBackend } from './src/services/essayLinks'
+import { STARTING_COMMENTS, setSavedCommentsBackend } from './src/services/savedComments'
+import { previewEssayDocs } from './preview.essayDocs'
+import { previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
+import { setEssayFactsBackend } from './src/services/essayFacts'
+import { essayReply } from './src/services/agentClient.mock'
+import { setReviewsBackend } from './src/services/essayReviews'
+import { setPlanBackend } from './src/services/essayPlan'
+import { setStoriesBackend } from './src/services/stories'
+import type { EssayServerFacts, PromptKind, Review } from './shared/essayWorkspace'
 import { memoryEssays } from './src/services/essayMemory'
 import { previewStudentApi } from './preview.student'
-import { wordCount } from './shared/essays'
+import { diffCounts, wordCount, wordDiff } from './shared/essays'
 import { setTimeZoneBackend } from './src/services/firmTimeZone'
 import { setFirmVideoBackend } from './src/services/firmVideo'
 import type { FirmVideoDefault } from './shared/meetingLinks'
@@ -69,6 +80,17 @@ import type { FirmMember, PendingInvitation, StudentSignIn } from './shared/acco
 import { maySignIn } from './shared/account'
 
 /** `&reminders=auto`: the firm as it loads once the owner has turned on "Send reminders automatically". */
+/** A sample essay's kind of prompt, from its name: the sample has no such field. */
+function previewKind(name: string): PromptKind | undefined {
+  const n = name.toLowerCase()
+  if (n.includes('personal statement')) return 'personal_statement'
+  if (n.startsWith('why') && n.includes('major')) return 'why_major'
+  if (n.startsWith('why')) return 'why_college'
+  if (n.includes('community')) return 'community'
+  if (n.includes('activity')) return 'activity'
+  return undefined
+}
+
 function automaticOn<T extends { reminderRules: { mode: string }[] }>(data: T): T {
   if (new URLSearchParams(location.search).get('reminders') !== 'auto') return data
   return { ...data, reminderRules: data.reminderRules.map((r) => (r.mode === 'off' ? r : { ...r, mode: 'automatic' })) }
@@ -382,6 +404,167 @@ if (profileMode !== 'off') {
       },
     })
   }
+  // An essay's Google Doc, answered by the invented Google in this page (preview.essayDocs.ts). The doc starts
+  // with the essay's latest draft from the sample. `&docs=move` and `&docs=off` keep essays in Platinum.
+  {
+    const docs = params.get('docs')
+    setEssayDocBackend(
+      previewEssayDocs(
+        docs === 'off' || docs === 'move' ? docs : 'google',
+        async (documentId) => {
+          const data = useStore.getState().data
+          const doc = data.documents.find((d) => d.id === documentId)
+          const student = data.students.find((s) => s.id === doc?.studentId)
+          return doc ? { title: `${student ? `${student.firstName} ${student.lastName}` : 'Student'}: ${doc.name}`, text: doc.drafts?.at(-1)?.text ?? '' } : undefined
+        },
+        (documentId) => {
+          const data = useStore.getState().data
+          const student = data.students.find((s) => s.id === data.documents.find((d) => d.id === documentId)?.studentId)
+          return { name: student ? `${student.firstName} ${student.lastName}` : 'Sample Student', email: 'sample.student@example.com' }
+        },
+      ),
+    )
+    // Stories, plan pages and links are kept in the page (preview.workspace.ts), one set per student, made when
+    // first asked for. `&stories=none` starts every student with no stories.
+    const spaces = new Map<string, ReturnType<typeof previewWorkspace>>()
+    const essaysOf = (studentId: string): PreviewEssayFacts[] =>
+      useStore
+        .getState()
+        .data.documents.filter((d) => d.kind === 'essay' && d.studentId === studentId)
+        .map((d) => ({ id: d.id, studentId, name: d.name, status: d.status, promptKind: previewKind(d.name), hasText: Boolean(d.drafts?.at(-1)?.text.trim()) }))
+    const spaceOf = (studentId: string) => {
+      let space = spaces.get(studentId)
+      if (!space) {
+        const student = useStore.getState().data.students.find((x) => x.id === studentId)
+        space = previewWorkspace({ studentId, studentFirstName: student?.firstName ?? 'Sample', counselorFirstName: 'Ms. Alvarez', essays: () => essaysOf(studentId), empty: params.get('stories') === 'none' })
+        spaces.set(studentId, space)
+      }
+      return space
+    }
+    const studentOf = (kind: 'essay' | 'story', id: string): string | undefined => {
+      if (kind === 'essay') return useStore.getState().data.documents.find((d) => d.id === id)?.studentId
+      for (const student of useStore.getState().data.students) if (spaceOf(student.id).state.stories.some((x) => x.id === id)) return student.id
+      return undefined
+    }
+    const spaceFor = (kind: 'essay' | 'story', id: string) => {
+      const studentId = studentOf(kind, id)
+      if (!studentId) throw new Error(kind === 'essay' ? 'That essay was not found.' : 'That story was not found.')
+      return spaceOf(studentId)
+    }
+    setStoriesBackend({
+      list: (studentId) => spaceOf(studentId).stories.list(studentId),
+      get: (storyId) => spaceFor('story', storyId).stories.get(storyId),
+      add: (studentId, story) => spaceOf(studentId).stories.add(studentId, story),
+      edit: (storyId, edit) => spaceFor('story', storyId).stories.edit(storyId, edit),
+      keep: (storyId) => spaceFor('story', storyId).stories.keep(storyId),
+      drop: (storyId) => spaceFor('story', storyId).stories.drop(storyId),
+      show: (storyId, canSee) => spaceFor('story', storyId).stories.show(storyId, canSee),
+    })
+    {
+      const plans = (essayId: string) => spaceFor('essay', essayId).plans
+      const byPoint = async <T,>(run: (space: ReturnType<typeof spaceFor>['plans']) => Promise<T>): Promise<T> => {
+        let last: unknown
+        for (const space of spaces.values()) {
+          try {
+            return await run(space.plans)
+          } catch (error) {
+            last = error
+          }
+        }
+        throw last ?? new Error('That point was not found.')
+      }
+      setPlanBackend({
+        get: (essayId) => plans(essayId).get(essayId),
+        savePage: (essayId, page, base) => plans(essayId).savePage(essayId, page, base),
+        build: (essayId) => plans(essayId).build(essayId),
+        refresh: (essayId) => plans(essayId).refresh(essayId),
+        addPoint: (essayId, text) => plans(essayId).addPoint(essayId, text),
+        editPoint: (pointId, change) => byPoint((space) => space.editPoint(pointId, change)),
+        removePoint: (pointId) => byPoint((space) => space.removePoint(pointId)),
+        setStep: (essayId, step) => plans(essayId).setStep(essayId, step),
+        finishStep: (essayId) => plans(essayId).finishStep(essayId),
+      })
+    }
+    // Reviews, kept in the page: nothing is written to a doc here, the items are stored as sent.
+    const sentReviews = new Map<string, Review[]>()
+    setReviewsBackend({
+      list: async (essayId) => ({ reviews: sentReviews.get(essayId) ?? [], loose: [] }),
+      send: async (essayId, items, line) => {
+        const id = crypto.randomUUID()
+        const sentAt = new Date().toISOString()
+        const sent: Review = { id, essayId, sentBy: 'you', ...(line ? { line } : {}), sentAt, items: items.map((it, i) => ({ id: `${id}-${i}`, essayId, reviewId: id, where: 'held' as const, kind: it.kind, author: 'You', authorKind: 'counselor' as const, quote: it.quote, before: it.before, ...(it.comment ? { comment: it.comment } : {}), ...(it.replacement !== undefined ? { replacement: it.replacement } : {}), replies: [], state: 'open' as const, createdAt: sentAt })) }
+        sentReviews.set(essayId, [...(sentReviews.get(essayId) ?? []), sent])
+        return sent
+      },
+      settle: async (itemId, act, body) => {
+        for (const list of sentReviews.values())
+          for (const r of list) {
+            const at = r.items.findIndex((i) => i.id === itemId)
+            if (at < 0) continue
+            if (act === 'drop') return void r.items.splice(at, 1)
+            const was = r.items[at]
+            const next = { ...was, state: act === 'accept' ? ('accepted' as const) : act === 'reject' ? ('rejected' as const) : act === 'resolve' ? ('resolved' as const) : act === 'reopen' ? ('open' as const) : ('replied' as const), replies: act === 'reply' && body ? [...was.replies, { author: 'You', authorKind: 'counselor' as const, body, at: new Date().toISOString() }] : was.replies }
+            r.items[at] = next
+            return next
+          }
+        throw new Error('That item was not found.')
+      },
+    })
+    setLinksBackend({
+      linksFor: (kind, id) => spaceFor(kind, id).links.linksFor(kind, id),
+      add: (from, to, relation) => spaceFor(from.kind, from.id).links.add(from, to, relation),
+      remove: async (linkId) => void (await Promise.all([...spaces.values()].map((space) => space.links.remove(linkId)))),
+    })
+    // What the lists say about a student's essays: the prompt kind from the essay's name, the count and the dated
+    // changes from the sample's drafts, the plan from the page kept above.
+    const details = new Map<string, { promptKind?: PromptKind | null; limitUnit?: 'words' | 'characters' | null; deadline?: string | null }>()
+    const factsOf = async (studentId: string): Promise<EssayServerFacts[]> =>
+        useStore
+          .getState()
+          .data.documents.filter((d) => d.kind === 'essay' && d.studentId === studentId)
+          .map((d): EssayServerFacts => {
+            const set = details.get(d.id)
+            const kind = set?.promptKind === undefined ? previewKind(d.name) : (set.promptKind ?? undefined)
+            const unit = set?.limitUnit ?? 'words'
+            const drafts = d.drafts ?? []
+            const plan = spaceOf(studentId).state.plans.get(d.id)
+            const started = spaceOf(studentId).state.links.find((l) => l.relation === 'started_from' && l.from.id === d.id)
+            const from = started && useStore.getState().data.documents.find((x) => x.id === started.to.id)
+            return {
+              id: d.id,
+              ...(kind ? { promptKind: kind } : {}),
+              limitUnit: unit,
+              ...(set?.deadline ? { deadline: set.deadline } : {}),
+              count: unit === 'characters' ? (drafts.at(-1)?.text.length ?? 0) : wordCount(drafts.at(-1)?.text ?? ''),
+              hasPlan: Boolean(plan?.pageText.trim()),
+              ...(plan?.savedAt ? { planSavedAt: plan.savedAt } : {}),
+              versions: drafts.map((draft, i) => {
+                const counts = i === 0 ? { added: wordCount(draft.text), removed: 0 } : diffCounts(wordDiff(drafts[i - 1].text, draft.text))
+                return { id: `${d.id}-v${draft.n}`, createdAt: `${draft.savedOn}T16:00:00.000Z`, authorKind: i === 0 ? ('other' as const) : ('counselor' as const), count: wordCount(draft.text), added: counts.added, cut: counts.removed }
+              }),
+              ...(from ? { startedFrom: { id: from.id, name: from.name } } : {}),
+            }
+          })
+    setEssayFactsBackend({
+      forStudent: factsOf,
+      // The queue's sample: the same facts, with three invented things waiting so each group of the page shows
+      // (a draft the student saved last night, a question in the chat, a step that is overdue).
+      forAll: async () => {
+        const facts = (await Promise.all(useStore.getState().data.students.filter((st) => !st.archived).map((st) => factsOf(st.id)))).flat()
+        const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+        const docs = new Map(useStore.getState().data.documents.map((d) => [d.id, d]))
+        const [read, answer, nudge] = facts.filter((f) => f.id !== '872be905-2600-4dbb-8fb3-9cb396de510f' && f.versions.length === 0 && !/final|submitted|done/i.test(docs.get(f.id)?.status ?? ''))
+        const version = (f: EssayServerFacts, by: 'student' | 'counselor', days: number, count: number) => ({ id: `${f.id}-q1`, createdAt: ago(days), authorKind: by, count, added: 84, cut: 0 })
+        if (read) Object.assign(read, { count: 412, versions: [version(read, 'student', 0.5, 412)] })
+        if (answer) Object.assign(answer, { count: 298, versions: [version(answer, 'counselor', 3, 298)], seenAt: ago(3), question: { body: 'Is it okay if the ending is about my grandmother and not the team?', at: ago(2) } })
+        if (nudge) Object.assign(nudge, { count: 505, versions: [version(nudge, 'counselor', 3, 505)], seenAt: ago(3), step: { id: 'preview-step', what: 'Cut the second paragraph to four sentences', whose: 'student', due: ago(4).slice(0, 10), done: false } })
+        return { facts, more: false }
+      },
+      setDetails: async (essayId, next) => void details.set(essayId, { ...details.get(essayId), ...next }),
+    })
+    const saved: string[] = [...STARTING_COMMENTS]
+    setSavedCommentsBackend({ list: async () => [...saved], add: async (_firm, _user, text) => void saved.push(text) })
+  }
   // With no `profile` named, the two small notifications count as already said today, so they do not
   // show on every page of every preview. `&profile=sample` shows them.
   if (!params.get('profile')) {
@@ -407,7 +590,10 @@ if (profileMode !== 'off') {
 // For a script driving the preview: `__notify('Saved.')` shows a notification.
 ;(window as unknown as { __notify: typeof notify }).__notify = notify
 
-const studentApi = previewStudentApi(studentPageNow, { empty: studentPage !== fullStudentPage })
+// `&studentdoc=1`: the student's first essay is a Google Doc. There is no Google here, so the frame holds a page that says so.
+const framedDoc = `data:text/html;charset=utf-8,${encodeURIComponent('<body style="margin:0;display:grid;place-items:center;height:100vh;font:14px/20px system-ui;color:#53647a;background:#f1f3f4">The Google Doc opens here. The preview has no Google.</body>')}`
+const studentDocEssay = new URLSearchParams(location.search).get('studentdoc') ? fullStudentPage.documents.find((d) => d.kind === 'essay')?.id : undefined
+const studentApi = previewStudentApi(studentPageNow, { empty: studentPage !== fullStudentPage, docOf: (id) => (id === studentDocEssay ? framedDoc : undefined) })
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -417,6 +603,11 @@ window.fetch = async (input, init) => {
   const studentAnswer = studentApi(url, init)
   if (studentAnswer) return studentAnswer
   // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
+  // The assistant opened on an essay: a fixed stand-in answer, with nothing from a model.
+  if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+    const asked = JSON.parse(String(init?.body ?? '{}')) as { mode?: string; essayId?: string; studentId?: string; message?: string }
+    if (asked.mode === 'essay' && asked.essayId && asked.studentId) return new Response(JSON.stringify(essayReply(String(asked.message ?? ''), crypto.randomUUID(), asked.studentId, asked.essayId)), { headers: { 'content-type': 'application/json' } })
+  }
   if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
   // `&draftfail=1`: the first request for drafts is refused, the next goes through. `&draftfail=all`: every one.

@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { tinyPdf } from '../../shared/files.js'
 import { env } from '../env.js'
+import { answerFakeDocs } from './fakeDocs.js'
 
 const FOLDER = 'application/vnd.google-apps.folder'
 const DOC = 'application/vnd.google-apps.document'
@@ -213,6 +214,10 @@ function fakeThread(id: string) {
 }
 
 export async function fakeGoogle(url: string, init?: RequestInit): Promise<Response> {
+  // Google Docs, and Drive's calls on a doc the invented Docs holds, are the
+  // engine's (fakeDocs.ts). Everything else is answered below as before.
+  const docs = answerFakeDocs(url, init, () => state().expired === true)
+  if (docs) return docs
   const at = new URL(url)
   const method = (init?.method ?? 'GET').toUpperCase()
   const form = init?.body instanceof URLSearchParams ? init.body : new URLSearchParams(typeof init?.body === 'string' ? init.body : '')

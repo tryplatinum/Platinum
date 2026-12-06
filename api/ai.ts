@@ -9,10 +9,9 @@
 // gives every refusal the same shape; this file limits by person.
 //
 // Nothing is stored here. The request carries the facts, the response carries
-// the draft, and neither is logged. This function never writes to the database,
-// except for the essay features (shared/essayAi.ts, server/essays/ai.ts): those
-// read the essay as the caller, and "essayGuide" saves its margin notes as
-// essay comments of kind 'ai'; "essayDismiss" deletes one.
+// the draft, and neither is logged. This function never writes to the database.
+// The plan page's two essay features (shared/essayAi.ts, server/essays/ai.ts)
+// read the essay as the caller and save nothing.
 
 import { z } from 'zod'
 import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'

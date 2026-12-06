@@ -149,7 +149,9 @@ const parentRow = (p: Parent, studentId: ID): Out<'parents'> => ({
   note: n(p.note),
 })
 
-const taskRow = (t: Task): Out<'tasks'> => ({
+// The essay a task is the next step of is never sent: it is set once, by the server, when the step is made
+// (migration 20261215000023), and a database without that migration has no such column.
+const taskRow = (t: Task): Omit<Out<'tasks'>, 'essay_id'> => ({
   id: t.id,
   student_id: t.studentId,
   title: t.title,
@@ -210,7 +212,9 @@ const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
 // An essay's current version and its sharing are never sent: they change only
 // through add_essay_version and set_document_shared, and the database keeps
 // them on every other save (migration 20261215000019).
-const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student'> => ({
+// The essay workspace's columns (the Google Doc's, the prompt kind, the limit's unit, the deadline) are never sent either:
+// the server sets them, and a database without migration 20261215000023 has none of them.
+const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student' | 'google_doc_owner' | 'google_doc_revision' | 'google_doc_shared_with' | 'google_doc_checked_at' | 'essay_prompt_kind' | 'essay_limit_unit' | 'essay_deadline'> => ({
   id: d.id,
   student_id: d.studentId || null,
   name: d.name,

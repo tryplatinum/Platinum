@@ -11,6 +11,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_REMINDER_RULES } from '../src/data/seed.js'
+import { isEssayProposal } from './agent.js'
 import { keepRows, noteSkipped, type CheckedTable } from './rowContracts.js'
 import { VIDEO_PROVIDERS, type VideoProvider } from './meetingLinks.js'
 import type { RecordingConsentMethod, RecordingConsentParty } from './transcripts.js'
@@ -528,7 +529,8 @@ export async function loadCaseload(
     collegeListDrafts: listDrafts.map(listDraftFrom),
     collegeListDraftItems: keepRows('college_list_draft_items', listDraftItems.data, skipped).map(listDraftItemFrom),
     reminderSkips: keepRows('reminder_skips', skips.data, skipped).map(reminderSkipFrom),
-    agentProposals: keepRows('agent_proposals', proposals.data, skipped).map(agentProposalFrom),
+    // What the assistant proposed in an essay's Assistant tab is accepted there: it is not a draft for the Inbox.
+    agentProposals: keepRows('agent_proposals', (proposals.data ?? []).filter((row) => !isEssayProposal(row.kind)), skipped).map(agentProposalFrom),
     templates: templateRows.map(templateFrom),
     messageDrafts: keepRows('message_drafts', messageDrafts.data, skipped).map(messageDraftFrom),
   }

@@ -190,6 +190,12 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // A member writes only as a counselor.
   student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
+  // The essay workspace (20261215000023). A link is an essay that uses a story; a held comment has no Google id.
+  workspace_links: () => ({ from_kind: 'essay', to_kind: 'story', relation: 'uses' }),
+  essay_review_items: () => ({ kind: 'comment', comment: 'Be specific.', replacement: null, place: 'held', google_id: null }),
+  essay_comments: () => ({ review_id: null }),
+  student_stories: () => ({ source: 'counselor', meeting_id: null }),
+  saved_comments: () => ({ user_id: owner }),
   recordings_to_remove: () => ({ prefix: `${firm}/${randomUUID()}/${randomUUID()}/` }),
   // A transcript being recorded holds no text yet.
   meeting_transcripts: () => ({ source: 'recorder', status: 'recording', capture: 'mic', body: null, ready_at: null, failed_at: null, error_code: null }),
@@ -230,7 +236,7 @@ for (const t of order) {
 check('every table has a seeded row to try each cell on', unseeded.length === 0, unseeded.join(' | '))
 
 // A second row of each personal table, the counselor's own, and a file in a folder only the owner may open.
-const USER_COL: Record<string, string> = { counselor_profiles: 'user_id', counselor_touches: 'user_id', observations: 'user_id', agent_threads: 'counselor_id' }
+const USER_COL: Record<string, string> = { counselor_profiles: 'user_id', counselor_touches: 'user_id', observations: 'user_id', agent_threads: 'counselor_id', saved_comments: 'user_id' }
 const mine: Record<string, Record<string, unknown>> = {}
 function copyOf(t: string, row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row }
@@ -276,9 +282,15 @@ const closedEssayRows: Record<string, Record<string, unknown>> = {}
   const version = { ...copyOf('essay_versions', seeded.essay_versions), document_id: closedFile.id }
   const v = insertSql('essay_versions', version)
   closedEssayRows.essay_versions = (await service(v.sql, v.params)).rows[0] as Record<string, unknown>
-  for (const t of ['essay_comments', 'essay_views'] as const) {
+  for (const t of ['essay_comments', 'essay_views', 'essay_plans', 'essay_points', 'essay_reviews', 'essay_review_items'] as const) {
     if (!seeded[t]) continue
-    const row = { ...copyOf(t, seeded[t]), document_id: closedFile.id, ...(t === 'essay_comments' ? { version_id: closedEssayRows.essay_versions.id, start_offset: 0, end_offset: 0, quote: '' } : { last_seen_version_id: closedEssayRows.essay_versions.id, viewer_user: owner }) }
+    const own: Record<string, unknown> =
+      t === 'essay_comments' ? { version_id: closedEssayRows.essay_versions.id, start_offset: 0, end_offset: 0, quote: '' }
+      : t === 'essay_views' ? { last_seen_version_id: closedEssayRows.essay_versions.id, viewer_user: owner }
+      : t === 'essay_plans' || t === 'essay_points' ? { checked_version_id: null }
+      : t === 'essay_review_items' ? { review_id: null }
+      : {}
+    const row = { ...copyOf(t, seeded[t]), document_id: closedFile.id, ...own }
     const ins = insertSql(t, row)
     closedEssayRows[t] = (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
   }
@@ -424,6 +436,8 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),
   revoke_invitation: (w) => q1(w, `select public.revoke_invitation($1)`, [seeded.invitations.id]),
   save_changes: (w) => q1(w, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb) v`, [firm]),
+  add_essay_version_rich: (w) => q1(w, `select public.add_essay_version_rich(null, $1, 'A new text.', '{"blocks":[]}'::jsonb, 3, 'counselor', (select current_version_id from public.documents where id = $1)) v`, [seeded.documents.id]),
+  name_essay_version: (w) => q1(w, `select coalesce(public.name_essay_version($1, 'Sent to the counselor'), 'named') v`, [seeded.essay_versions.id]),
   mark_essay_seen: (w) => q1(w, `select public.mark_essay_seen($1, null) v`, [seeded.documents.id]),
   mark_student_messages_read: (w) => q1(w, `select public.mark_student_messages_read($1) v`, [seeded.students.id]),
   set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
@@ -634,7 +648,7 @@ const seedRows: [string, Record<string, unknown>][] = [
   ['invitations', { id: F.invitation, firm_id: F.firm, kind: 'student', email: 'tessa.wren@family.example', student_id: F.student, token_hash: 'x'.repeat(64), created_at: '2026-11-01T00:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z', accepted_at: null, revoked_at: null }],
 ]
 // The student platform's rows: an essay shared with the student, with a version and a counselor's comment, and a shared file.
-const P = { version: 'cccccccc-0000-4000-8000-0000000000c1', comment: 'cccccccc-0000-4000-8000-0000000000c2', file: 'cccccccc-0000-4000-8000-0000000000c3' }
+const P = { version: 'cccccccc-0000-4000-8000-0000000000c1', comment: 'cccccccc-0000-4000-8000-0000000000c2', file: 'cccccccc-0000-4000-8000-0000000000c3', story: 'cccccccc-0000-4000-8000-0000000000c4', ownStory: 'cccccccc-0000-4000-8000-0000000000c5' }
 const sharedPath = `${F.firm}/${F.student}/${P.file}/plan.pdf`
 fake.objects.set(`documents/${sharedPath}`, new Uint8Array([37, 80, 68, 70]))
 seedRows.push(
@@ -642,6 +656,10 @@ seedRows.push(
   ['essay_versions', { id: P.version, firm_id: F.firm, student_id: F.student, document_id: F.doc, body: 'The first line.', word_count: 3, source: 'counselor', author_user: F.owner, author_student_id: null }],
   ['essay_comments', { id: P.comment, firm_id: F.firm, student_id: F.student, document_id: F.doc, version_id: P.version, start_offset: 0, end_offset: 3, quote: 'The', body: 'Why this?', kind: 'counselor', author_user: F.counselor, author_student_id: null, resolved_at: null }],
   ['documents', { id: P.file, firm_id: F.firm, student_id: F.student, kind: 'file', name: 'plan.pdf', title: 'Plan', original_filename: 'plan.pdf', category: 'application', added_by: 'counselor', added_on: '2026-11-01', type_id: null, storage_path: sharedPath, mime_type: 'application/pdf', file_status: 'filed', uploaded_by_kind: 'counselor', shared_with_student: true }],
+)
+seedRows.push(
+  ['student_stories', { id: P.story, firm_id: F.firm, student_id: F.student, title: 'The repair stall', body: 'Saturdays, mostly sweeping.', body_rich: null, source: 'counselor', meeting_id: null, status: 'kept', student_can_see: true, author_user: F.counselor, author_student_id: null }],
+  ['student_stories', { id: P.ownStory, firm_id: F.firm, student_id: F.student, title: 'The first radio', body: 'It was not mine.', body_rich: null, source: 'student', meeting_id: null, status: 'kept', student_can_see: true, author_user: null, author_student_id: F.student }],
 )
 for (const [table, row] of seedRows) fake.table(table).push({ seq: 1, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-01T00:00:00.000Z', ...row })
 /** The three sign-ins, put back before every request: a request that is let through may change them (a student deleting their own sign-in). */
@@ -726,8 +744,43 @@ const BODY: Record<string, Record<string, unknown>> = {
   'POST /api/student essay_comment': { action: 'essay_comment', essayId: F.doc, versionId: P.version, start: 0, end: 3, quote: 'The', body: 'Because.' },
   'POST /api/student essay_reply': { action: 'essay_reply', essayId: F.doc, commentId: P.comment, body: 'Because.' },
   'POST /api/student essay_seen': { action: 'essay_seen', essayId: F.doc, versionId: null },
+  'POST /api/student essay_thread_since': { action: 'essay_thread_since', essayId: F.doc, since: '2026-01-01T00:00:00.000Z' },
   'POST /api/student file_open': { action: 'file_open', documentId: P.file },
   'POST /api/student message_send': { action: 'message_send', body: 'Hello.' },
+  'POST /api/documents stories_list': { action: 'stories_list', studentId: F.student },
+  'POST /api/documents story_get': { action: 'story_get', storyId: P.story },
+  'POST /api/documents story_add': { action: 'story_add', studentId: F.student, title: 'A new story' },
+  'POST /api/documents story_edit': { action: 'story_edit', storyId: P.story, title: 'The repair stall' },
+  'POST /api/documents story_keep': { action: 'story_keep', storyId: P.story },
+  // A story that does not exist: dropping it removes nothing; the cell is only whether the route lets the caller that far.
+  'POST /api/documents story_drop': { action: 'story_drop', storyId: 'cccccccc-0000-4000-8000-0000000000cf' },
+  'POST /api/documents story_show': { action: 'story_show', storyId: P.story, studentCanSee: true },
+  'POST /api/documents plan_get': { action: 'plan_get', documentId: F.doc },
+  'POST /api/documents plan_save': { action: 'plan_save', documentId: F.doc, page: { blocks: [{ type: 'paragraph', id: 'a1', style: 'normal', align: 'left', lineSpacing: 1.5, spaceAfter: false, indentFirstLine: 0, indentStart: 0, runs: [{ text: 'What this essay is for.' }] }] } },
+  // An essay with no plan page and a point that does not exist: nothing is built or changed; the cell is only whether the route lets the caller that far.
+  'POST /api/documents plan_build': { action: 'plan_build', documentId: F.doc },
+  'POST /api/documents plan_refresh': { action: 'plan_refresh', documentId: F.doc },
+  'POST /api/documents point_add': { action: 'point_add', documentId: F.doc, text: 'The repair stall' },
+  'POST /api/documents point_edit': { action: 'point_edit', pointId: 'cccccccc-0000-4000-8000-0000000000cf', inDraft: true },
+  'POST /api/documents point_remove': { action: 'point_remove', pointId: 'cccccccc-0000-4000-8000-0000000000cf' },
+  'POST /api/documents point_order': { action: 'point_order', documentId: F.doc, ids: [] },
+  'POST /api/documents step_set': { action: 'step_set', documentId: F.doc, what: 'Draft the second paragraph', whose: 'student' },
+  'POST /api/documents step_done': { action: 'step_done', documentId: F.doc },
+  'POST /api/documents reviews_get': { action: 'reviews_get', documentId: F.doc },
+  // An essay with no text and an item that does not exist: nothing is sent or settled.
+  'POST /api/documents review_send': { action: 'review_send', documentId: F.doc, items: [{ kind: 'comment', quote: 'the stall', before: '', comment: 'Say more here.' }] },
+  'POST /api/documents review_settle': { action: 'review_settle', itemId: 'cccccccc-0000-4000-8000-0000000000cf', act: 'resolve' },
+  'POST /api/documents essay_facts': { action: 'essay_facts', studentId: F.student },
+  'POST /api/documents essay_queue': { action: 'essay_queue' },
+  'POST /api/documents essay_details': { action: 'essay_details', documentId: F.doc, promptKind: 'personal_statement' },
+  'POST /api/student plan_get': { action: 'plan_get', essayId: F.doc },
+  'POST /api/student step_done': { action: 'step_done', essayId: F.doc },
+  'POST /api/student reviews_list': { action: 'reviews_list', essayId: F.doc },
+  // The first student role through saves; the next is told it saved a moment ago (429), which is past the route's check too.
+  'POST /api/student plan_save': { action: 'plan_save', essayId: F.doc, page: { blocks: [{ type: 'paragraph', id: 'a1', style: 'normal', align: 'left', lineSpacing: 1.5, spaceAfter: false, indentFirstLine: 0, indentStart: 0, runs: [{ text: 'What this essay is for.' }] }] } },
+  'POST /api/student story_add': { action: 'story_add', title: 'Something that happened' },
+  'POST /api/student story_edit': { action: 'story_edit', storyId: P.ownStory, title: 'The first radio' },
+  'POST /api/student links': { action: 'links', kind: 'essay', id: F.doc },
 }
 async function sendAs(route: string, role: Role, extraBody?: Record<string, unknown>): Promise<number> {
   reseat()

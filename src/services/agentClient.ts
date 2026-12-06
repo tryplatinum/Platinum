@@ -30,9 +30,14 @@ export class AgentNetworkError extends Error {
   }
 }
 
+export interface EssayModeOptions {
+  essayId: string
+  selection?: { text: string; paragraph: string }
+}
+
 export interface AgentClient {
   /** Send one counselor message. `studentId` null is the general thread. `requestId` lets the panel poll progress. */
-  send(studentId: string | null, message: string, requestId?: string, page?: AgentPage, /** Ids of the counselor's own observations the assistant may know of (at most three). */ noticed?: string[]): Promise<AgentResponse>
+  send(studentId: string | null, message: string, requestId?: string, page?: AgentPage, /** Ids of the counselor's own observations the assistant may know of (at most three). */ noticed?: string[], /** Essay mode: the essay the Assistant tab is on, and what is selected in it. The server checks the essay. */ essay?: EssayModeOptions): Promise<AgentResponse>
   /** The saved thread for this page. Empty when this counselor has not written here yet. */
   loadThread(studentId: string | null): Promise<AgentHistory>
   /** The step label for a request still running, or null. */
@@ -88,13 +93,13 @@ function asOk<T extends { ok: true }>(status: number, body: unknown, schema: z.Z
 }
 
 const realAgentClient: AgentClient = {
-  async send(studentId, message, requestId, page, noticed) {
+  async send(studentId, message, requestId, page, noticed, essay) {
     const response = await withToken((token) =>
       fetch(AGENT_ENDPOINT, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
         // `page` is a route from a fixed list and at most one record's id. The server looks the record up itself.
-        body: JSON.stringify({ studentId, message, requestId, page, ...(noticed?.length ? { noticed } : {}) }),
+        body: JSON.stringify({ studentId, message, requestId, page, ...(noticed?.length ? { noticed } : {}), ...(essay ? { mode: 'essay', essayId: essay.essayId, ...(essay.selection ? { selection: essay.selection } : {}) } : {}) }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     )

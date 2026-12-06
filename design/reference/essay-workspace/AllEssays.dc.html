@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Essays queue</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@600;700&family=Newsreader:wght@400&display=swap">
+<style>
+.pl{font-family:Inter,system-ui,sans-serif;color:#151e2d;font-size:14px;line-height:20px}
+.pl button{font-family:inherit;cursor:pointer}
+.pl .cap{font-size:13px;line-height:18px;color:#53647a}
+.pl .lnk{color:#355e91;background:none;border:none;padding:0;font-size:inherit;cursor:pointer}
+.pl .lnk:hover{text-decoration:underline}
+.pl .sm{height:32px;padding:0 10px;border-radius:8px;border:1px solid #c9d1dc;background:#fff;color:#11284b;font-size:13px;font-weight:500}
+.pl .sm.q{border-color:transparent;background:none;color:#355e91}
+.pl .sm.fill{background:#11284b;border-color:#11284b;color:#fff}
+.pl .seg{display:inline-flex;background:#eef1f5;border-radius:8px;padding:2px;gap:2px}
+.pl .seg button{height:28px;padding:0 12px;border:none;border-radius:6px;background:none;font-size:13px;color:#53647a}
+.pl .seg button.on{background:#fff;color:#11284b;font-weight:500;box-shadow:0 0 0 1px #e1e6ec}
+.pl .chip{height:28px;padding:0 10px;border-radius:999px;border:1px solid #d9dfe7;background:#fff;font-size:13px;color:#53647a}
+.pl .chip.on{background:#e8eff8;border-color:#c5d5ea;color:#11284b;font-weight:500}
+.pl .dot{display:inline-block;width:8px;height:8px;border-radius:4px;flex:none}
+.pl .nm{font-weight:500;color:#11284b}
+.pl .r{display:grid;align-items:center;column-gap:16px;height:52px;border-top:1px solid #e9edf2;cursor:pointer}
+.pl .r:hover{background:#f8f9fb}
+.pl .gh{display:flex;justify-content:space-between;align-items:center;height:32px;margin-top:12px;font-size:13px;font-weight:600;color:#11284b}
+.pl .one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .nav div{padding:8px 12px;border-radius:8px;color:#53647a}
+.pl .nav .on{background:#e8eff8;color:#11284b;font-weight:600}
+.pl [hidden]{display:none !important}
+</style>
+</helmet>
+<div class="pl" data-proto="1" onClick="{{ click }}" style="width: 1440px; height: 760px; box-sizing: border-box; background: #f9f8f6; display: flex; overflow: hidden">
+<nav aria-label="Main" class="nav" style="width: 232px; flex: none; padding: 20px 16px; display: flex; flex-direction: column; gap: 2px">
+<div style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 17px; color: #11284b; padding: 0 12px 16px">Platinum</div><div class="">Today</div><div class="">Inbox</div><div class="">Students</div><div class="">Meetings</div><div class="">Messages</div><div class="on">Essays</div><div class="">Documents</div>
+</nav>
+<main style="flex: 1; min-width: 0; margin: 8px 8px 0 0; background: #fff; border-radius: 20px 12px 0 0; border: 1px solid #e9edf2; border-bottom: none; padding: 24px 32px; overflow: hidden">
+<div style="max-width: 1040px">
+<div style="display: flex; gap: 48px">
+<div style="flex: 1; min-width: 0">
+<div style="font-family: Manrope, sans-serif; font-size: 22px; font-weight: 600; color: #11284b">Essays</div>
+<div class="cap" style="margin-top: 4px">6 need you today. 35 other essays are moving and are not shown.</div>
+<div class="gh"><span style="">Read</span><span class="cap" style="font-weight: 400">3</span></div>
+<div class="r" style="grid-template-columns: 200px minmax(0,1fr) 120px 140px"><div class="nm one">Maya Chen</div><div style="min-width: 0"><div class="one">New draft last night · 84 words changed</div><div class="cap one">Why Halden</div></div><div class="cap" style="">due Jan 5</div><div style="text-align: right"><button class="sm">Read</button></div></div>
+<div class="r" style="grid-template-columns: 200px minmax(0,1fr) 120px 140px"><div class="nm one">Leo Tanaka</div><div style="min-width: 0"><div class="one">First full draft · 52 words over the limit</div><div class="cap one">Personal statement</div></div><div class="cap" style="">due Jan 1</div><div style="text-align: right"><button class="sm">Read</button></div></div>
+<div class="r" style="grid-template-columns: 200px minmax(0,1fr) 120px 140px"><div class="nm one">Priya Raman</div><div style="min-width: 0"><div class="one">Went through your review · 8 of 8 handled</div><div class="cap one">An intellectual interest</div></div><div class="cap" style="">due Jan 10</div><div style="text-align: right"><button class="sm">Read</button></div></div>
+<div class="gh"><span style="">Answer</span><span class="cap" style="font-weight: 400">1</span></div>
+<div class="r" style="grid-template-columns: 200px minmax(0,1fr) 120px 140px"><div class="nm one">Daniel Okafor</div><div style="min-width: 0"><div class="one">"Should I cut the paragraph about my brother?"</div><div class="cap one">Personal statement</div></div><div class="cap" style="color: #956118">asked 2 days ago</div><div style="text-align: right"><button class="sm">Reply</button></div></div>
+<div class="gh"><span style="">Nudge</span><span class="cap" style="font-weight: 400">2</span></div>
+<div class="r" style="grid-template-columns: 200px minmax(0,1fr) 120px 140px"><div class="nm one">Maya Chen</div><div style="min-width: 0"><div class="one">No edits in 9 days · step overdue</div><div class="cap one">A community you belong to</div></div><div class="cap" style="color: #956118">due Jan 10</div><div style="text-align: right"><button class="sm">Draft a reminder</button></div></div>
+<div class="r" style="grid-template-columns: 200px minmax(0,1fr) 120px 140px"><div class="nm one">Sofia Marin</div><div style="min-width: 0"><div class="one">No next step since Nov 28</div><div class="cap one">Why this major</div></div><div class="cap" style="">due Jan 5</div><div style="text-align: right"><button class="sm">Set a step</button></div></div>
+<div style="border-top: 1px solid #e9edf2"></div>
+</div>
+<aside style="width: 240px; flex: none; padding-top: 58px">
+<div class="gh" style="margin-top: 0">Deadlines</div>
+<div class="r" style="grid-template-columns: 1fr auto; height: 40px; cursor: default"><span style="color: #956118; font-weight: 500">Dec 15</span><span class="cap">1 essay</span></div>
+<div class="r" style="grid-template-columns: 1fr auto; height: 40px; cursor: default"><span>Jan 1</span><span class="cap">12 essays · 12 students</span></div>
+<div class="r" style="grid-template-columns: 1fr auto; height: 40px; cursor: default"><span>Jan 5</span><span class="cap">17 essays · 9 students</span></div>
+<div class="r" style="grid-template-columns: 1fr auto; height: 40px; cursor: default; border-bottom: 1px solid #e9edf2"><span>Jan 10</span><span class="cap">11 essays · 6 students</span></div>
+</aside>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+renderVals() {
+const click = (e) => {
+return;
+};
+return { click };
+}
+}
+</script>
+</body>
+</html>

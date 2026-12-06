@@ -253,7 +253,7 @@ export function agreementFiles(data: Pick<AppData, 'students' | 'meetings'>, agr
   return [{ name: 'agreements.csv', text: exportCsv(AGREEMENT_HEADERS, rows) }]
 }
 
-const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student' }
+const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student', google: 'Google Doc' }
 const COMMENT_KIND: Record<EssayComment['kind'], string> = { counselor: 'Counselor', ai: 'AI', student: 'Student' }
 
 /** The three essay files. Names, never ids: the essay by its name, a member by their name. */

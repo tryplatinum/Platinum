@@ -22,6 +22,7 @@ import { googleAvailable, scopesOf } from '../google/connection.js'
 import { channelsFor, pickSendable, transportCaps } from './channels.js'
 import { prepareMeetingBrief } from './brief.js'
 import { essayBrainstorm } from './essay.js'
+import { runEssayModeTool } from './essayMode.js'
 import { essayActivity, essayHistory, essayTextRefusal, getEssay } from './essayTools.js'
 import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
@@ -145,7 +146,8 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
         return { ok: true, data }
       }
       default:
-        return { ok: false, error: `Unknown tool: ${name}` }
+        // The essay read, analysis and propose tools (server/agent/essayMode.ts). The run loop has already refused one the mode does not offer.
+        return (await runEssayModeTool(ctx, name, input)) ?? { ok: false, error: `Unknown tool: ${name}` }
     }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Tool failed.' }

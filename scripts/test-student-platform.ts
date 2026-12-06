@@ -213,6 +213,13 @@ const age = (doc: string, seconds = 60) => {
   const openedSignedIn = await post({ action: 'essay_get', essayId: ESSAY }, signedIn)
   const replied = await post({ action: 'essay_reply', essayId: ESSAY, commentId: NOTE, body: 'Can I see it?' })
   check('a firm-only note: essay_get never sends it, by link or by sign-in', opened.status === 200 && !opened.text.includes(MARK) && !opened.text.includes(NOTE) && openedSignedIn.status === 200 && !openedSignedIn.text.includes(MARK))
+  // The Chat tab's light read while it is open: a count, never text.
+  const shownNow = (opened.body.data as { comments: unknown[] }).comments.length
+  const all = await post({ action: 'essay_thread_since', essayId: ESSAY, since: '1970-01-01T00:00:00.000Z' })
+  const none = await post({ action: 'essay_thread_since', essayId: ESSAY, since: '2999-01-01T00:00:00.000Z' })
+  check('essay_thread_since: counts what the student is shown, never a firm-only or AI note', all.status === 200 && (all.body.data as { newer: number }).newer === shownNow && shownNow > 0, all.text)
+  check('essay_thread_since: nothing newer is 0, and the answer is a count with no text', (none.body.data as { newer: number }).newer === 0 && JSON.stringify(Object.keys(all.body.data as object)) === '["newer"]' && !all.text.includes(MARK) && !all.text.includes('What did it sound like'))
+  check('essay_thread_since: an unshared essay is the same 404, and a time that is not one is refused', (await post({ action: 'essay_thread_since', essayId: UNSHARED_ESSAY, since: '1970-01-01T00:00:00.000Z' })).status === 404 && (await post({ action: 'essay_thread_since', essayId: ESSAY, since: 'yesterday' })).status === 400)
   check('…essays_list does not count it as activity or as a new comment', listed.status === 200 && !listed.text.includes(MARK) && JSON.stringify(listed.body.data) === JSON.stringify(listBefore.body.data))
   check('…and a student cannot reply to it: the same 404 as an unknown comment', replied.status === 404 && !replied.text.includes(MARK))
   db.table('essay_comments').splice(db.table('essay_comments').findIndex((c) => c.id === NOTE), 1)
@@ -237,6 +244,25 @@ const age = (doc: string, seconds = 60) => {
   check('essay_save: over a version that is no longer current, refused, naming the newer one', stale.status === 409 && stale.body.code === 'essay_conflict' && stale.body.currentVersionId === version.id && versionsOf(ESSAY).length === 2)
   const nullBase = await post({ action: 'essay_save', essayId: ESSAY, body: 'Typed as if there were none.', baseVersionId: null })
   check('essay_save: a null base when there is a version is refused the same way', nullBase.status === 409 && nullBase.body.currentVersionId === version.id)
+
+  // An essay that is a Google Doc: the student is given the doc's address and nothing else about it, and Platinum saves no text for them.
+  {
+    const plain = await post({ action: 'essay_get', essayId: ESSAY })
+    check('essay_get: an essay kept in Platinum names no doc', plain.status === 200 && (plain.body.data as { doc?: unknown }).doc === undefined)
+    const OWNER_MARK = U(909)
+    Object.assign(docOf(ESSAY), { drive_file_id: 'inventedDocId_1234567890', google_doc_owner: OWNER_MARK, google_doc_revision: 'REVISION-MARK', drive_url: 'https://elsewhere.example/not-the-doc' })
+    const got = await post({ action: 'essay_get', essayId: ESSAY })
+    const doc = (got.body.data as { doc?: { url?: string } }).doc
+    check('essay_get: a Google Doc essay gives the doc’s own address, built from its id', got.status === 200 && doc?.url === 'https://docs.google.com/document/d/inventedDocId_1234567890/edit', JSON.stringify(doc))
+    check('essay_get: never whose Drive holds it, its revision, or a stored address', ![OWNER_MARK, 'REVISION-MARK', 'google_doc', 'elsewhere.example'].some((m) => got.text.includes(m)))
+    const before = versionsOf(ESSAY).length
+    const typed = await post({ action: 'essay_save', essayId: ESSAY, body: 'Typed beside the doc.', baseVersionId: docOf(ESSAY).current_version_id })
+    check('essay_save: refused for a Google Doc essay, and nothing is written', typed.status === 409 && typed.body.code === 'essay_in_google_doc' && versionsOf(ESSAY).length === before, typed.text.slice(0, 200))
+    Object.assign(docOf(ESSAY), { drive_file_id: 'not a doc id', google_doc_owner: OWNER_MARK })
+    const odd = await post({ action: 'essay_get', essayId: ESSAY })
+    check('essay_get: an id that is not a doc’s makes no address', odd.status === 200 && (odd.body.data as { doc?: unknown }).doc === undefined)
+    Object.assign(docOf(ESSAY), { drive_file_id: null, google_doc_owner: null, google_doc_revision: null, drive_url: null })
+  }
 
   // Someone saves between the student's read and the move: the version written is taken back.
   const realPatch = db.fetch
@@ -441,9 +467,42 @@ const age = (doc: string, seconds = 60) => {
   check('the page lists no stored file', !/storage_path|signedUrl|signed_url|download/i.test(byLink.text))
   const typed = ['STUDENT-TYPED-WORDS', 'STUDENT-COMMENT-TEXT', 'STUDENT-MESSAGE-TEXT', 'It sounded like gulls']
   check('nothing a student typed is in a log line', printed.every((line) => !typed.some((t) => line.includes(t))), printed.find((line) => typed.some((t) => line.includes(t))))
-  const source = ['api/student.ts', 'server/student/essays.ts', 'server/student/files.ts', 'server/student/messages.ts', 'server/student/home.ts', 'server/student/scope.ts'].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n')
+  const source = ['api/student.ts', 'server/student/essays.ts', 'server/student/files.ts', 'server/student/messages.ts', 'server/student/home.ts', 'server/student/scope.ts', 'server/student/workspace.ts', 'server/essays/plan.ts', 'server/essays/stories.ts', 'server/essays/links.ts'].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n')
   check('the student actions import no model, transport or dispatcher', !/from '\.\.?\/(\.\.\/)?(server\/)?(claude|anthropicClient|transport|dispatch|agent)/.test(source) && !source.includes('queue_message'))
   check('no student action reads a kind ai comment: every comment query names the kinds', (source.match(/from\('essay_comments'\)\.select\(/g) ?? []).length === 0 || /in\('kind', \[\.\.\.SHOWN_KINDS\]\)/.test(source))
+}
+
+// ── The plan page and stories, through the route ─────────────────────────────
+{
+  const para = (id: string, text: string) => ({ type: 'paragraph', id, style: 'normal', align: 'left', lineSpacing: 1.5, spaceAfter: false, indentFirstLine: 0, indentStart: 0, runs: [{ text }] })
+  const empty = await post({ action: 'plan_get', essayId: ESSAY })
+  check('plan_get: a shared essay with no plan yet answers an empty page', empty.status === 200 && Array.isArray((empty.body.data as { page?: { blocks?: unknown[] } })?.page?.blocks), empty.text)
+  const saved = await post({ action: 'plan_save', essayId: ESSAY, page: { blocks: [para('a1', 'STUDENT-PLAN-WORDS: what the radio taught me.')] } })
+  const again = await post({ action: 'plan_get', essayId: ESSAY })
+  check('plan_save: the page is stored and read back, saved by the student', saved.status === 200 && again.text.includes('STUDENT-PLAN-WORDS') && (again.body.data as { savedByKind?: string })?.savedByKind === 'student')
+  const soon = await post({ action: 'plan_save', essayId: ESSAY, page: { blocks: [para('a1', 'Again at once.')] } })
+  check('plan_save: a second save a moment later is told to wait', soon.status === 429, soon.text)
+  {
+    const { pageForStudent, STUDENT_NOTE_CAPTION } = await import('../server/student/workspace.js')
+    const shown = pageForStudent({ blocks: [{ ...para('n1', 'Could draw on the stall.'), noteSource: 'From the story “HIDDEN-STORY-TITLE”' }] } as never, new Set())
+    check('a note on the plan page reaches the student without where it came from', !JSON.stringify(shown).includes('HIDDEN-STORY-TITLE') && JSON.stringify(shown).includes(STUDENT_NOTE_CAPTION))
+  }
+  const notMine = await post({ action: 'plan_get', essayId: U(999) })
+  check('plan_get: an essay that is not the student’s shared essay is not found', notMine.status === 404, notMine.text)
+  const made = await post({ action: 'story_add', title: 'The gulls', body: 'STUDENT-STORY-WORDS at the pier.' })
+  const story = made.body.data as { id?: string; mine?: boolean } | undefined
+  const list = await post({ action: 'stories_list' })
+  check('story_add: the student’s story is theirs and on their list', made.status === 200 && story?.mine === true && list.text.includes('STUDENT-STORY-WORDS'))
+  const edited = await post({ action: 'story_edit', storyId: story?.id, title: 'The gulls at the pier' })
+  check('story_edit: the student changes their own story', edited.status === 200 && edited.text.includes('The gulls at the pier'))
+  const unknown = await post({ action: 'story_edit', storyId: U(998), title: 'Not mine' })
+  check('story_edit: a story that is not on the student’s list is not found', unknown.status === 404, unknown.text)
+  const links = await post({ action: 'links', kind: 'essay', id: ESSAY })
+  const others = await post({ action: 'links', kind: 'essay', id: U(999) })
+  check('links: answered for a shared essay, not found for any other', links.status === 200 && Array.isArray(links.body.data) && others.status === 404, `${links.status} ${others.status}`)
+  check('a plan page and a story are not in a log line', printed.every((line) => !line.includes('STUDENT-PLAN-WORDS') && !line.includes('STUDENT-STORY-WORDS')))
+  const large = await post({ action: 'message_send', body: 'x'.repeat(9000) })
+  check('a body that is not a page of writing is still held to the small cap', large.status === 413, String(large.status))
 }
 
 console.log(failed === 0 ? `\nAll ${count} student platform checks passed.` : `\n${failed} of ${count} student platform checks FAILED.`)

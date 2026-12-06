@@ -113,7 +113,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Drafts the assistant proposed wait in the Inbox for any member; deciding goes through decide_agent_proposal."
+      "note": "Drafts the assistant proposed wait in the Inbox for any member; deciding goes through decide_agent_proposal. The five essay kinds (a plan note, a chat message, a next step, a story, a follow-up) wait in that essay’s Assistant tab instead."
     },
     "agent_threads": {
       "select": {
@@ -1570,7 +1570,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner. Read and written as the essay itself may be read (migration 20261215000020)."
+      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. Nothing writes an AI comment any more (the essay AI tab was removed); the ones already there are still shown to members. A review’s card is written by the server (server/essays/reviews.ts). Read and written as the essay itself may be read (migration 20261215000020)."
     },
     "student_messages": {
       "select": {
@@ -1633,6 +1633,223 @@
         "anonymous": "none"
       },
       "note": "Who has looked at an essay and the version they saw last, for the essay thread's “seen” lines. A member's own row only through mark_essay_seen; a student's only by the server (POST /api/student essay_seen). Read as the essay itself may be read."
+    },
+    "student_stories": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A student’s stories: raw material for essays. Written by the server only (POST /api/documents and POST /api/student), which checks who is asking. A student is handed only the stories marked for them to see, and always the ones they wrote."
+    },
+    "essay_plans": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm-open",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "One per essay: the plan page a person wrote, and the summary and goal the assistant built from it. Written by the server only (POST /api/documents and POST /api/student), which checks who is asking. A member cannot set the built fields by hand. A student is handed the page, summary and goal of their own shared essays. Read as the essay itself may be read."
+    },
+    "essay_points": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm-open",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The points of a plan tracked against the draft, and who made and marked each. Written by the server only (POST /api/documents and POST /api/student), which checks who is asking. A counselor’s line and a counselor’s mark are never changed by a build or a scan. Read as the essay itself may be read."
+    },
+    "saved_comments": {
+      "select": {
+        "owner": "own",
+        "counselor": "own",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "own",
+        "counselor": "own",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "own",
+        "counselor": "own",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "own",
+        "counselor": "own",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A counselor’s own saved comments for essays. A member reads and writes only their own."
+    },
+    "workspace_links": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A link between two of one student’s documents: an essay uses a story, an essay was started from another, or a person linked them. A trigger keeps both ends in the same student and firm. Written by the server only (POST /api/documents and POST /api/student), which checks who is asking."
+    },
+    "essay_reviews": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm-open",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "One review a counselor sent: who, the line, when. Written by the server only (POST /api/documents and POST /api/student), which checks who is asking. Read as the essay itself may be read."
+    },
+    "essay_review_items": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm-open",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "A comment or a suggested edit: held in Platinum until its review is sent, then Google’s own in the doc. Written by the server only (POST /api/documents and POST /api/student), which checks who is asking. A student is handed only items that were sent, never a held one. Read as the essay itself may be read."
     },
     "meeting_transcripts": {
       "select": {
@@ -2398,6 +2615,110 @@
       "anonymous": "refused",
       "note": "A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger)."
     },
+    "add_essay_version_rich": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "add_essay_version, with the editor’s document kept beside the clean text. The same rules."
+    },
+    "name_essay_version": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Names one version of an essay of the caller’s firm (“Sent to Ms. Alvarez”), or takes the name off."
+    },
+    "documents_keep_google_doc_columns_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: which Google connection made an essay’s doc, its revision and when it was last read change only on the server."
+    },
+    "essay_row_of_essay_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a plan, a point, a review and a review item belong to an essay of the same student."
+    },
+    "essay_point_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a point names a story of the same student."
+    },
+    "essay_checked_version_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a plan or a point is checked against a version of the same essay."
+    },
+    "essay_moved_student_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: an essay moved to another student takes its plan, points and reviews with it and loses its links."
+    },
+    "essay_review_of_same_essay_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a review’s card and items belong to the review’s own essay."
+    },
+    "essay_comments_keep_review_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: only the server names the review a chat message is the card of; a signed-in person’s save keeps what was there."
+    },
+    "tasks_keep_essay_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: which essay a task is the step of is set on the server; a signed-in person’s save keeps it."
+    },
+    "task_step_of_essay_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a task that is an essay’s next step names an essay of the same student."
+    },
+    "workspace_link_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: both ends of a link are documents of the same student in the same firm."
+    },
+    "workspace_links_end_gone_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a link is removed when the essay or the story at either end is."
+    },
     "ready_transcript": {
       "owner": "server",
       "counselor": "server",
@@ -2649,7 +2970,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Proposes only; nothing is written to a record or sent. Its transcript tools (search_transcripts, get_transcript_excerpt, list_meeting_agreements) read meeting_transcripts with the caller’s own client inside the caller’s firm, locked to the thread’s student; at most 20 passages of 300 characters, an excerpt of 2 minutes and 3,000 characters; the text is wrapped as data. A message draft that repeats 12 or more words in a row from the student’s transcripts is refused."
+      "note": "Proposes only; nothing is written to a record or sent. With mode `essay` and an essay id (the essay page’s Assistant tab) the essay must be one the caller can read and the thread’s student’s; that mode offers the essay tools and the five essay proposals, never a tool that writes essay text, a comment, an edit, the plan or a doc. Its transcript tools (search_transcripts, get_transcript_excerpt, list_meeting_agreements) read meeting_transcripts with the caller’s own client inside the caller’s firm, locked to the thread’s student; at most 20 passages of 300 characters, an excerpt of 2 minutes and 3,000 characters; the text is wrapped as data. A message draft that repeats 12 or more words in a row from the student’s transcripts is refused."
     },
     "GET /api/ai": {
       "owner": "allowed",
@@ -2665,7 +2986,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss). Automatic drafting from a ready transcript (transcriptDraftRun, transcriptDraftRetry, transcriptDraftFamily; any member of the transcript’s firm, only while RECORDING is on, 25 a person per 5 minutes): the server reads the transcript of the caller’s firm with the service role and the student’s record and essays as the caller, takes the firm’s AI allowance in the meeting counselor’s share, and writes pending drafts through save_transcript_drafts; nothing is sent. The same run lists “what was agreed” (a second allowance unit; an agreement whose quote is not in the transcript is dropped), saved on the transcript in the same transaction, for members of the firm only. transcriptDraftRetry with force: true (“Draft again from the transcript”, a meeting drafted from the counselor’s notes, a ready transcript not already queued or drafting) runs in the same request: every draft already on the meeting stays and only the transcript’s drafts are added (no task of a title already there); a run that stops short puts the row back as it was."
+      "note": "Drafts for the caller’s firm. The plan page’s two essay features (planIdeas, planMissing) read the essay, the kept stories and the plan page as the caller and save nothing. Automatic drafting from a ready transcript (transcriptDraftRun, transcriptDraftRetry, transcriptDraftFamily; any member of the transcript’s firm, only while RECORDING is on, 25 a person per 5 minutes): the server reads the transcript of the caller’s firm with the service role and the student’s record and essays as the caller, takes the firm’s AI allowance in the meeting counselor’s share, and writes pending drafts through save_transcript_drafts; nothing is sent. The same run lists “what was agreed” (a second allowance unit; an agreement whose quote is not in the transcript is dropped), saved on the transcript in the same transaction, for members of the firm only. transcriptDraftRetry with force: true (“Draft again from the transcript”, a meeting drafted from the counselor’s notes, a ready transcript not already queued or drafting) runs in the same request: every draft already on the meeting stays and only the transcript’s drafts are added (no task of a title already there); a run that stops short puts the row back as it was."
     },
     "POST /api/colleges search": {
       "owner": "allowed",
@@ -3188,6 +3509,14 @@
       "anonymous": "refused",
       "note": "The student opened one of those essays, at a version of it: one row per student and essay in essay_views, written at most every 30 seconds. Counselors see “opened this” and “Seen by”."
     },
+    "POST /api/student essay_thread_since": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The Chat tab while it is open: how many items of one of those essays’ chat are newer than a time. A count only, of the kinds a student is shown; never a firm-only note, and no text."
+    },
     "POST /api/student files_list": {
       "owner": "refused",
       "counselor": "refused",
@@ -3299,6 +3628,318 @@
       "student_link": "refused",
       "anonymous": "refused",
       "note": "Translates a pending assistant draft of the firm."
+    },
+    "POST /api/documents links": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Everything linked to one essay or story of the caller’s firm, in both directions, in named groups. Read as the caller."
+    },
+    "POST /api/documents link_add": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Links two documents of one student. Both ends are read as the caller first; a trigger keeps them in one student and firm."
+    },
+    "POST /api/documents link_remove": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Removes a link of the caller’s firm."
+    },
+    "POST /api/documents essay_doc_read": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Reads an essay the caller may read: from its Google Doc on the caller’s own Google connection when the caller made the doc, otherwise from Platinum’s last copy."
+    },
+    "POST /api/documents essay_doc_write": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Writes the caller’s own change into the essay’s Google Doc on the caller’s own Google connection. Only the counselor whose Drive holds the doc; only the six edit requests."
+    },
+    "POST /api/documents essay_doc_make": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Makes the essay’s Google Doc in the caller’s own Drive."
+    },
+    "POST /api/documents essay_docs_check": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Looks at up to 20 of the caller’s own Google Doc essays on the caller’s own Google connection and keeps a dated copy of each whose text changed."
+    },
+    "POST /api/documents essay_doc_share": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Shares or unshares the doc with one address, without a Google email, and remembers the address so that stopping takes that address’s access away. Only the counselor whose Drive holds the doc."
+    },
+    "POST /api/documents stories_list": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A student’s stories, kept and suggested, read as the caller."
+    },
+    "POST /api/documents story_get": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "One story, read as the caller."
+    },
+    "POST /api/documents story_add": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A story a counselor writes down for a student they can read. Kept at once; the student sees it only when the counselor says so."
+    },
+    "POST /api/documents story_edit": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Changes a story’s title or text. A story changed since the caller read it is not laid over."
+    },
+    "POST /api/documents story_keep": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Keeps a story the assistant suggested."
+    },
+    "POST /api/documents story_drop": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Drops a suggested story or removes a counselor’s. A story the student wrote is theirs to remove."
+    },
+    "POST /api/documents story_show": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Whether the student can see a story. One the student wrote is always theirs to see."
+    },
+    "POST /api/documents plan_get": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "An essay’s plan: the page and what was built from it, read as the caller."
+    },
+    "POST /api/documents plan_save": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Saves the plan page of an essay the caller can read, by paragraph over whatever was saved since, and links the stories named on it. Calls no model."
+    },
+    "POST /api/documents plan_build": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The build of the Plan tab from the saved plan page: `Save plan`, `Rebuild` and `Try again`. One model call inside the firm’s AI allowance; what comes back is kept only where the page says it. The page is never changed."
+    },
+    "POST /api/documents plan_refresh": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Opening an essay: builds when the plan page changed since the last build, else checks the points against a new version of the draft (yes or no per point), else does nothing. Inside the firm’s AI allowance."
+    },
+    "POST /api/documents point_add": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Adds a point to an essay’s plan. The line is the counselor’s: no build changes it."
+    },
+    "POST /api/documents point_edit": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Renames a point, flips its mark or sets it aside. What a member changes is theirs from then on."
+    },
+    "POST /api/documents point_remove": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Takes a point off an essay’s plan. A later build does not bring it back."
+    },
+    "POST /api/documents point_order": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Puts an essay’s points in a new order."
+    },
+    "POST /api/documents step_set": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Sets or changes an essay’s next step: a task that names the essay."
+    },
+    "POST /api/documents step_done": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Marks an essay’s open step finished."
+    },
+    "POST /api/documents reviews_get": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "An essay’s reviews with their items, and the comments and suggested edits made directly in Google Docs, read as the caller."
+    },
+    "POST /api/documents review_send": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "`Send review`: the caller’s own held comments and suggested edits, checked against the doc as it is now and written in one request through the caller’s own Google connection (comments, and edits as suggestions); one review, one chat message. An item whose words changed is not written."
+    },
+    "POST /api/documents review_settle": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Accept or Reject a suggested edit, Reply to or Resolve a comment, through the caller’s own Google connection for an item in a doc; or drop the caller’s own item that was never written."
+    },
+    "POST /api/documents essay_facts": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "What the lists say about a student’s essays (plan state, next step, dated changes, what the caller has seen), each read as the caller. Writes nothing."
+    },
+    "POST /api/documents essay_queue": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The same facts as essay_facts for every student the caller can read who has an essay and is not archived (the `Essays` queue), each read as the caller. Writes nothing and calls no model."
+    },
+    "POST /api/documents essay_details": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Sets an essay’s prompt kind, the unit of its limit and its own deadline, after reading the essay as the caller."
+    },
+    "POST /api/student plan_get": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The plan page of one of the student’s shared essays. A story named on it that the student may not see is given as plain words."
+    },
+    "POST /api/student plan_save": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The student saves the plan page of a shared essay, at most every 5 seconds. Stores the page and calls no model."
+    },
+    "POST /api/student step_done": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "`I finished this step`: marks the student’s own open step of a shared essay done. A counselor’s step is refused. Calls no model."
+    },
+    "POST /api/student reviews_list": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The reviews sent to the student on one of their shared essays, with their comments and suggested edits. Nothing a counselor still holds, and nothing that was not written."
+    },
+    "POST /api/student stories_list": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The student’s kept stories that they may see."
+    },
+    "POST /api/student story_add": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "A story the student writes: theirs, kept and visible to them at once. At most 30 a day."
+    },
+    "POST /api/student story_edit": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "Changes a story the student wrote. A counselor’s story is read only here."
+    },
+    "POST /api/student links": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "What is linked to one of the student’s shared essays or visible stories, without anything they may not see."
     }
   },
   "screen": {

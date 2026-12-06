@@ -1,9 +1,11 @@
 // The "Share with student" switch on a counselor's file or essay. Shared, the
 // student sees it on their own page (Files, or Essays). In an owner-only
-// folder there is no switch, only the reason.
+// folder there is no switch, only the reason. An essay that is a Google Doc
+// is shared from its own page; stopping here stops the doc's sharing too.
 
 import { useState } from 'react'
 import { shareState } from '../../lib/sharing'
+import { essayDocBackend } from '../../services/essayDoc'
 import { setSharedWithStudent } from '../../services/sharing'
 import { useData } from '../../store/store'
 import type { StudentDocument } from '../../types'
@@ -28,6 +30,20 @@ export function ShareWithStudent({ doc, firstName }: { doc: StudentDocument; fir
           const next = e.target.checked
           setBusy(true)
           try {
+            // An essay that is a Google Doc is shared in two places. Starting is done on the essay's page, which asks for
+            // the student's Google address; stopping here takes the doc's access away first, and only then the essay's.
+            if (doc.kind === 'essay' && doc.driveFileId) {
+              if (next) {
+                toast(`This essay is a Google Doc. Share it from the essay’s page, so the doc is shared ${who} too.`)
+                return
+              }
+              try {
+                await essayDocBackend().share(doc.id, '', false)
+              } catch (problem) {
+                toast(`${problem instanceof Error && problem.message ? problem.message : 'The Google Doc’s sharing could not be stopped.'} The essay is still shared.`)
+                return
+              }
+            }
             await setSharedWithStudent(doc.id, next)
             toast(next ? `Shared ${who}.` : `No longer shared ${who}.`)
           } catch (problem) {

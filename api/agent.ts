@@ -94,6 +94,9 @@ export const POST = route(
       requestId: body.requestId,
       page: body.page,
       noticed: body.noticed,
+      mode: body.mode,
+      essayId: body.essayId,
+      selection: body.selection,
     })
     return ok({ ok: true, threadId: result.threadId, reply: result.reply, proposals: result.proposals, sources: result.sources, timing: result.timing })
   },

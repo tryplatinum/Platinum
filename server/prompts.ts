@@ -615,6 +615,8 @@ export function agentSystemPrompt(input: {
    * Appended last, with the rule for bringing one up (noticedRule), only when present.
    */
   observations?: string
+  /** The mode's section, written by the server (server/agent/essayMode.ts): what the assistant's job is where it was opened. */
+  mode?: string
 }): string {
   const studentName = input.student ? inline(input.student.name, 120) : ''
   const counselorName = inline(input.counselorName, 120)
@@ -666,7 +668,7 @@ ${STUDENT_THREAD}
 
 ${MEETING_TRANSCRIPTS}
 
-Prefer short, concrete replies the counselor can act on. Leave a space after every sentence.${input.profile ? `\n\n${input.profile}` : ''}${input.observations ? `\n\n${noticedRule(input.observations)}` : ''}`
+Prefer short, concrete replies the counselor can act on. Leave a space after every sentence.${input.mode ? `\n\n${input.mode}` : ''}${input.profile ? `\n\n${input.profile}` : ''}${input.observations ? `\n\n${noticedRule(input.observations)}` : ''}`
 }
 
 /** The assistant's one line on essays: it brainstorms and reads, and never writes essay text. (Before brief D it said "brainstorm only".) */
