@@ -828,7 +828,7 @@ let batchBefore: AppData | undefined
  * fetch it: a tab left open across a deploy would ask for a file that is gone.
  */
 // services/inAppMessages reads the store, so it hands its reply over as it loads (Layout loads it).
-let replyFromInApp: ((studentId: ID, body: string) => Promise<void>) | undefined
+let replyFromInApp: ((studentId: ID, body: string, proposalId?: ID) => Promise<void>) | undefined
 export const provideInAppReply = (reply: NonNullable<typeof replyFromInApp>): void => {
   replyFromInApp = reply
 }
@@ -1673,7 +1673,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         updateTask: (taskId, patch) => get().updateTask(taskId, patch),
         markTaskDone: (taskId) => get().updateTaskProgress(taskId, { status: 'done' }, 'counselor'),
         addCollege: (college) => get().addCollege(college),
-        postInApp: (studentId, body) => (replyFromInApp ?? (() => Promise.reject(new AppUpdated())))(studentId, body),
+        postInApp: (studentId, body, proposalId) => (replyFromInApp ?? (() => Promise.reject(new AppUpdated())))(studentId, body, proposalId),
       })
 
       // A reply in Platinum: posted first, so one that did not post stays pending.

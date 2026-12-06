@@ -11,6 +11,11 @@
 --      member's row is written only through mark_essay_seen(); a student's only
 --      by the server (POST /api/student essay_seen). Members read the rows of
 --      essays they can read.
+--   3. A student's save does not make a counselor's open essay out of date.
+--   4. student_messages.proposal_id: a reply posted from an approved "Reply in
+--      Platinum" card names its card, at most once. Approving again (after the
+--      decision failed to save) is refused by the unique index and taken as
+--      already sent, so a reply never posts twice.
 --
 -- An unanchored comment (a chat message on the essay's thread) needs nothing
 -- new: essay_comments already takes start_offset = end_offset = 0 and quote ''.
@@ -243,3 +248,38 @@ revoke all on function public.version_move_keeps_updated_at_() from public, anon
 
 create trigger version_move_keeps_updated_at before update on public.documents
   for each row execute function public.version_move_keeps_updated_at_();
+
+-- ── 4. One post per approved reply card ────────────────────────────────────
+
+alter table public.student_messages
+  add column proposal_id uuid references public.agent_proposals (id) on delete set null;
+
+create unique index student_messages_proposal_idx on public.student_messages (proposal_id)
+  where proposal_id is not null;
+
+-- A message that names a card is the counselor's reply to that student, from
+-- a "Reply in Platinum" card of the same firm.
+create function public.student_message_proposal_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.proposal_id is not null and (
+    new.author_kind <> 'counselor'
+    or not exists (
+      select 1 from public.agent_proposals p
+       where p.id = new.proposal_id and p.firm_id = new.firm_id and p.student_id = new.student_id and p.kind = 'student_reply'
+    )
+  ) then
+    raise exception 'A reply names one of this student''s reply cards.' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.student_message_proposal_() from public, anon, authenticated;
+
+create trigger student_message_proposal before insert on public.student_messages
+  for each row execute function public.student_message_proposal_();

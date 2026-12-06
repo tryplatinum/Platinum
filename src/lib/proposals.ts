@@ -32,7 +32,8 @@ export interface ProposalActions {
   markTaskDone: (id: ID) => void
   addCollege: (college: Omit<CollegeApp, 'id'>) => void
   /** A counselor's message in the student's conversation inside Platinum (student_messages). Nothing leaves Platinum. */
-  postInApp: (studentId: ID, body: string) => Promise<void>
+  /** Posts inside Platinum; `proposalId` makes a second post of the same card a no-op (already sent). */
+  postInApp: (studentId: ID, body: string, proposalId: ID) => Promise<void>
 }
 
 /** Thrown with a sentence for the counselor when a proposal can no longer be carried out as it stands. */
@@ -143,7 +144,8 @@ export function applyProposal(proposal: AgentProposal, data: AppData, act: Propo
       if (!reply.success || !reply.data.body.trim() || !student) throw new ProposalStale('This reply could not be read. Discard it and ask again.')
       if (student.archived) throw new ProposalStale(`${student.firstName} is archived. Nothing was posted.`)
       // Posted inside Platinum as the counselor approving, the way Messages' reply box posts. No outbox: nothing leaves Platinum.
-      return { posted: act.postInApp(proposal.studentId, reply.data.body) }
+      // Names the card, so approving again after a failed decision save never posts twice.
+      return { posted: act.postInApp(proposal.studentId, reply.data.body, proposal.id) }
     }
   }
 }

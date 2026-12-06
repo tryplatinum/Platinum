@@ -8,6 +8,7 @@
 // written one at a time by the database's own rules.
 
 import { useSyncExternalStore } from 'react'
+import { postReply, type ReplyDb } from '../lib/inAppReply'
 import { supabase } from '../lib/supabase'
 import { provideInAppReply, useStore } from '../store/store'
 import type { InAppMessage } from '../lib/conversations'
@@ -81,20 +82,25 @@ export function watchInApp(): () => void {
   return () => clearInterval(timer)
 }
 
-/** A counselor's reply, posted inside Platinum at once. Throws words for a person. */
-export async function replyInApp(studentId: string, body: string): Promise<void> {
+/**
+ * A counselor's reply, posted inside Platinum at once. Throws words for a
+ * person. From an approved card, `proposalId` names it: a second post for the
+ * same card is refused by the database and taken as already sent.
+ */
+export async function replyInApp(studentId: string, body: string, proposalId?: string): Promise<void> {
   const text = body.trim()
   if (!text) throw new Error('Write something first.')
   if (text.length > IN_APP_BODY_MAX) throw new Error(`Keep it under ${IN_APP_BODY_MAX.toLocaleString()} characters.`)
   const { account } = useStore.getState()
   if (account.status !== 'ready') throw new Error('Sign in again, then try.')
-  const { data, error } = await supabase
-    .from('student_messages')
-    .insert({ firm_id: account.firmId, student_id: studentId, author_kind: 'counselor', author_user: account.userId, body: text })
-    .select(COLUMNS)
-    .single()
-  if (error || !data) throw new Error('That did not post. Try again.')
-  set([...messages, fromRow(data as Row)])
+  const row = { firm_id: account.firmId, student_id: studentId, author_kind: 'counselor' as const, author_user: account.userId, body: text, ...(proposalId ? { proposal_id: proposalId } : {}) }
+  const posted = await postReply<Row>(supabase as unknown as ReplyDb, row, COLUMNS)
+  if (posted.kind === 'already_sent') {
+    // Posted on an earlier press: read the conversation again so it shows.
+    void loadInApp()
+    return
+  }
+  set([...messages, fromRow(posted.row)])
 }
 
 /** Opening the thread is reading it: the student's messages stop counting as new. Quiet. */

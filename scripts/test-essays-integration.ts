@@ -21,6 +21,7 @@ import { essayFiles } from '../src/lib/exportData'
 import { activityWords, newFromStudents, studentActivity, type ThreadEvent } from '../src/lib/studentActivity'
 import type { AgentProposal, AppData } from '../src/types'
 import { asService, asUser, chain, refusal } from './pgliteChain'
+import { postReply, type ReplyDb, type ReplyRow } from '../src/lib/inAppReply'
 
 let failed = 0
 let count = 0
@@ -169,7 +170,7 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   const data = { students: [{ id: 's1', firstName: 'Kevin', archived: false }, { id: 's2', firstName: 'Lily', archived: true }] } as unknown as AppData
   const proposal = (studentId: string, payload: object) => ({ id: 'p1', kind: 'student_reply', studentId, payload, rationale: '', sources: [], status: 'pending', threadId: 't', createdAt: '2026-12-05' }) as unknown as AgentProposal
   const done = applyProposal(proposal('s1', { body: 'See you Thursday.' }), data, act)
-  check('approving a reply posts it in Platinum as the counselor, and queues nothing', calls.length === 1 && calls[0] === 'postInApp:["s1","See you Thursday."]' && done.posted instanceof Promise && !done.messageId, calls)
+  check('approving a reply posts it in Platinum as the counselor, naming its card, and queues nothing', calls.length === 1 && calls[0] === 'postInApp:["s1","See you Thursday.","p1"]' && done.posted instanceof Promise && !done.messageId, calls)
   const stale = (p: AgentProposal) => {
     try {
       applyProposal(p, data, act)
@@ -234,6 +235,70 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('db: only a counselor’s comment can be firm-only (not a student’s)', studentsNote?.code === '23514', studentsNote)
   const aiNote = await refusal(() => service(`insert into public.essay_comments (firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, counselor_only) values ($1, $2, $3, $4, 0, 0, '', 'x', 'ai', true)`, [firmId, student.id, open, openVersion]))
   check('db: …nor an AI comment', aiNote?.code === '23514', aiNote)
+
+  // Approving a "Reply in Platinum" card twice posts once: the first decision save fails, the counselor presses Approve again.
+  {
+    const thread = (await service(`insert into public.agent_threads (firm_id, counselor_id, student_id) values ($1, $2, $3) returning id`, [firmId, counselor, student.id])).rows[0] as { id: string }
+    const card = (await service(`insert into public.agent_proposals (firm_id, student_id, thread_id, kind, payload) values ($1, $2, $3, 'student_reply', $4) returning id`, [firmId, student.id, thread.id, JSON.stringify({ body: 'See you Thursday at four.' })])).rows[0] as { id: string }
+    // A Supabase client's one call, over PGlite as the counselor.
+    const pg: ReplyDb = {
+      from: () => ({
+        insert: (row: ReplyRow) => ({
+          select: (columns: string) => ({
+            single: async () => {
+              const keys = Object.keys(row)
+              try {
+                const r = await asUser(db, counselor, (tx) => tx.query(`insert into public.student_messages (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning ${columns}`, Object.values(row)))
+                return { data: r.rows[0] ?? null, error: null }
+              } catch (e) {
+                return { data: null, error: { code: (e as { code?: string }).code, message: (e as Error).message } }
+              }
+            },
+          }),
+        }),
+      }),
+    }
+    const outcomes: string[] = []
+    const act = new Proxy({}, {
+      get: (_t, name) => (...args: unknown[]) => {
+        if (name !== 'postInApp') return 'id'
+        const [studentId, body, proposalId] = args as [string, string, string]
+        return postReply(pg, { firm_id: firmId, student_id: studentId, author_kind: 'counselor', author_user: counselor, body, proposal_id: proposalId }, 'id').then((p) => void outcomes.push(p.kind))
+      },
+    }) as ProposalActions
+    const appData = { students: [{ id: student.id, firstName: 'Kevin', archived: false }] } as unknown as AppData
+    const pending = { id: card.id, kind: 'student_reply', studentId: student.id, payload: { body: 'See you Thursday at four.' }, rationale: '', sources: [], status: 'pending', threadId: thread.id, createdAt: '2026-12-05' } as unknown as AgentProposal
+    // The store's order (approveAgentProposal): post, then save the decision. The first save fails, so the card stays pending.
+    let saves = 0
+    const decide = async () => {
+      saves++
+      if (saves === 1) throw new Error('The decision did not save.')
+    }
+    const approve = async () => {
+      const { posted } = applyProposal(pending, appData, act)
+      if (posted) await posted
+      await decide()
+    }
+    const first = await refusal(approve)
+    const second = await refusal(approve)
+    const posts = (await service(`select id from public.student_messages where proposal_id = $1`, [card.id])).rows.length
+    const bodies = (await service(`select id from public.student_messages where body = 'See you Thursday at four.'`)).rows.length
+    check('approve twice (decision save failing the first time): the first press fails, the second succeeds', first !== undefined && second === undefined, { first, second })
+    check('…and the reply is posted exactly once', posts === 1 && bodies === 1, { posts, bodies })
+    check('…the second press is taken as already sent, not as an error', JSON.stringify(outcomes) === JSON.stringify(['posted', 'already_sent']), outcomes)
+    const third = await refusal(() => asUser(db, counselor, (tx) => tx.query(`insert into public.student_messages (firm_id, student_id, author_kind, author_user, body, proposal_id) values ($1, $2, 'counselor', $3, 'Again', $4)`, [firmId, student.id, counselor, card.id])))
+    check('db: a second message naming the same card is refused by the unique index', third?.code === '23505', third)
+    const plainTwice = [await refusal(() => postReply(pg, { firm_id: firmId, student_id: student.id, author_kind: 'counselor', author_user: counselor, body: 'Typed in Messages.' }, 'id')), await refusal(() => postReply(pg, { firm_id: firmId, student_id: student.id, author_kind: 'counselor', author_user: counselor, body: 'Typed in Messages.' }, 'id'))]
+    check('a reply typed in Messages names no card and posts each time', plainTwice.every((r) => r === undefined) && (await service(`select id from public.student_messages where body = 'Typed in Messages.'`)).rows.length === 2)
+    const otherKind = (await service(`insert into public.agent_proposals (firm_id, student_id, thread_id, kind, payload) values ($1, $2, $3, 'message', '{}') returning id`, [firmId, student.id, thread.id])).rows[0] as { id: string }
+    const wrongCard = await refusal(() => asUser(db, counselor, (tx) => tx.query(`insert into public.student_messages (firm_id, student_id, author_kind, author_user, body, proposal_id) values ($1, $2, 'counselor', $3, 'x', $4)`, [firmId, student.id, counselor, otherKind.id])))
+    check('db: a message can name only a student_reply card of the same student', wrongCard?.code === '23514', wrongCard)
+    const studentNamesCard = await refusal(() => service(`insert into public.student_messages (firm_id, student_id, author_kind, body, proposal_id) values ($1, $2, 'student', 'x', $3)`, [firmId, student.id, randomUUID()]))
+    check('db: a student’s message never names a card', studentNamesCard !== undefined)
+    const store = readFileSync(new URL('../src/store/store.ts', import.meta.url), 'utf8')
+    const services = readFileSync(new URL('../src/services/inAppMessages.ts', import.meta.url), 'utf8')
+    check('the store hands the card id to the post, and the post goes through postReply', /postInApp: \(studentId, body, proposalId\) => [^\n]*\(studentId, body, proposalId\)/.test(store) && /await postReply<Row>\(/.test(services) && /proposal_id: proposalId/.test(services))
+  }
 
   // Views.
   const seen = (who: string, doc: string, version: string | null) => asUser(db, who, (tx) => tx.query(`select public.mark_essay_seen($1, $2) v`, [doc, version]))

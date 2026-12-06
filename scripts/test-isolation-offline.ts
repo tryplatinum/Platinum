@@ -123,7 +123,8 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   outbox: () => ({ to_kind: 'parent' }),
   invitations: () => ({ kind: 'student' }),
   documents: () => ({ kind: 'essay', storage_path: null, current_version_id: null }),
-  student_messages: () => ({ author_kind: 'counselor' }),
+  // proposal_id names a student_reply card only (checked in test-essays-integration); the seeded card is another kind.
+  student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   student_accounts: (f) => ({ user_id: f.studentUser }),
   agent_threads: (f) => ({ counselor_id: f.owner }),
   phone_devices: (f) => ({ counselor_id: f.owner }),

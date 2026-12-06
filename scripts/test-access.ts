@@ -188,7 +188,7 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // A consent to a parent's texts names that parent, and a parent agrees for themselves.
   contact_consents: () => ({ contact_kind: 'parent', agreed_by: 'self' }),
   // A member writes only as a counselor.
-  student_messages: () => ({ author_kind: 'counselor' }),
+  student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {

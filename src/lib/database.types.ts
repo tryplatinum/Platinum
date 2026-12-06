@@ -2661,6 +2661,7 @@ export type Database = {
           created_at: string
           firm_id: string
           id: string
+          proposal_id: string | null
           read_by_firm_at: string | null
           read_by_student_at: string | null
           student_id: string
@@ -2672,6 +2673,7 @@ export type Database = {
           created_at?: string
           firm_id: string
           id?: string
+          proposal_id?: string | null
           read_by_firm_at?: string | null
           read_by_student_at?: string | null
           student_id: string
@@ -2683,6 +2685,7 @@ export type Database = {
           created_at?: string
           firm_id?: string
           id?: string
+          proposal_id?: string | null
           read_by_firm_at?: string | null
           read_by_student_at?: string | null
           student_id?: string
