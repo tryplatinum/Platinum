@@ -1,9 +1,9 @@
 -- Meeting transcripts, part 2: the data for automatic drafting
 -- (docs/transcripts/PLAN-2.md sections 6.1 and 6.2). Add only.
 --
---   meeting_transcripts   gains five columns, all written by the server
+--   meeting_transcripts   gains six columns, all written by the server
 --                         (service role) only; members of the firm keep their
---                         read (the existing policy covers new columns):
+--                         read of every column but ai_units (a column grant):
 --                           condensed     notes made from a long transcript,
 --                                         part by part, <= 40,000 characters
 --                           agreements    "what was agreed": an array of at
@@ -15,6 +15,14 @@
 --                           drafted_at    the claim time while drafting, the
 --                                         finish time once ready
 --                           draft_error   a short code (never model text)
+--                           ai_units      AI units taken for this transcript
+--                                         (condensing, drafting, agreements,
+--                                         "Draft messages too"), only ever added to
+--   add_transcript_ai_units()  the server's one way to add to ai_units, as each
+--                         unit is taken (so a run that stops short or fails
+--                         still counts what it took).
+--   transcript_ai_units_week()  an owner's line in Settings: units and meetings
+--                         over the firm's transcripts ready in the last 7 days.
 --   save_transcript_drafts()  the server's one way to finish a drafting run:
 --                         the meeting's drafts, the transcript's agreements and
 --                         its status, all in one transaction, refused with
@@ -120,6 +128,20 @@ alter table public.meeting_transcripts add column drafted_at timestamptz;
 -- underscores, never words from the model or the transcript.
 alter table public.meeting_transcripts add column draft_error text check (draft_error ~ '^[a-z_]{1,40}$');
 
+-- Units of the firm's AI allowance taken for this transcript. Only ever added
+-- to, by add_transcript_ai_units(); read only by transcript_ai_units_week().
+alter table public.meeting_transcripts add column ai_units integer not null default 0 check (ai_units >= 0);
+
+-- Members read every column but ai_units (what a transcript cost is the
+-- owner's, through transcript_ai_units_week()). A column grant is ignored
+-- while a table-wide select exists, so the table-wide select goes first.
+revoke select on table public.meeting_transcripts from authenticated;
+grant select (
+  id, firm_id, student_id, meeting_id, source, status, capture, language, body, segments,
+  audio_seconds, parts, consent_ticked, created_by, created_at, ready_at, failed_at, error_code,
+  condensed, agreements, draft_status, drafted_at, draft_error
+) on table public.meeting_transcripts to authenticated;
+
 alter table public.meeting_transcripts add constraint meeting_transcripts_agreements_shape
   check (public.transcript_agreements_valid(agreements));
 -- Only a ready transcript is drafted from; a replaced one keeps what it had.
@@ -134,6 +156,62 @@ alter table public.meeting_transcripts add constraint meeting_transcripts_draft_
 -- What a run looks for: work queued or under way.
 create index meeting_transcripts_drafting_idx on public.meeting_transcripts (firm_id, draft_status)
   where draft_status in ('queued', 'drafting');
+
+-- ── What drafting cost ─────────────────────────────────────────────────────
+
+-- The server only: p_units (1 to 100) more units taken for this transcript.
+-- Called as the units are taken, before the model call, so a run that stops
+-- short, fails or is retried still counts every unit. Answers the new total,
+-- or null when the transcript is gone.
+create function public.add_transcript_ai_units(p_transcript uuid, p_units integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  total integer;
+begin
+  if p_units is null or p_units < 1 or p_units > 100 then
+    raise exception 'Units are 1 to 100.' using errcode = '22023';
+  end if;
+  update public.meeting_transcripts x set ai_units = x.ai_units + p_units where x.id = p_transcript returning x.ai_units into total;
+  return total;
+end
+$$;
+
+revoke all on function public.add_transcript_ai_units(uuid, integer) from public, anon, authenticated;
+grant execute on function public.add_transcript_ai_units(uuid, integer) to service_role;
+
+-- An owner of the firm only (Settings, "Recording and drafting"): the units
+-- taken for the firm's transcripts that became ready in the last 7 days
+-- (ready_at, so a retry days later counts with its transcript), and how many
+-- meetings those were. Anyone else is refused with 42501.
+create function public.transcript_ai_units_week(p_firm uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  result jsonb;
+begin
+  if not public.is_firm_owner(p_firm) then
+    raise exception 'Only the firm’s owner sees this.' using errcode = '42501';
+  end if;
+  select jsonb_build_object(
+    'units', coalesce(sum(x.ai_units), 0)::int,
+    'meetings', count(distinct x.meeting_id) filter (where x.ai_units > 0)::int
+  ) into result
+  from public.meeting_transcripts x
+  where x.firm_id = p_firm and x.ready_at >= now() - interval '7 days';
+  return result;
+end
+$$;
+
+revoke all on function public.transcript_ai_units_week(uuid) from public, anon;
+grant execute on function public.transcript_ai_units_week(uuid) to authenticated, service_role;
 
 -- ── Finishing a drafting run, all at once ──────────────────────────────────
 

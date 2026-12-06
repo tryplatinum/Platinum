@@ -226,6 +226,27 @@ const consent = (extra: Record<string, unknown> = {}) => {
   check('a run that leaves the drafts alone (p_ai null) keeps them and the agreements it is not given', (await save(null, null, null)) === undefined && (await n(`select count(*)::int n from public.meetings where id = $1 and ai -> 'auto' ->> 'transcriptId' = $2`, [meeting, second])) === 1 && (await n(`select count(*)::int n from public.meeting_transcripts where id = $1 and jsonb_array_length(agreements) = 1`, [second])) === 1)
   check('a replaced transcript is never saved over', (await save(null, { ...ai, auto: { ...auto, transcriptId: first } }, [agreed], first)) !== undefined)
 
+  // Q25: the units a transcript took. The server adds; an owner reads the week's sum; nobody reads the column.
+  const addUnits = (transcript: string, units: number) => service<{ total: number }>(`select public.add_transcript_ai_units($1, $2) as total`, [transcript, units])
+  check('ai units start at 0', (await n(`select ai_units n from public.meeting_transcripts where id = $1`, [second])) === 0)
+  await addUnits(second, 4)
+  await addUnits(second, 1)
+  await addUnits(second, 2)
+  check('…the server adds to them, wave by wave and retry by retry, never resets', (await n(`select ai_units n from public.meeting_transcripts where id = $1`, [second])) === 7)
+  check('…0 or more than 100 at once is refused', (await refusal(() => addUnits(second, 0)))?.code === '22023' && (await refusal(() => addUnits(second, 101)))?.code === '22023')
+  check('…a member cannot add to them, nor set them', (await refused(owner, `select public.add_transcript_ai_units($1, 1)`, [second])) !== undefined && (await refused(owner, `update public.meeting_transcripts set ai_units = 0 where id = $1`, [second])) !== undefined)
+  check('…a member (owner or counselor) cannot read the column', (await refused(counselor, `select ai_units from public.meeting_transcripts where id = $1`, [second]))?.code === '42501' && (await refused(owner, `select ai_units from public.meeting_transcripts where id = $1`, [second]))?.code === '42501' && (await refused(counselor, `select * from public.meeting_transcripts where id = $1`, [second]))?.code === '42501')
+  check('…but still reads every other column', ((await as(counselor, `select id, firm_id, student_id, meeting_id, source, status, capture, language, body, segments, audio_seconds, parts, consent_ticked, created_by, created_at, ready_at, failed_at, error_code, condensed, agreements, draft_status, drafted_at, draft_error from public.meeting_transcripts where id = $1`, [second])).rows.length) === 1)
+  // An older transcript of the firm (ready 8 days ago) is not in the week.
+  const older = ((await service<{ id: string }>(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status, body, ready_at, created_by) values ($1, $2, $3, 'paste', 'replaced', 'Older.', now() - interval '8 days', $4) returning id`, [firm, student, meeting, counselor])).rows[0] as { id: string }).id
+  check('…counted on a replaced transcript too', ((await addUnits(older, 30)).rows[0] as { total: number }).total === 30)
+  const week = async (who: string, firmId = firm) => ((await as<{ w: { units: number; meetings: number } }>(who, `select public.transcript_ai_units_week($1) as w`, [firmId])).rows[0] as { w: { units: number; meetings: number } }).w
+  const expected = await n(`select coalesce(sum(ai_units), 0)::int n from public.meeting_transcripts where firm_id = $1 and ready_at >= now() - interval '7 days'`, [firm])
+  const ownerWeek = await week(owner)
+  check('the owner reads the week: units over the firm’s transcripts ready in the last 7 days, and their meetings', ownerWeek.units === expected && ownerWeek.units >= 7 && ownerWeek.units < 37 && ownerWeek.meetings === 1, JSON.stringify(ownerWeek))
+  check('…a counselor of the firm is refused', (await refused(counselor, `select public.transcript_ai_units_week($1)`, [firm]))?.code === '42501')
+  check('…another firm’s owner is refused for this firm, and sees nothing of it in their own', (await refused(otherOwner, `select public.transcript_ai_units_week($1)`, [firm]))?.code === '42501' && (await week(otherOwner, otherFirm)).units === 0)
+
   // A signed-in save from a page with an older copy keeps the server's drafts.
   check('a stale browser save (no drafts) keeps the server’s drafts, recap and status, and saves the rest', (await refused(counselor, `update public.meetings set ai = null, recap = null, status = 'scheduled', title = 'Check-in, renamed' where id = $1`, [meeting])) === undefined && (await n(`select count(*)::int n from public.meetings where id = $1 and ai -> 'auto' ->> 'transcriptId' = $2 and recap is not null and status = 'completed' and title = 'Check-in, renamed'`, [meeting, second])) === 1)
   check('…and so does a save carrying drafts from an older run', (await refused(counselor, `update public.meetings set ai = $1::jsonb where id = $2`, [JSON.stringify({ ...ai, draftTasks: [], auto: { ...auto, at: '2026-12-05T10:00:00Z' } }), meeting])) === undefined && (await n(`select count(*)::int n from public.meetings where id = $1 and jsonb_array_length(ai -> 'draftTasks') = 1`, [meeting])) === 1)

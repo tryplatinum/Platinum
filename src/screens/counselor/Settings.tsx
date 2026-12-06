@@ -22,6 +22,8 @@ import { useProfileKept } from '../../services/profile'
 import { SettingRow, Toggle } from '../../components/settings'
 import { useRecordingStatus } from '../../components/meeting/Recorder'
 import { setAutoRecord } from '../../services/recorder'
+import { useTranscriptUnits } from '../../services/transcriptUnits'
+import { transcriptUnitsLine } from '../../../shared/transcriptView'
 import { PageHelp } from '../../components/PageHelp'
 import { Button, Facts, PageHeader, ScrollRow, Section, SegmentedControl, cx, inputBase, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { allSampleStudents } from '../../lib/sample'
@@ -200,6 +202,7 @@ function FirmForm() {
       </form>
       <FirmTimeZone />
       <AutoRecordSetting />
+      <TranscriptUnitsLine />
     </Section>
   )
 }
@@ -227,6 +230,25 @@ function AutoRecordSetting() {
             .finally(() => setBusy(false))
         }}
       />
+    </SettingRow>
+  )
+}
+
+/**
+ * The owner's "Recording and drafting" line: AI units taken for transcripts
+ * ready in the last 7 days. Settings shows no daily allowance figure, so it
+ * stands on its own. Never asked for or shown to a counselor; shown while
+ * recording is on, or when the week has any units.
+ */
+function TranscriptUnitsLine() {
+  const account = useStore((s) => s.account)
+  const owner = account.status === 'ready' && account.role === 'owner'
+  const units = useTranscriptUnits(account.status === 'ready' ? account.firmId : undefined, owner)
+  const status = useRecordingStatus()
+  if (!owner || !units || (!status?.on && units.units === 0)) return null
+  return (
+    <SettingRow label="AI use" caption="Units of the firm’s daily AI allowance taken to condense transcripts, draft from them and list what was agreed.">
+      <span className="text-body">{transcriptUnitsLine(units)}</span>
     </SettingRow>
   )
 }

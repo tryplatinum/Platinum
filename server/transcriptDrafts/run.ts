@@ -33,6 +33,11 @@
 // finish). Drafts are pending: nothing here reaches the outbox, a transport
 // or the dispatcher.
 //
+// Every unit taken for a transcript (condensing, drafting, agreements, "Draft
+// messages too") is added to its ai_units as it is taken, before the call, by
+// add_transcript_ai_units(), so a run that stops short, fails or is retried
+// still counts it. Only Settings' owner line reads the total.
+//
 // Logged: counts and codes only, never transcript text, a name or a draft.
 
 import { randomUUID } from 'node:crypto'
@@ -142,6 +147,19 @@ function needOn(): void {
   if (!env.draftsSince()) throw new MissingSetting(['DRAFTS_SINCE'])
 }
 
+/** Adds units to the transcript's ai_units. Never fails a run: an error is logged as a code. */
+export async function addUnits(db: Db, transcriptId: string, units: number): Promise<void> {
+  const { error } = await db.rpc('add_transcript_ai_units', { p_transcript: transcriptId, p_units: units })
+  if (error) log.error('transcript ai units not recorded', { code: error.code ?? 'unknown' })
+}
+
+/** One unit of the allowance for this transcript, recorded on it when taken. */
+async function takeFor(db: Db, firmId: string, who: AiWho, transcriptId: string): Promise<boolean> {
+  if (!(await draftDeps.take(firmId, who))) return false
+  await addUnits(db, transcriptId, 1)
+  return true
+}
+
 const segmentsOf = (value: unknown): TranscriptSegment[] => (Array.isArray(value) ? value.flatMap((s) => (transcriptSegment.safeParse(s).success ? [s as TranscriptSegment] : [])) : [])
 
 /** A short code for what went wrong, never model text. */
@@ -222,8 +240,8 @@ async function save(db: Db, transcriptId: string, meeting: MeetingRow, ai: Meeti
  * Undefined when the allowance is used up or the call failed (logged as a
  * code): the drafts go ahead without them.
  */
-async function agreementsFor(firmId: string, who: AiWho, row: TranscriptRow, meeting: MeetingRow, source: { text: string; condensed: boolean }): Promise<TranscriptAgreement[] | undefined> {
-  if (!(await draftDeps.take(firmId, who))) {
+async function agreementsFor(db: Db, firmId: string, who: AiWho, row: TranscriptRow, meeting: MeetingRow, source: { text: string; condensed: boolean }): Promise<TranscriptAgreement[] | undefined> {
+  if (!(await takeFor(db, firmId, who, row.id))) {
     log.info('agreements left for later', { outcome: 'budget' })
     return undefined
   }
@@ -304,7 +322,7 @@ async function runJob(
   const who: AiWho = meeting.counselor_id ?? row.created_by ?? 'server'
   const condensed = await condenseTranscript(
     { firmId: caller.firmId, body: row.body, segments: segmentsOf(row.segments), capture: row.capture as TranscriptCapture | null, condensed: row.condensed },
-    { who, deadline, save: (text) => saveCondensed(db, caller.firmId, row.id, text) },
+    { who, deadline, save: (text) => saveCondensed(db, caller.firmId, row.id, text), spent: (units) => addUnits(db, row.id, units) },
   )
   const sourceText = (text: string) => (text.length >= 20 ? text : `${text}\n(The transcript is very short.)`)
 
@@ -314,7 +332,7 @@ async function runJob(
       await put('queued')
       return answer('queued')
     }
-    const agreements = condensed.state === 'ready' ? await agreementsFor(caller.firmId, who, row, meeting, { text: sourceText(condensed.text), condensed: condensed.condensed }) : undefined
+    const agreements = condensed.state === 'ready' ? await agreementsFor(db, caller.firmId, who, row, meeting, { text: sourceText(condensed.text), condensed: condensed.condensed }) : undefined
     const saved = await save(db, row.id, meeting, null, undefined, agreements)
     log.info('transcript drafting left notes drafts alone', { outcome: saved })
     return saved === 'saved' ? answer('ready', { drafted: false }) : answer('idle')
@@ -341,7 +359,7 @@ async function runJob(
   const profile = meeting.counselor_id ? await draftDeps.profile(db, caller.firmId, meeting.counselor_id, record.facts.parents.map((p) => p.language)) : ''
 
   // One unit before the call.
-  if (!(await draftDeps.take(caller.firmId, who))) {
+  if (!(await takeFor(db, caller.firmId, who, row.id))) {
     await put('skipped_budget')
     return answer('skipped_budget')
   }
@@ -349,7 +367,7 @@ async function runJob(
   // The drafts and "what was agreed" at once: one route's time holds both calls. The agreements take their own unit.
   const [result, agreements] = await Promise.all([
     draftDeps.run({ facts: record.facts, meeting: { title: meeting.title, date: meeting.date }, source, condensed: condensed.condensed, familyMessages, studentLanguage: language, alreadyDrafted: keptTitles(kept) }, profile),
-    agreementsFor(caller.firmId, who, row, meeting, { text: source, condensed: condensed.condensed }),
+    agreementsFor(db, caller.firmId, who, row, meeting, { text: source, condensed: condensed.condensed }),
   ])
 
   const shaped = shapeTranscriptDrafts(
@@ -491,7 +509,7 @@ export async function transcriptDraftFamily(caller: DraftCaller, input: { meetin
   const who: AiWho = meeting.counselor_id ?? t.created_by ?? 'server'
   const condensed = await condenseTranscript(
     { firmId: caller.firmId, body: t.body, segments: segmentsOf(t.segments), capture: t.capture as TranscriptCapture | null, condensed: t.condensed },
-    { who, deadline: started + RUN_BUDGET_MS, save: (text) => saveCondensed(db, caller.firmId, t.id, text) },
+    { who, deadline: started + RUN_BUDGET_MS, save: (text) => saveCondensed(db, caller.firmId, t.id, text), spent: (units) => addUnits(db, t.id, units) },
   )
   if (condensed.state === 'stopped') return answer(condensed.reason === 'budget' ? 'skipped_budget' : 'queued')
   const record = await draftDeps.record(caller, t.student_id, today)
@@ -499,7 +517,7 @@ export async function transcriptDraftFamily(caller: DraftCaller, input: { meetin
   const essays = await draftDeps.essays(caller, t.student_id)
   const language = studentLanguage(record.student)
   const profile = meeting.counselor_id ? await draftDeps.profile(db, caller.firmId, meeting.counselor_id, record.facts.parents.map((p) => p.language)) : ''
-  if (!(await draftDeps.take(caller.firmId, who))) return answer('skipped_budget')
+  if (!(await takeFor(db, caller.firmId, who, t.id))) return answer('skipped_budget')
   const result = await draftDeps.run({ facts: record.facts, meeting: { title: meeting.title, date: meeting.date }, source: condensed.text, condensed: condensed.condensed, familyMessages: true, studentLanguage: language, alreadyDrafted: keptTitles(keptFrom(existing)) }, profile)
   const shaped = shapeTranscriptDrafts(
     result.draft,

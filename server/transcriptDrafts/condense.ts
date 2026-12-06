@@ -10,7 +10,8 @@
 // still too long after that, the middle is left out with the usual mark.
 //
 // - Every call takes one unit of the firm's AI allowance first (takeAi). No
-//   unit: the run stops with what it has, and a later run carries on.
+//   unit: the run stops with what it has, and a later run carries on. The
+//   units taken are handed to options.spent (counted on the transcript).
 // - A call is started only with enough of the route left for the model
 //   client's own time limit (MODEL_CLIENT, server/timeouts.ts).
 // - Each finished part's notes are saved into meeting_transcripts.condensed
@@ -224,6 +225,8 @@ export interface CondenseOptions {
   deadline: number
   /** Saves the condensed column. Called after each wave that finished a part, and with the merged notes. */
   save?: (condensed: string) => Promise<void>
+  /** Records units taken on the transcript, once a wave's units are taken and before its calls. */
+  spent?: (units: number) => Promise<void>
 }
 
 export type CondenseResult =
@@ -279,6 +282,7 @@ export async function condenseTranscript(source: CondenseSource, options: Conden
       }
       wave.push(part)
     }
+    if (wave.length > 0 && options.spent) await options.spent(wave.length)
     const results = await Promise.allSettled(wave.map((part) => condenseModel.run({ mode: 'part', text: part.text, part: part.index, parts: count, targetChars: target })))
     calls += wave.length
     let failure: unknown
@@ -302,6 +306,7 @@ export async function condenseTranscript(source: CondenseSource, options: Conden
   // Still too long: one more call over the notes.
   if (left() < MIN_LEFT_MS) return { state: 'stopped', reason: 'time', calls }
   if (!(await condenseModel.take(source.firmId, options.who))) return { state: 'stopped', reason: 'budget', calls }
+  if (options.spent) await options.spent(1)
   const merge = await condenseModel.run({ mode: 'merge', text: joined.slice(0, CONDENSED_MAX), part: count, parts: count, targetChars: NOTES_TARGET_TOTAL })
   calls += 1
   const merged = shortenMiddle(tidyNotes(merge.draft.notes, CONDENSED_MAX - header.length - 60), DIRECT_MAX - header.length)

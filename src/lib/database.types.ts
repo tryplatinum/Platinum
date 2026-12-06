@@ -1442,6 +1442,7 @@ export type Database = {
       meeting_transcripts: {
         Row: {
           agreements: Json | null
+          ai_units: number
           audio_seconds: number | null
           body: string | null
           capture: string | null
@@ -1467,6 +1468,7 @@ export type Database = {
         }
         Insert: {
           agreements?: Json | null
+          ai_units?: number
           audio_seconds?: number | null
           body?: string | null
           capture?: string | null
@@ -1492,6 +1494,7 @@ export type Database = {
         }
         Update: {
           agreements?: Json | null
+          ai_units?: number
           audio_seconds?: number | null
           body?: string | null
           capture?: string | null
@@ -3304,6 +3307,14 @@ export type Database = {
       path_uuid: { Args: { path: string; segment: number }; Returns: string }
       queue_message: { Args: { payload: Json; p_meeting_id?: string }; Returns: Json }
       record_touches: { Args: { touches: Json }; Returns: number }
+      add_transcript_ai_units: {
+        Args: { p_transcript: string; p_units: number }
+        Returns: number | null
+      }
+      transcript_ai_units_week: {
+        Args: { p_firm: string }
+        Returns: Json
+      }
       save_transcript_drafts: {
         Args: { p_transcript: string; p_meeting_updated_at: string | null; p_ai: Json | null; p_recap: Json | null; p_agreements: Json | null; p_complete_meeting: boolean }
         Returns: Json

@@ -520,6 +520,7 @@ const CALLS: Record<string, Call> = {
   },
   set_member_role: async ({ other }) => [fails('set_member_role refuses another firm’s member', await one(asOwner(A), `select public.set_member_role($1, 'owner')`, [other.counselor]))],
   set_student_account_disabled: async ({ other }) => [fails('set_student_account_disabled refuses another firm’s student', await one(asOwner(A), `select public.set_student_account_disabled($1, true)`, [other.rows.students.id]))],
+  transcript_ai_units_week: async ({ other }) => [fails('transcript_ai_units_week refuses another firm', await one(asOwner(A), `select public.transcript_ai_units_week($1)`, [other.id]))],
 }
 
 {

@@ -433,6 +433,7 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
   student_grade: (w) => q1(w, `select public.student_grade(2027, current_date) v`),
+  transcript_ai_units_week: (w) => q1(w, `select public.transcript_ai_units_week($1) v`, [firm]),
 }
 /** "refused" also covers a call that runs and changes nothing (answers false, or no row). */
 const nothing = (o: Outcome<unknown>) => !o.ok || o.value === undefined || o.value === null || (typeof o.value === 'object' && Object.values(o.value as object).every((v) => v === false || v === null || v === 0))

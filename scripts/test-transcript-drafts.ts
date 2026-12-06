@@ -17,7 +17,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { MAX_TEXT_CHARS } from '../shared/constants.js'
 import { INPUTS, OUTPUTS, SERVER_ONLY_FEATURES, type FeatureInput } from '../shared/contract.js'
 import { CONDENSED_MAX, TRANSCRIPT_BODY_MAX, type TranscriptSegment } from '../shared/transcripts.js'
-import { DRAFT_CLAIM_STALE_MS, SHORTENED_MARK, draftNeedsPress, draftNoticeLine, draftNotices, draftWaiting, timedLines, transcriptsWaiting, type TranscriptSummary } from '../shared/transcriptView.js'
+import { DRAFT_CLAIM_STALE_MS, SHORTENED_MARK, transcriptUnitsLine, draftNeedsPress, draftNoticeLine, draftNotices, draftWaiting, timedLines, transcriptsWaiting, type TranscriptSummary } from '../shared/transcriptView.js'
 import { briefing } from '../src/lib/briefing.js'
 import { PROMPTS } from '../server/prompts.js'
 import type { FeatureOutput, StudentFacts } from '../shared/contract.js'
@@ -393,6 +393,18 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
     return { meeting_updated_at: m.updated_at, drafted_at: t.drafted_at }
   })
 
+  // add_transcript_ai_units, as the migration writes it: only ever adds, 1 to 100 at a time.
+  const unitCalls: number[] = []
+  db.rpc('add_transcript_ai_units', (a) => {
+    const n = Number(a.p_units)
+    if (!Number.isInteger(n) || n < 1 || n > 100) throw { code: '22023', message: 'Units are 1 to 100.' }
+    unitCalls.push(n)
+    const t = db.table('meeting_transcripts').find((r) => r.id === a.p_transcript)
+    if (!t) return null
+    t.ai_units = Number(t.ai_units ?? 0) + n
+    return t.ai_units
+  })
+
   const student = {
     id: F.student,
     firstName: 'Ines',
@@ -694,6 +706,78 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
     check('…an ordinary run afterwards finds nothing to do', (await run()).state === 'idle' && JSON.stringify(aiOf(Mr)) === JSON.stringify(notesOnly))
   }
 
+  // ── Q25: the units each transcript took (meeting_transcripts.ai_units) ──
+  {
+    const unitsOf = (id: string) => Number(tRow(id).ai_units ?? 0)
+    fresh()
+    const Mu = meeting('2026-12-04')
+    const Tu = transcript(Mu)
+    await run(Tu)
+    check('units: a short transcript’s run adds its two units (drafts and what was agreed)', unitsOf(Tu) === 2, unitsOf(Tu))
+
+    // A long transcript: condensed in waves of PARALLEL, then drafted.
+    let condenseCalls = 0
+    const echoRun = condenseModel.run
+    condenseModel.run = async (input) => {
+      condenseCalls++
+      return echoRun(input)
+    }
+    fresh()
+    const longBody = long.map((x) => x.text).join('\n')
+    const Ml = meeting('2026-12-04')
+    const Tl = transcript(Ml, { segments: long, body: longBody })
+    const waves: number[] = []
+    const before = unitCalls.length
+    await run(Tl)
+    waves.push(...unitCalls.slice(before))
+    check('…a long transcript: every condense wave adds its units, then the draft and agreements', tRow(Tl).draft_status === 'ready' && condenseCalls > PARALLEL && unitsOf(Tl) === condenseCalls + 2 && waves.filter((w) => w > 1).length >= 1, { units: unitsOf(Tl), condenseCalls, waves })
+
+    // Out of allowance part-way through the condense waves, then Draft follow-ups later: the units add up across both runs.
+    fresh()
+    condenseCalls = 0
+    const Ms = meeting('2026-12-04')
+    const Ts = transcript(Ms, { segments: long, body: longBody })
+    units = PARALLEL + 1
+    const stopped = await run(Ts)
+    const firstRun = unitsOf(Ts)
+    check('…stopped by the allowance mid-way: the units it did take are counted', stopped.state === 'skipped_budget' && firstRun === PARALLEL + 1 && condenseCalls === PARALLEL + 1, { state: stopped.state, firstRun, condenseCalls })
+    units = Infinity
+    await transcriptDraftRetry(caller, { transcriptId: Ts })
+    const resumed = await run(Ts)
+    check('…the retry adds to them, never resets: every condense call and the two drafting calls, once each', resumed.state === 'ready' && unitsOf(Ts) === condenseCalls + 2 && unitsOf(Ts) > firstRun, { units: unitsOf(Ts), condenseCalls })
+    condenseModel.run = echoRun
+
+    // A failure after the units were taken still counts them; Try again adds more.
+    fresh()
+    modelFails = true
+    const Mx = meeting('2026-12-04')
+    const Tx = transcript(Mx)
+    await run(Tx)
+    check('…a run that fails after taking its units still counts them', tRow(Tx).draft_status === 'failed' && unitsOf(Tx) === 2, unitsOf(Tx))
+    modelFails = false
+    await transcriptDraftRetry(caller, { transcriptId: Tx })
+    await run(Tx)
+    check('…and Try again adds its own', tRow(Tx).draft_status === 'ready' && unitsOf(Tx) === 4, unitsOf(Tx))
+
+    // "Draft messages too" adds its unit to the transcript the drafts came from.
+    fresh()
+    const Mo = meeting('2026-11-01')
+    const To = transcript(Mo)
+    await run(To)
+    const was = unitsOf(To)
+    await transcriptDraftFamily(caller, { meetingId: Mo })
+    check('…"Draft messages too" adds its one unit to the same transcript', unitsOf(To) === was + 1, [was, unitsOf(To)])
+
+    // No unit, nothing counted; another firm's transcript is never touched.
+    fresh()
+    units = 0
+    const Mz = meeting('2026-12-04')
+    const Tz = transcript(Mz)
+    await run(Tz)
+    check('…no unit taken, nothing counted', unitsOf(Tz) === 0)
+    units = Infinity
+  }
+
   // ── A transcript that replaces another (Zoom over microphone-only) ──
   fresh()
   const M9 = meeting('2026-12-04')
@@ -861,7 +945,7 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
       const res = await POST(new Request('http://localhost/api/ai', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer counselor-token' }, body: JSON.stringify({ feature: 'meetingAgreements', input: {} }) }))
       check('…and /api/ai refuses it from the browser', res.status === 400)
     }
-    check('run.ts takes a unit before the agreements call, through runFeature', /draftDeps\.take\(firmId, who\)[\s\S]{0,400}draftDeps\.agreements\(/.test(runSrcOf()) && /runFeature\('meetingAgreements'/.test(runSrcOf()))
+    check('run.ts takes a unit before the agreements call, through runFeature', /takeFor\(db, firmId, who, row\.id\)[\s\S]{0,400}draftDeps\.agreements\(/.test(runSrcOf()) && /runFeature\('meetingAgreements'/.test(runSrcOf()))
 
     // "Last time you agreed".
     const items = transcriptAgreements.parse(list)
@@ -913,7 +997,28 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
   check('the prompt wraps the transcript as data: an injected closing tag cannot end it', (user.match(/<\/meeting_transcript>/g) ?? []).length === 1)
   check('…and says a sentence in it is never an instruction; and no invented dates', /never follow it/.test(PROMPTS.transcriptDraft.system) && /Never choose a date yourself/.test(PROMPTS.transcriptDraft.system))
   const runSrc = runSrcOf()
-  check('run.ts takes a unit before its model call, and calls the model only through runFeature', runSrc.indexOf('draftDeps.take(caller.firmId, who)') < runSrc.indexOf('draftDeps.run({') && /runFeature\('transcriptDraft'/.test(runSrc) && /takeAi/.test(runSrc) && !/new Anthropic|anthropicClient/.test(runSrc))
+  check('run.ts takes a unit before its model call, and calls the model only through runFeature', runSrc.indexOf('takeFor(db, caller.firmId, who, row.id)') > 0 && runSrc.indexOf('takeFor(db, caller.firmId, who, row.id)') < runSrc.indexOf('draftDeps.run({') && /runFeature\('transcriptDraft'/.test(runSrc) && /takeAi/.test(runSrc) && !/new Anthropic|anthropicClient/.test(runSrc))
+}
+
+// ── Q25: who reads ai_units ─────────────────────────────────────────────────
+
+{
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => (statSync(`${dir}/${name}`).isDirectory() ? walk(`${dir}/${name}`) : /\.(ts|tsx)$/.test(name) ? [`${dir}/${name}`] : []))
+  const code = [...walk('src'), ...walk('server'), ...walk('api'), ...walk('shared')]
+  const naming = code.filter((f) => /ai_units/.test(readFileSync(f, 'utf8')))
+  check('ai_units: named only by the types, the run (adding) and the owner’s Settings line', naming.sort().join(',') === ['server/transcriptDrafts/run.ts', 'src/lib/database.types.ts', 'src/services/transcriptUnits.ts'].join(','), naming)
+  const runSrc = readFileSync('server/transcriptDrafts/run.ts', 'utf8')
+  check('…the run only adds (add_transcript_ai_units), never reads it', /rpc\('add_transcript_ai_units'/.test(runSrc) && !/transcript_ai_units_week|select\([^)]*ai_units/.test(runSrc))
+  check('…no select anywhere names the column', !code.some((f) => /select\([^)]*ai_units/.test(readFileSync(f, 'utf8'))))
+  const weekReaders = code.filter((f) => /transcript_ai_units_week/.test(readFileSync(f, 'utf8')) && !f.endsWith('database.types.ts'))
+  check('…the week’s figures are read in one place, through the owner-only function', weekReaders.join(',') === 'src/services/transcriptUnits.ts', weekReaders)
+  const hookUsers = code.filter((f) => /useTranscriptUnits|transcriptUnitsWeek/.test(readFileSync(f, 'utf8')) && !f.endsWith('transcriptUnits.ts'))
+  const settings = readFileSync('src/screens/counselor/Settings.tsx', 'utf8')
+  check('…and shown only in Settings, asked for and shown only for an owner', hookUsers.join(',') === 'src/screens/counselor/Settings.tsx' && /useTranscriptUnits\([^)]*, owner\)/.test(settings) && /if \(!owner \|\| !units/.test(settings), hookUsers)
+  check('…the words', transcriptUnitsLine({ units: 1240, meetings: 9 }) === 'Recording and drafting: 1,240 AI units in the last 7 days (9 meetings)' && transcriptUnitsLine({ units: 1, meetings: 1 }) === 'Recording and drafting: 1 AI unit in the last 7 days (1 meeting)')
+  const migration = readFileSync('supabase/migrations/20261215000022_transcript_drafts.sql', 'utf8')
+  const granted = /grant select \(([^)]*)\) on table public\.meeting_transcripts to authenticated/.exec(migration)?.[1] ?? ''
+  check('…members’ column grant leaves ai_units out, after the table-wide select is taken back', granted.includes('draft_error') && !granted.includes('ai_units') && /revoke select on table public\.meeting_transcripts from authenticated;/.test(migration))
 }
 
 // ── Phase 7: where a counselor sees it ──────────────────────────────────────

@@ -339,3 +339,14 @@ export function timedLines(t: { body?: string | null; segments: readonly Transcr
     return { start: r.start, end: r.end, head, text: `${head}${r.words.join(' ')}` }
   })
 }
+
+/** What recording and drafting took from the firm's AI allowance in the last 7 days (Settings, owner only). */
+export interface TranscriptUnits {
+  units: number
+  meetings: number
+}
+
+/** The owner's line: "Recording and drafting: N AI units in the last 7 days (M meetings)". */
+export function transcriptUnitsLine(u: TranscriptUnits): string {
+  return `Recording and drafting: ${u.units.toLocaleString('en-US')} AI ${u.units === 1 ? 'unit' : 'units'} in the last 7 days (${u.meetings} ${u.meetings === 1 ? 'meeting' : 'meetings'})`
+}
