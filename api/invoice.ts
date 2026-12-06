@@ -9,11 +9,13 @@
 //
 // Requests are limited by address, by the secret and by its first characters,
 // and links that open nothing are counted per address, as for a student link
-// (api/student.ts). Nothing here says which limit it was.
+// (api/student.ts). A secret that is not well formed is one of those links,
+// counted and answered alike. Nothing here says which limit it was.
 //
 // The front door (server/http.ts) caps the body, checks it is JSON and has no
 // other key, and shapes every refusal.
 
+import { z } from 'zod'
 import { InvoiceRequest } from '../shared/billing.js'
 import { HttpError, limit, ok, route, type Ctx } from '../server/http.js'
 import { hashSecret, invoicePage } from '../server/invoiceLink.js'
@@ -42,7 +44,11 @@ export const POST = route(
     needs: ['service'],
   },
   async (ctx) => {
-    const { secret } = ctx.body(InvoiceRequest)
+    // Any value for the one key passes the front door; one that is not a secret is a miss, as for a student link.
+    const sent = ctx.body(z.object({ secret: z.unknown().optional() }))
+    const parsed = InvoiceRequest.safeParse(sent)
+    if (!parsed.success) throw await miss(ctx)
+    const { secret } = parsed.data
     await limit(ctx, `invoice-secret:${hashSecret(secret)}`, MAX_PER_SECRET)
     await limit(ctx, `invoice-prefix:${secret.slice(0, PREFIX_LENGTH)}`, MAX_PER_SECRET)
     const page = await invoicePage(secret)

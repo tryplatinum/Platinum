@@ -339,13 +339,15 @@ create index payments_invoice_idx on public.payments (firm_id, invoice_id);
 
 -- The parent's private link: only the SHA-256 of its secret. Read only by the
 -- server's own client (invoice_page), written only by invoice_link_for_send
--- (the dispatcher, as it sends) and revoked by the functions below.
+-- (the dispatcher, as it sends) and revoked by the functions below. It stops
+-- working at expires_at, 90 days after the send, as a revoked link does.
 create table public.invoice_links (
   id uuid primary key default gen_random_uuid(),
   firm_id uuid not null references public.firms (id) on delete cascade,
   invoice_id uuid not null,
   secret_hash text not null unique check (secret_hash ~ '^[0-9a-f]{64}$'),
   revoked_at timestamptz,
+  expires_at timestamptz not null,
   created_at timestamptz not null default now(),
   foreign key (firm_id, invoice_id) references public.invoices (firm_id, id) on delete cascade
 );
@@ -496,7 +498,8 @@ create policy reminder_edits_billing_delete on public.reminder_edits as restrict
 -- platinum.invoice_send), so a browser cannot queue one by itself, and only
 -- with the {{invoice_link}} placeholder in its body; a billing message only
 -- with trigger 'approved'; a dedupe key starting "billing:" only on a billing
--- note; and the activity line says "an invoice".
+-- note; and no activity line for a billing message, since every member reads
+-- Activity ('activity' is null in the answer).
 create or replace function public.queue_message(payload jsonb, p_meeting_id uuid default null)
 returns jsonb
 language plpgsql
@@ -653,13 +656,15 @@ begin
     p_meeting_id
   ) returning * into message;
 
-  insert into public.activity (firm_id, student_id, actor, text)
-  values (
-    firm,
-    student,
-    'counselor',
-    'Approved ' || case when message.kind = 'invoice' then 'an ' else 'a ' end || replace(message.kind, '_', ' ') || ' to ' || message.to_name || '.'
-  ) returning * into entry;
+  if message.kind not in ('invoice', 'billing_note') then
+    insert into public.activity (firm_id, student_id, actor, text)
+    values (
+      firm,
+      student,
+      'counselor',
+      'Approved a ' || replace(message.kind, '_', ' ') || ' to ' || message.to_name || '.'
+    ) returning * into entry;
+  end if;
 
   return jsonb_build_object('message', to_jsonb(message), 'activity', to_jsonb(entry));
 end
@@ -670,8 +675,8 @@ grant execute on function public.queue_message(jsonb, uuid) to authenticated;
 
 -- cancel_message is the version from 20261129000001 with these changes only: a
 -- message of kind 'invoice' or 'billing_note' is cancelled only by an owner
--- of its firm, so a counselor who knows its id cannot undo an invoice; and the
--- activity line says "an invoice", as queue_message's does.
+-- of its firm, so a counselor who knows its id cannot undo an invoice; and
+-- such a message gets no activity line, as in queue_message.
 create or replace function public.cancel_message(id uuid)
 returns jsonb
 language plpgsql
@@ -700,13 +705,15 @@ begin
 
   update public.outbox o set status = 'cancelled' where o.id = message.id returning * into message;
 
-  insert into public.activity (firm_id, student_id, actor, text)
-  values (
-    message.firm_id,
-    message.student_id,
-    'counselor',
-    'Cancelled ' || case when message.kind = 'invoice' then 'an ' else 'a ' end || replace(message.kind, '_', ' ') || ' to ' || message.to_name || '.'
-  ) returning * into entry;
+  if message.kind not in ('invoice', 'billing_note') then
+    insert into public.activity (firm_id, student_id, actor, text)
+    values (
+      message.firm_id,
+      message.student_id,
+      'counselor',
+      'Cancelled a ' || replace(message.kind, '_', ' ') || ' to ' || message.to_name || '.'
+    ) returning * into entry;
+  end if;
 
   return jsonb_build_object('message', to_jsonb(message), 'activity', to_jsonb(entry));
 end
@@ -900,7 +907,7 @@ end
 $$;
 
 -- One entry as the contract's TimeEntry, with its invoice's number once it has
--- one, and its frozen rate only for someone who may read money.
+-- one and its frozen rate, both only for someone who may read money.
 create function public.billing_entry_json_(e public.time_entries, with_amounts boolean)
 returns jsonb
 language sql
@@ -913,7 +920,7 @@ as $$
     'date', e.date, 'startTime', e.start_time, 'minutes', e.minutes, 'note', e.note, 'source', e.source,
     'meetingId', e.meeting_id, 'calendarEventId', e.calendar_event_id, 'state', e.state, 'billable', e.billable,
     'flags', e.flags,
-    'invoiceNumber', (select i.number from public.invoice_lines l join public.invoices i on i.id = l.invoice_id where l.time_entry_id = e.id),
+    'invoiceNumber', case when with_amounts then (select i.number from public.invoice_lines l join public.invoices i on i.id = l.invoice_id where l.time_entry_id = e.id) end,
     'rateCents', case when with_amounts then (select a.rate_cents from public.time_entry_amounts a where a.entry_id = e.id) end,
     'createdAt', e.created_at, 'updatedAt', e.updated_at
   ))
@@ -966,7 +973,7 @@ as $$
                           from public.payments p where p.invoice_id = i.id), '[]'::jsonb),
     'outboxId', i.outbox_id,
     'linkRevoked', case when exists (select 1 from public.invoice_links k where k.invoice_id = i.id)
-                        then not exists (select 1 from public.invoice_links k where k.invoice_id = i.id and k.revoked_at is null) end,
+                        then not exists (select 1 from public.invoice_links k where k.invoice_id = i.id and k.revoked_at is null and k.expires_at > now()) end,
     'createdAt', i.created_at, 'updatedAt', i.updated_at
   ))
   from public.invoices i where i.id = p_invoice
@@ -1478,6 +1485,9 @@ begin
   end;
   if length_min is not null and (length_min < 5 or length_min > 1440) then
     raise exception 'An entry is between 5 minutes and 24 hours.' using errcode = '22023';
+  end if;
+  if on_day is distinct from e.date and on_day > public.billing_today_(e.firm_id) then
+    raise exception 'Time can’t be logged for a day that hasn’t come yet.' using errcode = '22023';
   end if;
   if char_length(coalesce(p_patch ->> 'note', '')) > 300 then
     raise exception 'A note is at most 300 characters.' using errcode = '22023';
@@ -2075,7 +2085,6 @@ declare
   caller uuid := (select auth.uid());
   inv public.invoices;
   shown text;
-  message public.outbox;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '28000';
@@ -2096,12 +2105,9 @@ begin
   update public.invoice_links k set revoked_at = now() where k.invoice_id = inv.id and k.revoked_at is null;
   update public.invoices x set status = 'void' where x.id = inv.id;
 
-  -- Its message, if it has not gone yet, is cancelled as cancel_message() would.
-  update public.outbox o set status = 'cancelled' where o.id = inv.outbox_id and o.status = 'queued' returning * into message;
-  if message.id is not null then
-    insert into public.activity (firm_id, student_id, actor, text)
-    values (message.firm_id, message.student_id, 'counselor', 'Cancelled an invoice to ' || message.to_name || '.');
-  end if;
+  -- Its message, if it has not gone yet, is cancelled as cancel_message() would,
+  -- with no activity line: every member reads Activity.
+  update public.outbox o set status = 'cancelled' where o.id = inv.outbox_id and o.status = 'queued';
 
   return public.billing_invoice_json_(inv.id, public.billing_today_(inv.firm_id));
 end
@@ -2208,7 +2214,7 @@ $$;
 -- row it has claimed and the SHA-256 (hex) of the secret it just made. Only
 -- for the invoice whose message that row is: approved, the row of kind
 -- 'invoice' and being sent. Revokes the invoice's earlier links and keeps the
--- new hash, in one statement's transaction. The secret itself is never here:
+-- new hash, good for 90 days, in one statement's transaction. The secret itself is never here:
 -- it goes only into the text handed to the transport. False, and nothing
 -- written, when the row is not that invoice's message being sent.
 create function public.invoice_link_for_send(p_outbox_id uuid, p_secret_hash text)
@@ -2231,7 +2237,7 @@ begin
     return false;
   end if;
   update public.invoice_links k set revoked_at = now() where k.invoice_id = inv.id and k.revoked_at is null;
-  insert into public.invoice_links (firm_id, invoice_id, secret_hash) values (inv.firm_id, inv.id, p_secret_hash);
+  insert into public.invoice_links (firm_id, invoice_id, secret_hash, expires_at) values (inv.firm_id, inv.id, p_secret_hash, now() + interval '90 days');
   return true;
 end
 $$;
@@ -2239,13 +2245,14 @@ $$;
 -- ── The parent's page (server only) ─────────────────────────────────────────
 
 -- What POST /api/invoice answers for the hash of a secret, in the contract's
--- ParentInvoicePage shape, or null when there is no unrevoked link with that
--- hash or its invoice is void or still a draft. Only the server's service
+-- ParentInvoicePage shape, or null when there is no unrevoked, unexpired link
+-- with that hash or its invoice is void or still a draft. Only the server's service
 -- role calls it. It carries the firm's name, the student's first name, the
 -- counselor's name, the hours of the student's active package or retainer
 -- (with `low` as isLow() in shared/billing.ts reads it), the recent hours (only
 -- while "Parents see the hours behind an invoice" is on: day, service and
--- minutes, never a note), the invoice's lines and total, and the pay text.
+-- minutes, never a note), the invoice's lines, total and what was paid on it
+-- (whole cents), and the pay text.
 -- Nothing of another family, no rate table.
 create function public.invoice_page(p_secret_hash text)
 returns jsonb
@@ -2274,7 +2281,7 @@ begin
     return null;
   end if;
   select i.* into inv from public.invoice_links k join public.invoices i on i.id = k.invoice_id
-   where k.secret_hash = p_secret_hash and k.revoked_at is null and k.firm_id = i.firm_id;
+   where k.secret_hash = p_secret_hash and k.revoked_at is null and k.expires_at > now() and k.firm_id = i.firm_id;
   if inv.id is null or inv.number is null then
     return null;
   end if;
@@ -2336,11 +2343,11 @@ begin
     'hours', hours_part,
     'recent', recent,
     'invoice', jsonb_build_object(
-      'number', inv.number, 'payerName', inv.payer_name, 'studentName', s.first_name || ' ' || s.last_name,
+      'number', inv.number, 'payerName', inv.payer_name,
       'issuedOn', inv.issued_on, 'dueOn', inv.due_on, 'paid', total > 0 and paid >= total,
       'lines', coalesce((select jsonb_agg(jsonb_build_object('label', l.label, 'detail', l.detail, 'cents', l.cents) order by l.sort, l.created_at)
                          from public.invoice_lines l where l.invoice_id = inv.id), '[]'::jsonb),
-      'totalCents', total),
+      'totalCents', total, 'paidCents', paid),
     'payText', coalesce(b.pay_text, '')
   ));
 end

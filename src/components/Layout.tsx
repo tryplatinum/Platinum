@@ -20,7 +20,7 @@ import { watchEssayActivity } from '../services/essayActivity'
 import { watchSentNotices } from '../services/sentNotices'
 import { IdleWarning } from './IdleWarning'
 import { useBilling } from '../services/billing'
-import { browserIdleDeps, startIdleWatch } from '../services/idle'
+import { browserIdleDeps, startIdleWatch, type SaveSource } from '../services/idle'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
@@ -30,6 +30,7 @@ import { endSessionHere, signOut, useSessionLapse } from '../store/session'
 import { reportProblemHref } from '../lib/report'
 import { setWhere } from '../lib/where'
 import { PageBoundary } from './ErrorBoundary'
+import { unsavedWork } from './unsaved'
 import { useData, useStore, writesInFlight, writesSettled } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
 import { NEW_ACTIONS, NewActions, runNew } from './actions'
@@ -100,6 +101,34 @@ function useAiOff(): boolean {
   return off
 }
 
+/** What automatic sign-out waits for at the limit, up to 5 seconds: the store's writes, and the typed work unsaved.tsx tracks. */
+export const IDLE_SAVES: SaveSource[] = [{ pending: writesInFlight, settle: writesSettled }, unsavedWork]
+
+/**
+ * Automatic sign-out on this page: the limits of whoever is signed in (the
+ * firm's for a member, seven days for a student's own sign-in), one clock for
+ * every tab. Called once per tab: by MemberIdleWatch, or by the student's /me.
+ */
+export function useIdleWatch(): void {
+  useEffect(() => startIdleWatch(browserIdleDeps({ endSession: endSessionHere, lapsed: () => useSessionLapse.getState().lapsed, saves: IDLE_SAVES })), [])
+}
+
+/**
+ * Every page of a signed-in member, /app/… and the student preview at
+ * /student/:id, as one route around RequireFirm (App.tsx): the watcher and the
+ * warning a minute before. Going from one of those pages to another keeps the
+ * same watcher. The sign-in cover is RequireFirm's SessionLapsed.
+ */
+export function MemberIdleWatch() {
+  useIdleWatch()
+  return (
+    <>
+      <IdleWarning />
+      <Outlet />
+    </>
+  )
+}
+
 export function CounselorLayout() {
   const data = useData()
   const email = useStore((s) => (s.account.status === 'ready' ? s.account.email : ''))
@@ -138,8 +167,7 @@ export function CounselorLayout() {
   useEffect(() => void useBilling.getState().load().then(() => useBilling.getState().sync()), [])
   // Past midnight every page draws again with the new date. Nothing is saved by it.
   useEffect(() => watchDayChange(), [])
-  // Automatic sign-out: the firm's idle and longest-session limits, one clock for every tab. Saves on their way are waited for.
-  useEffect(() => startIdleWatch(browserIdleDeps({ endSession: endSessionHere, lapsed: () => useSessionLapse.getState().lapsed, saves: [{ pending: writesInFlight, settle: writesSettled }] })), [])
+  // Automatic sign-out is MemberIdleWatch, the route around this layout and the student preview (App.tsx).
 
   // The only count in the navigation, so nothing is counted twice.
   // Student messages in Platinum nobody has read count too: they leave once their thread is opened.
@@ -198,7 +226,6 @@ export function CounselorLayout() {
 
   return (
     <div className="min-h-full lg:flex">
-      <IdleWarning />
       <a
         href="#main"
         inert={covered}

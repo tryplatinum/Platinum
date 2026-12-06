@@ -8,6 +8,7 @@
 //   node --import tsx scripts/test-billing-student-hours.ts      (part of npm run test:notes)
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { BillingOverview, addDays, minutesLeft } from '../shared/billing'
 import { STUDENT_TOKEN_HEADER } from '../shared/constants.js'
@@ -236,6 +237,19 @@ async function page(who: 'link' | 'signin'): Promise<{ status: number; home?: St
   check('readHome keeps hoursLeft when it is the contract’s', same(readHome({ home: { ...counts, hoursLeft: { leftMinutes: -30, perMonth: false } } })?.hoursLeft, { leftMinutes: -30, perMonth: false }))
   check('readHome drops hoursLeft with anything more in it', readHome({ home: { ...counts, hoursLeft: { leftMinutes: 30, perMonth: false, priceCents: 1 } } })?.hoursLeft === undefined)
   check('readHome has no hoursLeft when none came', !('hoursLeft' in (readHome({ home: counts }) ?? {})))
+}
+
+// ── A signed-in student (/me) sees the same line as a link (/s) ───────────
+
+{
+  const src = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+  const view = src('src/screens/student/StudentView.tsx')
+  // The line shows in the student's mode, which a link and a sign-in share; nothing of billing but minutes left and "this month".
+  check('the hours line shows in student mode, for a link and a sign-in alike', /const onLink = useStore\(\(s\) => s\.mode === 'student_link'\)/.test(view) && view.includes('{onLink && hoursLeft && <p') && !/linkToken/.test(view))
+  check('a student sign-in is that mode, and its page is read from GET /api/student (which brings home.hoursLeft)', /const base = \{ mode: 'student_link' as const/.test(src('src/store/session.ts')) && /const data = await studentLinkLoad\(\)/.test(src('src/store/session.ts')) && /if \(!write\) homeCounts\.set\(readHome\(raw\)\)/.test(src('src/services/studentLink.ts')))
+  check('the hours line reads only leftMinutes and perMonth', /const hoursLeftText = \(\{ leftMinutes, perMonth \}: StudentHoursLeft\)/.test(view))
+  // The preview set a signed-in student's page straight into the store and never asked /api/student, so the line never came.
+  check('the preview’s signed-in student reads the page through /api/student, as the product does', /if \(who === 'student'\) void refreshStudentAccount\(\)/.test(src('preview.tsx')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} student hours checks passed.` : `\n${failed} of ${count} student hours checks FAILED.`)

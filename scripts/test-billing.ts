@@ -38,11 +38,11 @@ import {
   type BillingSettings,
   type Invoice,
   type InvoiceLine,
-  type ParentInvoicePage,
+  ParentInvoicePage,
   type StudentPlan,
   type TimeEntry,
 } from '../shared/billing'
-import { previewBillingBackend } from '../preview.billing'
+import { previewBillingBackend, previewInvoicePage } from '../preview.billing'
 import { buildSeed } from '../src/data/seed'
 import type { Meeting } from '../src/types'
 import { chain, type Db } from './pgliteChain'
@@ -899,7 +899,8 @@ group('4. Invoices’ rules')
   const approved = await v1<{ number: string; outboxId: string }>(f.owner, 'select public.approve_invoice($1, $2::jsonb, $3) v', [d2, JSON.stringify({ ...MESSAGE, channel: 'text', toName: 'Mara Kestrel' }), d2Saved.updatedAt])
   const [ob] = await svc('select kind, status, channel, body, parent_id, to_kind, trigger from public.outbox where id = $1', [approved.outboxId])
   eq('approve_invoice queues one outbox row: kind invoice, queued, by email (whatever was asked), to the payer, {number} filled in', ob, { kind: 'invoice', status: 'queued', channel: 'email', body: `Invoice ${approved.number} is ready: {{invoice_link}}`, parent_id: quin.parent, to_kind: 'parent', trigger: 'approved' })
-  ok('…with the Activity line every approved message has', Number((await svc(`select count(*) n from public.activity where firm_id = $1 and text = 'Approved an invoice to Mara Kestrel.'`, [f.id]))[0].n) === 1)
+  // Every member reads Activity: a counselor without prices must not learn from it who was invoiced, or when.
+  ok('…with no Activity line (every member reads Activity)', Number((await svc(`select count(*) n from public.activity where firm_id = $1 and text ilike '%invoice%'`, [f.id]))[0].n) === 0)
   ok('…and nothing else in the outbox for it', Number((await svc(`select count(*) n from public.outbox where firm_id = $1`, [f.id]))[0].n) === 1)
   const whileSending = await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [d2])
   ok('an approved invoice refuses save_invoice_draft while its message waits', refused(whileSending))
@@ -927,6 +928,13 @@ group('4. Invoices’ rules')
   eq('void releases the entries (confirmed again)', await stateOf(e1.id), 'confirmed')
   eq('…each line keeps the entry it billed as history only', (await svc('select time_entry_id, released_entry_id from public.invoice_lines where invoice_id = $1', [d2])).map((r) => [r.time_entry_id, r.released_entry_id]), [[null, e1.id]])
   ok('…revokes the link', (await page(sha(secret))) === null && Number((await svc('select count(*) n from public.invoice_links where invoice_id = $1 and revoked_at is null', [d2]))[0].n) === 0)
+  {
+    // A void that cancels a message still waiting writes no Activity line either.
+    const waiting = await draft(f, await addPlan(f, await addStudent(f, 'Wes', 'Halloran'), { kind: 'fixed', name: 'Comprehensive', start: dayIn(f.L2, 1), price: 100, payments: [{ due: f.today, cents: 100 }] }), 'payment:1')
+    const w = await approve(f, waiting)
+    await v1(f.owner, 'select public.void_invoice($1) v', [waiting])
+    ok('…and voiding an invoice whose email still waits cancels it with no Activity line', (await svc('select status from public.outbox where id = $1', [w.outboxId]))[0].status === 'cancelled' && Number((await svc(`select count(*) n from public.activity where firm_id = $1 and text ilike '%invoice%'`, [f.id]))[0].n) === 0)
+  }
   const redraft = await draft(f, plan, key).catch((e: Error) => e.message)
   ok('…and the same key can be drafted again', typeof redraft === 'string' && /^[0-9a-f-]{36}$/.test(redraft), redraft)
   ok('void refuses a draft', refused(await probe(f.owner, 'select public.void_invoice($1) v', [redraft])))
@@ -969,7 +977,12 @@ group('4. Invoices’ rules')
   const firstLog = await v1<TimeEntry>(f.counselor, 'select public.log_time($1::jsonb) v', [logBody])
   const secondLog = await probe(f.counselor, 'select public.log_time($1::jsonb) v', [logBody])
   ok('log_time twice with the same id saves one entry', firstLog.id === loggedId && secondLog.ok && Number((await svc('select count(*) n from public.time_entries where id = $1', [loggedId]))[0].n) === 1, secondLog.ok ? undefined : secondLog.message)
-  ok('log_time refuses a day later than the firm’s today', refused(await probe(f.counselor, 'select public.log_time($1::jsonb) v', [JSON.stringify({ studentId: sal.id, serviceId: f.service['Essay review'], date: addDays(f.today, 1), minutes: 30, note: '' })])))
+  const laterLog = await probe(f.counselor, 'select public.log_time($1::jsonb) v', [JSON.stringify({ studentId: sal.id, serviceId: f.service['Essay review'], date: addDays(f.today, 1), minutes: 30, note: '' })])
+  ok('log_time refuses a day later than the firm’s today', refused(laterLog))
+  const moveTo = (date: string) => probe(f.counselor, 'select public.edit_time_entry($1, $2::jsonb, $3) v', [loggedId, JSON.stringify({ date }), firstLog.updatedAt])
+  const laterEdit = await moveTo(addDays(f.today, 1))
+  ok('edit_time_entry refuses moving an entry to a day later than the firm’s today, with log_time’s words and code', !laterEdit.ok && !laterLog.ok && laterEdit.code === '22023' && laterEdit.code === laterLog.code && laterEdit.message === laterLog.message, laterEdit)
+  ok('…and still moves it to an earlier day', (await moveTo(addDays(f.today, -1))).ok)
 
   // Payments while sending, a repeat with the same id, and a payment that keeps a draft from going.
   const tia = await addStudent(f, 'Tia', 'Norwood')
@@ -1015,7 +1028,7 @@ group('5. A counselor’s token reads no money')
   await must(f.owner, `update public.billing_settings set pay_text = 'Pay by check to the firm.' where firm_id = $1`, [f.id])
   const plan = await addPlan(f, sid, { kind: 'hourly', name: 'Hourly', start: dayIn(f.L2, 1), rate: 18500 })
   const ownersLogged = await log(f, f.owner, sid.id, 'Essay review', dayIn(f.L, 4), 60)
-  await log(f, f.counselor, sid.id, 'Meeting', dayIn(f.L, 5), 45)
+  const counselorsLogged = await log(f, f.counselor, sid.id, 'Meeting', dayIn(f.L, 5), 45)
   const ownersMeeting = await meeting(f, f.owner, sid.id, addDays(f.today, -1), '09:00', 30)
   const mineMeeting = await meeting(f, f.counselor, sid.id, addDays(f.today, -1), '11:00', 30)
   const mineMeeting2 = await meeting(f, f.counselor, sid.id, addDays(f.today, -2), '11:00', 30)
@@ -1041,7 +1054,8 @@ group('5. A counselor’s token reads no money')
     }
     return seen
   }
-  const MONEY_KEYS = ['rateCents', 'priceCents', 'payments', 'rates', 'invoices', 'templates', 'payText']
+  // An entry's invoice number is the owner-only invoices table's, and sequential: it tells how many invoices the firm has sent.
+  const MONEY_KEYS = ['rateCents', 'priceCents', 'payments', 'rates', 'invoices', 'templates', 'payText', 'invoiceNumber']
   const keysIn = (value: unknown, keys: string[]) => keys.filter((k) => JSON.stringify(value).includes(`"${k}"`))
   const ownerCalls = (who: Who) => [
     ['draft_invoice', 'select public.draft_invoice($1, $2) v', [plan, `hours:${f.L}`]],
@@ -1066,6 +1080,14 @@ group('5. A counselor’s token reads no money')
   eq('a counselor’s overview (switch off) carries no money key', keysIn(co, MONEY_KEYS), [])
   eq('…and says so: counselor, amounts false', [co.role, co.amounts], ['counselor', false])
   ok('…but has the hours (minutes, no rate) and the plans (no price)', co.entries.length > 0 && co.plans.length > 0 && co.entries.every((e) => e.rateCents === undefined))
+  ok('…and an invoiced entry says only that it is invoiced: no invoice number', co.entries.some((e) => e.state === 'invoiced') && co.entries.every((e) => e.invoiceNumber === undefined))
+  ok('…while the owner reads the number on the same entries', (await overviewOf(f.owner)).entries.some((e) => e.state === 'invoiced' && e.invoiceNumber === sent.number))
+  {
+    // A write answers the entry too: log_time sent again with the id of their own entry, now invoiced, answers that entry.
+    const again = await probe(f.counselor, 'select public.log_time($1::jsonb) v', [JSON.stringify({ id: counselorsLogged.id, studentId: sid.id, serviceId: f.service.Meeting, date: dayIn(f.L, 5), minutes: 45, note: '' })])
+    const entry = again.ok ? (again.rows[0]?.v as TimeEntry | undefined) : undefined
+    ok('…and a write’s answer about an invoiced entry carries no number either', entry?.id === counselorsLogged.id && entry.state === 'invoiced' && entry.invoiceNumber === undefined, again)
+  }
   ok('a counselor cannot see the invoice’s outbox row (switch off)', nothing(await probe(f.counselor, 'select 1 from public.outbox where id = $1', [sent.outboxId])))
   const cancel = await probe(f.counselor, 'select public.cancel_message($1) v', [sent.outboxId])
   ok('a counselor cannot cancel_message the invoice (switch off)', !cancel.ok && cancel.code === '42501', cancel.ok ? 'it ran' : cancel.message)
@@ -1074,6 +1096,7 @@ group('5. A counselor’s token reads no money')
   await must(f.owner, 'update public.billing_settings set counselors_see_amounts = true where firm_id = $1', [f.id])
   const co2 = await overviewOf(f.counselor)
   eq('switch on: the counselor’s overview has rates and invoices, never templates or the pay text', [co2.amounts, co2.rates !== undefined, co2.invoices !== undefined, keysIn(co2, ['templates', 'payText'])], [true, true, true, []])
+  ok('switch on: an invoiced entry carries its invoice number', co2.entries.some((e) => e.state === 'invoiced' && e.invoiceNumber === sent.number))
   eq('switch on: the counselor still selects no row of any money table', await reads(f.counselor, MONEY), [])
   eq('switch on: the counselor still calls no owner function', await letThrough(ownerCalls(f.counselor)), [])
   const cancelOn = await probe(f.counselor, 'select public.cancel_message($1) v', [sent.outboxId])
@@ -1174,6 +1197,12 @@ group('6. A family never sees a note')
   eq('…no rate: no rateCents, no rate table, no counselor’s rate', ['rateCents', 'rates', '"note"', '17300', '20000'].filter((n) => text.includes(n)), [])
   eq('…and nothing of the other student of the firm', ['Vic', 'Ostrander', vic.id, vic.parent, vicPlan, vicInv, 'Thistledown'].filter((n) => text.includes(n)), [])
   ok('…its recent hours are day, service and minutes only', Array.isArray(pg?.recent) && (pg?.recent?.length ?? 0) === 3 && (pg?.recent ?? []).every((r) => isDeepStrictEqual(Object.keys(r).sort(), ['date', 'minutes', 'service'])))
+  eq('…and what was paid on it: nothing yet', pg?.invoice.paidCents, 0)
+  await svc(`update public.outbox set status = 'sent' where id = $1`, [a.outboxId])
+  await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [umaInv, JSON.stringify({ cents: 50000, paidOn: f.today, method: 'zelle' })])
+  const partPaid = await page(a.hash)
+  eq('part paid: invoice_page answers what was paid, in whole cents, and the invoice is not paid', [partPaid?.invoice.paidCents, partPaid?.invoice.totalCents, partPaid?.invoice.paid], [50000, 195000, false])
+  ok('…and the answer still fits ParentInvoicePage, with nothing beyond it', ParentInvoicePage.safeParse(partPaid).success && isDeepStrictEqual(Object.keys(partPaid?.invoice ?? {}).sort(), ['dueOn', 'issuedOn', 'lines', 'number', 'paid', 'paidCents', 'payerName', 'totalCents']))
   await must(f.owner, 'update public.billing_settings set parents_see_hours = false where firm_id = $1', [f.id])
   const quiet = await page(a.hash)
   ok('with “Parents see the hours” off there is no recent', quiet !== null && quiet.recent === undefined && !JSON.stringify(quiet).includes('"recent"'))
@@ -1218,6 +1247,13 @@ group('7. The preview backend holds the same rules')
   eq('Emily’s admin entry: “Not billed”; Emily’s meeting: “Tracked, not billed”', [effect(entry('e9'), c0, true).text, effect(entry('e2'), c0, true).text], ['Not billed', 'Tracked, not billed'])
   const emily = o.invoices?.find((i) => i.id === 'inv-draft-emily')
   eq('Emily’s draft: Payment 2 of 3, $3,000, due Dec 15, no number yet', [emily?.status, emily?.number, emily?.about, emily?.lines.map(lineOf), emily?.dueOn], ['draft', undefined, 'Payment 2 of 3', [{ label: 'Junior and senior comprehensive', detail: 'Payment 2 of 3', cents: 300000, entryId: null }], '2026-12-15'])
+  // As invoice_link_for_send and invoice_page: a family's link works for 90 days from the send, then shows as off.
+  eq('a sample link sent more than 90 days ago (INV-0037) shows as off; one sent 61 days ago (INV-0039) is on', [o.invoices?.find((i) => i.number === 'INV-0037')?.linkRevoked, o.invoices?.find((i) => i.number === 'INV-0039')?.linkRevoked], [true, false])
+  const parentPage = previewInvoicePage(newSecret())
+  ok('the preview’s parent page carries what was paid (INV-0039, paid in full)', parentPage?.invoice.paidCents === parentPage?.invoice.totalCents && parentPage?.invoice.paid === true)
+  // A calendar entry keeps no event title: the sample's has an empty note, as the database gives it.
+  ok('the sample’s calendar entries carry no event title', o.entries.some((e) => e.source === 'calendar') && o.entries.filter((e) => e.source === 'calendar').every((e) => e.note === ''))
+  eq('the preview’s parent page opens the live one, with the student’s first name only', [parentPage?.invoice.number, parentPage?.studentFirstName, 'studentName' in (parentPage?.invoice ?? {}) || JSON.stringify(parentPage ?? {}).includes(`Aarav ${students.find((x) => x.id === sid('Aarav'))?.lastName}`)], ['INV-0039', 'Aarav', false])
   const inv38 = o.invoices?.find((i) => i.number === 'INV-0038')
   eq('INV-0038 is overdue, as the prototype shows it', [inv38?.status, inv38?.about, inv38?.lines.map((l) => [l.label, l.detail, l.cents])], ['overdue', 'October hours', [['Meeting, Oct 22', '1.0 h at $160', 16000], ['Essay review, Oct 26', '1.5 h at $160', 24000]]])
   eq('INV-0040 (December retainer) is sent; INV-0039 and INV-0037 are paid', [o.invoices?.find((i) => i.number === 'INV-0040')?.status, o.invoices?.find((i) => i.number === 'INV-0039')?.status, o.invoices?.find((i) => i.number === 'INV-0037')?.status], ['sent', 'paid', 'paid'])
@@ -1309,12 +1345,15 @@ group('7. The preview backend holds the same rules')
   const counselor = previewBillingBackend({ role: 'counselor', empty: false, students, today })
   const co = (await counselor.overview()) as BillingOverview
   ok('the counselor’s overview fits the contract', BillingOverview.safeParse(co).success)
-  const MONEY_KEYS = ['rateCents', 'priceCents', 'payments', 'rates', 'invoices', 'templates', 'payText']
+  const MONEY_KEYS = ['rateCents', 'priceCents', 'payments', 'rates', 'invoices', 'templates', 'payText', 'invoiceNumber']
+  ok('the counselor’s overview has invoiced entries (whose numbers it leaves out)', co.entries.some((e) => e.state === 'invoiced'))
   eq('the counselor’s overview carries no money key', MONEY_KEYS.filter((k) => JSON.stringify(co).includes(`"${k}"`)), [])
   eq('…amounts false', co.amounts, false)
   const theirs = co.entries.find((e) => e.id === 'e12') as TimeEntry
   ok('the counselor cannot confirm, skip, edit or remove another counselor’s entry', !(await counselor.confirm([{ id: 'e12', minutes: 45 }])).ok && !(await counselor.skip('e12')).ok && !(await counselor.editEntry('e12', { note: 'x' }, theirs.updatedAt)).ok && !(await counselor.removeEntry('e10', (co.entries.find((e) => e.id === 'e10') as TimeEntry).updatedAt)).ok)
   ok('…confirms their own', (await counselor.confirm([{ id: 'e1', minutes: 45 }])).ok)
+  const e6 = co.entries.find((e) => e.id === 'e6') as TimeEntry
+  ok('…never moves their own to a day that has not come, as edit_time_entry', !(await counselor.editEntry('e6', { date: addDays(today, 1) }, e6.updatedAt)).ok && (await counselor.editEntry('e6', { date: addDays(e6.date, -1) }, e6.updatedAt)).ok)
   ok('…and skips their own', (await counselor.skip('e4')).ok)
   const ownerOnly = async (b: typeof counselor) => {
     const through: string[] = []

@@ -73,6 +73,10 @@ If the same student, service and day already has an entry, a warning says so: "Y
 
 A note stays inside the firm. A family sees the date, the service and the time, never the note.
 
+Time is never logged, or moved, to a day that has not come.
+
+An invoiced entry says which invoice it is on ("On INV-0012"), or "On a draft". Someone who does not see prices reads only "Invoiced": an invoice's number is not shown to them.
+
 ### Suggestions from Google Calendar
 
 A counselor connected to Google gets suggestions from their calendar for the last 14 days. An event that is not a Platinum meeting and whose title has a student's full name or a parent's name becomes an entry to confirm. A parent's name makes it "Family call or email"; a student's makes it "Meeting". It is never added on its own: it waits like any other entry. Turn it off in Setup.
@@ -124,6 +128,8 @@ The invoice gets the firm's next number when it is first approved: INV-0001, INV
 
 A sent invoice is never edited. To change one, void it and draft it again.
 
+An invoice, and a note to the payer, writes no line in Activity: not when it is approved, sent, undone, voided or fails. Every member reads Activity, and a counselor who does not see prices must not learn from it which family was billed.
+
 ### Payments and status
 
 **Record payment** takes an amount, a date and how it was paid (Zelle, Check, Card, Cash, Other). It never takes more than is owed.
@@ -151,14 +157,16 @@ A sent invoice is never edited. To change one, void it and draft it again.
 
 The invoice email carries a private link. It opens a page with no sign-in. It shows:
 
-- the firm's name and the student's first name;
-- hours left, and the plan's hours, for a package or a retainer;
+- the firm's name and the student's first name (never the last name);
+- hours left, and the plan's hours, for a package or a retainer ("this month" for a retainer);
 - the recent time, as date, service and length, only while "Parents see the hours behind an invoice" is on;
-- the invoice: its lines and total;
+- the invoice: its lines and total; when part of it is paid, the total, what was paid and what is still due;
 - "How to pay", from Setup;
 - the counselor's name, for questions.
 
 A family never sees an entry's note, a rate table or anything of another family.
+
+The link works for 90 days from when the email was sent. After that it opens nothing, and the invoice says the family's link is off.
 
 An owner can revoke the link. It then opens nothing. Voiding an invoice revokes its link too.
 
@@ -232,7 +240,7 @@ All in one migration, `supabase/migrations/20261215000022_billing.sql`. It only 
 | `billing_rates` | Rate by counselor and by service | Owner | Owner |
 | `time_entry_amounts` | The rate an entry was confirmed at | Owner | The confirm functions |
 | `invoices`, `invoice_lines`, `payments` | Number, student, payer, dates, stored status, lines (at most one per entry), payments | Owner | Functions only |
-| `invoice_links` | The SHA-256 of a parent link's secret, revoked | The server only | `invoice_link_for_send` (the dispatcher); revoked by `approve_invoice`, `revoke_invoice_link`, `void_invoice` |
+| `invoice_links` | The SHA-256 of a parent link's secret, revoked, expires (90 days after the send) | The server only | `invoice_link_for_send` (the dispatcher); revoked by `approve_invoice`, `revoke_invoice_link`, `void_invoice` |
 | `meeting_counselors` | Who made each meeting (a trigger on `meetings`) | Inside the functions only | The trigger |
 
 Money lives only in owner-read tables, because row level security cannot hide a column. A counselor reads money only through `billing_overview`, and only while "Counselors see prices" is on.
@@ -247,7 +255,7 @@ Every table and function is in `docs/access.json`.
 
 Each checks the caller's firm and role itself.
 
-- Hours: `sync_meeting_entries`, `confirm_time_entries`, `confirm_meeting_entry`, `skip_time_entry`, `log_time`, `edit_time_entry` (never once invoiced; a counselor only their own).
+- Hours: `sync_meeting_entries`, `confirm_time_entries`, `confirm_meeting_entry`, `skip_time_entry`, `log_time`, `edit_time_entry` (never once invoiced, never to a day that has not come; a counselor only their own).
 - Plans: `save_student_plan` (a plan and its terms in one transaction).
 - Reading: `billing_overview`, everything Billing shows for the person asking.
 - Invoices: `draft_invoice`, `save_invoice_draft`, `delete_invoice_draft`, `approve_invoice`, `void_invoice`, `record_payment`, `revoke_invoice_link`.
@@ -255,7 +263,7 @@ Each checks the caller's firm and role itself.
 
 `approve_invoice` queues the email with `queue_message`, so an invoice takes the same path as every message: the 10 second undo, the outbox, the dispatcher, the allowlist. Nothing in billing calls a transport. Saves over a newer row are refused. `log_time` and `record_payment` take an id made in the browser, so a retry saves once.
 
-`api/invoice.ts` answers the parent's page. It goes through `server/http.ts` with a rate limit and returns only the contract's `ParentInvoicePage`. The secret is in the link's fragment (`/invoice#<secret>`), never in a path or a log. The browser never makes or sees it: the invoice's email is queued with the placeholder `{{invoice_link}}`, and the dispatcher, as it sends, makes the secret, keeps only its hash through `invoice_link_for_send` (which revokes the invoice's earlier links) and puts the link in the copy handed to the transport. The outbox row keeps the placeholder, so no row, export or backup holds a working link.
+`api/invoice.ts` answers the parent's page. It goes through `server/http.ts` with a rate limit and returns only the contract's `ParentInvoicePage`. A malformed secret, an unknown, revoked or expired link, and a draft or void invoice all get the same 404, and each counts against the address's limit on links that open nothing, as for a student link. The secret is in the link's fragment (`/invoice#<secret>`), never in a path or a log. The browser never makes or sees it: the invoice's email is queued with the placeholder `{{invoice_link}}`, and the dispatcher, as it sends, makes the secret, keeps only its hash through `invoice_link_for_send` (which revokes the invoice's earlier links) and puts the link in the copy handed to the transport. The outbox row keeps the placeholder, so no row, export or backup holds a working link.
 
 ### The sums
 

@@ -32,7 +32,6 @@ for (const words of [
   'Choose a plan',
   'Running low.',
   'is drafted in your Inbox.',
-  'Your firm’s owner has been told.',
   'Earlier time is counted in the total above.',
   'Prices and invoices are kept by your firm’s owner.',
   'works out to',
@@ -54,6 +53,14 @@ for (const cls of ['sideWidth={340}', 'w-[84px]', 'w-[72px]', 'w-[112px]', 'min-
 check('money is not formatted by hand', !/\/\s*100\b/.test(code) && !code.includes('toLocaleString') && !/`\$\$\{/.test(code))
 check('no prototype data, no literal counselor', !/from ['"][./]*data['"]/.test(source) && !/['"]u['"]/.test(code))
 check('the invoice link opens the invoice by id', source.includes('/app/billing?tab=invoices&invoice=${encodeURIComponent(i.id)}'))
+// Only an owner has the Invoices tab: anyone else's row is the same row, not a link, and with no hover.
+check('an invoice row is a link only for an owner', /\{owner \? \(\s*<Link to=\{`\/app\/billing\?tab=invoices&invoice=/.test(code) && code.includes('<div className="flex min-h-12 items-center gap-3 border-b border-line">{row}</div>'))
+// Under 640px a Time row wraps, as the Hours tab's entry row does, so the service is whole; at 1440px its classes are the design's.
+check('a Time row wraps under 640px only', code.includes('className="flex min-h-14 items-center gap-4 border-b border-line py-2 max-sm:flex-wrap"') && code.includes('className="min-w-0 flex-1 max-sm:basis-[220px]"'))
+// "Running low." says the renewal note is in the Inbox only while it waits there (as Invoices' overdue line).
+check('the renewal note is named only while it waits in the Inbox', /billingNoteDrafts\(data\)\.some\(\(d\) => d\.key === lowKey\(plan\.id, periodOf\(plan, ctx\.today\)\.from\)\)/.test(code) && /const renewalWaiting = owner && low &&/.test(code) && code.includes('lowLine(renewalWaiting ?'))
+check('a counselor is not told the owner was told (a counselor cannot know)', !source.includes('owner has been told'))
+check('the plan line is planCaption, not the name and kind side by side', code.includes('{planCaption(plan)}') && !code.includes('{plan.name} · {KIND_LABEL[plan.kind]}'))
 
 // ── What the tab works out ─────────────────────────────────────────────────
 
@@ -83,8 +90,14 @@ Object.assign(globalThis, { localStorage: new MemoryStorage(), sessionStorage: n
 globalThis.fetch = (async () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
 const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, esbuild: { jsx: 'automatic' } })
-const { studentBilling } = (await vite.ssrLoadModule(`/${FILE}`)) as typeof import('../src/screens/counselor/student/BillingTab')
+const { studentBilling, lowLine, planCaption } = (await vite.ssrLoadModule(`/${FILE}`)) as typeof import('../src/screens/counselor/student/BillingTab')
 await vite.close()
+
+// The words under a package running low, and the plan's line.
+check('low, with the note waiting: both sentences', lowLine('Grace Park') === 'Running low. A renewal note to Grace Park is drafted in your Inbox.')
+check('low, with no note waiting (approved, skipped, or never drafted), or for a counselor: “Running low.” alone', lowLine() === 'Running low.' && lowLine('') === 'Running low.')
+check('the plan line drops the kind when it is the name: “Hourly”, “Monthly retainer”', planCaption({ name: 'Hourly', kind: 'hourly' }) === 'Hourly' && planCaption({ name: 'Monthly retainer', kind: 'retainer' }) === 'Monthly retainer')
+check('…and keeps it when it is not', planCaption({ name: '20-hour senior package', kind: 'hours_package' }).startsWith('20-hour senior package · ') && planCaption({ name: 'Hourly, family rate', kind: 'hourly' }) === 'Hourly, family rate · Hourly')
 
 const at = '2026-12-01T00:00:00Z'
 let n = 0

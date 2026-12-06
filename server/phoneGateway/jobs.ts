@@ -5,6 +5,7 @@
 //
 // Nothing here sends anything, and nothing logs a number or message text.
 
+import { BILLING_KINDS } from '../../shared/outbox.js'
 import { PHONE_REASON, STOP_AFTER, jobCanMove, jobIsFinal, phoneHasStopped, type JobStatus } from '../../shared/phoneGateway.js'
 import { serviceClient } from '../supabase.js'
 import type { Job } from './config.js'
@@ -63,6 +64,8 @@ async function tellOutbox(job: Job, to: JobStatus, by: By): Promise<void> {
     const { error } = await db().from('outbox').update(patch).eq('id', row.id).eq('status', 'sending')
     if (error) log.error('[phone] outbox not updated', {}, error)
   }
+  // No line for a billing note: every member reads Activity.
+  if ((BILLING_KINDS as readonly string[]).includes(row.kind)) return
   const { error } = await db().from('activity').insert({ firm_id: row.firm_id, student_id: row.student_id, actor: by.actor === 'counselor' ? 'counselor' : 'system', text: line })
   if (error) log.error('[phone] activity not written', {}, error)
 }

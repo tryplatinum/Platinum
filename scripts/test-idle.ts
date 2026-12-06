@@ -430,9 +430,117 @@ function fresh() {
   a.stop()
 }
 
-// ── Source: the prototype's own controls are not built ──────────────────────
+// ── Every signed-in page has one watcher, wherever it is mounted ────────────
+//
+// The app's own route table (App.tsx), matched as the router would: on every
+// page a signed-in member or student can be on, exactly one route in the
+// chain starts a watcher; on a secret link's page and the public pages, none.
 
 const root = new URL('..', import.meta.url).pathname
+const layout = (await servers[0].ssrLoadModule('/src/components/Layout.tsx')) as typeof import('../src/components/Layout')
+const appModule = (await servers[0].ssrLoadModule('/src/App.tsx')) as typeof import('../src/App')
+const meModule = (await servers[0].ssrLoadModule('/src/screens/student/Me.tsx')) as typeof import('../src/screens/student/Me')
+const unsaved = (await servers[0].ssrLoadModule('/src/components/unsaved.tsx')) as typeof import('../src/components/unsaved')
+const { createRoutesFromChildren, matchRoutes } = await import('react-router-dom')
+{
+  const tree = appModule.default() as unknown as { props: { children: Parameters<typeof createRoutesFromChildren>[0] } }
+  const routes = createRoutesFromChildren(tree.props.children)
+  /** The components that start a watcher: the member's route, and the student's own /me. */
+  const WATCHERS = new Set<unknown>([layout.MemberIdleWatch, meModule.StudentAccountLayout])
+  const watchersOn = (path: string) => (matchRoutes(routes, path) ?? []).filter((m) => WATCHERS.has((m.route.element as { type?: unknown } | undefined)?.type))
+  const signedIn = ['/app', '/app/today', '/app/students', '/app/students/s-kevin', '/app/students/s-kevin/essays/e-1', '/app/billing', '/app/firm', '/app/settings', '/student/s-kevin', '/student/s-kevin/profile', '/me', '/me/essays', '/me/account']
+  const wrong = signedIn.filter((p) => watchersOn(p).length !== 1)
+  check('every page a signed-in member or student can be on has exactly one watcher (including /student/:id)', wrong.length === 0, wrong.map((p) => [p, watchersOn(p).length]))
+  check('the member’s student page at /student/:id has the watcher', watchersOn('/student/s-kevin').length === 1)
+  const open = ['/', '/signin', '/signup', '/s', '/s/essays', '/s/old-secret', '/invoice', '/privacy', '/terms', '/phone-setup', '/join']
+  const watched = open.filter((p) => watchersOn(p).length !== 0)
+  check('a secret link’s page, the invoice and the public pages have no watcher', watched.length === 0, watched)
+  const onApp = watchersOn('/app/today')[0]?.route
+  const onStudent = watchersOn('/student/s-kevin')[0]?.route
+  check('going from /app to /student/:id keeps the same watcher (one route above both)', onApp !== undefined && onApp === onStudent)
+
+  // Only useIdleWatch starts a watcher, and only the two routes above call it: never two in one tab.
+  const srcFiles: string[] = []
+  const walkSrc = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name)
+      if (statSync(p).isDirectory()) walkSrc(p)
+      else if (/\.(ts|tsx)$/.test(name)) srcFiles.push(p)
+    }
+  }
+  walkSrc(join(root, 'src'))
+  const calls = (pattern: RegExp) => srcFiles.flatMap((f) => (readFileSync(f, 'utf8').match(pattern) ?? []).map(() => f.slice(root.length)))
+  check('startIdleWatch is started in one place only (useIdleWatch)', JSON.stringify(calls(/startIdleWatch\(browserIdleDeps/g)) === JSON.stringify(['src/components/Layout.tsx']), calls(/startIdleWatch\(browserIdleDeps/g))
+  check('useIdleWatch is called by MemberIdleWatch and the student’s /me only', JSON.stringify(calls(/(?<!function )\buseIdleWatch\(\)/g).sort()) === JSON.stringify(['src/components/Layout.tsx', 'src/screens/student/Me.tsx']), calls(/(?<!function )\buseIdleWatch\(\)/g))
+  check('the warning is shown by MemberIdleWatch, not by a layout under it', /function MemberIdleWatch\(\)[\s\S]*?<IdleWarning \/>/.test(readFileSync(join(root, 'src/components/Layout.tsx'), 'utf8')) && calls(/<IdleWarning \/>/g).sort().join() === 'src/components/Layout.tsx,src/screens/student/Me.tsx', calls(/<IdleWarning \/>/g))
+
+  // Failure A: the only Platinum tab is on /student/:id. Its watcher signs out at the limit.
+  {
+    const { clock, shared } = fresh()
+    const only = watchersOn('/student/s-kevin').length === 1 ? startTab(tabA, 'a', clock, shared) : undefined
+    await clock.advance(14 * MIN + 30_000)
+    check('alone on /student/:id: warned a minute before', only?.warning()?.limit === 'idle', only?.warning())
+    await clock.advance(MIN)
+    check('alone on /student/:id: signed out at the limit', only?.ended.length === 1, only?.ended)
+    only?.stop()
+  }
+  // Failure B: one tab on /app/today, another on /student/:id where the person types. Neither signs out.
+  {
+    const { clock, shared } = fresh()
+    const onAppTab = watchersOn('/app/today').length === 1 ? startTab(tabA, 'a', clock, shared) : undefined
+    const onStudentTab = watchersOn('/student/s-kevin').length === 1 ? startTab(tabB, 'b', clock, shared) : undefined
+    for (let i = 0; i < 40; i++) {
+      await clock.advance(MIN)
+      onStudentTab?.act()
+    }
+    check('typing on /student/:id keeps a tab on /app signed in (40 minutes, limit 15)', onAppTab !== undefined && onStudentTab !== undefined && onAppTab.ended.length === 0 && onStudentTab.ended.length === 0, { app: onAppTab?.ended, student: onStudentTab?.ended })
+    onAppTab?.stop()
+    onStudentTab?.stop()
+  }
+}
+
+// ── Typed work unsaved.tsx tracks is waited for, up to 5 seconds ────────────
+//
+// The member's watcher's own save list (IDLE_SAVES) through the real
+// browserIdleDeps, on the fake clock.
+{
+  check('the watcher waits for the store’s writes and for what unsaved.tsx tracks', layout.IDLE_SAVES.includes(unsaved.unsavedWork) && layout.IDLE_SAVES.length === 2)
+  const real = tabA.browserIdleDeps({ endSession: () => Promise.resolve(), lapsed: () => false, saves: layout.IDLE_SAVES })
+  const saves = { pending: real.savesInFlight, flush: real.flush }
+  {
+    const { clock, shared } = fresh()
+    const release = unsaved.holdUnsaved()
+    check('a dirty form counts as unsaved work', unsaved.unsavedWork.pending() && real.savesInFlight())
+    const a = startTab(tabA, 'a', clock, shared, { saves })
+    await clock.advance(15 * MIN)
+    check('at the limit with unsaved typed work, the session does not end yet', a.ended.length === 0)
+    await clock.advance(2000)
+    check('still waiting 2 seconds on', a.ended.length === 0)
+    release()
+    await settle()
+    await clock.advance(1000)
+    check('once it is saved (no longer dirty), the session ends', a.ended.length === 1, a.ended.map((t) => t - T0))
+    a.stop()
+  }
+  {
+    const { clock, shared } = fresh()
+    const release = unsaved.holdUnsaved()
+    const a = startTab(tabA, 'a', clock, shared, { saves })
+    await clock.advance(15 * MIN)
+    const limit = clock.t
+    await clock.advance(4500)
+    check('typed work never saved holds the sign-out for less than 5 seconds…', a.ended.length === 0)
+    await clock.advance(1500)
+    check('…and no longer than 5 seconds', a.ended.length === 1 && a.ended[0] - limit <= 5000 + 1000, a.ended.map((t) => t - limit))
+    a.stop()
+    release()
+    release()
+    check('a release counts once, and nothing is left held', !unsaved.unsavedWork.pending())
+  }
+}
+
+// ── Source: the prototype's own controls are not built ──────────────────────
+
 const files: string[] = []
 const walk = (dir: string) => {
   for (const name of readdirSync(dir)) {
@@ -453,6 +561,14 @@ for (const word of ['ProtoBar', 'proto:idle', 'stopFor', 'See the warning']) {
   check('the warning reads the watcher and calls stay()', /useIdle\(/.test(warning) && /stay/.test(warning))
   check('the countdown is in a polite live region', /aria-live="polite"/.test(warning))
   check('the warning keeps the appendix’s words', ['Signing you out in', 'Stay signed in', 'What you typed stays on the page.'].every((w) => warning.includes(w)))
+  // A window (Modal) is a native <dialog> opened with showModal(): in the browser's top layer, above any z-index, with the rest of the page inert.
+  check('the warning is held in the top layer (a manual popover, shown when it appears), so it is seen above an open window', /popover="manual"/.test(warning) && /showPopover\(\)/.test(warning))
+  check('…and with a window open it is put inside that window, where it can still be pressed', /dialog\[open\]/.test(warning) && /:modal/.test(warning) && /createPortal\(shown, host\)/.test(warning))
+  check('…and the warning itself keeps its classes', warning.includes('className="float-page fixed left-1/2 top-6 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-4 p-4 pl-6 shadow-float"'))
+  const cover = read('src/components/SessionLapsed.tsx')
+  check('the sign-in cover is a dialog opened with showModal() when the session lapses: above any open window, and the one that takes the keys and the pointer', /<dialog\b/.test(cover) && /\.showModal\?\.\(\)/.test(cover))
+  check('…Escape does not close it, and if the browser closes it anyway while lapsed it opens again', /onCancel=\{\(e\) => e\.preventDefault\(\)\}/.test(cover) && /onClose=\{[\s\S]{0,120}lapsed\) e\.currentTarget\.showModal\(\)/.test(cover))
+  check('…and the cover keeps its look', cover.includes('className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-canvas px-5 py-12"') && cover.includes('Sign in as {email} to carry on: what you typed is still here.'))
   const section = read('src/screens/counselor/firm/SigningOut.tsx')
   check('the Signing out section saves through billing.saveSettings', /billing\.saveSettings\(/.test(section))
   check('the Signing out section is shown to owners only', /useOwner\(\)/.test(section) && /if \(!owner\) return null/.test(section))

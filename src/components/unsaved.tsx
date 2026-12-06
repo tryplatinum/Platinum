@@ -18,8 +18,44 @@ import { useConfirm, type ConfirmRequest } from './ui'
 
 export const DISCARD_TYPED: ConfirmRequest = { title: 'Discard what you typed?', body: 'It has not been saved. Closing now loses it.', action: 'Discard' }
 
+// ── Typed work, for automatic sign-out ──────────────────────────────────────
+//
+// Every window and page that asks before losing typed work counts here while
+// it has some. Automatic sign-out (services/idle.ts) waits for the count to
+// reach zero, up to 5 seconds, so a save already on its way can finish. The
+// page stays under the sign-in cover in any case, with what was typed.
+
+let unsavedHeld = 0
+let unsavedWaiters: (() => void)[] = []
+
+/** Counts typed work that is not saved yet; returns the release. Used by the hooks below. */
+export function holdUnsaved(): () => void {
+  unsavedHeld++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    unsavedHeld--
+    if (unsavedHeld > 0) return
+    const waiting = unsavedWaiters
+    unsavedWaiters = []
+    for (const done of waiting) done()
+  }
+}
+
+/** A save source for automatic sign-out: whether any typed work is unsaved, and a promise that settles once none is. */
+export const unsavedWork = {
+  pending: (): boolean => unsavedHeld > 0,
+  settle: (): Promise<void> => (unsavedHeld === 0 ? Promise.resolve() : new Promise<void>((done) => void unsavedWaiters.push(done))),
+}
+
+function useHoldUnsaved(dirty: boolean): void {
+  useEffect(() => (dirty ? holdUnsaved() : undefined), [dirty])
+}
+
 /** `onClose`, asked about first while `dirty`. Stable, and it never asks twice at once. */
 export function useAskBeforeClose(dirty: boolean, onClose: () => void, request: ConfirmRequest = DISCARD_TYPED): () => void {
+  useHoldUnsaved(dirty)
   const confirm = useConfirm()
   const asking = useRef(false)
   const latest = useRef({ dirty, onClose, request })
@@ -43,6 +79,7 @@ export function useAskBeforeClose(dirty: boolean, onClose: () => void, request: 
 
 /** The browser's own question on reload or a closed tab, while `dirty`. */
 export function useAskBeforeUnload(dirty: boolean): void {
+  useHoldUnsaved(dirty)
   useEffect(() => {
     if (!dirty) return
     const ask = (event: BeforeUnloadEvent) => event.preventDefault()

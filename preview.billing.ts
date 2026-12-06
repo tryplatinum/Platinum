@@ -97,6 +97,9 @@ const SAVE_FAILED = 'Couldn’t save. Try again.'
 const OWNER_ONLY = 'Only an owner can do that.'
 const NOT_YOURS = 'You can change only your own hours.'
 const STALE = 'Someone else changed this just before you.'
+const FUTURE_DAY = 'Hours are logged for today or a day before.'
+/** As invoice_link_for_send: a family's link works for 90 days from the send. */
+const LINK_DAYS = 90
 
 type Stored = 'draft' | 'approved' | 'void'
 interface InvoiceRow extends Omit<Invoice, 'status'> {
@@ -104,7 +107,7 @@ interface InvoiceRow extends Omit<Invoice, 'status'> {
   /** Where its message stands, as the outbox would say. */
   outbox?: OutboxStatus
   approvedAt?: number
-  link?: { hash: string; revoked: boolean }
+  link?: { hash: string; revoked: boolean; expiresOn: string }
   /** Approved and not sent yet: as the dispatcher does, the family's link is made when the message is sent. */
   linkOnSend?: boolean
 }
@@ -125,7 +128,7 @@ function without<T extends object, K extends keyof T>(row: T, ...keys: K[]): Omi
 }
 const isMinutes = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= ENTRY_MIN_MINUTES && n <= 24 * 60
 
-let current: { invoices: () => InvoiceRow[]; page: () => ParentInvoicePage | undefined; hoursLeft: (studentId: string) => StudentHoursLeft | undefined } | undefined
+let current: { invoices: () => InvoiceRow[]; page: (number?: string) => ParentInvoicePage | undefined; hoursLeft: (studentId: string) => StudentHoursLeft | undefined } | undefined
 
 export function previewBillingBackend(options: PreviewBillingOptions): PreviewBillingBackend {
   const { role, today } = options
@@ -227,7 +230,8 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       ['e2', 'Emily', 'u', 'meeting', ordered(4), 60, 'Spring course selection', 'meeting', 'to_confirm', { startTime: '16:00' }],
       ['e3', 'Sophia', 'u', 'meeting', ordered(3), 45, 'UC application walk-through', 'meeting', 'to_confirm', { startTime: '16:00' }],
       ['e4', 'Jason', 'u', 'meeting', ordered(2), 30, 'Monthly check-in', 'meeting', 'to_confirm', { startTime: '17:00' }],
-      ['e5', 'Sophia', 'u', 'family', ordered(2), 30, 'From your Google Calendar: “Call with Elena Martinez”', 'calendar', 'to_confirm', { startTime: '15:30', calendarEventId: 'preview-event-1' }],
+      // A calendar entry keeps no event title: its note is empty, and the screens say where it came from.
+      ['e5', 'Sophia', 'u', 'family', ordered(2), 30, '', 'calendar', 'to_confirm', { startTime: '15:30', calendarEventId: 'preview-event-1' }],
       ['e6', 'Kevin', 'u', 'essay', ordered(1), 60, 'Personal statement, third draft', 'manual', 'confirmed', { startTime: '18:00' }],
       ['e7', 'Aarav', 'u', 'meeting', ordered(1), 45, 'Activities list', 'meeting', 'confirmed', { startTime: '16:00' }],
       ['e8', 'Sophia', 'u', 'essay', ordered(0), 45, 'UC PIQ 2 comments', 'manual', 'confirmed'],
@@ -308,7 +312,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
         stored: 'approved',
         outbox: 'sent',
         outboxId: `preview-invoice-message-${number.slice(4)}`,
-        link: { hash: '', revoked: false },
+        link: { hash: '', revoked: false, expiresOn: addDays(issued, LINK_DAYS) },
         lines: lines.map((l, i) => ({ ...l, id: `line-${number.slice(4)}-${i + 1}` })),
         payments: paid ? [{ id: `pay-${number.slice(4)}`, cents: total, paidOn: paid[0], method: paid[1] }] : [],
         createdAt: at,
@@ -350,14 +354,16 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
     if (i.outbox === 'queued' && i.approvedAt !== undefined && Date.now() >= i.approvedAt + UNDO_SECONDS * 1000) return 'sent'
     return i.outbox
   }
-  /** As invoice_link_for_send: once the message is sent, the family has a link (the preview's fixed sample one). */
+  /** As invoice_link_for_send: once the message is sent, the family has a link (the preview's fixed sample one), for 90 days. */
   function linkOf(i: InvoiceRow): InvoiceRow['link'] {
-    return i.linkOnSend && outboxOf(i) === 'sent' ? { hash: '', revoked: false } : i.link
+    return i.linkOnSend && outboxOf(i) === 'sent' ? { hash: '', revoked: false, expiresOn: addDays(today, LINK_DAYS) } : i.link
   }
+  /** As invoice_page: a link opens nothing once it is revoked or has expired. */
+  const linkOff = (link: NonNullable<InvoiceRow['link']>) => link.revoked || link.expiresOn <= today
   function viewInvoice(i: InvoiceRow): Invoice {
     const rest = without(i, 'stored', 'outbox', 'approvedAt', 'link', 'linkOnSend')
     const link = linkOf(i)
-    return { ...rest, linkRevoked: link ? link.revoked : undefined, status: invoiceStatus({ stored: i.stored, outbox: outboxOf(i), dueOn: i.dueOn, totalCents: invoiceTotal(i), paidCents: invoicePaid(i) }, today) }
+    return { ...rest, linkRevoked: link ? linkOff(link) : undefined, status: invoiceStatus({ stored: i.stored, outbox: outboxOf(i), dueOn: i.dueOn, totalCents: invoiceTotal(i), paidCents: invoicePaid(i) }, today) }
   }
   /** The invoice an entry is locked to, if any. */
   function invoiceOfEntry(entryId: string): InvoiceRow | undefined {
@@ -424,7 +430,8 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
         // The pay text is an owner's only, also when counselors see prices.
         settings: owner ? { ...plain, ...(payText !== undefined ? { payText } : {}) } : plain,
         services: [...services].sort((a, b) => a.order - b.order),
-        entries: money ? ctx.entries : ctx.entries.map((e) => without(e, 'rateCents')),
+        // As billing_entry_json_: the invoice's number, like the rate, only for someone who may read money.
+        entries: money ? ctx.entries : ctx.entries.map((e) => without(e, 'rateCents', 'invoiceNumber')),
         plans: money ? ctx.plans : ctx.plans.map((p) => without(p, 'priceCents', 'rateCents', 'payments')),
         ...(money ? { rates, invoices: ctx.invoices ?? [] } : {}),
         ...(owner ? { templates: [...templates].sort((a, b) => a.order - b.order) } : {}),
@@ -488,7 +495,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       if (id && entries.some((e) => e.id === id)) return ok()
       const read = LogTimeSchema.safeParse(input)
       if (!read.success || !isMinutes(read.data.minutes)) return refuse(SAVE_FAILED)
-      if (read.data.date > today) return refuse('Hours are logged for today or a day before.')
+      if (read.data.date > today) return refuse(FUTURE_DAY)
       const svc = services.find((s) => s.id === read.data.serviceId && !s.archived)
       if (!svc || !studentKnown(read.data.studentId)) return refuse(SAVE_FAILED)
       const at = stamp()
@@ -505,6 +512,8 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       if (e.updatedAt !== updatedAt) return refuse(STALE, true)
       const read = EntryPatch.safeParse(patch)
       if (!read.success || (read.data.minutes !== undefined && !isMinutes(read.data.minutes))) return refuse(SAVE_FAILED)
+      // As edit_time_entry: never moved to a day that has not come.
+      if (read.data.date !== undefined && read.data.date !== e.date && read.data.date > today) return refuse(FUTURE_DAY)
       const svc = read.data.serviceId ? services.find((s) => s.id === read.data.serviceId && !s.archived) : undefined
       if (read.data.serviceId && !svc) return refuse(SAVE_FAILED)
       const next = { ...e, ...read.data, ...(read.data.note !== undefined ? { note: read.data.note.trim() } : {}), ...(svc ? { billable: svc.billable } : {}) }
@@ -721,7 +730,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
     inspect: () => ({ entries: [...entries], invoices: invoices.map(viewInvoice), plans: [...plans], messages: [...messages] }),
   }
 
-  // The parent's page for the sample's paid 20-hour package invoice.
+  // The parent's page for the sample's paid 10-hour package invoice, whose link (sent 61 days before today) still works.
   current = {
     invoices: () => invoices,
     // As student_hours_left: only while "Students see hours left" is on, for an active package or retainer; minutes left and nothing else.
@@ -730,13 +739,14 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       if (!settings.studentsSeeHours || !plan) return undefined
       return { leftMinutes: minutesLeft(plan, fullContext().entries, today)!, perMonth: plan.kind === 'retainer' }
     },
-    page() {
-      const i = invoices.find((x) => x.number === 'INV-0037')
+    page(number = 'INV-0039') {
+      const i = invoices.find((x) => x.number === number)
       const s = options.students.find((x) => x.id === i?.studentId)
       // As invoice_page: the hours of the student's plan as it is now.
       const plan = plans.find((p) => p.studentId === i?.studentId && p.active)
-      // As invoice_page: nothing for a revoked link, or an invoice that is void or a draft again. One not sent still answers.
-      if (!i || !s || !i.issuedOn || !i.dueOn || linkOf(i)?.revoked || i.stored !== 'approved' || ['draft', 'void'].includes(shownStatus(i))) return undefined
+      // As invoice_page: nothing for a revoked or expired link, or an invoice that is void or a draft again. One not sent still answers.
+      const link = i && linkOf(i)
+      if (!i || !s || !i.issuedOn || !i.dueOn || (link && linkOff(link)) || i.stored !== 'approved' || ['draft', 'void'].includes(shownStatus(i))) return undefined
       const ctx = fullContext()
       const left = plan && minutesLeft(plan, ctx.entries, today)
       const counted = ctx.entries.filter((e) => e.studentId === s.id && e.billable && (e.state === 'confirmed' || e.state === 'invoiced'))
@@ -746,7 +756,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
         counselorName: PREVIEW_MEMBERS[ME],
         hours: !plan || left === undefined ? undefined : { leftMinutes: left, includedMinutes: plan.includedMinutes ?? 0, usedMinutes: usedOn(plan, ctx.entries, today), since: periodOf(plan, today).from, perMonth: plan.kind === 'retainer', low: isLow(plan, left, settings) },
         recent: settings.parentsSeeHours ? [...counted].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20).map((e) => ({ date: e.date, service: serviceName(e.serviceId, services), minutes: e.minutes })) : undefined,
-        invoice: { number: i.number!, payerName: i.payerName, studentName: `${s.firstName} ${s.lastName}`.trim(), issuedOn: i.issuedOn, dueOn: i.dueOn, paid: invoiceTotal(i) > 0 && invoicePaid(i) >= invoiceTotal(i), lines: i.lines.map((l) => ({ label: l.label, ...(l.detail ? { detail: l.detail } : {}), cents: l.cents })), totalCents: invoiceTotal(i) },
+        invoice: { number: i.number!, payerName: i.payerName, issuedOn: i.issuedOn, dueOn: i.dueOn, paid: invoiceTotal(i) > 0 && invoicePaid(i) >= invoiceTotal(i), lines: i.lines.map((l) => ({ label: l.label, ...(l.detail ? { detail: l.detail } : {}), cents: l.cents })), totalCents: invoiceTotal(i), paidCents: invoicePaid(i) },
         payText: settings.payText ?? '',
       }
     },
@@ -755,10 +765,10 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
   return backend
 }
 
-/** What `/api/invoice` would answer in the preview: Kevin's paid package invoice for any well-formed secret, until its link is turned off. */
-export function previewInvoicePage(secret: string): ParentInvoicePage | undefined {
+/** What `/api/invoice` would answer in the preview: Aarav's paid package invoice (or the sample invoice `number`) for any well-formed secret, until its link is turned off. */
+export function previewInvoicePage(secret: string, number?: string): ParentInvoicePage | undefined {
   if (!INVOICE_SECRET.test(secret)) return undefined
-  return current?.page()
+  return current?.page(number)
 }
 
 /** What GET /api/student's `home.hoursLeft` would be in the preview: nothing unless "Students see hours left" is on. */

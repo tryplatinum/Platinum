@@ -121,6 +121,10 @@ check('a stepped length counts at once in This week and the waiting list; a conf
 check('stepping does not change the stored entries', ENTRIES.find((e) => e.id === 'w1')?.minutes === 45)
 check('Everyone with an unknown name prints no empty separator', /showWho && first && ` · \$\{first\}`/.test(read(`${DIR}/HoursTab.tsx`)))
 
+// Under 640px the numerals' grid keeps a gap and lets a label go under its value, as on Invoices; a value never breaks inside itself.
+check('the Hours numerals get the Invoices grid’s phone classes', read(`${DIR}/HoursTab.tsx`).includes('grid grid-cols-2 border-y border-line sm:grid-cols-4 max-sm:gap-x-4 max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-0') && read(`${DIR}/InvoicesTab.tsx`).includes('grid grid-cols-2 border-y border-line sm:grid-cols-4 max-sm:gap-x-4 max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-0'))
+check('a numeral’s value never breaks inside itself (“2.5 h”)', read(`${DIR}/parts.tsx`).includes("cx('text-numeral whitespace-nowrap'"))
+
 const none = hoursView(ctx(), { me: undefined, everyone: false })
 check('nobody signed in: nothing listed', none.scope.length === 0 && none.waiting.length === 0)
 

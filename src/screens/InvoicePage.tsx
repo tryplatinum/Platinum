@@ -119,7 +119,10 @@ function Ready({ page }: { page: ParentInvoicePage }) {
           <>
             <p className="mt-4 flex items-baseline gap-2">
               <span className={cx('text-numeral', tone)}>{hours(Math.abs(left))}</span>
-              <span className="text-label text-muted">{left < 0 ? `over ${hours(plan.includedMinutes)}` : `left of ${hours(plan.includedMinutes)}`}</span>
+              <span className="text-label text-muted">
+                {left < 0 ? `over ${hours(plan.includedMinutes)}` : `left of ${hours(plan.includedMinutes)}`}
+                {plan.perMonth && ' this month'}
+              </span>
             </p>
             <div className="mt-3 h-1 overflow-hidden rounded-full bg-track">
               <div className="h-1 bg-accent" style={{ width: `${share}%` }} />
@@ -147,7 +150,7 @@ function Ready({ page }: { page: ParentInvoicePage }) {
         )}
         <h2 className="text-section mt-10 border-b border-line pb-3">Invoice</h2>
         <div className="mt-4">
-          <InvoicePaper firmName={firmName} number={invoice.number} payerName={invoice.payerName} studentName={invoice.studentName} issuedOn={invoice.issuedOn} dueOn={invoice.dueOn} paid={invoice.paid} lines={invoice.lines} totalCents={invoice.totalCents} payText={payText} />
+          <InvoicePaper firmName={firmName} number={invoice.number} payerName={invoice.payerName} studentName={studentFirstName} issuedOn={invoice.issuedOn} dueOn={invoice.dueOn} paid={invoice.paid} lines={invoice.lines} totalCents={invoice.totalCents} paidCents={invoice.paidCents} payText={payText} />
         </div>
         <div className="mt-4 print:hidden">
           <Button onClick={() => window.print()}>

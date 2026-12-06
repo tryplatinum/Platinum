@@ -716,7 +716,7 @@ function save(before: AppData, after: AppData, given?: Changes, redo?: () => voi
             data: {
               ...s.data,
               outbox: s.data.outbox.map((m) => byId.get(m.id) ?? m),
-              activity: [...queued.map((q) => q.activity).reverse(), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
+              activity: [...queued.flatMap((q) => (q.activity ? [q.activity] : [])).reverse(), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
             },
           }))
           // Messages queued by one press are one notice with one Undo. One copied to send by hand has its own.
@@ -1002,7 +1002,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         data: {
           ...s.data,
           outbox: s.data.outbox.map((m) => (m.id === id ? result.message : m)),
-          activity: [result.activity, ...s.data.activity].slice(0, ACTIVITY_LIMIT),
+          activity: [...(result.activity ? [result.activity] : []), ...s.data.activity].slice(0, ACTIVITY_LIMIT),
         },
       }))
       // The database has cancelled the send. What was approved is a pending draft again (src/lib/undoSend.ts).

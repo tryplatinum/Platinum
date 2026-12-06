@@ -17,7 +17,7 @@ import {
   withoutStudentLinks,
   type RecipientContact, studentLinkUrl } from '../shared/dispatch.js'
 import { emailSubject } from '../shared/emailSubject.js'
-import { QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared/outbox.js'
+import { BILLING_KINDS, QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared/outbox.js'
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
@@ -67,10 +67,12 @@ export type DispatchSummary = {
 
 const kindLabel = (kind: string) => kind.replace(/_/g, ' ')
 
-async function activity(firmId: string, studentId: string, text: string): Promise<void> {
+/** One line about a message. None for an invoice or a billing note: every member reads Activity. */
+async function activity(row: Pick<OutboxRow, 'firm_id' | 'student_id' | 'kind'>, text: string): Promise<void> {
+  if ((BILLING_KINDS as readonly string[]).includes(row.kind)) return
   const { error } = await serviceClient().from('activity').insert({
-    firm_id: firmId,
-    student_id: studentId,
+    firm_id: row.firm_id,
+    student_id: row.student_id,
     actor: 'system',
     text,
   })
@@ -84,7 +86,7 @@ async function markFailed(row: OutboxRow, error: string, detail?: string): Promi
     .eq('id', row.id)
     .eq('status', 'sending')
   if (updateError) log.error('[dispatch] fail update', {}, updateError)
-  await activity(row.firm_id, row.student_id, `Failed to send a ${kindLabel(row.kind)} to ${row.to_name}: ${error}`)
+  await activity(row, `Failed to send a ${kindLabel(row.kind)} to ${row.to_name}: ${error}`)
 }
 
 async function markSent(row: OutboxRow, providerMessageId: string): Promise<void> {
@@ -94,7 +96,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
     .eq('id', row.id)
     .eq('status', 'sending')
   if (error) log.error('[dispatch] sent update', {}, error)
-  await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
+  await activity(row, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
 /**
@@ -105,7 +107,7 @@ async function markSent(row: OutboxRow, providerMessageId: string): Promise<void
 async function markWaiting(row: OutboxRow): Promise<void> {
   const { error } = await serviceClient().from('outbox').update({ delivery_detail: 'phone_waiting', error: null }).eq('id', row.id).eq('status', 'sending')
   if (error) log.error('[dispatch] waiting update', {}, error)
-  await activity(row.firm_id, row.student_id, `Waiting for your phone to send a ${kindLabel(row.kind)} to ${row.to_name}.`)
+  await activity(row, `Waiting for your phone to send a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
 async function loadRecipient(row: OutboxRow): Promise<RecipientContact> {
@@ -169,7 +171,7 @@ async function markSentByHand(row: OutboxRow): Promise<void> {
     .eq('id', row.id)
     .eq('status', 'sending')
   if (error) log.error('[dispatch] sent-by-hand update', {}, error)
-  await activity(row.firm_id, row.student_id, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
+  await activity(row, `Sent a ${kindLabel(row.kind)} to ${row.to_name}.`)
 }
 
 function newToken(): string {
@@ -361,7 +363,7 @@ export async function settleStaleSends(firmId: string): Promise<number> {
       .select('id')
     if (moved.error || !moved.data?.length) continue
     settled++
-    await activity(row.firm_id, row.student_id, `Not known whether a ${kindLabel(row.kind)} to ${row.to_name} was sent: the send was cut off.`)
+    await activity(row, `Not known whether a ${kindLabel(row.kind)} to ${row.to_name} was sent: the send was cut off.`)
   }
   return settled
 }

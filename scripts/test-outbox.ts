@@ -594,6 +594,10 @@ check('every message handed to Gmail carried a bearer token in the header only',
   db.table('invoices').push({ id: INVOICE, firm_id: FIRM, status: 'approved', outbox_id: sent })
   const plain = queue({ language: 'en', body: `Not an invoice: ${INVOICE_LINK_PLACEHOLDER}` })
   const orphan = invoiceRow()
+  // Billing notes, one that goes and one with no address for its parent: neither may say a word in Activity.
+  const noteSent = queue({ kind: 'billing_note', language: 'en', to_name: 'Mara Wren', body: 'A note about hours.' })
+  const noteFailed = queue({ kind: 'billing_note', language: 'en', to_name: 'Mara Wren', body: 'A note about hours.', parent_id: '99999999-0000-4000-8000-0000000000ff' })
+  const activityBefore = db.table('activity').length
   try {
     await dispatchFirm(FIRM)
   } finally {
@@ -611,6 +615,10 @@ check('every message handed to Gmail carried a bearer token in the header only',
   check('…the database was given the hash, never the secret', calls.length >= 1 && !!secret && !JSON.stringify(calls).includes(secret))
   check('the row as stored still has the placeholder, and no link', rowOf(sent).body === `${BODY}${INVOICE_LINK_PLACEHOLDER}` && !JSON.stringify(rowOf(sent)).includes('/invoice#'))
   check('a message of another kind is untouched: its text goes as it is, and no link is made for it', handed.find((h) => h.outboxId === plain)?.body === `Not an invoice: ${INVOICE_LINK_PLACEHOLDER}` && !calls.some((c) => c.p_outbox_id === plain))
+  const written = db.table('activity').slice(activityBefore).map((a) => String(a.text))
+  check('the billing notes were settled: one sent, one failed', rowOf(noteSent).status === 'sent' && rowOf(noteFailed).status === 'failed', `${rowOf(noteSent).status} ${rowOf(noteFailed).status}`)
+  check('no Activity line for an invoice or a billing note, sent or failed: every member reads Activity', written.every((t) => !/invoice|billing note|Mara Wren/i.test(t)), written.join(' | '))
+  check('…while a message of another kind still gets its line', written.some((t) => t.startsWith('Sent a parent report to')), written.join(' | '))
   check('an invoice email the database refuses a link for (no approved invoice) fails, and is never handed over', rowOf(orphan).status === 'failed' && !handed.some((h) => h.outboxId === orphan) && !String(rowOf(orphan).error).includes('/invoice#'))
   check('no logged line holds the link, its secret or the body', lines.every((l) => !l.includes('/invoice#') && (!secret || !l.includes(secret)) && !l.includes(BODY.trim())), lines.find((l) => l.includes('/invoice#')) ?? '')
   check('an invoice link in an error is taken out before it is logged or stored', withoutInvoiceLinks('refused https://app.example/invoice#abc today') === 'refused [invoice link] today')

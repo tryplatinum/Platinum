@@ -144,7 +144,7 @@ function remove(storage: IdleStorage, key: string): void {
   }
 }
 
-/** Starts watching; returns the stop. Started once by each signed-in layout. */
+/** Starts watching; returns the stop. Started once per tab, by useIdleWatch (components/Layout.tsx): MemberIdleWatch for a member, /me for a student. */
 export function startIdleWatch(deps: IdleDeps): () => void {
   const { storage } = deps
   /** When this tab last saw someone signed in come on; a sign-out at the limit older than this is someone else's. */

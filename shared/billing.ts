@@ -161,7 +161,7 @@ export const TimeEntry = z.object({
   billable: z.boolean(),
   /** The flags the database wrote. */
   flags: z.array(EntryFlag).catch([]),
-  /** The invoice this entry is locked to, once invoiced: its number, or undefined while that invoice is still a draft. Not money. */
+  /** The invoice this entry is locked to, once invoiced: its number, or undefined while that invoice is still a draft. Only for someone who may read money, as the rate; anyone else reads only the state. */
   invoiceNumber: z.string().optional(),
   /** Owners (and counselors with prices on): the rate frozen when it was confirmed, in cents an hour. */
   rateCents: cents.optional(),
@@ -276,7 +276,7 @@ export const Invoice = z.object({
   payments: z.array(Payment),
   /** The outbox message that carries it, once approved. */
   outboxId: id.optional(),
-  /** True once the parent's private link has been revoked. */
+  /** True once the parent's private link has been revoked or has expired (90 days after the send). */
   linkRevoked: z.boolean().optional(),
   createdAt: stamp,
   updatedAt: stamp,
@@ -342,12 +342,13 @@ export const ParentInvoicePage = z.object({
   invoice: z.object({
     number: z.string(),
     payerName: z.string(),
-    studentName: z.string(),
     issuedOn: day,
     dueOn: day,
     paid: z.boolean(),
     lines: z.array(z.object({ label: z.string(), detail: z.string().optional(), cents })),
     totalCents: cents,
+    /** What was paid so far, in whole cents. */
+    paidCents: cents.optional(),
   }),
   payText: z.string(),
 })

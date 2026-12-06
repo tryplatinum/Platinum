@@ -7,6 +7,8 @@
 //   node --import tsx scripts/test-billing-invoices-ui.ts
 
 import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { DEFAULT_SETTINGS, INVOICE_STATUSES, type BillingContext, type Invoice, type InvoiceStatus, type StudentPlan, type TimeEntry } from '../shared/billing.js'
 
 let failed = 0
@@ -90,7 +92,7 @@ globalThis.fetch = (async () => new Response('null', { status: 200, headers: { '
 const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, esbuild: { jsx: 'automatic' } })
 const ui = (await vite.ssrLoadModule(`/${TAB}`)) as typeof import('../src/screens/counselor/billing/InvoicesTab')
-const { paperDates } = (await vite.ssrLoadModule(`/${PAPER}`)) as typeof import('../src/screens/counselor/billing/InvoicePaper')
+const { paperDates, partPaid, InvoicePaper } = (await vite.ssrLoadModule(`/${PAPER}`)) as typeof import('../src/screens/counselor/billing/InvoicePaper')
 await vite.close()
 
 const at = '2026-12-01T00:00:00Z'
@@ -185,6 +187,28 @@ function ctx(entries: TimeEntry[], invoices: Invoice[], today = '2026-12-06'): B
   check('the paper’s dates', paperDates('2026-12-01', '2026-12-15') === 'Issued Dec 1 · due Dec 15' && paperDates(undefined, '2026-12-15') === 'Due Dec 15' && paperDates(undefined, undefined) === '')
   check('a draft’s line when it is made', ui.draftMadeLine({ entryIds: ['a', 'b', 'c'] }) === 'Draft made. Those 3 entries are locked to it.' && ui.draftMadeLine({ entryIds: [] }) === 'Draft made.')
 }
+
+// A part-paid invoice's paper: the total, what was paid, and what is still due. Unpaid or paid in full, as before.
+{
+  const pay = (cents: number) => ({ id: `p${cents}`, cents, paidOn: '2026-12-02', method: 'zelle' as const })
+  const lines = [{ label: 'Monthly retainer, December', detail: '4 hours included', cents: 60000 }]
+  const part = ui.paperOf(invoice({ number: 'INV-0040', status: 'part_paid', lines, payments: [pay(20000)] }), { firmName: 'F', studentName: 'S', payText: '' })
+  check('paperOf passes what was paid', part.paidCents === 20000 && part.totalCents === 60000 && !part.paid)
+  check('part paid: the paper adds its rows; unpaid, paid in full, or nothing paid: it does not', partPaid(part) && !partPaid({ ...part, paidCents: 0 }) && !partPaid({ ...part, paidCents: undefined }) && !partPaid({ ...part, paid: true, paidCents: 60000 }) && !partPaid({ ...part, paidCents: 60000 }))
+  const rows = (props: Parameters<typeof InvoicePaper>[0]) =>
+    [...renderToStaticMarkup(createElement(InvoicePaper, props)).matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+  const partRows = rows(part)
+  check('part paid: the last rows read Total $600, Paid $200, Due $400', JSON.stringify(partRows.slice(-3)) === JSON.stringify(['Total $600', 'Paid $200', 'Due $400']), JSON.stringify(partRows))
+  check('part paid: Total and Paid in the lines’ row classes, Due in the last row’s', /<tr class="border-b border-paper-edge"><td class="text-letter py-2 pr-4">Total<\/td><td class="text-letter py-2 text-right align-top">\$600<\/td><\/tr><tr class="border-b border-paper-edge"><td class="text-letter py-2 pr-4">Paid<\/td>/.test(renderToStaticMarkup(createElement(InvoicePaper, part))) && /<tr><td class="text-letter py-3 font-semibold text-heading">Due<\/td><td class="text-letter py-3 text-right font-semibold text-heading">\$400<\/td><\/tr>/.test(renderToStaticMarkup(createElement(InvoicePaper, part))))
+  const unpaid = rows(ui.paperOf(invoice({ status: 'sent', lines }), { firmName: 'F', studentName: 'S', payText: '' }))
+  check('unpaid: exactly as before, the lines then Due $600', JSON.stringify(unpaid) === JSON.stringify(['Monthly retainer, December 4 hours included $600', 'Due $600']), JSON.stringify(unpaid))
+  const full = rows(ui.paperOf(invoice({ status: 'paid', lines, payments: [pay(20000), pay(40000)] }), { firmName: 'F', studentName: 'S', payText: '' }))
+  check('paid in full: exactly as before, the lines then Paid $600', JSON.stringify(full) === JSON.stringify(['Monthly retainer, December 4 hours included $600', 'Paid $600']), JSON.stringify(full))
+}
+
+// Under 640px a "Ready to invoice" row wraps so the student's name is whole; at 1440px it is the design's ROW.
+check('Ready to invoice wraps under 640px only', code.includes("className={cx(ROW, 'max-sm:flex-wrap')}") && code.includes('<div className="min-w-0 flex-1 max-sm:basis-[220px]">\n                  <Who studentId={item.studentId} sub={item.sub} />'))
+check('the due date in edit mode has its name, “Due”', /<Field label="Due"[^>]*>\s*<input type="date"[^\n]*aria-label="Due" \/>/.test(code))
 
 console.log(failed === 0 ? `\nAll ${count} billing invoices checks passed.` : `\n${failed} of ${count} billing invoices checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

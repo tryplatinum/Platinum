@@ -10,7 +10,7 @@
 // Activity. When the hold is over the "dispatcher" marks the message sent. It
 // calls no transport: nothing leaves the page.
 
-import { UNDO_SECONDS } from './shared/outbox'
+import { BILLING_KINDS, UNDO_SECONDS } from './shared/outbox'
 import { useStore } from './src/store/store'
 
 type Row = Record<string, unknown>
@@ -23,6 +23,8 @@ const outbox = new Map<string, Row>()
 
 const activity = (studentId: unknown, actor: string, text: string): Row => ({ id: crypto.randomUUID(), firm_id: 'f', student_id: studentId ?? null, at: now(), actor, text, actor_user: actor === 'counselor' ? 'u' : null })
 const words = (kind: unknown) => String(kind).replaceAll('_', ' ')
+/** An invoice or a billing note: as in the database, no Activity line, since every member reads Activity. */
+const billing = (kind: unknown) => (BILLING_KINDS as readonly unknown[]).includes(kind)
 
 /** The students' in-app conversation, as student_messages would hold it. Two invented messages from the first student. */
 let inApp: Row[] | undefined
@@ -64,13 +66,13 @@ function rpc(name: string, args: Row): Response {
         provider_message_id: null, error: null, delivery_detail: null, meeting_id: meetingId,
       }
       outbox.set(String(p.id), row)
-      return json({ message: row, activity: activity(p.studentId, 'counselor', `Approved a ${words(p.kind)} to ${String(p.toName)}.`) })
+      return json({ message: row, activity: billing(p.kind) ? null : activity(p.studentId, 'counselor', `Approved a ${words(p.kind)} to ${String(p.toName)}.`) })
     }
     case 'cancel_message': {
       const row = outbox.get(String(args.id))
       if (!row || row.status !== 'queued') return json({ code: '42501', message: 'That message can no longer be undone.', details: null, hint: null }, 403)
       row.status = 'cancelled'
-      return json({ message: row, activity: activity(row.student_id, 'counselor', `Cancelled a ${words(row.kind)} to ${String(row.to_name)}.`) })
+      return json({ message: row, activity: billing(row.kind) ? null : activity(row.student_id, 'counselor', `Cancelled a ${words(row.kind)} to ${String(row.to_name)}.`) })
     }
     case 'decide_agent_proposal':
     case 'edit_agent_proposal':
@@ -111,7 +113,7 @@ function dispatch(): Response {
       data: {
         ...s.data,
         outbox: s.data.outbox.map((m) => (sent.has(m.id) ? { ...m, status: 'sent' as const, sentAt: at, providerMessageId: `preview_${m.id.slice(0, 8)}` } : m)),
-        activity: [...due.map((row) => ({ id: crypto.randomUUID(), at, studentId: String(row.student_id), actor: 'system' as const, text: `Sent a ${words(row.kind)} to ${String(row.to_name)}. (Preview: nothing left this page.)` })), ...s.data.activity],
+        activity: [...due.filter((row) => !billing(row.kind)).map((row) => ({ id: crypto.randomUUID(), at, studentId: String(row.student_id), actor: 'system' as const, text: `Sent a ${words(row.kind)} to ${String(row.to_name)}. (Preview: nothing left this page.)` })), ...s.data.activity],
       },
     }))
   }

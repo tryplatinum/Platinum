@@ -6,8 +6,9 @@
 import { CalendarDays } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { INVOICE_STATUS_LABEL, KIND_LABEL, addDays, clock, dayLabel, hours, invoiceTotal, isLow, minutesLeft, money, planOf, serviceName, shortDay, usedOn, type BillingContext, type Invoice, type InvoiceStatus, type StudentPlan, type TimeEntry } from '../../../../shared/billing'
+import { INVOICE_STATUS_LABEL, KIND_LABEL, addDays, clock, dayLabel, hours, invoiceTotal, isLow, minutesLeft, money, periodOf, planOf, serviceName, shortDay, usedOn, type BillingContext, type Invoice, type InvoiceStatus, type StudentPlan, type TimeEntry } from '../../../../shared/billing'
 import { Button, Columns, Empty, Facts, ProgressBar, Section, SkeletonRows, StateDot, cx, useToast } from '../../../components/ui'
+import { billingNoteDrafts, lowKey } from '../../../lib/billingNotes'
 import { billing, useAmounts, useBilling, useBillingContext } from '../../../services/billing'
 import { useData } from '../../../store/store'
 import type { Parent, Student } from '../../../types'
@@ -25,6 +26,17 @@ const RELATIONSHIP: Record<Parent['relationship'], string> = { Mother: 'Mom', Fa
 
 /** The newest first: date, then start time, then when it was made. */
 const newestFirst = (a: TimeEntry, b: TimeEntry) => b.date.localeCompare(a.date) || (b.startTime ?? '').localeCompare(a.startTime ?? '') || b.createdAt.localeCompare(a.createdAt)
+
+/** The line over the hours: the plan's name, then its kind unless that is the name ("Hourly", "Monthly retainer"). */
+export const planCaption = (plan: Pick<StudentPlan, 'name' | 'kind'>): string => (KIND_LABEL[plan.kind] === plan.name ? plan.name : `${plan.name} · ${KIND_LABEL[plan.kind]}`)
+
+/**
+ * The line under a package running low. It names the renewal note only while
+ * that note waits in the owner's Inbox (drafted, not approved or skipped).
+ * Nothing more for anyone else: a counselor cannot know whether a note was
+ * drafted (only an owner's overview drafts one, and only with a payer).
+ */
+export const lowLine = (waitingFor?: string): string => `Running low.${waitingFor ? ` A renewal note to ${waitingFor} is drafted in your Inbox.` : ''}`
 
 export interface StudentBillingView {
   plan?: StudentPlan
@@ -90,7 +102,8 @@ export default function BillingTab({ student }: { student: Student }) {
   const me = useMe()
   const status = useBilling((s) => s.status)
   const ctx = useBillingContext()
-  const members = useData().firm.members
+  const data = useData()
+  const members = data.firm.members
   const toast = useToast()
   const [logging, setLogging] = useState(false)
   const [choosing, setChoosing] = useState<'choose' | 'renew'>()
@@ -131,9 +144,10 @@ export default function BillingTab({ student }: { student: Student }) {
     <Section title="Time" count={rows.length}>
       <ul>
         {rows.map((e) => (
-          <li key={e.id} className="flex min-h-14 items-center gap-4 border-b border-line py-2">
+          // Under 640px the row wraps as the Hours tab's entry row does, so the service is whole.
+          <li key={e.id} className="flex min-h-14 items-center gap-4 border-b border-line py-2 max-sm:flex-wrap">
             <span className="text-caption nums w-[84px] shrink-0 text-muted">{dayLabel(e.date)}</span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 max-sm:basis-[220px]">
               <p className="text-row flex items-center gap-2 truncate">
                 {serviceName(e.serviceId, ctx.services)}
                 {e.source !== 'manual' && <CalendarDays size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-label={e.source === 'meeting' ? 'From a meeting' : 'From your calendar'} />}
@@ -151,7 +165,7 @@ export default function BillingTab({ student }: { student: Student }) {
                   <StateDot tone="accent">To confirm</StateDot>
                 )
               ) : e.state === 'invoiced' ? (
-                <StateDot tone="neutral">{e.invoiceNumber ? `On ${e.invoiceNumber}` : 'On a draft'}</StateDot>
+                <StateDot tone="neutral">{e.invoiceNumber ? `On ${e.invoiceNumber}` : amounts ? 'On a draft' : 'Invoiced'}</StateDot>
               ) : !e.billable ? (
                 <StateDot tone="neutral">Not billed</StateDot>
               ) : (
@@ -190,6 +204,8 @@ export default function BillingTab({ student }: { student: Student }) {
 
   const { used, cap, left, low, tracked } = view
   const payer = student.parents.find((p) => p.id === plan.payerParentId)
+  // The renewal note Billing drafted for this period, while it waits in the Inbox (as the overdue line on Invoices).
+  const renewalWaiting = owner && low && billingNoteDrafts(data).some((d) => d.key === lowKey(plan.id, periodOf(plan, ctx.today).from))
 
   return (
     <>
@@ -200,9 +216,8 @@ export default function BillingTab({ student }: { student: Student }) {
             <section>
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <p className="text-caption text-muted">
-                    {plan.name} · {KIND_LABEL[plan.kind]}
-                  </p>
+                  {/* The kind is left out when it is the plan's name ("Hourly"), as on Setup's plan rows. */}
+                  <p className="text-caption text-muted">{planCaption(plan)}</p>
                   {left !== undefined && cap !== undefined ? (
                     <p className="mt-1 flex items-baseline gap-2">
                       <span className={cx('text-numeral', left < 0 ? 'text-bad' : low && 'text-warn')}>{left < 0 ? hours(-left) : hours(left)}</span>
@@ -227,9 +242,7 @@ export default function BillingTab({ student }: { student: Student }) {
                 </div>
               </div>
               {cap !== undefined && <ProgressBar label="Hours used" done={Math.min(used, cap)} total={cap} className="mt-4" />}
-              {low && left !== undefined && left >= 0 && (
-                <p className="text-caption mt-2 text-warn">Running low. {owner ? 'A renewal note to ' + (payer?.name ?? 'the family') + ' is drafted in your Inbox.' : 'Your firm’s owner has been told.'}</p>
-              )}
+              {low && left !== undefined && left >= 0 && <p className="text-caption mt-2 text-warn">{lowLine(renewalWaiting ? payer?.name ?? 'the family' : undefined)}</p>}
             </section>
 
             {time}
@@ -269,17 +282,29 @@ export default function BillingTab({ student }: { student: Student }) {
               <Section title="Invoices" count={view.invoices?.length || undefined}>
                 {view.invoices?.length ? (
                   <ul>
-                    {view.invoices.map((i) => (
-                      <li key={i.id}>
-                        <Link to={`/app/billing?tab=invoices&invoice=${encodeURIComponent(i.id)}`} className="flex min-h-12 items-center gap-3 border-b border-line hover:bg-surface-2">
+                    {view.invoices.map((i) => {
+                      const row = (
+                        <>
                           <span className="text-body nums flex-1">
                             {i.label} <span className="text-caption text-muted">· {i.about}</span>
                           </span>
                           <span className="text-body nums">{money(i.cents)}</span>
                           <StateDot tone={i.tone}>{i.status}</StateDot>
-                        </Link>
-                      </li>
-                    ))}
+                        </>
+                      )
+                      // Only an owner has the Invoices tab, so only an owner's row opens the invoice.
+                      return (
+                        <li key={i.id}>
+                          {owner ? (
+                            <Link to={`/app/billing?tab=invoices&invoice=${encodeURIComponent(i.id)}`} className="flex min-h-12 items-center gap-3 border-b border-line hover:bg-surface-2">
+                              {row}
+                            </Link>
+                          ) : (
+                            <div className="flex min-h-12 items-center gap-3 border-b border-line">{row}</div>
+                          )}
+                        </li>
+                      )
+                    })}
                   </ul>
                 ) : (
                   <p className="text-body text-muted">None yet.</p>

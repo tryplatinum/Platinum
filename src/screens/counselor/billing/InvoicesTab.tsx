@@ -109,6 +109,7 @@ export function paperOf(i: Invoice, names: { firmName: string; studentName: stri
     paid: i.status === 'paid',
     lines: i.lines.map((l) => ({ label: l.label, ...(l.detail ? { detail: l.detail } : {}), cents: l.cents })),
     totalCents: invoiceTotal(i),
+    paidCents: invoicePaid(i),
     payText: names.payText,
   }
 }
@@ -242,8 +243,9 @@ export function InvoicesTab() {
         <Section title="Ready to invoice" count={due.length} sub="Worked out from confirmed hours and each plan’s dates. A draft goes nowhere until you approve it.">
           <ul>
             {due.map((item) => (
-              <li key={`${item.planId}:${item.key}`} className={ROW}>
-                <div className="min-w-0 flex-1">
+              // Under 640px the row wraps, so the student's name is whole.
+              <li key={`${item.planId}:${item.key}`} className={cx(ROW, 'max-sm:flex-wrap')}>
+                <div className="min-w-0 flex-1 max-sm:basis-[220px]">
                   <Who studentId={item.studentId} sub={item.sub} />
                 </div>
                 <span className="text-row nums shrink-0">{money(item.totalCents)}</span>
@@ -485,7 +487,7 @@ function DraftEditor({ invoice, onDone, onDeleted }: { invoice: Invoice; onDone:
           </Button>
         </div>
         <Field label="Due" className="max-w-[200px]">
-          <input type="date" className={inputClass} value={dueOn} onChange={(e) => setDueOn(e.target.value)} />
+          <input type="date" className={inputClass} value={dueOn} onChange={(e) => setDueOn(e.target.value)} aria-label="Due" />
         </Field>
       </div>
       <ModalFooter note={lines ? `Total ${money(lines.reduce((n, l) => n + l.cents, 0))}` : undefined}>

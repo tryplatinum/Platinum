@@ -43,7 +43,8 @@ export function Who({ studentId, sub }: { studentId: string; sub?: ReactNode }) 
 export function Numeral({ value, label, tone, note }: { value: string; label: string; tone?: 'bad' | 'muted'; note?: string }) {
   return (
     <div className="flex min-h-16 min-w-0 items-baseline gap-2 py-4">
-      <span className={cx('text-numeral', tone === 'bad' && 'text-bad', tone === 'muted' && 'text-muted')}>{value}</span>
+      {/* A value never breaks inside itself ("2.5 h"). */}
+      <span className={cx('text-numeral whitespace-nowrap', tone === 'bad' && 'text-bad', tone === 'muted' && 'text-muted')}>{value}</span>
       <span className="text-label text-muted">{label}</span>
       {note && <span className="text-caption text-bad">{note}</span>}
     </div>

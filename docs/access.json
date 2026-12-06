@@ -2004,7 +2004,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page (migration 20261215000022)."
+      "note": "The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page. A link expires 90 days after the send (migration 20261215000022)."
     },
     "meeting_counselors": {
       "select": {
@@ -2061,7 +2061,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Undo inside the 10 seconds, for any queued message of the firm. A message of kind invoice or billing_note is undone only by an owner of its firm (20261215000022)."
+      "note": "Undo inside the 10 seconds, for any queued message of the firm. A message of kind invoice or billing_note is undone only by an owner of its firm, and writes no Activity line (20261215000022)."
     },
     "create_firm": {
       "owner": "refused",
@@ -2215,7 +2215,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note (20261215000022)."
+      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note. An invoice or a billing note writes no Activity line, since every member reads Activity (20261215000022)."
     },
     "record_touches": {
       "owner": "allowed",
@@ -2793,7 +2793,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "A member changes or deletes their own entry; an owner anyone’s. Never an invoiced one; PT409 on a newer row."
+      "note": "A member changes or deletes their own entry; an owner anyone’s. Never an invoiced one, never to a day that has not come; PT409 on a newer row."
     },
     "billing_overview": {
       "owner": "allowed",
@@ -2801,7 +2801,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Any member. Money (rates, frozen rates, prices, invoices) only for an owner, or a counselor while the firm shows prices; the pay text and templates only for an owner."
+      "note": "Any member. Money (rates, frozen rates, prices, invoices, an entry’s invoice number) only for an owner, or a counselor while the firm shows prices; the pay text and templates only for an owner. A link that has expired shows as revoked."
     },
     "draft_invoice": {
       "owner": "allowed",
@@ -2841,7 +2841,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Owner only, for a sent invoice or one whose send failed. Gives its entries back, revokes its links, cancels its message if still waiting."
+      "note": "Owner only, for a sent invoice or one whose send failed. Gives its entries back, revokes its links, cancels its message if still waiting, with no Activity line."
     },
     "record_payment": {
       "owner": "allowed",
@@ -2873,7 +2873,7 @@
       "student_account": "server",
       "student_link": "server",
       "anonymous": "refused",
-      "note": "The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret."
+      "note": "The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry."
     },
     "student_hours_left": {
       "owner": "server",
@@ -3495,7 +3495,7 @@
       "student_account": "allowed",
       "student_link": "allowed",
       "anonymous": "allowed",
-      "note": "No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; an unknown or revoked link and a draft or void invoice are the same 404.",
+      "note": "No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss.",
       "then": "functions.invoice_page"
     },
     "POST /api/phone status": {

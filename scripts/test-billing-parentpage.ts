@@ -27,7 +27,7 @@ const PAGE: ParentInvoicePage = {
   counselorName: 'Sarah Lindqvist',
   hours: { leftMinutes: 195, includedMinutes: 1200, usedMinutes: 1005, since: '2026-08-18', perMonth: false, low: true },
   recent: [{ date: '2026-12-01', service: 'Essay review', minutes: 60 }],
-  invoice: { number: 'INV-0037', payerName: 'Grace Park', studentName: 'Kevin Park', issuedOn: '2026-08-18', dueOn: '2026-09-01', paid: true, lines: [{ label: '20-hour package', cents: 390000 }], totalCents: 390000 },
+  invoice: { number: 'INV-0037', payerName: 'Grace Park', issuedOn: '2026-08-18', dueOn: '2026-09-01', paid: true, lines: [{ label: '20-hour package', cents: 390000 }], totalCents: 390000 },
   payText: 'Pay by Zelle or by check.',
 }
 
@@ -84,6 +84,10 @@ answer = () =>
 const cut = await readInvoicePage(SECRET)
 const cutText = cut.ok ? JSON.stringify(cut.page) : ''
 check('the answer is cut to the contract', cut.ok && !/rates|otherFamilies|note|rateCents|timeEntryId|Mina|private/.test(cutText), cutText.slice(0, 120))
+check('the page’s contract has the student’s first name only: no full name on the invoice', !('studentName' in ParentInvoicePage.shape.invoice.shape) && 'studentFirstName' in ParentInvoicePage.shape)
+answer = () => json(200, { ok: true, data: { ...PAGE, studentLastName: 'Zhang', invoice: { ...PAGE.invoice, studentName: 'Kevin Zhang' } } })
+const named = await readInvoicePage(SECRET)
+check('…and a last name the server might add is dropped', named.ok && !JSON.stringify(named.page).includes('Zhang'))
 check('what is cut keeps the contract’s fields', cut.ok && cut.page.invoice.lines[0].cents === 390000 && cut.page.recent?.[0].minutes === 60)
 
 // Refusals.
@@ -147,6 +151,7 @@ for (const [name, code] of [
   check(`${name} puts no secret in a path or a query`, !/[`'"/]\$\{secret\}|\?secret=|secret=\$\{|\/invoice\/\$\{|\+\s*secret\b|URLSearchParams/.test(code))
   check(`${name} reads no note and no rate`, !/\.note\b|\bnote:|\.notes?\b|\brate\w*\b|\.rates?\b/i.test(code))
 }
+check('the paper names the student by first name only', page.includes('studentName={studentFirstName}') && !/invoice\.studentName|lastName/.test(page))
 check('the page reads the secret from the fragment', /invoiceSecretOf\(/.test(page) && /\.hash\b/.test(page))
 check('the page takes the fragment out of the address and its history entry', /navigate\(\s*'\/invoice'\s*,\s*\{\s*replace:\s*true\s*\}\s*\)/.test(page))
 check('the page tells what it loads nothing about where the visitor came from', page.includes("meta.content = 'no-referrer'"))
@@ -156,6 +161,9 @@ check('the page keeps the approved design’s words', ['Recent time', 'Invoice',
 check('the page keeps the approved design’s classes', ['min-h-dvh bg-canvas px-4 py-10', 'mx-auto flex max-w-[560px] flex-col gap-6', 'page p-6 sm:p-8', 'text-numeral', 'mt-3 h-1 overflow-hidden rounded-full bg-track', 'h-1 bg-accent', 'text-section mt-10 border-b border-line pb-3', 'flex min-h-12 items-center gap-4 border-b border-line', 'text-caption nums w-[64px] text-muted', 'text-caption mt-6 text-muted', 'flex justify-center opacity-60', '<Logo width={96} />'].every((c) => page.includes(c)))
 check('the page works out no money or hours itself', !/\/\s*100\b|toLocaleString|toFixed/.test(page) && ['money(', 'hours(', 'shortDay(', 'clock('].some((f) => page.includes(f)))
 check('the hours’ colour comes from the answer: bad when over, warn when low', /left < 0 \? 'text-bad' : plan\?\.low \? 'text-warn' : undefined/.test(page) && !/<=\s*180/.test(page))
+check('a retainer’s hours read “this month”, from the answer’s perMonth', /\{plan\.perMonth && ' this month'\}/.test(page))
+check('the paper is given what was paid, so a part-paid invoice shows the total, what was paid and what is due', page.includes('paidCents={invoice.paidCents}'))
+check('the contract’s paidCents is optional whole cents, nothing else new', ParentInvoicePage.safeParse({ ...PAGE, invoice: { ...PAGE.invoice, paid: false, paidCents: 20000 } }).success && ParentInvoicePage.safeParse(PAGE).success && !ParentInvoicePage.safeParse({ ...PAGE, invoice: { ...PAGE.invoice, paidCents: 200.5 } }).success && !ParentInvoicePage.safeParse({ ...PAGE, invoice: { ...PAGE.invoice, paidCents: -1 } }).success)
 check('no prototype data ships', !/INV-0037|Kevin|Lindqvist|3\.25 h|83\.75%|billing@alderandvine/.test(page))
 
 console.log(`\n${count - failed}/${count} passed`)

@@ -25,9 +25,9 @@ import { StudentTabs } from '../../components/student/StudentTabs'
 import { PageBoundary } from '../../components/ErrorBoundary'
 import { Button, Field, Note, Section, Skeleton, SkeletonRows, cx, useConfirm, usePageTitle, useToast } from '../../components/ui'
 import { deleteMySignIn } from '../../services/account'
-import { endSessionHere, homeOf, leaveLinkForMyPage, refreshStudentAccount, setPassword, signOut, useSessionLapse } from '../../store/session'
-import { browserIdleDeps, startIdleWatch } from '../../services/idle'
+import { homeOf, leaveLinkForMyPage, refreshStudentAccount, setPassword, signOut } from '../../store/session'
 import { IdleWarning } from '../../components/IdleWarning'
+import { useIdleWatch } from '../../components/Layout'
 import type { Student } from '../../types'
 import { PASSWORD_HINT, PasswordInput, checkPassword } from '../counselor/SignIn'
 import { useStore } from '../../store/store'
@@ -77,8 +77,8 @@ export function StudentAccountLayout() {
   useEffect(() => {
     if (hasLink) leaveLinkForMyPage()
   }, [hasLink])
-  // Automatic sign-out: seven days with no activity for a student's own sign-in.
-  useEffect(() => startIdleWatch(browserIdleDeps({ endSession: endSessionHere, lapsed: () => useSessionLapse.getState().lapsed })), [])
+  // Automatic sign-out: seven days with no activity for a student's own sign-in. The same watcher as a member's (components/Layout.tsx).
+  useIdleWatch()
 
   if (account.status === 'loading') {
     return (

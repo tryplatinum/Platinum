@@ -108,7 +108,7 @@ function EntryRow({ e, ctx, amounts, showWho, canAct, busy, onStep, onConfirm, o
           <span className="nums text-label w-[72px] shrink-0 text-right text-heading">{clock(e.minutes)}</span>
           <span className="flex w-[104px] shrink-0 justify-end">
             {e.state === 'invoiced' ? (
-              <StateDot tone="neutral">{e.invoiceNumber ? `On ${e.invoiceNumber}` : 'On a draft'}</StateDot>
+              <StateDot tone="neutral">{e.invoiceNumber ? `On ${e.invoiceNumber}` : amounts ? 'On a draft' : 'Invoiced'}</StateDot>
             ) : (
               <StateDot tone="good">Confirmed</StateDot>
             )}
@@ -155,7 +155,8 @@ export function HoursTab({ amounts, owner }: { amounts: boolean; owner: boolean 
 
   return (
     <div className="flex flex-col gap-12">
-      <div className="grid grid-cols-2 border-y border-line sm:grid-cols-4">
+      {/* Under 640px a label that does not fit beside its numeral goes under it, and the two columns keep a gap (as on Invoices). */}
+      <div className="grid grid-cols-2 border-y border-line sm:grid-cols-4 max-sm:gap-x-4 max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-0">
         <Numeral value={hours(numerals.thisWeek)} label="This week" />
         <Numeral value={hours(numerals.billable)} label="Confirmed, billable" />
         <Numeral value={String(numerals.toConfirm)} label="To confirm" tone={numerals.toConfirm ? undefined : 'muted'} />

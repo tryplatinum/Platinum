@@ -28,6 +28,8 @@ export interface InvoicePaperProps {
   paid: boolean
   lines: InvoicePaperLine[]
   totalCents: number
+  /** What was paid so far, in whole cents. With some paid and some still owed, the last rows read the total, what was paid, and what is still due. */
+  paidCents?: number
   /** The firm's "How to pay". Nothing is printed when it is empty. */
   payText: string
   /** One line under the total, such as the hours left on a package. */
@@ -41,8 +43,20 @@ export function paperDates(issuedOn: string | undefined, dueOn: string | undefin
   return dueOn ? `Due ${shortDay(dueOn)}` : ''
 }
 
-export function InvoicePaper({ firmName, number, payerName, studentName, issuedOn, dueOn, paid, lines, totalCents, payText, hoursLeft }: InvoicePaperProps) {
+/** Some paid and some still owed: the paper adds "Total" and "Paid" rows over "Due". Unpaid or paid in full, it reads as before. */
+export function partPaid({ paid, paidCents = 0, totalCents }: Pick<InvoicePaperProps, 'paid' | 'paidCents' | 'totalCents'>): boolean {
+  return !paid && paidCents > 0 && paidCents < totalCents
+}
+
+export function InvoicePaper({ firmName, number, payerName, studentName, issuedOn, dueOn, paid, lines, totalCents, paidCents = 0, payText, hoursLeft }: InvoicePaperProps) {
   const dates = paperDates(issuedOn, dueOn)
+  // The rows over the last one: the total and what was paid, in the lines' own row classes.
+  const above = partPaid({ paid, paidCents, totalCents })
+    ? [
+        { label: 'Total', cents: totalCents },
+        { label: 'Paid', cents: paidCents },
+      ]
+    : []
   return (
     <Paper>
       <div className="flex items-baseline justify-between gap-4">
@@ -64,9 +78,15 @@ export function InvoicePaper({ firmName, number, payerName, studentName, issuedO
               <td className="text-letter py-2 text-right align-top">{money(l.cents)}</td>
             </tr>
           ))}
+          {above.map((r) => (
+            <tr key={r.label} className="border-b border-paper-edge">
+              <td className="text-letter py-2 pr-4">{r.label}</td>
+              <td className="text-letter py-2 text-right align-top">{money(r.cents)}</td>
+            </tr>
+          ))}
           <tr>
             <td className="text-letter py-3 font-semibold text-heading">{paid ? 'Paid' : 'Due'}</td>
-            <td className="text-letter py-3 text-right font-semibold text-heading">{money(totalCents)}</td>
+            <td className="text-letter py-3 text-right font-semibold text-heading">{money(above.length ? totalCents - paidCents : totalCents)}</td>
           </tr>
         </tbody>
       </table>

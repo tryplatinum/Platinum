@@ -61,7 +61,7 @@ import { setInvoiceLinkBackend } from './src/services/invoiceLink'
 import { setBillingBackend } from './src/services/billingBackend'
 import { useBilling } from './src/services/billing'
 import { IDLE_KEYS, overrideIdleDeps } from './src/services/idle'
-import { useSessionLapse } from './src/store/session'
+import { refreshStudentAccount, useSessionLapse } from './src/store/session'
 import { setConsentBackend, type ConsentState } from './src/services/consent'
 import { setEssayBackend } from './src/services/essays'
 import { memoryEssays } from './src/services/essayMemory'
@@ -282,12 +282,13 @@ setBillingBackend(billingPreview)
 // For a script: what the billing stand-in holds, and `__billing.messageUndone(outboxId)`.
 ;(window as unknown as { __billing: typeof billingPreview }).__billing = billingPreview
 // The parent's invoice page, answered by the same stand-in: `?path=%2Finvoice` opens the sample's sent invoice
-// with a fixed sample secret, `%2Finvoice%23x` is a link that opens nothing, `&invoice=fail` a read that failed.
+// with a fixed sample secret, `%2Finvoice%23x` is a link that opens nothing, `&invoice=fail` a read that failed,
+// `&parentinvoice=INV-0040` another sample invoice (Jason's retainer).
 const INVOICE_LINK = 'pRv1Wq8sTn3yXc6Lb0Hd2Kf5Gj9Mz4Ae7Uo_Ni-YtSw'
 setInvoiceLinkBackend({
   read: async (secret) => {
     if (params.get('invoice') === 'fail') return { ok: false, reason: 'failed' }
-    const page = previewInvoicePage(secret)
+    const page = previewInvoicePage(secret, params.get('parentinvoice') ?? undefined)
     return page ? { ok: true, page } : { ok: false, reason: 'not_found' }
   },
 })
@@ -536,6 +537,8 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
   useStore.setState({ account: { status: 'needs_firm', userId: 'u', email: emailOf() }, load: 'idle', mode: 'firm' })
 } else if (who === 'student' || who === 'off') {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
+  // As the product does on sign-in: the page is read from GET /api/student, which brings the Home counts (and the hours left, when the firm shows them).
+  if (who === 'student') void refreshStudentAccount()
 } else {
   useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : params.get('size') === 'large' ? { ...buildLarge(), documentTypes: seed.documentTypes, templates: seed.templates } : seed) })
   // The members' names, so a line another member wrote (an hour on Billing) is shown under that name.

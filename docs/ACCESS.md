@@ -106,7 +106,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
 | `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row. |
-| `POST /api/invoice` | yes | yes | yes | yes | yes | No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; an unknown or revoked link and a draft or void invoice are the same 404. Decided by `functions.invoice_page`. |
+| `POST /api/invoice` | yes | yes | yes | yes | yes | No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss. Decided by `functions.invoice_page`. |
 | `POST /api/phone status` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone connect` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone number` | yes | yes | — | — | — | The caller’s own phone only. |
@@ -145,7 +145,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | --- | --- | --- | --- | --- | --- | --- |
 | `add_draft_to_college_list` | yes | yes | — | — | — | Adds a draft list’s colleges to its student, in the caller’s firm. |
 | `apply_changes` | yes | yes | — | — | — | The browser’s writes, as the caller; clearing the caseload, deleting a student and firm settings are the owner’s. |
-| `cancel_message` | yes | yes | — | — | — | Undo inside the 10 seconds, for any queued message of the firm. A message of kind invoice or billing_note is undone only by an owner of its firm (20261215000022). |
+| `cancel_message` | yes | yes | — | — | — | Undo inside the 10 seconds, for any queued message of the firm. A message of kind invoice or billing_note is undone only by an owner of its firm, and writes no Activity line (20261215000022). |
 | `create_firm` | — | — | — | — | — | Only for someone signed in who belongs to no firm and is not a student. |
 | `decide_agent_proposal` | yes | yes | — | — | — | Approve or dismiss an assistant draft of the firm. |
 | `delete_firm` | see note | — | — | — | — | Deletes the caller’s firm and everything it holds, after the firm’s name is typed. Only an owner who is the firm’s last member. |
@@ -164,7 +164,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `member_removal_summary` | yes | — | — | — | — | Owner only. |
 | `owner_only_file_count` | yes | yes | — | — | — | Counts, for the caller’s own firm. |
 | `path_uuid` | about self | about self | about self | — | — | Reads a segment of a text; touches no row. |
-| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note (20261215000022). |
+| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note. An invoice or a billing note writes no Activity line, since every member reads Activity (20261215000022). |
 | `record_touches` | yes | yes | — | — | — | The caller’s own counts, for students of their firm. |
 | `record_export` | yes | yes | — | — | — | Writes one Activity line, as the caller, that the caller downloaded the firm’s data (or one student’s). Firm and caller come from who is signed in. |
 | `remove_member` | yes | — | — | — | — | Owner only; not themselves, not another owner. |
@@ -236,17 +236,17 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `confirm_meeting_entry` | yes | yes | — | — | — | Any member, for a meeting of the firm (Log a meeting): makes its entry; confirms it only for the entry’s own counselor or an owner, and otherwise leaves it to_confirm without an error. |
 | `skip_time_entry` | yes | yes | — | — | — | A member skips their own to_confirm entry; an owner anyone’s. |
 | `log_time` | yes | yes | — | — | — | Any member logs their own time for a student of the firm, on a day that has come. Safe to repeat with the same id. |
-| `edit_time_entry` | yes | yes | — | — | — | A member changes or deletes their own entry; an owner anyone’s. Never an invoiced one; PT409 on a newer row. |
-| `billing_overview` | yes | yes | — | — | — | Any member. Money (rates, frozen rates, prices, invoices) only for an owner, or a counselor while the firm shows prices; the pay text and templates only for an owner. |
+| `edit_time_entry` | yes | yes | — | — | — | A member changes or deletes their own entry; an owner anyone’s. Never an invoiced one, never to a day that has not come; PT409 on a newer row. |
+| `billing_overview` | yes | yes | — | — | — | Any member. Money (rates, frozen rates, prices, invoices, an entry’s invoice number) only for an owner, or a counselor while the firm shows prices; the pay text and templates only for an owner. A link that has expired shows as revoked. |
 | `draft_invoice` | yes | — | — | — | — | Owner only. Drafts what is due on an active plan and locks its entries. |
 | `save_invoice_draft` | yes | — | — | — | — | Owner only, while the invoice is a draft with no payment. PT409 on a newer row. |
 | `delete_invoice_draft` | yes | — | — | — | — | Owner only, while the invoice is a draft with no payment. Gives its entries back. |
 | `approve_invoice` | yes | — | — | — | — | Owner only. Numbers the invoice, revokes its earlier links and queues its email through queue_message, with the {{invoice_link}} placeholder and never a link: the dispatcher makes the link when it sends. |
-| `void_invoice` | yes | — | — | — | — | Owner only, for a sent invoice or one whose send failed. Gives its entries back, revokes its links, cancels its message if still waiting. |
+| `void_invoice` | yes | — | — | — | — | Owner only, for a sent invoice or one whose send failed. Gives its entries back, revokes its links, cancels its message if still waiting, with no Activity line. |
 | `record_payment` | yes | — | — | — | — | Owner only, on a sent invoice (or one whose send failed), not while its email is on its way; never more than is owed. Safe to repeat with the same id. |
 | `revoke_invoice_link` | yes | — | — | — | — | Owner only. |
 | `invoice_link_for_send` | server | server | server | server | — | The dispatcher only, as it sends an invoice’s email: keeps the hash of the new link’s secret and revokes the invoice’s earlier links, only for an approved invoice whose message row is the one being sent. |
-| `invoice_page` | server | server | server | server | — | The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret. |
+| `invoice_page` | server | server | server | server | — | The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry. |
 | `student_hours_left` | server | server | server | server | — | The server, for GET /api/student: a student’s minutes left and whether they are this month’s, only while the firm has “Students see hours left” on and the student has an active package or retainer. Nothing else about money. |
 | `billing_ensure_` | database | database | database | database | — | Makes a firm’s billing settings and default services when missing (inside the billing functions). |
 | `billing_today_` | database | database | database | database | — | The firm’s own day, in its time zone (inside the billing functions). |
@@ -338,5 +338,5 @@ Each cell is select / insert / update / delete.
 | `invoices` | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Owners read them; written only through draft_invoice, save_invoice_draft, delete_invoice_draft, approve_invoice and void_invoice (migration 20261215000022). |
 | `invoice_lines` | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | An invoice’s lines; at most one per time entry. Owners read them; written only through the invoice functions (migration 20261215000022). |
 | `payments` | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Payments on an invoice. Owners read them; written only through record_payment (migration 20261215000022). |
-| `invoice_links` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page (migration 20261215000022). |
+| `invoice_links` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page. A link expires 90 days after the send (migration 20261215000022). |
 | `meeting_counselors` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Who made each meeting, written by a trigger on meetings; read only inside the billing functions (migration 20261215000022). |

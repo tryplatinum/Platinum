@@ -3,15 +3,16 @@
 //   1. The database (the whole migration chain in PGlite): invoice_page answers
 //      one invoice of one family, cut to the contract, with `low` as isLow
 //      reads it, the recent hours only while the firm shows them, and never a
-//      note; an unknown, revoked, draft or void link answers null; only the
-//      service role may call it. A reply to an invoice email is read only by
+//      note; an unknown, revoked, expired, draft or void link answers null;
+//      only the service role may call it. No billing message writes an
+//      Activity line. A reply to an invoice email is read only by
 //      someone who may read the email, and a skipped billing note is an
 //      owner's alone.
 //   2. The route (api/invoice.ts) with the database call stubbed: the body's
 //      schema and the front door's refusals, the hash (never the secret) sent
 //      to the database, the answer cut to ParentInvoicePage, every link that
-//      opens nothing the same 404, and no secret, hash, name or amount in a
-//      log line.
+//      opens nothing (a malformed secret too) the same 404, counted as a miss,
+//      and no secret, hash, name or amount in a log line.
 //
 //   node --import tsx scripts/test-billing-link.ts      (part of npm run test:notes)
 
@@ -135,9 +136,11 @@ check('…with nothing beyond the contract: parsing it drops no key', parsed.suc
 const text = JSON.stringify(good)
 check('…the firm’s name, the student’s first name and the counselor who approved it', good?.firmName === 'Juniper Hollow Counseling' && good?.studentFirstName === 'Tessa' && good?.counselorName === 'Rowan Hale')
 check('…never an entry’s note', !text.includes(NOTE))
+check('…and the student by first name only: no full name on the invoice', !text.includes('Tessa Wren') && !('studentName' in ((good?.invoice ?? {}) as Row)))
 check('…nothing of another family', !text.includes('Vale') && !text.includes('Ollie') && !text.includes('Petra'))
 check('…no rate table and no frozen rate', !/rate/i.test(text))
 check('…the invoice’s lines and total', parsed.success && parsed.data.invoice.totalCents === 195000 && parsed.data.invoice.lines.length === 1 && parsed.data.invoice.lines[0].label === '10-hour package')
+check('…and what was paid on it, in whole cents: nothing yet', parsed.success && parsed.data.invoice.paidCents === 0)
 const hours = parsed.success ? parsed.data.hours : undefined
 check('…the package’s hours: 150 of 600 minutes left', hours?.leftMinutes === 150 && hours?.includedMinutes === 600 && hours?.usedMinutes === 450 && hours?.perMonth === false)
 const planRow = { id: wren.plan, studentId: wren.student, kind: 'hours_package' as const, name: 'p', includedMinutes: 600, periodStart: daysAgo(30), active: true }
@@ -213,6 +216,17 @@ check('a counselor cannot hold a billing note’s key with an ordinary message',
 check('…nor can an owner', !(await run(owner, 'select public.queue_message($1::jsonb) v', [noteMessage({ kind: 'parent_report' })], false)).ok)
 check('…and an ordinary message keeps any other key', (await run(counselor, 'select public.queue_message($1::jsonb) v', [noteMessage({ kind: 'parent_report', dedupeKey: taskKey })], false)).ok)
 
+// ── No billing message writes an Activity line: every member reads Activity ──
+{
+  const note = await v1<{ message: { id: string }; activity: unknown }>(owner, 'select public.queue_message($1::jsonb) v', [noteMessage({ trigger: 'approved', dedupeKey: undefined })])
+  check('queue_message answers no activity for a billing note', note.activity === null, note)
+  const undone = await v1<{ message: { status: string }; activity: unknown }>(owner, 'select public.cancel_message($1) v', [note.message.id])
+  check('…and cancel_message none either', undone.message.status === 'cancelled' && undone.activity === null, undone)
+  const plain = await v1<{ message: { id: string }; activity: { text: string } | null }>(counselor, 'select public.queue_message($1::jsonb) v', [noteMessage({ kind: 'parent_report', dedupeKey: undefined })])
+  const plainUndone = await v1<{ activity: { text: string } | null }>(counselor, 'select public.cancel_message($1) v', [plain.message.id])
+  check('…while any other kind keeps its lines, as before', plain.activity?.text === 'Approved a parent report to Mara Wren.' && plainUndone.activity?.text === 'Cancelled a parent report to Mara Wren.', [plain.activity, plainUndone.activity])
+}
+
 // ── Every link that opens nothing answers null ─────────────────────────────
 const answers = new Map<string, Row | null>()
 answers.set(first.hash, good)
@@ -242,7 +256,11 @@ check('a revoked link answers null', revoked === null)
 check('an unknown secret answers null', unknown === null)
 check('a hash that is not hex answers null', (await page('not-a-hash')) === null)
 check('an older invoice’s link shows the hours of the student’s plan as it is now', (renewed?.hours as Row | undefined)?.includedMinutes === 1200)
+const billingLines = await svc(`select text from public.activity where firm_id = $1 and (text ilike '%invoice%' or text ilike '%billing note%')`, [firm])
+check('approving, undoing, voiding and revoking invoices wrote no Activity line', billingLines.length === 0, billingLines)
 answers.set(draftHash, draftAgain).set(sha('replaced'), replaced).set(second.hash, voided).set(third.hash, revoked).set(sha('unknown'), unknown)
+/** What an expired link answered, set below. */
+let expired: Row | null | undefined
 
 // ── The link is made when the email is sent, never before ──────────────────
 {
@@ -272,6 +290,14 @@ answers.set(draftHash, draftAgain).set(sha('replaced'), replaced).set(second.has
   const h2 = sha(newSecret())
   check('…a second send (a retry) revokes the earlier link and keeps the new one', (await linkForSend(r.outboxId, h2)) === true && same((await links()).map((l) => [l.secret_hash, l.revoked_at === null]), [[h1, false], [h2, true]]))
   check('…and the page opens for the new hash only', (await page(h2)) !== null && (await page(h1)) === null)
+  const [kept] = await svc(`select expires_at > now() + interval '89 days 23 hours' and expires_at < now() + interval '90 days 1 hour' ninety from public.invoice_links where secret_hash = $1`, [h2])
+  check('…which expires 90 days after the send', kept?.ninety === true, kept)
+  const linkState = async () => (await v1<{ invoices?: { id: string; linkRevoked?: boolean }[] }>(owner, 'select public.billing_overview() v')).invoices?.find((x) => x.id === inv)?.linkRevoked
+  const before = await linkState()
+  await svc(`update public.invoice_links set expires_at = now() - interval '1 second' where secret_hash = $1`, [h2])
+  expired = await page(h2)
+  check('an expired link answers null, as a revoked one does', expired === null)
+  check('…and the owner’s invoice shows the link as off once it has expired', before === false && (await linkState()) === true, [before])
   await svc(`update public.outbox set status = 'sent' where id = $1`, [r.outboxId])
   await must(owner, 'select public.void_invoice($1)', [inv])
   await svc(`update public.outbox set status = 'sending' where id = $1`, [r.outboxId])
@@ -341,7 +367,8 @@ check('an answer that does not fit the contract is a 500 with the one error shap
 stub = (hash) => answers.get(hash) ?? null
 
 // ── Every link that opens nothing is the same 404 ──────────────────────────
-const nothing = [draftHash, sha('replaced'), second.hash, third.hash, sha('unknown')]
+answers.set(sha('expired'), expired ?? null)
+const nothing = [draftHash, sha('replaced'), second.hash, third.hash, sha('unknown'), sha('expired')]
 const refusals: Row[] = []
 for (const hash of nothing) {
   // The secret behind each hash is not kept; the stand-in is told which hash to answer for this request.
@@ -352,14 +379,16 @@ for (const hash of nothing) {
 stub = (hash) => answers.get(hash) ?? null
 const wrong = await send({ secret: newSecret() })
 refusals.push({ status: wrong.status, ...withoutId(wrong.body) })
-check('a draft, a replaced link, a void invoice, a revoked link, an unknown hash and a wrong secret all answer 404 not_found, word for word alike', refusals.every((r) => same(r, refusals[0])) && refusals[0].status === 404 && refusals[0].code === 'not_found' && refusals[0].ok === false, refusals)
+// A secret that is not well formed is a link that opens nothing too, as a malformed student token is (api/student.ts).
+for (const malformed of [{ secret: 'short' }, { secret: `${newSecret().slice(0, 42)}+` }, {}, { secret: 42 }]) {
+  const r = await send(malformed)
+  refusals.push({ status: r.status, ...withoutId(r.body) })
+}
+check('a draft, a replaced link, a void invoice, a revoked link, an expired link, an unknown hash, a wrong secret and a malformed one all answer 404 not_found, word for word alike', refusals.length === 11 && refusals.every((r) => same(r, refusals[0])) && refusals[0].status === 404 && refusals[0].code === 'not_found' && refusals[0].ok === false, refusals)
 check('…and the refusal says nothing about the invoice', !JSON.stringify(refusals[0]).includes('INV') && !JSON.stringify(refusals[0]).includes('Wren'))
 
 // ── The front door ─────────────────────────────────────────────────────────
 const shapes: [string, Promise<{ status: number; body: Row; cache: string | null }>, number, string][] = [
-  ['a secret that is not 43 base64url characters', send({ secret: 'short' }), 400, 'bad_request'],
-  ['a secret with a character outside base64url', send({ secret: `${newSecret().slice(0, 42)}+` }), 400, 'bad_request'],
-  ['no secret', send({}), 400, 'bad_request'],
   ['a key the request does not take', send({ secret: newSecret(), invoiceId: wrenInvoice }), 400, 'bad_request'],
   ['a body that is not JSON', send(undefined, { raw: '{secret' }), 400, 'bad_request'],
   ['a body not sent as JSON', send(undefined, { type: 'text/plain', raw: JSON.stringify({ secret: newSecret() }) }), 415, 'bad_request'],
@@ -382,6 +411,12 @@ check('a malformed secret never reaches the database', asked.length === before)
     last = (await POST(request)).status
   }
   check('more than 20 links that open nothing from one address answer 429', last === 429)
+  let malformed = 0
+  for (let i = 0; i < 25; i++) {
+    const request = new Request('http://localhost/api/invoice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.99.0.2' }, body: JSON.stringify({ secret: `bad-${i}` }) })
+    malformed = (await POST(request)).status
+  }
+  check('…and more than 20 malformed secrets from one address answer 429 too: each is counted as a miss', malformed === 429)
   const secret = newSecret()
   let again = 0
   for (let i = 0; i < 35; i++) {

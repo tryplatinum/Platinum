@@ -31,11 +31,11 @@ Each is one of the five faked things made real, or something the scope's rules r
 7. Sample data with real dates: an entry the prototype dates Mon, Nov 30 falls in November, so Sophia's "Ready to invoice" row has four entries, not three; and on the first days of a month a retainer has no earlier days in the month to carry the prototype's opening balance.
 8. An invoice goes by email only, and is refused until the payer has an email address.
 9. "To confirm" lists every entry still waiting, whatever its week: the prototype's list is its one sample week, and a meeting from last Friday still has to be confirmed.
-10. States the prototype never reaches have words: "Nothing confirmed yet this week.", billing not set up, billing not read (with "Try again"), loading rows, no students yet.
+10. States the prototype never reaches have words: "Nothing confirmed yet this week.", billing not set up, billing not read (with "Try again"), loading rows, "No students yet.", "No plans yet.", "No invoices yet.", "None with this status.".
 11. A waiting entry that is someone else's shows its length with no stepper, Confirm or Skip to a counselor: a counselor confirms only their own.
 12. An entry can carry more than one flag (late notes and an overlap, say); each is its own line.
 13. Buttons that save show the product's `busy` state while the save is on its way.
-14. Log time: "Log" is disabled until there is a student, a service and a length, and the low-hours warning says "that day" when the date is not today.
+14. Log time: "Log" is disabled until there is a student, a service and a length, and for a date after today; the duplicate warning says "that day" when the date is not today.
 15. The Hours tab's count leaves out calendar entries while "From calendar" is off, since they are not listed.
 16. A send that failed shows "Not sent" and is never a draft again (it may have reached the family): it can be voided or have a payment recorded.
 17. `log_time` and `record_payment` take an id made in the browser, so a double press or a retry saves once.
@@ -51,8 +51,21 @@ Each is one of the five faked things made real, or something the scope's rules r
 27. An approved invoice has "Turn off link" (the scope: the link can be revoked); Void, Delete draft and Turn off link ask first; a draft's Edit opens its lines and due date in the window.
 28. The parent's page has Print, and words for loading, a link that opens nothing and a failed read; it is not kept across a reload, since the secret is never stored in the browser.
 29. Calendar suggestions keep no event title: the entry reads "From your Google Calendar". The prototype shows the title; a title is the counselor's own and other members read time entries.
-30. The parent's page also carries the payer's name, the student's full name, the invoice's number and dates, and the hours used since the plan began: the paper and the "used since" line of the approved design need them.
+30. The parent's page also carries the payer's name, the invoice's number and dates, and the hours used since the plan began: the paper and the "used since" line of the approved design need them. The student is named by first name only.
 31. The parent's link is made when the email is sent, by the dispatcher, as a student link is; the stored message holds a placeholder, never the secret.
+32. The parent's page lists up to 20 recent entries (the prototype's four are its sample), is titled "…’s invoice" when it shows no hours, and reads "over 20.0 h" past a package's end.
+33. A student with no plan still has the "Time" section under the "no plan yet" line: their hours are tracked and have to be seen somewhere.
+34. The idle warning has a second sentence for the longest-session limit ("Signed in for 12 hours.") and a line for screen readers that speaks every ten seconds.
+35. The invoice number on the paper does not wrap (it broke as "INV-" / "0037" at phone width).
+36. An hourly plan with no rate of its own shows no rate on the Students tab: the prototype prints "$0/h", and the rate that applies depends on the service and the counselor.
+37. Windows and words the prototype has no source for, built from the scope: "Add a plan" / "Edit plan" (with Archive), "Add a service", "Choose a plan" / "Change plan" / "Renew package", and the flags for an overlap and for a meeting changed after its hours were confirmed.
+38. A counselor who may not read prices sees "Invoiced" on an entry, not "On INV-0012": an invoice's number is the owner's.
+39. An invoice or a billing note writes no line in Activity, which every member reads. The invoice's own status says where it is.
+40. The parent's link stops working 90 days after it is sent, as a student link expires; the owner's window then reads "The family’s link is off."
+41. A part-paid invoice's paper reads Total, Paid and Due; the prototype has only paid or not.
+42. A counselor on a low package reads "Running low." alone, and an owner reads the sentence about the renewal note only while that note waits in the Inbox: the prototype prints both always, and neither is always true.
+43. A plan whose name is its kind reads "Hourly", not "Hourly · Hourly", as Setup's rows already do.
+44. At phone width the numerals' labels go under their figures and rows that would cut a name wrap; the prototype's own rows are cut off at 390px.
 
 ### Fidelity, Phase 2: the Billing header, Hours, entry rows and Log time
 
@@ -642,12 +655,15 @@ No page scrolled sideways and no element extended past the viewport on any scree
 
 - Sending runs only while someone is signed in, so automatic sign-out delays automatic reminders until the next sign-in. Not worked around.
 - A counselor sees an invoice's number on an entry ("On INV-0012"), as the approved design shows; no amount comes with it.
-- A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key.
-- An invoice voided in the moment the dispatcher is sending it may still go out; it then shows Void.
+- A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key. What is due is also keyed by the plan's row, so choosing a plan afresh for a student (not editing it) makes that plan's package or payments due again.
+- An invoice voided in the moment the dispatcher is sending it may still go out; it then shows Void and its link does not open.
 - A parent's reply to an invoice email lands in `inbound_messages`, which members can read. Not verified against a live inbox.
-- At automatic sign-out the essay editor's autosave is not waited for: the essay files are not this branch's. Saves made through the store are waited for (`writesSettled`).
+- At automatic sign-out the essay editor's autosave is not waited for: the essay files are not this branch's (the one call it needs is under "For Aaron and the essay branch"). Saves made through the store and typed work a window is guarding are waited for, up to 5 seconds; the essay's text stays on the page under the cover either way.
 - A student who is signed out for being idle is signed out fully, with no cover over the page: the student's sign-out is as it was.
 - Any movement dismisses the idle warning, as the scope says, so a pointer rarely reaches "Stay signed in" before the warning has gone; the keyboard reaches it.
+- A draft's "Approve and send" note says "from your Gmail", the approved design's words; email goes through Gmail only when `TRANSPORT_EMAIL=gmail`.
+- At phone width Setup's "Plans you sell" rows are tall (the name and note wrap in a narrow column), "How to pay" scrolls past two lines, and a long plan name is cut in its own Name box. Nothing leaves the page.
+- Toasts cover the foot of the sidebar for a few seconds, as elsewhere in the product.
 - There is no screen for changing or deleting a confirmed entry: the approved design has none. `edit_time_entry` and the backend's `editEntry` / `removeEntry` exist and are tested.
 
 ### For Aaron and the essay branch
@@ -665,7 +681,8 @@ Every line changed in a shared file. Expect a merge in the first three if the es
 
 From Phases 4 and 5:
 
-- `src/components/Layout.tsx` and `src/screens/student/Me.tsx`: one effect that starts the idle watch, and `<IdleWarning />`.
+- `src/components/Layout.tsx`: `useIdleWatch()` and `MemberIdleWatch` (the one place the idle watch starts, with `<IdleWarning />`). `src/App.tsx`: a pathless route with `MemberIdleWatch` around `RequireFirm`, so `/app` and `/student/:studentId` share one watcher; the routes inside are only indented. `src/screens/student/Me.tsx` calls `useIdleWatch()`.
+- `src/components/SessionLapsed.tsx`: the cover sits in a native `<dialog>` opened with `showModal()`, so it is above a window that was open when the session ended. `src/components/unsaved.tsx`: a count of typed, unsaved work (`unsavedWork`), which the sign-out waits for, up to 5 seconds.
 - `src/App.tsx`: the public route `/invoice`. `src/screens/counselor/Firm.tsx`: `<SigningOut />` under Invitations and the part `security`.
 - `src/store/session.ts`: `markSignIn()` on sign-in and `endSessionHere()`. `src/store/store.ts`: `writesInFlight` and `writesSettled`; no activity line for a skipped billing note.
 - `src/lib/deviceData.ts`: the four `platinum.idle.*` keys are cleared with the rest. `src/lib/exportData.ts`, `src/services/exportDownload.ts`: the billing files, for an owner only.
@@ -674,7 +691,7 @@ From Phases 4 and 5:
 - `shared/studentApi.ts`, `server/studentLink.ts`, `api/student.ts`, `src/services/studentHome.ts`, `src/screens/student/StudentView.tsx`, `preview.student.ts`: `hoursLeft`, only when "Students see hours left" is on.
 - `api/google.ts`: the action `billing_suggestions`. `server/timeouts.ts`: its limit.
 - `vercel.json`, `public/_headers`, `vite.config.ts`, `scripts/check-headers.ts`: `/invoice` and `/api/invoice`, with the student link's headers.
-- For the essay editor: `keepSignedInWhile` in `src/services/idle.ts` takes a function that says a save is on its way, so the idle sign-out waits for it. The essay autosave does not call it yet.
+- For the essay editor: `keepSignedInWhile` in `src/services/idle.ts` takes a function that says a save is on its way, so the idle sign-out waits for it. The essay autosave does not call it yet: its save goes straight to the database and its in-flight flag is private to each editor, so the one call has to be made in `src/screens/counselor/essay/EssayEditor.tsx`, in the effect that sets the autosave timer: `const release = keepSignedInWhile({ pending: () => session.dirty || session.snapshot.save === 'saving', settle: () => session.leave() })`, with `release()` in that effect's cleanup.
 
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 
