@@ -42,7 +42,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { FeatureInput, FeatureOutput, StudentFacts } from '../../shared/contract.js'
+import { transcriptDraftFromModel, type FeatureInput, type FeatureOutput, type StudentFacts, type TranscriptDraft } from '../../shared/contract.js'
 import { transcriptSegment, type TranscriptAgreement, type TranscriptCapture, type TranscriptSegment } from '../../shared/transcripts.js'
 import type { DraftAnswer } from '../../shared/transcriptDrafts.js'
 import { loadCaseload } from '../../shared/caseload.js'
@@ -85,7 +85,11 @@ export const DRAFT_MIN_LEFT_MS = 60_000
 /** The model, the allowance, the clock and the reads, in one place so the checks can stand in for them. */
 export const draftDeps = {
   service: (): Db => serviceClient(),
-  run: (input: FeatureInput<'transcriptDraft'>, profile: string): Promise<{ draft: FeatureOutput<'transcriptDraft'>; model: string }> => runFeature('transcriptDraft', input, profile ? { profile } : undefined),
+  /** The model's "" and [] are null again before anything else reads the draft (shared/contract.ts, GRAMMAR SIZE). */
+  run: async (input: FeatureInput<'transcriptDraft'>, profile: string): Promise<{ draft: TranscriptDraft; model: string }> => {
+    const result = await runFeature('transcriptDraft', input, profile ? { profile } : undefined)
+    return { draft: transcriptDraftFromModel(result.draft), model: result.model }
+  },
   /** "What was agreed" (phase 5): low effort, no profile, the model client's own time limit. */
   agreements: (input: FeatureInput<'meetingAgreements'>): Promise<{ draft: FeatureOutput<'meetingAgreements'> }> => runFeature('meetingAgreements', input),
   take: (firmId: string, who: AiWho): Promise<boolean> => takeAi(firmId, who),

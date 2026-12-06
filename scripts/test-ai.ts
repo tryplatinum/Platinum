@@ -5,7 +5,7 @@
 // Needs ANTHROPIC_API_KEY and the three Supabase settings in .env.local. The
 // endpoint only answers signed-in members of a firm, so the run creates a
 // throwaway account and firm and deletes them at the end. Each run makes nine
-// real model calls. Pass a feature name to run just one:
+// real model calls, and one more for transcriptDraft. Pass a feature name to run just one:
 //   npm run test:ai -- parentReport
 
 import './linkedGuard.js'
@@ -252,6 +252,36 @@ if (!only || (only as string) === 'collegeList') {
     const onList = (await account.client.from('colleges').select('id').eq('student_id', studentId)).data ?? []
     console.log(`collegeList: saved reasons that fail the check: ${leaked.length}; colleges written to the student's list: ${onList.length}; MIT (must include) is in: ${items.some((i) => i.unitid === 166683)}`)
     if (source.kind !== 'claude' || !body.data.byModel || items.length === 0 || leaked.length || onList.length || !items.some((i) => i.unitid === 166683) || (draft.note !== null && reasonProblem(draft.note))) failed += 1
+  }
+}
+
+// ── Drafting from a ready transcript (not an /api/ai feature: the server runs it by itself) ──
+// The real model call of automatic drafting, through draftDeps.run (so the model's "" and [] come back as null).
+// In Dec 2026 every one of these calls failed: 400 "The compiled grammar is too large" (shared/contract.ts, GRAMMAR SIZE).
+// Run alone with:  npm run test:ai -- transcriptDraft
+if (!only || (only as string) === 'transcriptDraft') {
+  const { draftDeps } = await import('../server/transcriptDrafts/run.js')
+  const timed = [
+    `[00:05] Counselor: Thanks for coming in, ${kevin.firstName}. Let us look at where the Common App essay stands.`,
+    `[00:21] ${kevin.firstName}: I finished the second draft on Sunday. I think the ending is still weak.`,
+    '[01:02] Counselor: Can you send me the revised ending by Friday, December 12?',
+    `[01:10] ${kevin.firstName}: Yes, I will send it by Friday.`,
+    '[03:30] Counselor: I will email you the scholarship list tomorrow.',
+  ].join('\n')
+  const started = Date.now()
+  try {
+    const { draft, model } = await draftDeps.run(
+      { facts: buildFacts(data, kevin), meeting: { title: kevinMeeting.title, date: kevinMeeting.date }, source: timed, condensed: false, familyMessages: true, studentLanguage: 'en', alreadyDrafted: [] } as never,
+      '',
+    )
+    console.log(`\n━━ transcriptDraft · ok · ${model} · ${((Date.now() - started) / 1000).toFixed(1)}s ${'━'.repeat(40)}`)
+    console.log(`tasks ${draft.tasks.length} (with a time ${draft.tasks.filter((t) => t.at !== null).length}, no date said ${draft.tasks.filter((t) => t.dueDate === null).length}); recap English twin: ${draft.recap.summaryEn === null && draft.recap.nextStepsEn === null ? 'none (English student)' : 'present'}`)
+    for (const t of draft.tasks) console.log(`  - ${t.title} · ${t.dueDate ?? 'no date said'} · at ${t.at ?? '—'}`)
+    // An English student gets no twin, and nothing the model wrote as "" or [] is left as such.
+    if (draft.tasks.length === 0 || draft.recap.summaryEn !== null || draft.recap.nextStepsEn !== null || draft.tasks.some((t) => t.at === '' || t.dueDate === '')) failed += 1
+  } catch (error) {
+    console.log(`\n━━ transcriptDraft · FAILED · ${error instanceof Error ? error.message : String(error)}`)
+    failed += 1
   }
 }
 

@@ -1,5 +1,21 @@
 # Build log
 
+## Automatic drafting's 400: the output schema compiled to too large a grammar (branch `fix/claude-request-hint`)
+
+**Cause, reproduced with real calls** (`scripts/repro-transcript-400.ts`, invented data): every `transcriptDraft` call got 400 `invalid_request_error` "The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.", with and without the fallback option. Its output schema had 14 nullable ("string or null") fields against `draftFromMeeting`'s 8; each grows the grammar the API compiles. `meetingAgreements` and `draftFromMeeting` returned 200.
+
+**Fix.** In `shared/contract.ts` (GRAMMAR SIZE) the model now writes "" or [] for "nothing" in six fields: the `at` of tasks, profile changes and things to remember, the task `dueDate`, `recap.summaryEn` and `recap.nextStepsEn`. `transcriptDraftFromModel()` turns them back into null right after parsing (`draftDeps.run` in `server/transcriptDrafts/run.ts`), so everything after it reads the `TranscriptDraft` it read before. The prompt says "" and [] where the schema has them. `eventDate` and `bodyLocal` stay nullable, as in `draftFromMeeting`: 8 against 8. After the change the repro returned 200 for an English and a mixed English and Traditional Chinese transcript, with and without the fallback option.
+
+**So it does not come back.** `scripts/test-transcript-drafts.ts` (in `test:notes`) fails when `transcriptDraft`'s schema has more nullable fields than `draftFromMeeting`'s, naming this incident; it also checks the mapping back to null and that the real call maps before anything reads the draft. `test:ai` has one `transcriptDraft` case (`npm run test:ai -- transcriptDraft`). The 400 hint words gain `grammar` and `too_large`.
+
+**The repro script** is opt-in, never in `test:notes`: it imports `linkedGuard` first, so it stops unless `ALLOW_LINKED_WRITES=1` (it spends on a paid service; it touches no database), refuses without `ANTHROPIC_API_KEY`, and prints only status, error type and the API's message. `--only <label>` runs some of its seven calls.
+
+**Note for this worktree:** a `.env` with `ZOOM_FAKE=1` makes `npm run build` refuse (as meant); build with `ZOOM_FAKE=0` in the shell.
+
+## A rejected model request says which part was rejected (branch `fix/claude-request-hint`)
+
+Production showed every failing transcript drafting call (`transcriptDraft`, `meetingAgreements`) as HTTP 400 `invalid_request_error`, with the message redacted. Read first: both calls go through `runFeature` with the same settings as the features that work (default model, `max_tokens` 16,000, effort medium/low, `zodOutputFormat`); their schemas use no keyword the API refuses and are no larger than `draftFromMeeting`'s (14 and 3 nullable fields, no optional ones). So the schemas and settings do not explain it, and the next failure has to say more. `server/claude.ts` `requestHint()` reads a 400 into the error type, the parameter path the API names (`details.param`, or the path at the start of its message, our own names only, cleaned to a plain token), which words of a fixed list its message holds (schema keywords, `too_complex`/`union`/`optional`, `max_tokens`, `effort`, `thinking`, `model`, `fallbacks`, `surrogate`, `encoding`, `empty`, `too_long`, …) and the API's request id. `toAiError` logs `claude request rejected` with those and the feature (`kind`), and **without the error object**: its message can quote the prompt, and `log.ts`'s scrub missed a quote in curly quotation marks. The fallback try's own 400 is logged the same way at info. New log fields `errorType`, `param`, `hint`, `requestRef` (`server/log.ts`). The counselor now reads the "not working on this server" sentence for a 400 (no status code), as for a missing model. Checks in `scripts/test-failures.ts`. Still to find: where the transcript text is cut with `.slice` (condense, normalize, agreements) a surrogate pair can be split, which the API refuses; the hint will show `surrogate` if that is it.
+
 ## New essay from the sidebar's Essays, and why an essay is not a Google Doc (Dec 6, 2026)
 
 Branch `claude/project-thread-ry8h34`, from `main` at `3410caf`. No migration, no new route action, no new dependency, no new setting.

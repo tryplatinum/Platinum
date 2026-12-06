@@ -433,36 +433,42 @@ export const OUTPUTS = {
     /** The notes, one line each, every line starting with its [mm:ss] time where the transcript has times. */
     notes: z.string(),
   }),
+  // GRAMMAR SIZE: every nullable field ("string or null") grows the grammar the API compiles
+  // from this schema. With 14 of them the API refused every call: 400 "The compiled grammar is
+  // too large" (Dec 2026; scripts/repro-transcript-400.ts). So "nothing" is "" or [] here, never
+  // null, and transcriptDraftFromModel() turns them back into null right after parsing.
+  // test-transcript-drafts holds this schema to no more nullable fields than draftFromMeeting's.
   transcriptDraft: z.object({
     summary: z.object({ decided: z.array(z.string()), progress: z.array(z.string()), watch: z.array(z.string()) }),
     notes: z.array(z.string()),
     tasks: z.array(
       ProposedTask.extend({
-        /** YYYY-MM-DD only when a date or a day was said; null when none was. */
-        dueDate: z.string().nullable(),
+        /** YYYY-MM-DD only when a date or a day was said; "" when none was. */
+        dueDate: z.string(),
         /** The words in the transcript that set this task, quoted as said. */
         evidence: z.string(),
-        /** The [mm:ss] time it was said, or null. */
-        at: z.string().nullable(),
+        /** The [mm:ss] time it was said, or "". */
+        at: z.string(),
       }),
     ),
     recap: z.object({
       /** In the student's language. */
       summary: z.string(),
       nextSteps: z.array(z.string()),
-      /** The same in English when the student's language is not English, else null. */
-      summaryEn: z.string().nullable(),
-      nextStepsEn: z.array(z.string()).nullable(),
+      /** The same in English when the student's language is not English, else "". */
+      summaryEn: z.string(),
+      /** The same in English when the student's language is not English, else []. */
+      nextStepsEn: z.array(z.string()),
     }),
     parentUpdates: z.array(ParentMessage),
-    profileChanges: z.array(ProfileSuggestion.extend({ at: z.string().nullable() })),
+    profileChanges: z.array(ProfileSuggestion.extend({ at: z.string() })),
     personalNotes: z.array(
       z.object({
         text: z.string(),
         evidence: z.string(),
         eventDate: z.string().nullable(),
         eventDateIsEstimate: z.boolean(),
-        at: z.string().nullable(),
+        at: z.string(),
       }),
     ),
   }),
@@ -489,6 +495,30 @@ export const OUTPUTS = {
 } as const
 
 export type FeatureOutput<F extends Feature> = z.infer<(typeof OUTPUTS)[F]>
+
+type ModelTranscriptDraft = FeatureOutput<'transcriptDraft'>
+type Unsaid<T> = Omit<T, 'at'> & { at: string | null }
+
+/** A transcript draft as everything after the model call reads it: null where nothing was said. */
+export type TranscriptDraft = Omit<ModelTranscriptDraft, 'tasks' | 'recap' | 'profileChanges' | 'personalNotes'> & {
+  tasks: (Omit<Unsaid<ModelTranscriptDraft['tasks'][number]>, 'dueDate'> & { dueDate: string | null })[]
+  recap: Omit<ModelTranscriptDraft['recap'], 'summaryEn' | 'nextStepsEn'> & { summaryEn: string | null; nextStepsEn: string[] | null }
+  profileChanges: Unsaid<ModelTranscriptDraft['profileChanges'][number]>[]
+  personalNotes: Unsaid<ModelTranscriptDraft['personalNotes'][number]>[]
+}
+
+const orNull = (text: string): string | null => (text.trim() ? text : null)
+
+/** The model's "" and [] (see GRAMMAR SIZE above) back to null, right after parsing, so nothing downstream changes. */
+export function transcriptDraftFromModel(draft: ModelTranscriptDraft): TranscriptDraft {
+  return {
+    ...draft,
+    tasks: draft.tasks.map((t) => ({ ...t, dueDate: orNull(t.dueDate), at: orNull(t.at) })),
+    recap: { ...draft.recap, summaryEn: orNull(draft.recap.summaryEn), nextStepsEn: draft.recap.nextStepsEn.length ? draft.recap.nextStepsEn : null },
+    profileChanges: draft.profileChanges.map((p) => ({ ...p, at: orNull(p.at) })),
+    personalNotes: draft.personalNotes.map((n) => ({ ...n, at: orNull(n.at) })),
+  }
+}
 
 // ── Response envelope ───────────────────────────────────────────────────────
 

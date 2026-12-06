@@ -92,6 +92,12 @@ const FIELDS = new Set([
   'bodyLength',
   'attempt',
   'timeoutMs',
+  // A request the model's API refused (server/claude.ts requestHint): the error type, the parameter path it named,
+  // which of a fixed list of words its message held, and its request id. Never the message's text.
+  'errorType',
+  'param',
+  'hint',
+  'requestRef',
 ])
 
 /** Fields whose value has been masked already by the caller's own rule (a recipient through maskRecipient). */

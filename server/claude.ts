@@ -69,6 +69,7 @@ export async function runFeature<F extends Feature>(
       } catch (error) {
         // If this model or account does not accept the fallback option, carry on without it.
         if (!(error instanceof Anthropic.BadRequestError)) throw error
+        log.info('claude fallback request rejected', { kind: feature, ...requestHint(error) })
         response = await client.messages.parse(request)
       }
     } else {
@@ -87,7 +88,7 @@ export async function runFeature<F extends Feature>(
     }
     return { draft: response.parsed_output as FeatureOutput<F>, model: response.model }
   } catch (error) {
-    throw toAiError(error, 'ANTHROPIC_MODEL')
+    throw toAiError(error, 'ANTHROPIC_MODEL', feature)
   }
 }
 
@@ -120,8 +121,55 @@ export async function runStructured<T>(request: { system: string; user: string; 
 /** What a counselor reads when the server's own AI settings are wrong. */
 const NOT_WORKING = 'Drafting with AI is not working on this server right now. Please try again later.'
 
+// ── What a rejected request (400) says, safely ─────────────────────────────
+// The API's message can quote the request (a prompt, a transcript), so it is
+// never logged as text. What is logged instead: the error type, the parameter
+// path the API names (output_config.format.schema, messages.0.content.0.text,
+// max_tokens), and which of a fixed list of words the message contains. Each
+// is a short plain token, so log.ts keeps it; nothing else of the message is.
+
+const HINT_WORDS: readonly [RegExp, string][] = [
+  // JSON schema keywords the structured-output compiler may refuse
+  [/\bminLength\b/, 'minLength'], [/\bmaxLength\b/, 'maxLength'], [/\bminimum\b/, 'minimum'], [/\bmaximum\b/, 'maximum'],
+  [/\bexclusiveM(?:in|ax)imum\b/, 'exclusiveBound'], [/\bmultipleOf\b/, 'multipleOf'], [/\bpattern\b/, 'pattern'], [/\bformat\b/, 'format'],
+  [/\bminItems\b/, 'minItems'], [/\bmaxItems\b/, 'maxItems'], [/\buniqueItems\b/, 'uniqueItems'], [/\banyOf\b/, 'anyOf'], [/\ballOf\b/, 'allOf'],
+  [/\boneOf\b/, 'oneOf'], [/\$ref\b/, 'ref'], [/\$defs\b|\bdefinitions\b/, 'defs'], [/\badditionalProperties\b/, 'additionalProperties'],
+  [/\brequired\b/, 'required'], [/\benum\b/, 'enum'], [/\bconst\b/, 'const'], [/\brecursi/i, 'recursive'],
+  // The schema's size
+  [/too complex|complexity/i, 'too_complex'], [/grammar/i, 'grammar'], [/too large/i, 'too_large'], [/\bunion/i, 'union'], [/\boptional\b/i, 'optional'], [/\bnest|depth/i, 'depth'], [/\bschema\b/i, 'schema'],
+  // Request parameters
+  [/\bmax_tokens\b/, 'max_tokens'], [/\beffort\b/, 'effort'], [/\bthinking\b/, 'thinking'], [/\bbudget_tokens\b/, 'budget_tokens'],
+  [/\bmodel\b/, 'model'], [/\bfallbacks?\b/, 'fallbacks'], [/\bbetas?\b|anthropic-beta/, 'beta'], [/\boutput_config\b/, 'output_config'],
+  [/\boutput_format\b/, 'output_format'], [/\btemperature\b|\btop_[pk]\b/, 'sampling'], [/\bprefill/i, 'prefill'], [/\bsystem\b/, 'system'],
+  [/\btool_choice\b/, 'tool_choice'],
+  // The content itself
+  [/surrogate/i, 'surrogate'], [/utf-?8|encod/i, 'encoding'], [/\bempty\b|non-empty/i, 'empty'],
+  [/too long|prompt is too long|context (?:window|length)|exceed/i, 'too_long'], [/\bjson\b/i, 'json'],
+  [/retention|zero data/i, 'retention'], [/not (?:supported|allowed|permitted)|unsupported/i, 'not_supported'], [/\binvalid\b/i, 'invalid'],
+]
+
+/** A parameter path as the API writes it at the start of its message ("output_config.format.schema: …"). Our own names only. */
+const PARAM_PATH = /^\s*([A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z0-9_$]+){0,12})\s*:/
+const clean = (path: string) => path.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 80)
+
+/** What a log line may say about a rejected request: never the message's text. Exported for the checks. */
+export function requestHint(error: unknown): { errorType?: string; param?: string; hint?: string[]; requestRef?: string } {
+  if (!(error instanceof Anthropic.APIError)) return {}
+  const message = typeof error.apiMessage === 'string' ? error.apiMessage : ''
+  const details = (error.details ?? null) as { param?: unknown } | null
+  const stated = typeof details?.param === 'string' && /^[A-Za-z0-9_.$[\]-]{1,80}$/.test(details.param) ? details.param : undefined
+  const path = stated ?? PARAM_PATH.exec(message)?.[1]
+  const hint = [...new Set(HINT_WORDS.filter(([word]) => word.test(message)).map(([, token]) => token))]
+  return {
+    errorType: typeof error.type === 'string' && /^[a-z_]{1,40}$/.test(error.type) ? error.type : undefined,
+    param: path ? clean(path) : undefined,
+    hint: hint.length ? hint : undefined,
+    requestRef: typeof error.requestID === 'string' && /^req_[A-Za-z0-9]{1,60}$/.test(error.requestID) ? error.requestID : undefined,
+  }
+}
+
 /** Turns anything a Claude call threw into an AiError the caller can show. Shared by every call in this file. */
-function toAiError(error: unknown, setting: string): AiError {
+function toAiError(error: unknown, setting: string, feature?: string): AiError {
   if (error instanceof AiError) return error
   // Most specific first. Never pass the upstream message through: it can contain request details.
   // A setting is wrong on the server. Whoever runs it reads which one in the log; a counselor reads only that drafting is not working.
@@ -138,6 +186,13 @@ function toAiError(error: unknown, setting: string): AiError {
   }
   if (error instanceof Anthropic.APIConnectionError) {
     return new AiError('upstream', 'The server could not reach Claude. Please try again.')
+  }
+  if (error instanceof Anthropic.BadRequestError) {
+    // The request itself was refused. Which part, as far as it can be said without the text.
+    // Not the error itself: its message can quote the request, and log.ts's scrub cannot know every way a quote is written.
+    log.error('claude request rejected', { status: 400, kind: feature, ...requestHint(error) })
+    // The server's own request is wrong, like a missing model: trying again will not help, and no status code is shown.
+    return new AiError('upstream', NOT_WORKING)
   }
   if (error instanceof Anthropic.APIError) {
     log.error('claude api error', {}, error)

@@ -17,7 +17,7 @@
 // - The essay guard: a recap or parent update carrying 8 or more words in a
 //   row of the student's essays is left out, and the run says so.
 
-import type { FeatureOutput } from '../../shared/contract.js'
+import type { TranscriptDraft } from '../../shared/contract.js'
 import { refuseEssayText } from '../../shared/essayGuard.js'
 import type { TranscriptSegment } from '../../shared/transcripts.js'
 import { addDays, type ISODate } from '../../src/lib/dates.js'
@@ -87,7 +87,7 @@ export interface Shaped {
 }
 
 /** The model's answer as drafts for review, grounded, dated, and checked. */
-export function shapeTranscriptDrafts(draft: FeatureOutput<'transcriptDraft'>, student: Student, ctx: ShapeContext, source: AiSource): Shaped {
+export function shapeTranscriptDrafts(draft: TranscriptDraft, student: Student, ctx: ShapeContext, source: AiSource): Shaped {
   const tasks = toDraftTasks(
     draft.tasks.map((t) => ({ ...t, dueDate: t.dueDate ?? '', dueDateBasis: t.dueDate ? t.dueDateBasis : 'inferred' })),
     student,
