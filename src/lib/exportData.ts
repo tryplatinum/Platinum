@@ -1,12 +1,16 @@
 // "Download my data": the firm's records as spreadsheet files. Pure: the data
 // the page has already loaded goes in, a list of named CSV texts comes out.
 // Nothing is fetched, and nothing is here that the counselor cannot already
-// read in the app: no ids, no sign-in links, nothing from Google.
+// read in the app: no ids, no sign-in links, nothing from Google. A message
+// body is as stored, so a student's or a parent's invoice link appears only as
+// its placeholder ({{student_link}}, {{invoice_link}}): the dispatcher fills
+// those in the copy it sends and never in the row.
 //
 // students.csv is written with the headers Import students matches by itself,
 // with up to two parents on the student's row, so the file can be imported
 // into another firm (or this one, where every row reads "Already here").
 
+import { INVOICE_STATUS_LABEL, KIND_LABEL, PAYMENT_METHOD_LABEL, invoiceOwed, invoicePaid, invoiceTotal, serviceName, type BillingOverview, type EntrySource, type EntryState, type LowLevel } from '../../shared/billing'
 import type { EssayComment, EssayVersion, StudentMessage } from '../../shared/essays'
 import type { AppData, Channel, Meeting, OwnerType, Parent, Student, StudentDocument, Task } from '../types'
 import { kindLabelOf } from './conversations.js'
@@ -162,8 +166,9 @@ export function exportFileName(firmName: string, today: string): string {
 // The six files above are the ones Import students reads back. These are the
 // rest of what the firm keeps, so "Download my data" holds all of it: every
 // message in whatever state, replies, Activity, parent reports, the list of
-// files, things to remember, consents and the stop list, and the signed-in
-// member's own profile (never another member's). Stored files themselves are
+// files, things to remember, consents and the stop list, for an owner the
+// firm's billing, and the signed-in member's own profile (never another
+// member's). Stored files themselves are
 // fetched by the page and added under files/ (see storedFilesForExport).
 
 export interface ExportExtras {
@@ -174,6 +179,14 @@ export interface ExportExtras {
   profile?: { stated: unknown; learned: unknown }
   /** Essay versions, comments on them, and messages between students and the firm. Absent when they could not be read. */
   essays?: { versions: readonly EssayVersion[]; comments: readonly EssayComment[]; messages: readonly StudentMessage[] }
+  /**
+   * The billing overview the database answered for the signed-in member. Written
+   * only when it is an owner's: a counselor's download carries no billing at
+   * all, so no rate, price, amount, invoice or payment. `wholeFirm` false (one
+   * student's download) leaves out the firm's settings, services, rates and plans
+   * it sells, and keeps that student's plans, hours and invoices.
+   */
+  billing?: { overview: BillingOverview; wholeFirm: boolean }
 }
 
 const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student' }
@@ -217,6 +230,126 @@ export function essayFiles(data: Pick<AppData, 'students' | 'documents' | 'firm'
 export const ESSAY_VERSION_HEADERS = ['Saved', 'Student', 'Essay', 'Version', 'Source', 'By', 'Words', 'Text']
 export const ESSAY_COMMENT_HEADERS = ['Written', 'Student', 'Essay', 'On version', 'Kind', 'By', 'Quoted words', 'Comment', 'Resolved']
 export const STUDENT_MESSAGE_HEADERS = ['Sent', 'Student', 'From', 'By', 'Message', 'Read by the student', 'Read by the firm']
+
+const dollars = (cents: number | undefined) => (cents === undefined ? '' : (cents / 100).toFixed(2))
+const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
+const ENTRY_STATE: Record<EntryState, string> = { to_confirm: 'To confirm', confirmed: 'Confirmed', skipped: 'Skipped', invoiced: 'Invoiced' }
+const ENTRY_SOURCE: Record<EntrySource, string> = { meeting: 'Meeting', calendar: 'Google Calendar', manual: 'Logged' }
+const LOW_LEVEL: Record<LowLevel, string> = { '2h': '2 hours left', '3h': '3 hours left', '20pct': '20% left' }
+const ROUND_TO: Record<number, string> = { 1: 'The minute', 5: '5 minutes', 15: '15 minutes' }
+const TERMS: Record<number, string> = { 0: 'On receipt', 14: '14 days after the invoice', 30: '30 days after the invoice' }
+const IDLE: Record<number, string> = { 15: '15 minutes', 30: '30 minutes', 60: '1 hour', 240: '4 hours' }
+const SESSION: Record<number, string> = { 12: '12 hours', 24: '24 hours', 168: '7 days' }
+
+/**
+ * The firm's billing, for an owner's download only: an overview that is not
+ * an owner's gives no file. Names, never ids; an entry's note is kept (this
+ * is the firm's own record); the parent's invoice links are never here: the
+ * overview does not carry them, and the invoice emails in messages.csv hold
+ * only the {{invoice_link}} placeholder. Amounts are dollars with two decimals.
+ */
+export function billingFiles(data: Pick<AppData, 'students' | 'firm'>, overview: BillingOverview, wholeFirm: boolean): ExportFile[] {
+  if (overview.role !== 'owner') return []
+  const byId = new Map(data.students.map((s) => [s.id, s]))
+  const nameOf = (studentId: string) => {
+    const student = byId.get(studentId)
+    return student ? fullName(student) : ''
+  }
+  const parentName = (studentId: string, parentId: string | undefined) => (parentId ? (byId.get(studentId)?.parents.find((p) => p.id === parentId)?.name ?? '') : '')
+  const members = data.firm.members
+  const member = (id: string) => (!members ? 'A counselor' : members[id] || 'Former counselor')
+  const service = (id: string) => serviceName(id, overview.services)
+  const byStudent = <T extends { studentId: string }>(rows: readonly T[], then: (a: T, b: T) => number) =>
+    [...rows].filter((row) => byId.has(row.studentId)).sort((a, b) => nameOf(a.studentId).localeCompare(nameOf(b.studentId)) || then(a, b))
+
+  const plans = byStudent(overview.plans, (a, b) => a.periodStart.localeCompare(b.periodStart)).map((p) => [
+    nameOf(p.studentId),
+    p.name,
+    KIND_LABEL[p.kind],
+    p.includedMinutes,
+    p.periodStart,
+    p.expiresOn,
+    parentName(p.studentId, p.payerParentId),
+    yesNo(p.active),
+    dollars(p.priceCents),
+    dollars(p.rateCents),
+    (p.payments ?? []).map((pay) => `${pay.due}: ${dollars(pay.cents)}`).join('\n'),
+  ])
+
+  const entries = byStudent(overview.entries, (a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.createdAt.localeCompare(b.createdAt)).map((e) => [
+    nameOf(e.studentId),
+    e.date,
+    e.startTime,
+    member(e.counselorId),
+    service(e.serviceId),
+    e.minutes,
+    yesNo(e.billable),
+    ENTRY_STATE[e.state],
+    ENTRY_SOURCE[e.source],
+    e.invoiceNumber,
+    dollars(e.rateCents),
+    e.note,
+  ])
+
+  const invoices = byStudent(overview.invoices ?? [], (a, b) => (a.issuedOn ?? a.createdAt).localeCompare(b.issuedOn ?? b.createdAt))
+  const numberOf = (i: (typeof invoices)[number]) => i.number ?? 'Draft'
+  const invoiceRows = invoices.map((i) => [numberOf(i), nameOf(i.studentId), i.payerName, i.about, i.issuedOn, i.dueOn, INVOICE_STATUS_LABEL[i.status], dollars(invoiceTotal(i)), dollars(invoicePaid(i)), dollars(i.status === 'void' ? 0 : invoiceOwed(i))])
+  const lineRows = invoices.flatMap((i) => i.lines.map((l) => [numberOf(i), nameOf(i.studentId), l.label, l.detail, dollars(l.cents)]))
+  const paymentRows = invoices.flatMap((i) => [...i.payments].sort((a, b) => a.paidOn.localeCompare(b.paidOn)).map((p) => [numberOf(i), nameOf(i.studentId), p.paidOn, dollars(p.cents), PAYMENT_METHOD_LABEL[p.method]]))
+
+  const theirs: ExportFile[] = [
+    { name: 'student-plans.csv', text: exportCsv(BILLING_PLAN_HEADERS, plans) },
+    { name: 'time-entries.csv', text: exportCsv(TIME_ENTRY_HEADERS, entries) },
+    { name: 'invoices.csv', text: exportCsv(INVOICE_HEADERS, invoiceRows) },
+    { name: 'invoice-lines.csv', text: exportCsv(['Invoice', 'Student', 'Line', 'Detail', 'Amount ($)'], lineRows) },
+    { name: 'invoice-payments.csv', text: exportCsv(['Invoice', 'Student', 'Paid on', 'Amount ($)', 'How'], paymentRows) },
+  ]
+  if (!wholeFirm) return theirs
+
+  const s = overview.settings
+  const settings: [string, string | number][] = [
+    ['Meetings become hours', yesNo(s.fromMeetings)],
+    ['Suggest from Google Calendar', yesNo(s.fromCalendar)],
+    ['Round time to', ROUND_TO[s.roundStep] ?? `${s.roundStep} minutes`],
+    ['Warn when a package has', LOW_LEVEL[s.lowLevel]],
+    ['When a package runs out', s.whenOut === 'bill' ? 'Bill extra hours at the hourly rate' : 'Track them and bill nothing until renewed'],
+    ['Payment is due', TERMS[s.termsDays] ?? `${s.termsDays} days after the invoice`],
+    ['How to pay', s.payText ?? ''],
+    ['Counselors see prices', yesNo(s.counselorsSeeAmounts)],
+    ['Parents see the hours behind an invoice', yesNo(s.parentsSeeHours)],
+    ['Students see hours left', yesNo(s.studentsSeeHours)],
+    ['Sign out after no activity for', IDLE[s.idleMinutes] ?? `${s.idleMinutes} minutes`],
+    ['Always ask for the password after', SESSION[s.sessionHours] ?? `${s.sessionHours} hours`],
+    ['Warn one minute before', yesNo(s.warnBeforeSignOut)],
+  ]
+  const services = [...overview.services].sort((a, b) => a.order - b.order).map((v) => [v.name, yesNo(v.billable), v.archived ? 'Yes' : ''])
+  const rates = overview.rates
+  const rateRows = rates
+    ? [
+        ...Object.entries(rates.byCounselor)
+          .map(([id, cents]) => ['Counselor', member(id), dollars(cents)])
+          .sort((a, b) => a[1].localeCompare(b[1])),
+        ...Object.entries(rates.byService)
+          .map(([id, cents]) => ['Service', service(id), dollars(cents)])
+          .sort((a, b) => a[1].localeCompare(b[1])),
+      ]
+    : []
+  const templates = [...(overview.templates ?? [])]
+    .sort((a, b) => a.order - b.order)
+    .map((t) => [t.name, KIND_LABEL[t.kind], t.includedMinutes, dollars(t.priceCents), dollars(t.rateCents), (t.payments ?? []).map((pay) => `${pay.on === 'start' ? 'At signing' : pay.on}: ${dollars(pay.cents)}`).join('\n'), t.archived ? 'Yes' : ''])
+
+  return [
+    { name: 'billing-settings.csv', text: exportCsv(['Setting', 'Value'], settings) },
+    { name: 'billing-services.csv', text: exportCsv(['Service', 'Billable', 'Archived'], services) },
+    { name: 'billing-rates.csv', text: exportCsv(['Rate for', 'Name', 'Rate an hour ($)'], rateRows) },
+    { name: 'plan-templates.csv', text: exportCsv(['Plan', 'Kind', 'Minutes', 'Price ($)', 'Hourly rate ($)', 'Payments', 'Archived'], templates) },
+    ...theirs,
+  ]
+}
+
+export const BILLING_PLAN_HEADERS = ['Student', 'Plan', 'Kind', 'Minutes', 'Started', 'Ends', 'Payer', 'Active', 'Price ($)', 'Hourly rate ($)', 'Payments']
+export const TIME_ENTRY_HEADERS = ['Student', 'Date', 'Start', 'Counselor', 'Service', 'Minutes', 'Billable', 'State', 'From', 'Invoice', 'Rate an hour ($)', 'Note']
+export const INVOICE_HEADERS = ['Invoice', 'Student', 'Payer', 'About', 'Issued', 'Due', 'Status', 'Total ($)', 'Paid ($)', 'Owed ($)']
 
 const STATUS_WORD: Record<string, string> = { queued: 'Waiting to go', cancelled: 'Cancelled', sending: 'Sending', sent: 'Sent', failed: 'Not sent' }
 
@@ -264,6 +397,7 @@ export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): Expor
     { name: 'stop-list.csv', text: exportCsv(['Channel', 'Number or address', 'Added'], stops) },
   ]
   if (extras.essays) files.push(...essayFiles(data, extras.essays))
+  if (extras.billing) files.push(...billingFiles(data, extras.billing.overview, extras.billing.wholeFirm))
   if (extras.profile) files.push({ name: 'my-profile.json', text: JSON.stringify(extras.profile, null, 2) + '\n' })
   return files
 }

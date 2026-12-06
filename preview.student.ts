@@ -7,13 +7,13 @@
 // Every person here is invented.
 
 import { wordCount, type EssayComment, type EssayVersion } from './shared/essays'
-import type { StudentEssay, StudentEssaySummary, StudentFile, StudentHomeCounts, StudentThreadMessage } from './shared/studentApi'
+import type { StudentEssay, StudentEssaySummary, StudentFile, StudentHomeCounts, StudentHoursLeft, StudentThreadMessage } from './shared/studentApi'
 import type { AppData } from './src/types'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const now = () => new Date().toISOString()
 
-export function previewStudentApi(page: () => AppData, options: { empty?: boolean } = {}) {
+export function previewStudentApi(page: () => AppData, options: { empty?: boolean; hoursLeft?: () => StudentHoursLeft | undefined } = {}) {
   const versions: EssayVersion[] = []
   const comments: EssayComment[] = []
   const current = new Map<string, string>()
@@ -77,6 +77,7 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
     essaysWithNewComments: essays().filter((e) => summary(e.id).newComments).length,
     unreadMessages: messages.filter((m) => m.from === 'counselor' && !m.seen).length,
     filesRequested: options.empty ? 0 : 1,
+    ...(options.hoursLeft?.() ? { hoursLeft: options.hoursLeft()! } : {}),
   })
   const shared = (id: unknown) => essays().some((e) => e.id === id)
   const notFound = () => json({ ok: false, code: 'not_found', message: 'That essay is not on your list. Refresh the page.' }, 404)

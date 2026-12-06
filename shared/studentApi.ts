@@ -134,12 +134,22 @@ export interface StudentThreadMessage {
   seen: boolean
 }
 
+/**
+ * The student's hours left, only while the firm has "Students see hours left"
+ * on and the student has an active package or retainer. Minutes left (below
+ * zero when over) and whether they are this month's; nothing else about money.
+ */
+export const STUDENT_HOURS_LEFT = z.strictObject({ leftMinutes: z.number().int(), perMonth: z.boolean() })
+export type StudentHoursLeft = z.infer<typeof STUDENT_HOURS_LEFT>
+
 /** Counts only, for the Home tab. */
 export interface StudentHomeCounts {
   essaysWithNewComments: number
   unreadMessages: number
   /** The student's open tasks that still wait for a document. */
   filesRequested: number
+  /** Left out unless the firm shows students their hours. */
+  hoursLeft?: StudentHoursLeft
 }
 
 export type StudentPlatformReply =

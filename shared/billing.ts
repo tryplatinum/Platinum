@@ -336,7 +336,7 @@ export const ParentInvoicePage = z.object({
   studentFirstName: z.string(),
   counselorName: z.string(),
   /** A package's or a retainer's hours; absent for an hourly or a fixed plan. */
-  hours: z.object({ leftMinutes: z.number().int(), includedMinutes: z.number().int(), usedMinutes: z.number().int(), since: day, perMonth: z.boolean() }).optional(),
+  hours: z.object({ leftMinutes: z.number().int(), includedMinutes: z.number().int(), usedMinutes: z.number().int(), since: day, perMonth: z.boolean(), /** A package at or under the firm's low level (isLow). */ low: z.boolean().optional() }).optional(),
   /** Only while "Parents see the hours behind an invoice" is on: newest first, at most 20. */
   recent: z.array(z.object({ date: day, service: z.string(), minutes: z.number().int() })).optional(),
   invoice: z.object({

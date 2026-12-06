@@ -9,6 +9,16 @@ export const STUDENT_LINK_PLACEHOLDER = '{{student_link}}'
 /** Shown in the counselor UI instead of the raw placeholder. */
 export const STUDENT_LINK_PREVIEW = '[student link added when sent]'
 
+/**
+ * In an invoice's email, replaced at send time with the parent's own
+ * /invoice#... URL. Only the dispatcher makes the secret; the stored body keeps
+ * this placeholder, so no row, export or backup holds a working link.
+ */
+export const INVOICE_LINK_PLACEHOLDER = '{{invoice_link}}'
+
+/** Shown in the counselor UI instead of the raw invoice placeholder. */
+export const INVOICE_LINK_PREVIEW = '[invoice link added when sent]'
+
 export type RecipientContact = {
   phone?: string | null
   email?: string | null
@@ -107,9 +117,22 @@ export function withoutStudentLinks(text: string): string {
   return text.replace(/\S*\/s[#/]\S*/g, '[student link]')
 }
 
-/** Counselor-facing preview of a body that still has the placeholder. */
+/** Counselor-facing preview of a body that still has a placeholder (a student link, or an invoice's link). */
 export function previewStudentLink(body: string): string {
-  return body.split(STUDENT_LINK_PLACEHOLDER).join(STUDENT_LINK_PREVIEW)
+  return body.split(STUDENT_LINK_PLACEHOLDER).join(STUDENT_LINK_PREVIEW).split(INVOICE_LINK_PLACEHOLDER).join(INVOICE_LINK_PREVIEW)
+}
+
+/** Swap every {{invoice_link}} for the parent's URL. */
+export function fillInvoiceLink(body: string, url: string): string {
+  return body.split(INVOICE_LINK_PLACEHOLDER).join(url)
+}
+
+/** A parent's invoice address: the site, "/invoice#" and the secret, which stays in the fragment. */
+export const invoiceLinkUrl = (origin: string, secret: string) => `${origin.replace(/\/$/, '')}/invoice#${secret}`
+
+/** Replaces any invoice link so the text can be logged or stored. */
+export function withoutInvoiceLinks(text: string): string {
+  return text.replace(/\S*\/invoice#\S*/g, '[invoice link]')
 }
 
 /** How long a student link opens the page after it is made or replaced. */

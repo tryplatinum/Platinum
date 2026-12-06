@@ -37,7 +37,7 @@ import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } f
 import { STUDENT_BODY_MAX_BYTES, STUDENT_ESSAY_BODY_MAX_BYTES, STUDENT_PLATFORM, STUDENT_PLATFORM_ACTIONS, type StudentPlatformAction } from '../shared/studentApi.js'
 import { inBackground } from '../server/documentSorting.js'
 import { HttpError, failure, limit, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
-import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentPage, studentWrite, type Link } from '../server/studentLink.js'
+import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentHoursLeft, studentPage, studentWrite, type Link } from '../server/studentLink.js'
 import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
 import { commentEssay, getEssay, listEssays, replyEssay, seeEssay, saveEssay } from '../server/student/essays.js'
@@ -138,15 +138,17 @@ const ACTION = z.object({ action: z.string().max(40) })
 
 export const GET = route({ ...SPEC, method: 'GET', query: z.object({}) }, async (ctx) => {
   const link = await open(ctx)
-  const [data, home] = await Promise.all([
+  const [data, home, hoursLeft] = await Promise.all([
     studentPage(link),
     // Counts for the Home tab. The page opens without them (before the essay tables exist, say).
     homeCounts(link).catch((error: unknown) => {
       log.error('student home counts failed', {}, error)
       return undefined
     }),
+    // Only while the firm shows students their hours; the counts and the page go out without it.
+    studentHoursLeft(link).catch(() => undefined),
   ])
-  return ok({ ok: true, data, ...(home ? { home } : {}) })
+  return ok({ ok: true, data, ...(home ? { home: hoursLeft ? { ...home, hoursLeft } : home } : {}) })
 })
 
 export const POST = route({ ...SPEC, method: 'POST' }, async (ctx) => {

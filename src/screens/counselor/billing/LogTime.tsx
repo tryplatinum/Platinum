@@ -5,7 +5,7 @@
 // day already has an entry, never stops the save.
 
 import { useEffect, useRef, useState } from 'react'
-import { ENTRY_MIN_MINUTES, LOG_MINUTES, clock, effect, planOf, serviceName, twinOf, type BillingContext, type BillingService, type TimeEntry } from '../../../../shared/billing'
+import { ENTRY_MIN_MINUTES, LOG_MINUTES, clock, effect, planOf, serviceName, twinOf, type BillingContext, type BillingService, type LogTimeInput, type TimeEntry } from '../../../../shared/billing'
 import { Button, Field, Modal, ModalFooter, Note, SkeletonRows, cx, inputBase, inputClass, useToast } from '../../../components/ui'
 import { billing, useAmounts, useBilling, useBillingContext } from '../../../services/billing'
 import { useData, useStore } from '../../../store/store'
@@ -72,6 +72,16 @@ export function logTwinLine(form: Pick<LogForm, 'studentId' | 'serviceId' | 'dat
   return `You already logged ${clock(twin.minutes)} of ${serviceName(form.serviceId, ctx.services).toLowerCase()} for ${firstName} ${form.date === ctx.today ? 'today' : 'that day'}. Save this one only if it is a second sitting.`
 }
 
+/**
+ * The id a save goes out with. The same input keeps the same id, so pressing
+ * Save again after a lost reply saves nothing new; a changed input is a
+ * different entry and gets a new one.
+ */
+export function logAttempt(prev: { key: string; id: string } | undefined, input: LogTimeInput, newId: () => string): { key: string; id: string } {
+  const key = JSON.stringify([input.studentId, input.serviceId, input.date, input.minutes, input.note])
+  return prev?.key === key ? prev : { key, id: newId() }
+}
+
 /** The note saved: what was typed, or the service's name. */
 export function logNote(note: string, serviceId: string, services: BillingService[]): string {
   return note.trim() || serviceName(serviceId, services)
@@ -127,6 +137,7 @@ function LogTimeForm({ onClose, studentId, ctx }: { onClose: () => void; student
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
+  const attempt = useRef<{ key: string; id: string }>(undefined)
   const minutes = typed ? logMinutes(typed) : chosen
   const form: LogForm = { studentId: who, serviceId: service, date, minutes, note }
   const first = students.find((s) => s.id === who)?.firstName ?? ''
@@ -139,7 +150,9 @@ function LogTimeForm({ onClose, studentId, ctx }: { onClose: () => void; student
     if (!ready || minutes === undefined || saving.current) return
     saving.current = true
     setBusy(true)
-    const result = await billing.logTime({ studentId: who, serviceId: service, date, minutes, note: logNote(note, service, ctx.services) })
+    const input: LogTimeInput = { studentId: who, serviceId: service, date, minutes, note: logNote(note, service, ctx.services) }
+    attempt.current = logAttempt(attempt.current, input, () => crypto.randomUUID())
+    const result = await billing.logTime(input, attempt.current.id)
     saving.current = false
     setBusy(false)
     if (!result.ok) return toast(result.message)

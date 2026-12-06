@@ -99,12 +99,14 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/google calendar_events` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google calendar_put` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google calendar_remove` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google billing_suggestions` | yes | yes | — | — | — | The caller’s own Google Calendar, read for the last 14 days; makes their own suggested entries through suggest_calendar_entries with their token. Answers only how many were made: no event’s title, place or time. Nothing without a calendar connection or with the firm’s switch off. |
 | `POST /api/google calendar_off` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google replies_off` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google replies_check` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
 | `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row. |
+| `POST /api/invoice` | yes | yes | yes | yes | yes | No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; an unknown or revoked link and a draft or void invoice are the same 404. Decided by `functions.invoice_page`. |
 | `POST /api/phone status` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone connect` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone number` | yes | yes | — | — | — | The caller’s own phone only. |
@@ -116,7 +118,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/phone pair` | yes | yes | yes | yes | yes | Anyone holding a setup code (single use, 10 minutes, rate limited). |
 | `POST /api/phone claim` | — | — | — | — | — | A paired phone, by its device key; no person’s sign-in is accepted. |
 | `POST /api/phone report` | — | — | — | — | — | As claim. |
-| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested). |
+| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested) and, only while the firm shows students their hours, minutes left (student_hours_left). |
 | `POST /api/student` | — | — | yes | yes | — | As GET: the student’s own tasks, links and uploads. |
 | `POST /api/student essays_list` | — | — | yes | yes | — | The student’s own essays that a counselor shared, outside any restricted or owner-only folder. Prompt, limit, status, word count, last edited. |
 | `POST /api/student essay_get` | — | — | yes | yes | — | One of those essays: its text, versions and comments of kind counselor and student. Never an AI comment or a member’s id. Anything else is the same 404. |
@@ -162,7 +164,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `member_removal_summary` | yes | — | — | — | — | Owner only. |
 | `owner_only_file_count` | yes | yes | — | — | — | Counts, for the caller’s own firm. |
 | `path_uuid` | about self | about self | about self | — | — | Reads a segment of a text; touches no row. |
-| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent; an invoice only from inside approve_invoice (20261215000022). |
+| `queue_message` | yes | yes | — | — | — | Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note (20261215000022). |
 | `record_touches` | yes | yes | — | — | — | The caller’s own counts, for students of their firm. |
 | `record_export` | yes | yes | — | — | — | Writes one Activity line, as the caller, that the caller downloaded the firm’s data (or one student’s). Firm and caller come from who is signed in. |
 | `remove_member` | yes | — | — | — | — | Owner only; not themselves, not another owner. |
@@ -229,6 +231,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `version_move_keeps_updated_at_` | database | database | database | database | — | Keeps an essay's updated_at when only its current version moves, so a counselor's open page is not refused as out of date by a student's save (a trigger). |
 | `student_message_proposal_` | database | database | database | database | — | A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger). |
 | `sync_meeting_entries` | yes | yes | — | — | — | Any member: makes one to_confirm entry for each ended meeting of the firm that has none, from 14 days before the firm’s billing began, and keeps entries in step with their meetings. Safe to repeat. |
+| `suggest_calendar_entries` | yes | yes | — | — | — | Any member, for their own Google Calendar’s events (POST /api/google billing_suggestions calls it with the caller’s token): one to_confirm entry of the caller per event, for a student of the firm, in the last 14 days, with an empty note. Makes nothing while the firm’s “Suggest from Google Calendar” is off, nothing for a meeting’s own event, and nothing twice (a skipped one stays skipped). |
 | `confirm_time_entries` | yes | yes | — | — | — | A member confirms their own to_confirm entries; an owner anyone’s. Freezes the rate. |
 | `confirm_meeting_entry` | yes | yes | — | — | — | Any member, for a meeting of the firm (Log a meeting): makes its entry; confirms it only for the entry’s own counselor or an owner, and otherwise leaves it to_confirm without an error. |
 | `skip_time_entry` | yes | yes | — | — | — | A member skips their own to_confirm entry; an owner anyone’s. |
@@ -238,11 +241,13 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `draft_invoice` | yes | — | — | — | — | Owner only. Drafts what is due on an active plan and locks its entries. |
 | `save_invoice_draft` | yes | — | — | — | — | Owner only, while the invoice is a draft with no payment. PT409 on a newer row. |
 | `delete_invoice_draft` | yes | — | — | — | — | Owner only, while the invoice is a draft with no payment. Gives its entries back. |
-| `approve_invoice` | yes | — | — | — | — | Owner only. Numbers the invoice, stores its link’s hash and queues its email through queue_message. |
+| `approve_invoice` | yes | — | — | — | — | Owner only. Numbers the invoice, revokes its earlier links and queues its email through queue_message, with the {{invoice_link}} placeholder and never a link: the dispatcher makes the link when it sends. |
 | `void_invoice` | yes | — | — | — | — | Owner only, for a sent invoice or one whose send failed. Gives its entries back, revokes its links, cancels its message if still waiting. |
 | `record_payment` | yes | — | — | — | — | Owner only, on a sent invoice (or one whose send failed), not while its email is on its way; never more than is owed. Safe to repeat with the same id. |
 | `revoke_invoice_link` | yes | — | — | — | — | Owner only. |
+| `invoice_link_for_send` | server | server | server | server | — | The dispatcher only, as it sends an invoice’s email: keeps the hash of the new link’s secret and revokes the invoice’s earlier links, only for an approved invoice whose message row is the one being sent. |
 | `invoice_page` | server | server | server | server | — | The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret. |
+| `student_hours_left` | server | server | server | server | — | The server, for GET /api/student: a student’s minutes left and whether they are this month’s, only while the firm has “Students see hours left” on and the student has an active package or retainer. Nothing else about money. |
 | `billing_ensure_` | database | database | database | database | — | Makes a firm’s billing settings and default services when missing (inside the billing functions). |
 | `billing_today_` | database | database | database | database | — | The firm’s own day, in its time zone (inside the billing functions). |
 | `billing_amounts_` | database | database | database | database | — | Whether the caller may read money in a firm (inside the billing functions). |
@@ -291,7 +296,7 @@ Each cell is select / insert / update / delete.
 | `firms` | firm / — / firm / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Only an owner renames the firm or changes its settings. |
 | `google_connections` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only; tokens never reach the browser. |
 | `zoom_connections` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only, one row per member. The refresh token is encrypted. No Zoom address is stored. |
-| `inbound_messages` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Replies to Gmail; the server writes them, mark_reply_seen marks them. |
+| `inbound_messages` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Replies to Gmail; the server writes them, mark_reply_seen marks them. A reply is read only by someone who may read the email it answers, so a reply to an invoice or a billing note follows the outbox’s rule (a restrictive policy, 20261215000022). |
 | `invitations` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Members read their firm’s invitations without the secret’s hash; made and revoked through the invitation functions. |
 | `meetings` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `message_drafts` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
@@ -304,9 +309,9 @@ Each cell is select / insert / update / delete.
 | `phone_send_jobs` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
 | `phone_setup_codes` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
 | `rate_limits` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. |
-| `reminder_edits` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `reminder_edits` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. A reworded billing note (a key starting “billing:”) only an owner reads, adds, changes or removes (a restrictive policy, 20261215000022). |
 | `reminder_rules` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Any member edits a rule, but only an owner may store it as automatic (a trigger refuses anyone else). |
-| `reminder_skips` | firm / firm / — / firm | firm / firm / — / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
+| `reminder_skips` | firm / firm / — / firm | firm / firm / — / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm, except a skipped billing note (a key starting “billing:”), which only an owner reads, adds or removes (a restrictive policy, 20261215000022). |
 | `reports` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `stored_files_to_remove` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. A deleted file’s stored path, noted by the database so the server can remove the file later; no member reads or writes it. |
 | `student_account_consents` | firm / — / — / — | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Insert-only record, written by invite_student. |
@@ -333,5 +338,5 @@ Each cell is select / insert / update / delete.
 | `invoices` | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Owners read them; written only through draft_invoice, save_invoice_draft, delete_invoice_draft, approve_invoice and void_invoice (migration 20261215000022). |
 | `invoice_lines` | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | An invoice’s lines; at most one per time entry. Owners read them; written only through the invoice functions (migration 20261215000022). |
 | `payments` | firm / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Payments on an invoice. Owners read them; written only through record_payment (migration 20261215000022). |
-| `invoice_links` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by approve_invoice, revoked by revoke_invoice_link and void_invoice, read only by the server through invoice_page (migration 20261215000022). |
+| `invoice_links` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page (migration 20261215000022). |
 | `meeting_counselors` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Who made each meeting, written by a trigger on meetings; read only inside the billing functions (migration 20261215000022). |

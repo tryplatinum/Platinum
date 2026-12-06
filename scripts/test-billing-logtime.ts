@@ -20,7 +20,7 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context)
 }`
 register(`data:text/javascript,${encodeURIComponent(HOOKS)}`)
-const { logDraft, logMinutes, logNote, logPlanLine, logServices, logStartService, logTwinLine } = await import('../src/screens/counselor/billing/LogTime.js')
+const { logAttempt, logDraft, logMinutes, logNote, logPlanLine, logServices, logStartService, logTwinLine } = await import('../src/screens/counselor/billing/LogTime.js')
 
 let failed = 0
 let count = 0
@@ -136,11 +136,24 @@ function form(extra: Partial<LogForm>): LogForm {
   check('a typed note is kept, trimmed', logNote('  Third draft  ', 's-essay', SERVICES) === 'Third draft')
 }
 
+// ── Saving twice after a lost reply ─────────────────────────────────────────
+{
+  let n = 0
+  const next = () => `id-${++n}`
+  const input = { studentId: 'st-kevin', serviceId: 's-essay', date: TODAY, minutes: 45, note: 'Essay review' }
+  const first = logAttempt(undefined, input, next)
+  const again = logAttempt(first, { ...input }, next)
+  check('pressing Save again with the same fields sends the same id', again.id === first.id && first.id === 'id-1')
+  const changed = logAttempt(again, { ...input, minutes: 50 }, next)
+  check('a changed length is a different entry with a new id', changed.id === 'id-2')
+  check('a changed note, date, service or student is too', [{ note: 'Other' }, { date: '2026-12-05' }, { serviceId: 's-meeting' }, { studentId: 'st-sophia' }].every((p) => logAttempt(changed, { ...input, minutes: 50, ...p }, next).id !== changed.id))
+}
+
 // ── The dialog's source ─────────────────────────────────────────────────────
 {
   const src = readFileSync(new URL('../src/screens/counselor/billing/LogTime.tsx', import.meta.url), 'utf8')
   for (const words of ['Kept inside the firm. A family sees the date,', 'Save this one only if it is a second sitting.', 'Third draft of the personal statement', 'What for', 'How long']) check(`the dialog says "${words}"`, src.includes(words))
-  check('it saves through billing.logTime', src.includes('billing.logTime('))
+  check('it saves through billing.logTime, with the attempt’s id', src.includes('billing.logTime(input, attempt.current.id)'))
   check('it does not import the billing page’s shared parts', !src.includes("from './parts'"))
   check('nothing in it formats money by hand', !/toLocaleString|toFixed|Intl\.NumberFormat|\/\s*100\b|\$\$\{|['"`]\$\d/.test(src))
   check('no model is called from it', !/anthropic|\/api\/ai/i.test(src))

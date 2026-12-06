@@ -15,6 +15,7 @@ import { draftWords } from '../../shared/draftLength.js'
 import { STUDENT_LINK_PLACEHOLDER, STUDENT_LINK_PREVIEW } from '../../shared/dispatch.js'
 import type { AppData, ID, Language, OutboxMessage, Parent, ReminderMode, ReminderRule, ReminderSkip, Student, Task } from '../types'
 import { daysBetween, formatDate, formatDateLong, formatDateZh, formatTime, todayISO, type ISODate } from './dates.js'
+import { BILLING_NOTE_KEY, billingNoteDrafts } from './billingNotes.js'
 import { byId } from './byStudent.js'
 import { canDeliver, canDeliverTo } from './delivery.js'
 import { activeStudents, daysLate, fullName, isLate, isOpen, primaryParent, type WeeklyTextItems } from './derive.js'
@@ -35,13 +36,14 @@ export function activeSkipKeys(skips: ReminderSkip[], today: ISODate = todayISO(
 export interface ReminderDraft {
   /** Identifies this reminder (rule + task + recipient) so it is not sent twice. */
   key: string
-  /** The rule that drafted it. `typed` for a reminder written from "Remind" on a task and given back by Undo. */
-  ruleId: ReminderRule['id'] | 'typed'
+  /** The rule that drafted it. `typed` for a reminder written from "Remind" on a task and given back by Undo; `billing` for a note Billing drafted for an owner (lib/billingNotes.ts). */
+  ruleId: ReminderRule['id'] | 'typed' | 'billing'
   /** Written by the counselor from "Remind" on a task, not by a rule. Never sent by the switch. */
   typed?: true
   mode: ReminderMode
   studentId: ID
-  taskId: ID
+  /** The task it is about. A billing note is about none. */
+  taskId?: ID
   taskTitle: string
   /** Set when the counselor changed the words before approving: the rule's own sentence, to tell the two apart. */
   ruleBody?: string
@@ -277,7 +279,17 @@ export function reminderQueue(data: AppData, edits: ReminderEdits = reminderEdit
     }
   }
   queue.push(...typedReminders(data, today, students, edits))
+  // Billing's notes, for an owner: never sent by the switch, since their mode is always needs_approval.
+  queue.push(...billingNoteDrafts(data, today).map((r) => withEdit(r, edits)))
   return queue
+}
+
+/** A billing note with the owner's own words, when they changed them in the Inbox, as for a rule's reminder. */
+function withEdit(r: ReminderDraft, edits: ReminderEdits): ReminderDraft {
+  const edit = editFor(edits, r.key, r.message.body)
+  if (!edit) return r
+  const { body, bodyEn } = r.message
+  return { ...r, ruleBody: body, ruleBodyEn: bodyEn, message: { ...r.message, body: edit.body, bodyEn: bodyEn === undefined ? undefined : (edit.bodyEn ?? bodyEn) } }
 }
 
 /** How long a reminder written from "Remind" and undone waits in the Inbox to be approved again or skipped. */
@@ -526,7 +538,8 @@ export interface SkippedReminder {
  */
 export function skippedReminders(data: AppData, today: ISODate = todayISO()): SkippedReminder[] {
   return (data.reminderSkips ?? [])
-    .filter((skip) => skipIsActive(skip, today))
+    // A skipped billing note names no task or rule: it stays skipped, and is not listed here.
+    .filter((skip) => skipIsActive(skip, today) && !skip.dedupeKey.startsWith(BILLING_NOTE_KEY))
     .map((skip) => {
       const [ruleId, taskId, who] = skip.dedupeKey.split(':')
       const task = taskId === undefined ? undefined : byId(data.tasks).get(taskId)

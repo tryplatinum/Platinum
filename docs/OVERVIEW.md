@@ -126,6 +126,24 @@ Status: **Working** (in use end to end), **Partial** (works with a stated piece 
 | Translation ("Show in English") | Button on a Chinese assistant draft, in the Inbox or the assistant panel | `/api/translate` makes one call, then saves the English on the proposal for reuse | `api/translate.ts`, `server/agent/translate.ts` | Working |
 | LINE and WeChat | Channels can be chosen and stored on a parent | `resolveAddress` refuses both with "channel not connected yet." No transport, no webhook | `shared/dispatch.ts`, `server/agent/channels.ts` | Stub |
 
+### Billing
+
+Hours, plans, invoices and automatic sign-out (branch `billing`). The whole account, for an owner and for engineers, is `docs/billing/README.md`.
+
+**Where it lives.** A sidebar place, "Billing" for an owner (Hours, Invoices, Students, Setup) and "Hours" for a counselor (My hours, Students). A Billing tab on each student's page. "Log time" in the page header, the New menu and the command bar. The "Signing out" section on the Firm page.
+
+**Hours.** A meeting that has ended becomes one entry to confirm (`sync_meeting_entries`, run when the app and Billing open; safe to repeat). The counselor confirms it at a length moved by the firm's rounding step, or skips it. "Log time" saves a confirmed entry and warns, without blocking, about a second entry for the same student, service and day. Flags (late notes, an overlap, over the package, a meeting changed after confirming) are worked out by code. Google Calendar events that name a student or a parent are suggested as entries to confirm.
+
+**Plans and rates.** Four kinds: hourly, prepaid hours, fixed package, monthly retainer. Minutes left is never stored. The rate is the service's, then the plan's, then the counselor's, frozen when the entry is confirmed.
+
+**Invoices.** Owner only. "Ready to invoice" is worked out by `dueFor`; a draft locks its entries; "Approve and send" numbers it (`INV-0001` onward, in the database) and queues its email with `queue_message`, so it takes the 10 second undo, the outbox, the dispatcher and the allowlist. A sent invoice is voided, never edited; voiding releases its entries. The email carries a private link, `/invoice#<secret>`, to a page with no sign-in (`api/invoice.ts`), which can be revoked and never shows a note. The dispatcher makes that link as it sends, as it does a student link: the stored message keeps `{{invoice_link}}` and only the secret's hash is kept. Two notes draft themselves for Approve, in the parent's language: a package running low and an invoice past due. No model is called anywhere in billing.
+
+**Who sees what.** Money lives in tables only owners read. A counselor reads it only through `billing_overview`, and only while "Counselors see prices" is on. A student sees nothing about money; hours left only if the firm turns it on.
+
+**Automatic sign-out.** After 15 minutes to 4 hours with no activity (30 by default), and always after 12 hours to 7 days (12 by default), with a warning a minute before. Tabs share one clock. Saves in flight are waited for; the page stays as it was under the sign-in. A student's own sign-in uses 7 days. Sending runs only while someone is signed in, so automatic reminders wait for the next sign-in.
+
+**Status.** Migration `20261215000022_billing.sql` is written and not pushed. The sums are in `shared/billing.ts`, and `scripts/test-billing.ts` checks the database gives the same answers. In the preview: `preview.html?path=%2Fapp%2Fbilling`, with `&account=counselor`, `&prices=1` or `&empty=1`.
+
 ## 6. The AI assistant in detail
 
 ### Tools
@@ -229,7 +247,7 @@ About 2.5 s of each request is database work before the first model call.
 4. **Undo window.** For 10 seconds the toast offers Undo, which calls `cancel_message` (status `cancelled`).
 5. **Dispatcher.** The browser calls `POST /api/dispatch` when the window ends and on app load. `dispatchFirm` claims each due row (`queued` → `sending`) so two callers cannot send it twice.
 6. **Address and allowlist.** `resolveAddress` picks the phone or email from the student or parent record (LINE and WeChat are refused). `allowlistAllows` checks it against `SEND_ALLOWLIST`; an empty list allows nothing. A refused row is marked `failed` with "recipient not on allowlist".
-7. **Student link.** If a message to a student contains `{{student_link}}`, the dispatcher mints a fresh 30-day link, stores only its hash, and fills the address into the outgoing copy. The stored outbox row keeps the placeholder.
+7. **Student link.** If a message to a student contains `{{student_link}}`, the dispatcher mints a fresh 30-day link, stores only its hash, and fills the address into the outgoing copy. The stored outbox row keeps the placeholder. An invoice's email with `{{invoice_link}}` is handled the same way: a fresh secret, only its hash kept (`invoice_link_for_send`, which also revokes the invoice's earlier links), the address only in the outgoing copy.
 8. **Transport.** `getTransport(channel)` chooses one, then the row becomes `sent`, `failed`, or stays `sending` while a phone works on it. Each outcome writes an activity line.
 
 ### Transports

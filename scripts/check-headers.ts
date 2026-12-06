@@ -73,13 +73,13 @@ const inlineScripts = (html: string) => [...html.matchAll(/<script(?![^>]*\bsrc=
 const indexScripts = inlineScripts(read('index.html'))
 
 // ── Every path gets every header ────────────────────────────────────────────
-const PATHS = ['/', '/signin', '/signup', '/app/today', '/app/students/123', '/s', '/s/abc', '/join', '/privacy', '/terms', '/me', '/phone-setup', '/assets/index-abc.js', '/api/ai', '/preview.html']
+const PATHS = ['/', '/signin', '/signup', '/app/today', '/app/students/123', '/s', '/s/abc', '/join', '/invoice', '/privacy', '/terms', '/me', '/phone-setup', '/assets/index-abc.js', '/api/ai', '/preview.html']
 for (const path of PATHS) {
   const got = headersFor(path, vercel.headers)
   const missing = Object.keys(REQUIRED).filter((k) => !(k in got) || !REQUIRED[k](got[k]))
   check(`${path} has every required header`, missing.length === 0, missing.length ? missing : undefined)
 }
-check('a page opened from a secret link, or an invitation, sends no referrer', ['/s', '/s/abc', '/join'].every((p) => headersFor(p, vercel.headers)['Referrer-Policy'] === 'no-referrer'))
+check('a page opened from a secret link, or an invitation, sends no referrer', ['/s', '/s/abc', '/join', '/invoice'].every((p) => headersFor(p, vercel.headers)['Referrer-Policy'] === 'no-referrer'))
 check('every other page sends only its origin to another site', headersFor('/app/today', vercel.headers)['Referrer-Policy'] === 'strict-origin-when-cross-origin')
 
 // ── The policy itself ──────────────────────────────────────────────────────

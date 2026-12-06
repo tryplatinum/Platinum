@@ -34,6 +34,8 @@ export const KIND_LABEL: Record<OutboxKind, string> = {
   essay_feedback: 'Essay feedback',
   weekly_text: 'Weekly text',
   meeting_notice: 'Meeting notice',
+  invoice: 'Invoice',
+  billing_note: 'Billing note',
 }
 
 /** The note the store puts on a message the counselor typed ("Write a message"). */

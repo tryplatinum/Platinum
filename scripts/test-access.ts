@@ -433,6 +433,8 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   student_grade: (w) => q1(w, `select public.student_grade(2027, current_date) v`),
   // Billing (20261215000022). Each call is set up so it does what it is for; a counselor's entry is their own.
   sync_meeting_entries: (w) => q1(w, `select public.sync_meeting_entries() v`),
+  // Yesterday wherever the firm is, so the event is inside the last 14 days.
+  suggest_calendar_entries: (w) => q1(w, `select public.suggest_calendar_entries(jsonb_build_array(jsonb_build_object('eventId', 'access-event', 'studentId', $1::text, 'parent', false, 'date', ((now() at time zone 'America/Los_Angeles')::date - 1)::text, 'startTime', '10:00', 'minutes', 30))) v`, [seeded.students.id]),
   billing_overview: (w) => q1(w, `select public.billing_overview() v`),
   confirm_time_entries: (w) => q1(w, `select public.confirm_time_entries($1::jsonb) v`, [JSON.stringify([{ id: seeded.time_entries.id, minutes: 30 }])], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'to_confirm' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
   confirm_meeting_entry: (w) => q1(w, `select public.confirm_meeting_entry($1, 45) v`, [seeded.meetings.id]),
@@ -459,7 +461,7 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
     await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
     await tx.query(`update public.invoices set status = 'draft' where id = $1`, [seeded.invoices.id])
   }),
-  approve_invoice: (w) => q1(w, `select public.approve_invoice($1, $2, $3::jsonb, '2999-01-01') v`, [seeded.invoices.id, hex64(), JSON.stringify({ toName: 'A parent', channel: 'email', language: 'en', body: 'Invoice {number}.' })], async (tx) => {
+  approve_invoice: (w) => q1(w, `select public.approve_invoice($1, $2::jsonb, '2999-01-01') v`, [seeded.invoices.id, JSON.stringify({ toName: 'A parent', channel: 'email', language: 'en', body: 'Invoice {number}: {{invoice_link}}' })], async (tx) => {
     await tx.query(`update public.invoices set status = 'draft', payer_parent_id = $2 where id = $1`, [seeded.invoices.id, seeded.parents.id])
     // An invoice goes by email only, so the payer has an address.
     await tx.query(`update public.parents set email = 'payer-a@family.example' where id = $1`, [seeded.parents.id])

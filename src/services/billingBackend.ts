@@ -12,6 +12,7 @@
 import { BillingOverview, type BillingResult, type BillingSettings, type EntryPatch, type InvoiceLine, type LogTimeInput, type PaymentInput, type PlanInput, type PlanTemplate } from '../../shared/billing'
 import { supabase, supabaseConfigured } from '../lib/supabase'
 import { useStore } from '../store/store'
+import { calendarReady, callGoogle, googleStatusNow, loadGoogleStatus } from './google'
 
 export interface BillingBackend {
   /** False when the billing tables are not there (the migration is not pushed) or the build has no database. */
@@ -20,6 +21,8 @@ export interface BillingBackend {
   overview(): Promise<BillingOverview | undefined>
   /** Makes the entries of meetings that have ended. Quiet: 0 when it could not. */
   syncMeetings(): Promise<number>
+  /** Makes this person's suggestions from their own Google Calendar. Quiet: 0 when it could not, or when there is no calendar. Absent: nothing to do. */
+  suggestFromCalendar?(): Promise<number>
   confirm(entries: { id: string; minutes: number }[]): Promise<BillingResult>
   /** "Log a meeting": confirms that meeting's entry with this length. Quiet. */
   confirmMeeting(meetingId: string, minutes: number): Promise<BillingResult>
@@ -43,7 +46,7 @@ export interface BillingBackend {
   saveDraft(invoiceId: string, lines: InvoiceLine[], dueOn: string | undefined, updatedAt: string): Promise<BillingResult>
   deleteDraft(invoiceId: string): Promise<BillingResult>
   /** Approve and send: gives the number, makes the parent's link, queues the email. `message` is the queue payload without the kind; `{number}` in its body is filled by the database. */
-  approveInvoice(invoiceId: string, secretHash: string, message: Record<string, unknown>, updatedAt: string): Promise<BillingResult<{ number: string; outboxId: string }>>
+  approveInvoice(invoiceId: string, message: Record<string, unknown>, updatedAt: string): Promise<BillingResult<{ number: string; outboxId: string }>>
   voidInvoice(invoiceId: string): Promise<BillingResult>
   /** `id` names the payment, so a repeat of the same save is not recorded twice. */
   recordPayment(invoiceId: string, payment: PaymentInput, id?: string): Promise<BillingResult>
@@ -202,6 +205,17 @@ const database: BillingBackend = {
       return 0
     }
   },
+  // Only with the calendar connected; the server answers only how many it made.
+  async suggestFromCalendar() {
+    try {
+      if (!googleStatusNow()) await loadGoogleStatus()
+      if (!calendarReady(googleStatusNow())) return 0
+      const { made } = await callGoogle<{ made?: unknown }>('billing_suggestions')
+      return typeof made === 'number' ? made : 0
+    } catch {
+      return 0
+    }
+  },
   confirm(entries) {
     return write(() => db().rpc('confirm_time_entries', { p_entries: entries.map((e) => ({ id: e.id, minutes: e.minutes })) }))
   },
@@ -291,9 +305,9 @@ const database: BillingBackend = {
   deleteDraft(invoiceId) {
     return write(() => db().rpc('delete_invoice_draft', { p_invoice: invoiceId }))
   },
-  approveInvoice(invoiceId, secretHash, message, updatedAt) {
+  approveInvoice(invoiceId, message, updatedAt) {
     return write(
-      () => db().rpc('approve_invoice', { p_invoice: invoiceId, p_secret_hash: secretHash, p_message: message, p_updated_at: updatedAt }),
+      () => db().rpc('approve_invoice', { p_invoice: invoiceId, p_message: message, p_updated_at: updatedAt }),
       (data) => {
         const row = (data ?? {}) as { number?: unknown; outboxId?: unknown; outbox_id?: unknown }
         const outboxId = row.outboxId ?? row.outbox_id

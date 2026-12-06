@@ -702,7 +702,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Replies to Gmail; the server writes them, mark_reply_seen marks them."
+      "note": "Replies to Gmail; the server writes them, mark_reply_seen marks them. A reply is read only by someone who may read the email it answers, so a reply to an invoice or a billing note follows the outbox’s rule (a restrictive policy, 20261215000022)."
     },
     "invitations": {
       "select": {
@@ -1105,7 +1105,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Firm data: any member of the firm."
+      "note": "Firm data: any member of the firm. A reworded billing note (a key starting “billing:”) only an owner reads, adds, changes or removes (a restrictive policy, 20261215000022)."
     },
     "reminder_rules": {
       "select": {
@@ -1167,7 +1167,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Firm data: any member of the firm."
+      "note": "Firm data: any member of the firm, except a skipped billing note (a key starting “billing:”), which only an owner reads, adds or removes (a restrictive policy, 20261215000022)."
     },
     "reports": {
       "select": {
@@ -2004,7 +2004,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by approve_invoice, revoked by revoke_invoice_link and void_invoice, read only by the server through invoice_page (migration 20261215000022)."
+      "note": "The SHA-256 of the secret in a parent’s invoice link. No member reads it: written by invoice_link_for_send when the dispatcher sends the invoice’s email, revoked by approve_invoice, revoke_invoice_link and void_invoice, read only by the server through invoice_page (migration 20261215000022)."
     },
     "meeting_counselors": {
       "select": {
@@ -2215,7 +2215,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent; an invoice only from inside approve_invoice (20261215000022)."
+      "note": "Approving a message: any member, for the firm’s student. Marked automatic only for an owner (a trigger). A meeting notice names a meeting of the same firm and student (p_meeting_id); no other kind names one. An invoice or a billing note only from an owner, to a parent, and only approved (never automatic); an invoice only from inside approve_invoice, with the {{invoice_link}} placeholder. A dedupe key starting “billing:” only on a billing note (20261215000022)."
     },
     "record_touches": {
       "owner": "allowed",
@@ -2747,6 +2747,14 @@
       "anonymous": "refused",
       "note": "Any member: makes one to_confirm entry for each ended meeting of the firm that has none, from 14 days before the firm’s billing began, and keeps entries in step with their meetings. Safe to repeat."
     },
+    "suggest_calendar_entries": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Any member, for their own Google Calendar’s events (POST /api/google billing_suggestions calls it with the caller’s token): one to_confirm entry of the caller per event, for a student of the firm, in the last 14 days, with an empty note. Makes nothing while the firm’s “Suggest from Google Calendar” is off, nothing for a meeting’s own event, and nothing twice (a skipped one stays skipped)."
+    },
     "confirm_time_entries": {
       "owner": "allowed",
       "counselor": "allowed",
@@ -2825,7 +2833,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Owner only. Numbers the invoice, stores its link’s hash and queues its email through queue_message."
+      "note": "Owner only. Numbers the invoice, revokes its earlier links and queues its email through queue_message, with the {{invoice_link}} placeholder and never a link: the dispatcher makes the link when it sends."
     },
     "void_invoice": {
       "owner": "allowed",
@@ -2851,6 +2859,14 @@
       "anonymous": "refused",
       "note": "Owner only."
     },
+    "invoice_link_for_send": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "The dispatcher only, as it sends an invoice’s email: keeps the hash of the new link’s secret and revokes the invoice’s earlier links, only for an approved invoice whose message row is the one being sent."
+    },
     "invoice_page": {
       "owner": "server",
       "counselor": "server",
@@ -2858,6 +2874,14 @@
       "student_link": "server",
       "anonymous": "refused",
       "note": "The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret."
+    },
+    "student_hours_left": {
+      "owner": "server",
+      "counselor": "server",
+      "student_account": "server",
+      "student_link": "server",
+      "anonymous": "refused",
+      "note": "The server, for GET /api/student: a student’s minutes left and whether they are this month’s, only while the firm has “Students see hours left” on and the student has an active package or retainer. Nothing else about money."
     },
     "billing_ensure_": {
       "owner": "internal",
@@ -3409,6 +3433,14 @@
       "anonymous": "refused",
       "note": "The caller’s own Google connection, and their firm’s folders."
     },
+    "POST /api/google billing_suggestions": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller’s own Google Calendar, read for the last 14 days; makes their own suggested entries through suggest_calendar_entries with their token. Answers only how many were made: no event’s title, place or time. Nothing without a calendar connection or with the firm’s switch off."
+    },
     "POST /api/google calendar_off": {
       "owner": "allowed",
       "counselor": "allowed",
@@ -3456,6 +3488,15 @@
       "student_link": "allowed",
       "anonymous": "allowed",
       "note": "No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row."
+    },
+    "POST /api/invoice": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "allowed",
+      "note": "No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; an unknown or revoked link and a draft or void invoice are the same 404.",
+      "then": "functions.invoice_page"
     },
     "POST /api/phone status": {
       "owner": "allowed",
@@ -3551,7 +3592,7 @@
       "student_account": "allowed",
       "student_link": "allowed",
       "anonymous": "refused",
-      "note": "A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested)."
+      "note": "A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested) and, only while the firm shows students their hours, minutes left (student_hours_left)."
     },
     "POST /api/student": {
       "owner": "refused",

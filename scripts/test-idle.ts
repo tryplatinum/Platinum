@@ -1,0 +1,505 @@
+// Offline checks for automatic sign-out (src/services/idle.ts): two tabs on one
+// clock, the warning a minute before, activity putting it away, the saves
+// finished before signing out, every tab going together, the longest session,
+// a laptop that slept, a student's seven days, and nobody signed in. Then the
+// session's side: ending it here keeps the page and what was typed, and the
+// same person signing back in carries on. Fake clock, fake storage, fake
+// listeners; no DOM, no network, no database.
+//
+//   node --import tsx scripts/test-idle.ts      (also part of npm run test:notes)
+
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+let failed = 0
+let count = 0
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  count++
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : `\n      ${JSON.stringify(detail)}`}`)
+}
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+const T0 = Date.UTC(2026, 11, 7, 15, 0, 0)
+
+// ── A browser with no DOM: storage, a window and a document to listen on ────
+
+class MemoryStorage {
+  map = new Map<string, string>()
+  get length() {
+    return this.map.size
+  }
+  key(i: number) {
+    return [...this.map.keys()][i] ?? null
+  }
+  getItem(k: string) {
+    return this.map.has(k) ? this.map.get(k)! : null
+  }
+  setItem(k: string, v: string) {
+    this.map.set(k, String(v))
+  }
+  removeItem(k: string) {
+    this.map.delete(k)
+  }
+  clear() {
+    this.map.clear()
+  }
+}
+const storage = new MemoryStorage()
+const fakeWindow = Object.assign(new EventTarget(), {
+  localStorage: storage,
+  location: { href: 'http://localhost/app/today', origin: 'http://localhost', pathname: '/app/today', search: '', hash: '', protocol: 'http:', host: 'localhost' },
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+})
+const fakeDocument = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+Object.assign(globalThis, { localStorage: storage, sessionStorage: new MemoryStorage(), window: fakeWindow, document: fakeDocument })
+
+// The Supabase Auth endpoints the session uses, answered here.
+const USER = { id: 'user-idle-a', email: 'counselor@example.com', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date(T0).toISOString() }
+const signOutScopes: string[] = []
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+globalThis.fetch = (async (input: string | URL | Request) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  if (url.includes('/auth/v1/logout')) {
+    signOutScopes.push(new URL(url).searchParams.get('scope') ?? '')
+    return new Response(null, { status: 204 })
+  }
+  if (url.includes('/auth/v1/token')) {
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600
+    return json({ access_token: 'header.payload.signature', token_type: 'bearer', expires_in: 3600, expires_at: expiresAt, refresh_token: 'refresh-idle', user: USER })
+  }
+  if (url.includes('/auth/v1/user')) return json(USER)
+  return json(null)
+}) as typeof fetch
+
+// Two tabs are two copies of the app: each its own modules, so its own watcher and warning.
+const { createServer } = await import('vite')
+const servers = await Promise.all(
+  [0, 1].map(() => createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })),
+)
+type IdleModule = typeof import('../src/services/idle')
+const [tabA, tabB] = (await Promise.all(servers.map((s) => s.ssrLoadModule('/src/services/idle.ts')))) as unknown as IdleModule[]
+const settle = () => new Promise<void>((done) => setImmediate(done))
+
+// ── One clock for every tab, and timers that only move when the test says ───
+
+type Timer = { at: number; every?: number; fn: () => void }
+class Clock {
+  t = T0
+  private seq = 0
+  private timers = new Map<number, Timer>()
+  now = () => this.t
+  every = (ms: number, fn: () => void) => this.add({ at: this.t + ms, every: ms, fn })
+  after = (ms: number, fn: () => void) => this.add({ at: this.t + ms, fn })
+  private add(timer: Timer) {
+    const id = ++this.seq
+    this.timers.set(id, timer)
+    return () => void this.timers.delete(id)
+  }
+  /** Time passes with the timers running. */
+  async advance(ms: number) {
+    const end = this.t + ms
+    for (;;) {
+      let next: [number, Timer] | undefined
+      for (const entry of this.timers) if (entry[1].at <= end && (!next || entry[1].at < next[1].at)) next = entry
+      if (!next) break
+      const [id, timer] = next
+      this.t = Math.max(this.t, timer.at)
+      if (timer.every) timer.at = this.t + timer.every
+      else this.timers.delete(id)
+      timer.fn()
+      await settle()
+    }
+    this.t = end
+    await settle()
+  }
+  /** Time passes with nothing running: a laptop asleep. */
+  sleep(ms: number) {
+    this.t += ms
+  }
+}
+
+/** This browser's storage, shared by the tabs; a write in one is heard by the others, as a `storage` event. */
+class SharedStorage {
+  map = new Map<string, string>()
+  writes: { tab: string; key: string; value: string | null; at: number }[] = []
+  private listeners: { tab: string; target: EventTarget }[] = []
+  constructor(private clock: Clock) {}
+  for(tab: string) {
+    const target = new EventTarget()
+    this.listeners.push({ tab, target })
+    const tell = (key: string) => {
+      for (const l of this.listeners) if (l.tab !== tab) queueMicrotask(() => l.target.dispatchEvent(Object.assign(new Event('storage'), { key })))
+    }
+    return {
+      storageEvents: target,
+      storage: {
+        getItem: (k: string) => this.map.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          this.map.set(k, v)
+          this.writes.push({ tab, key: k, value: v, at: this.clock.t })
+          tell(k)
+        },
+        removeItem: (k: string) => {
+          this.map.delete(k)
+          this.writes.push({ tab, key: k, value: null, at: this.clock.t })
+          tell(k)
+        },
+      },
+    }
+  }
+}
+
+type Limits = { idleMinutes: number; sessionHours: number; warn: boolean }
+const LIMITS: Limits = { idleMinutes: 15, sessionHours: 12, warn: true }
+
+interface Tab {
+  mod: IdleModule
+  activity: EventTarget
+  wake: EventTarget
+  ended: number[]
+  stop: () => void
+  act: (type?: string) => void
+  warning: () => ReturnType<IdleModule['useIdle']['getState']>['warning']
+}
+
+/** Starts a tab's watcher on the shared clock and storage. */
+function startTab(
+  mod: IdleModule,
+  name: string,
+  clock: Clock,
+  shared: SharedStorage,
+  options: { limits?: Limits | ((who: 'member' | 'student') => Limits); who?: () => 'member' | 'student' | null; saves?: { pending: () => boolean; flush: () => Promise<unknown> } } = {},
+): Tab {
+  const activity = new EventTarget()
+  const wake = new EventTarget()
+  const ended: number[] = []
+  const { storage, storageEvents } = shared.for(name)
+  const limits = options.limits ?? LIMITS
+  const stop = mod.startIdleWatch({
+    now: clock.now,
+    storage,
+    activity,
+    storageEvents,
+    wake,
+    every: clock.every,
+    after: clock.after,
+    who: options.who ?? (() => 'member'),
+    limits: typeof limits === 'function' ? limits : () => limits,
+    savesInFlight: options.saves?.pending ?? (() => false),
+    flush: options.saves?.flush ?? (() => Promise.resolve()),
+    endSession: () => {
+      ended.push(clock.t)
+      return Promise.resolve()
+    },
+  })
+  return { mod, activity, wake, ended, stop, act: (type = 'keydown') => void activity.dispatchEvent(new Event(type)), warning: () => mod.useIdle.getState().warning }
+}
+
+function fresh() {
+  const clock = new Clock()
+  return { clock, shared: new SharedStorage(clock) }
+}
+
+// ── The pure part ───────────────────────────────────────────────────────────
+{
+  const v = tabA.idleVerdict
+  check('fine well before the idle limit', v(LIMITS, T0, T0, T0 + 10 * MIN).state === 'fine')
+  check('warned one minute before the idle limit, with the seconds left', JSON.stringify(v(LIMITS, T0, T0, T0 + 14 * MIN)) === JSON.stringify({ state: 'warn', secondsLeft: 60, limit: 'idle' }))
+  check('not warned 61 seconds before', v(LIMITS, T0, T0, T0 + 14 * MIN - 1000).state === 'fine')
+  check('no warning at all when "Warn one minute before" is off', v({ ...LIMITS, warn: false }, T0, T0, T0 + 14 * MIN + 30_000).state === 'fine')
+  check('out at the idle limit', JSON.stringify(v(LIMITS, T0, T0, T0 + 15 * MIN)) === JSON.stringify({ state: 'out', limit: 'idle' }))
+  const late = T0 + 12 * HOUR - 30_000
+  check('the longest session counts from sign-in, whatever the activity', JSON.stringify(v(LIMITS, late, T0, late)) === JSON.stringify({ state: 'warn', secondsLeft: 30, limit: 'session' }))
+  check('out at the longest session even with activity a second ago', v(LIMITS, T0 + 12 * HOUR - 1000, T0, T0 + 12 * HOUR).state === 'out')
+}
+
+// ── Two tabs sharing one clock ──────────────────────────────────────────────
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared)
+  const b = startTab(tabB, 'b', clock, shared)
+  // Work in tab A only, a key press every minute for 40 minutes.
+  for (let i = 0; i < 40; i++) {
+    await clock.advance(MIN)
+    a.act()
+  }
+  check('work in one tab keeps the other signed in (40 minutes, limit 15)', b.ended.length === 0 && a.ended.length === 0, { a: a.ended, b: b.ended })
+  check('and the other tab is not warned', b.warning() === null)
+  // A burst of activity: 20 seconds of pointer moves every 100 ms.
+  const before = shared.writes.filter((w) => w.key === tabA.IDLE_KEYS.last).length
+  for (let i = 0; i < 200; i++) {
+    a.act('pointermove')
+    await clock.advance(100)
+  }
+  const burst = shared.writes.filter((w) => w.key === tabA.IDLE_KEYS.last).slice(before)
+  const gaps = burst.slice(1).map((w, i) => w.at - burst[i].at)
+  check('writes to the shared clock are throttled to one every 5 seconds', burst.length >= 3 && burst.length <= 5 && gaps.every((g) => g >= 5000), { writes: burst.length, gaps })
+  // Then nothing anywhere: the clock runs out in both together.
+  await clock.advance(14 * MIN + 30_000)
+  check('with no activity in any tab, both tabs are warned', a.warning()?.limit === 'idle' && b.warning()?.limit === 'idle', { a: a.warning(), b: b.warning() })
+  await clock.advance(MIN)
+  check('all tabs go together', a.ended.length === 1 && b.ended.length === 1 && Math.abs(a.ended[0] - b.ended[0]) <= 1000, { a: a.ended, b: b.ended })
+  check('the warning is put away once signed out', a.warning() === null && b.warning() === null)
+  a.stop()
+  b.stop()
+}
+
+// ── The warning a minute before, and activity putting it away ───────────────
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared)
+  await clock.advance(14 * MIN - 2000)
+  check('no warning 62 seconds before', a.warning() === null)
+  await clock.advance(3000)
+  const shown = a.warning()
+  check('the warning appears one minute before, counting the seconds', shown?.limit === 'idle' && shown.secondsLeft <= 60 && shown.secondsLeft >= 58, shown)
+  await clock.advance(5000)
+  check('it counts down', (a.warning()?.secondsLeft ?? 0) < (shown?.secondsLeft ?? 0))
+  a.act('wheel')
+  check('activity dismisses the warning at once', a.warning() === null)
+  await clock.advance(13 * MIN)
+  check('and restarts the clock: 13 minutes later, still fine', a.warning() === null && a.ended.length === 0)
+  await clock.advance(MIN + 1000)
+  check('the warning comes back a minute before the new limit', a.warning()?.limit === 'idle')
+  a.mod.useIdle.getState().stay()
+  check('"Stay signed in" puts it away', a.warning() === null)
+  await clock.advance(10 * MIN)
+  check('and counts as activity', a.ended.length === 0 && a.warning() === null)
+  a.stop()
+  check('stopping the watcher clears the warning', a.warning() === null)
+}
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared, { limits: { ...LIMITS, warn: false } })
+  let seen = false
+  for (let i = 0; i < 15 * 60 + 5; i++) {
+    await clock.advance(1000)
+    if (a.warning()) seen = true
+  }
+  check('with "Warn one minute before" off there is no warning', !seen)
+  check('and the sign-out still comes at the limit', a.ended.length === 1 && a.ended[0] - T0 >= 15 * MIN && a.ended[0] - T0 <= 15 * MIN + 1000, a.ended.map((t) => t - T0))
+  a.stop()
+}
+
+// ── Saves on their way are finished first, for at most 5 seconds ────────────
+{
+  const { clock, shared } = fresh()
+  let pending = true
+  let finish = () => undefined as void
+  const saving = new Promise<void>((done) => {
+    finish = () => {
+      pending = false
+      done()
+    }
+  })
+  const a = startTab(tabA, 'a', clock, shared, { saves: { pending: () => pending, flush: () => saving } })
+  await clock.advance(15 * MIN)
+  check('at the limit with a save on its way, the session does not end yet', a.ended.length === 0)
+  await clock.advance(2000)
+  check('still waiting 2 seconds on', a.ended.length === 0)
+  finish()
+  await settle()
+  await clock.advance(1000)
+  check('the save done, the session ends', a.ended.length === 1, a.ended.map((t) => t - T0))
+  a.stop()
+}
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared, { saves: { pending: () => true, flush: () => new Promise(() => undefined) } })
+  await clock.advance(15 * MIN)
+  const limit = clock.t
+  await clock.advance(4500)
+  check('a save that never finishes holds the sign-out for less than 5 seconds…', a.ended.length === 0)
+  await clock.advance(1500)
+  check('…and no longer than 5 seconds', a.ended.length === 1 && a.ended[0] - limit <= 5000 + 1000, a.ended.map((t) => t - limit))
+  a.stop()
+}
+{
+  // Tab B is saving; tab A has nothing on its way. The session is shared, so A waits for B.
+  const { clock, shared } = fresh()
+  let pending = true
+  let finish = () => undefined as void
+  const saving = new Promise<void>((done) => {
+    finish = () => {
+      pending = false
+      done()
+    }
+  })
+  const a = startTab(tabA, 'a', clock, shared)
+  const b = startTab(tabB, 'b', clock, shared, { saves: { pending: () => pending, flush: () => saving } })
+  await clock.advance(15 * MIN + 1000)
+  check('a tab with nothing to save waits for another tab’s save', a.ended.length === 0 && b.ended.length === 0, { a: a.ended, b: b.ended })
+  finish()
+  await settle()
+  await clock.advance(2000)
+  check('then both go', a.ended.length === 1 && b.ended.length === 1, { a: a.ended, b: b.ended })
+  a.stop()
+  b.stop()
+}
+
+// ── All tabs go together, whichever reaches the limit ───────────────────────
+{
+  const { clock, shared } = fresh()
+  // Tab B was told of a longer limit (its settings not yet re-read): tab A's sign-out still takes it.
+  const a = startTab(tabA, 'a', clock, shared)
+  const b = startTab(tabB, 'b', clock, shared, { limits: { ...LIMITS, idleMinutes: 240 } })
+  await clock.advance(15 * MIN + 1000)
+  check('when one tab signs out at the limit, the others follow', a.ended.length === 1 && b.ended.length === 1, { a: a.ended, b: b.ended })
+  a.stop()
+  b.stop()
+}
+
+// ── The longest session ─────────────────────────────────────────────────────
+{
+  const { clock, shared } = fresh()
+  tabA.markSignIn(shared.for('signin').storage, T0)
+  const a = startTab(tabA, 'a', clock, shared)
+  // Busy all day: a key press every 5 minutes.
+  for (let t = 5 * MIN; t <= 12 * HOUR - 10 * MIN; t += 5 * MIN) {
+    await clock.advance(5 * MIN)
+    a.act()
+  }
+  check('activity all day keeps the idle limit away', a.ended.length === 0, a.ended.map((t) => (t - T0) / MIN))
+  await clock.advance(12 * HOUR - (clock.t - T0) - 30_000)
+  a.act()
+  check('the longest session is warned about a minute before, counted from sign-in', a.warning()?.limit === 'session', a.warning())
+  a.mod.useIdle.getState().stay()
+  a.act()
+  check('activity does not extend it', a.warning()?.limit === 'session')
+  await clock.advance(31_000)
+  check('it signs out at 12 hours from sign-in', a.ended.length === 1 && a.ended[0] - T0 <= 12 * HOUR + 1000, a.ended.map((t) => (t - T0) / HOUR))
+  a.stop()
+}
+
+// ── A laptop that slept past the limit ──────────────────────────────────────
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared)
+  await clock.advance(5 * MIN)
+  clock.sleep(2 * HOUR)
+  check('nothing happens while asleep', a.ended.length === 0)
+  await clock.advance(1000)
+  check('a sleep past the limit signs out at the next tick', a.ended.length === 1, a.ended.map((t) => t - T0))
+  a.stop()
+}
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared)
+  clock.sleep(3 * HOUR)
+  a.wake.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  check('or at once when the tab is shown again', a.ended.length === 1 && a.ended[0] === T0 + 3 * HOUR, a.ended.map((t) => t - T0))
+  a.stop()
+}
+
+// ── A student's own sign-in: seven days ─────────────────────────────────────
+{
+  const student = tabA.limitsFor('student')
+  check('a student’s sign-in uses 7 days idle', student.idleMinutes === 7 * 24 * 60, student)
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared, { who: () => 'student', limits: (who) => ({ ...tabA.limitsFor(who), warn: true }) })
+  clock.sleep(6 * DAY)
+  await clock.advance(1000)
+  check('a student idle for 6 days is still signed in', a.ended.length === 0 && a.warning() === null)
+  clock.sleep(DAY - 30_000)
+  await clock.advance(1000)
+  // Seven days idle and seven days at most from sign-in fall together here: either limit warns.
+  check('and is warned in the minute before 7 days', (a.warning()?.secondsLeft ?? 0) > 0, a.warning())
+  await clock.advance(30_000)
+  check('and signed out at 7 days', a.ended.length === 1)
+  a.stop()
+  const member = tabA.limitsFor('member')
+  check('a member with no billing settings read gets the firm defaults (30 minutes, 12 hours, warned)', member.idleMinutes === 30 && member.sessionHours === 12 && member.warn === true, member)
+}
+
+// ── Nobody signed in: nothing happens ───────────────────────────────────────
+{
+  const { clock, shared } = fresh()
+  const a = startTab(tabA, 'a', clock, shared, { who: () => null })
+  a.act()
+  await clock.advance(20 * MIN)
+  clock.sleep(10 * DAY)
+  await clock.advance(1000)
+  check('with no session (or a secret link’s page), nothing is written, warned or ended', shared.writes.length === 0 && a.ended.length === 0 && a.warning() === null, { writes: shared.writes.length, ended: a.ended.length })
+  a.stop()
+}
+
+// ── Source: the prototype's own controls are not built ──────────────────────
+
+const root = new URL('..', import.meta.url).pathname
+const files: string[] = []
+const walk = (dir: string) => {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) walk(p)
+    else if (/\.(ts|tsx)$/.test(name)) files.push(p)
+  }
+}
+walk(join(root, 'src'))
+const read = (rel: string) => readFileSync(join(root, rel), 'utf8')
+for (const word of ['ProtoBar', 'proto:idle', 'stopFor', 'See the warning']) {
+  const found = files.filter((f) => readFileSync(f, 'utf8').includes(word)).map((f) => f.slice(root.length))
+  check(`nothing in src/ has the prototype’s "${word}"`, found.length === 0, found)
+}
+{
+  const warning = read('src/components/IdleWarning.tsx')
+  check('the warning listens to nothing and starts no timer of its own (showing it is not activity)', !/addEventListener|setTimeout|setInterval|useEffect|\.focus\(/.test(warning))
+  check('the warning reads the watcher and calls stay()', /useIdle\(/.test(warning) && /stay/.test(warning))
+  check('the countdown is in a polite live region', /aria-live="polite"/.test(warning))
+  check('the warning keeps the appendix’s words', ['Signing you out in', 'Stay signed in', 'What you typed stays on the page.'].every((w) => warning.includes(w)))
+  const section = read('src/screens/counselor/firm/SigningOut.tsx')
+  check('the Signing out section saves through billing.saveSettings', /billing\.saveSettings\(/.test(section))
+  check('the Signing out section is shown to owners only', /useOwner\(\)/.test(section) && /if \(!owner\) return null/.test(section))
+  check(
+    'the Signing out section has every choice of the appendix, in order',
+    ['Signing out', 'Sign out after no activity for', '15 minutes', '30 minutes', '1 hour', '4 hours', 'Always ask for the password after', '12 hours', '24 hours', '7 days', 'Warn one minute before'].every((w, i, all) => section.indexOf(w) >= 0 && (i === 0 || section.indexOf(w) > section.indexOf(all[i - 1]))),
+  )
+}
+
+// ── Signing back in finds the page as it was ────────────────────────────────
+//
+// Without a DOM, "what was typed is still there" is shown where the code keeps
+// it: ending the session here takes the local path only (no sign-out on
+// purpose, no clearing of the device or the store, no navigation), the store's
+// data is the same object afterwards, the cover shows, and the same person
+// signing in takes the cover away.
+
+const sessionFile = read('src/store/session.ts')
+const endHere = /export (?:async )?function endSessionHere\b[^{]*\{([\s\S]*?)\n\}/.exec(sessionFile)?.[1]
+check('store/session.ts has endSessionHere (the session change from the sign-out work)', endHere !== undefined)
+if (endHere !== undefined) {
+  check('ending the session here signs out on this device only', /scope: 'local'/.test(endHere) && !/scope: 'global'/.test(endHere))
+  check('ending the session here is not a sign-out on purpose: nothing is cleared and nothing navigates', !/leaving = true|releaseDevice|emptyAppData|resetBilling|navigate|location|reload\(/.test(endHere), endHere)
+
+  const session = (await servers[0].ssrLoadModule('/src/store/session.ts')) as typeof import('../src/store/session')
+  const { useStore } = (await servers[0].ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+  const { buildSeed } = (await servers[0].ssrLoadModule('/src/data/seed.ts')) as typeof import('../src/data/seed')
+  session.startSession()
+  // The first word from Supabase (no session yet) passes before the workspace is open.
+  await new Promise((done) => setTimeout(done, 50))
+  const data = buildSeed()
+  useStore.setState({ account: { status: 'ready', userId: USER.id, email: USER.email, firmId: 'firm-idle', role: 'owner' } as never, mode: 'firm', data, load: 'ready' })
+  session.useSessionLapse.setState({ lapsed: false, email: '' })
+  const end = (session as unknown as { endSessionHere: () => Promise<void> }).endSessionHere
+  await end()
+  await new Promise((done) => setTimeout(done, 50))
+  const after = useStore.getState()
+  check('after ending the session here the sign-in cover shows for the same person', session.useSessionLapse.getState().lapsed && session.useSessionLapse.getState().email === USER.email, session.useSessionLapse.getState())
+  check('the store keeps the page’s data (the same object, not emptied) and the account', after.data === data && after.account.status === 'ready' && after.load === 'ready')
+  check('the session ended on this device only', signOutScopes.every((s) => s === 'local'), signOutScopes)
+  await session.signIn(USER.email, 'a password long enough')
+  await new Promise((done) => setTimeout(done, 50))
+  check('signing back in as the same person removes the cover and keeps the data', !session.useSessionLapse.getState().lapsed && useStore.getState().data === data && useStore.getState().account.status === 'ready')
+  const since = Number(localStorage.getItem(tabA.IDLE_KEYS.since))
+  check('a password sign-in restarts the longest-session clock', since > 0 && Math.abs(since - Date.now()) < 5000, since)
+}
+
+await Promise.all(servers.map((s) => s.close()))
+console.log(`\n${count - failed}/${count} passed`)
+process.exit(failed === 0 ? 0 : 1)

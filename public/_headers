@@ -15,3 +15,5 @@
   Referrer-Policy: no-referrer
 /join
   Referrer-Policy: no-referrer
+/invoice
+  Referrer-Policy: no-referrer

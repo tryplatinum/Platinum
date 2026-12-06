@@ -32,6 +32,7 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   { key: 'platinum.touches.opened.', prefix: true, storage: 'local', holds: 'Which students were opened today, so each counts once', personal: true },
   { key: 'platinum.collegeMatchesDismissed.', prefix: true, storage: 'local', holds: 'College suggestions turned down', personal: true },
   { key: 'platinum.documents.driveUsed.', prefix: true, storage: 'local', holds: 'This person has used Google Drive here', personal: true },
+  { key: 'platinum.idle.', prefix: true, storage: 'local', holds: 'Times only: the last activity in any tab, the last password sign-in, and an automatic sign-out under way, for signing out when idle', personal: true },
   { key: 'platinum.device.user', prefix: false, storage: 'local', holds: 'Who last signed in on this browser, to know when someone else does', personal: false },
   { key: 'pending-firm', prefix: false, storage: 'local', holds: 'The firm, name and address typed at sign-up, until the address is confirmed', personal: true },
   { key: 'platinum-v0', prefix: false, storage: 'local', holds: 'An old copy of data saved before accounts. Never read; removed with the rest on sign-out', personal: true },

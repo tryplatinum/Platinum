@@ -36,7 +36,7 @@
       ]
     },
     {
-      "source": "/(s|join)",
+      "source": "/(s|join|invoice)",
       "headers": [
         {
           "key": "Referrer-Policy",

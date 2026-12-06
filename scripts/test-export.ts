@@ -4,7 +4,8 @@
 // What is checked: the zip opens and holds the six files byte for byte; a cell
 // a spreadsheet would run as a formula is written as text and read back as it
 // was; only sent messages and approved recaps are in the files; nothing that
-// is not on a counselor's screen is; and students.csv goes back in through
+// is not on a counselor's screen is; the firm's billing is in an owner's
+// download and nowhere in a counselor's; and students.csv goes back in through
 // Import students as the same students and parents.
 
 import { execFileSync } from 'node:child_process'
@@ -17,6 +18,7 @@ import { exportCsv, exportFileName, exportFiles, exportMoreFiles, exportedFileNa
 import { buildRows, checkRows, matchHeaders, missingRequired, readSheet, toImportStudent } from '../src/lib/importStudents'
 import { crc32, zipFiles } from '../src/lib/zip'
 import type { AppData, Student } from '../src/types'
+import { DEFAULT_SETTINGS, type BillingOverview, type TimeEntry } from '../shared/billing'
 
 let failed = 0
 let count = 0
@@ -190,6 +192,74 @@ const seed: AppData = {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+// ── Billing: an owner's download only ───────────────────────────────────────
+{
+  const [a, b] = seed.students
+  const stamp = '2026-11-01T10:00:00Z'
+  const entry = (id: string, studentId: string, date: string, note: string, state: TimeEntry['state'], invoiceNumber?: string): TimeEntry => ({ id, studentId, counselorId: 'counselor-one-id', serviceId: 'service-meeting-id', date, startTime: '16:00', minutes: 60, note, source: 'meeting', meetingId: `${id}-meeting`, state, billable: true, flags: [], invoiceNumber, rateCents: 18500, createdAt: stamp, updatedAt: stamp })
+  const owner: BillingOverview = {
+    role: 'owner',
+    amounts: true,
+    today: '2026-12-06',
+    settings: { ...DEFAULT_SETTINGS, payText: 'Pay by check to the firm.' },
+    services: [{ id: 'service-meeting-id', name: 'Meeting', billable: true, order: 0, archived: false, key: 'meeting' }],
+    entries: [entry('entry-aaaa-0001', a.id, '2026-11-10', 'Went through the list of reach schools.', 'invoiced', 'INV-0007'), entry('entry-bbbb-0002', b.id, '2026-12-01', 'Second draft of the main essay.', 'confirmed')],
+    plans: [
+      { id: 'plan-aaaa-0001', studentId: a.id, kind: 'hourly', name: 'Hourly', periodStart: '2026-09-01', payerParentId: a.parents[0]?.id, active: true, rateCents: 18500 },
+      { id: 'plan-bbbb-0002', studentId: b.id, kind: 'fixed', name: 'Senior year', periodStart: '2026-09-01', active: true, priceCents: 600000, payments: [{ due: '2026-09-01', cents: 300000 }, { due: '2027-01-15', cents: 300000 }] },
+    ],
+    rates: { byCounselor: { 'counselor-one-id': 17500 }, byService: { 'service-meeting-id': 18500 } },
+    templates: [{ id: 'template-0001', name: 'Twenty hours', kind: 'hours_package', priceCents: 390000, includedMinutes: 1200, archived: false, order: 0 }],
+    invoices: [
+      {
+        id: 'invoice-aaaa-0001',
+        number: 'INV-0007',
+        studentId: a.id,
+        planId: 'plan-aaaa-0001',
+        payerName: 'A payer',
+        about: 'November hours',
+        dueKey: 'hours:2026-11',
+        issuedOn: '2026-12-01',
+        dueOn: '2026-12-15',
+        status: 'part_paid',
+        lines: [{ id: 'line-aaaa-0001', label: 'Meeting, Nov 10', detail: '1.0 h at $185', cents: 18500, entryId: 'entry-aaaa-0001' }],
+        payments: [{ id: 'payment-aaaa-0001', cents: 5000, paidOn: '2026-12-03', method: 'zelle' }],
+        outboxId: 'outbox-aaaa-0001',
+        linkRevoked: true,
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    ],
+  }
+  const billingNames = ['billing-settings.csv', 'billing-services.csv', 'billing-rates.csv', 'plan-templates.csv', 'student-plans.csv', 'time-entries.csv', 'invoices.csv', 'invoice-lines.csv', 'invoice-payments.csv']
+  const more = exportMoreFiles(seed, { billing: { overview: owner, wholeFirm: true } })
+  const names = more.map((f) => f.name)
+  check('an owner’s download holds the firm’s billing: settings, services, rates, plans it sells, students’ plans, hours, invoices, lines, payments', billingNames.every((n) => names.includes(n)))
+  const table = (name: string, files = more) => parseDelimited(files.find((f) => f.name === name)!.text)
+  check('…each plan with its terms', table('student-plans.csv').length === 3 && table('student-plans.csv').some((r) => r.includes('6000.00') && r.some((c) => c.includes('2027-01-15: 3000.00'))))
+  check('…each entry with its note, its invoice and the rate it was confirmed at', table('time-entries.csv').length === 3 && table('time-entries.csv').some((r) => r.includes('Went through the list of reach schools.') && r.includes('INV-0007') && r.includes('185.00')))
+  check('…each invoice with its total, payments and what is owed, and its lines and payments', same(table('invoices.csv')[1].slice(-4), ['Part paid', '185.00', '50.00', '135.00']) && table('invoice-lines.csv').length === 2 && table('invoice-payments.csv')[1].includes('Zelle'))
+  check('…the rates by counselor and by service, and the settings with the pay text', table('billing-rates.csv').length === 3 && table('billing-settings.csv').some((r) => r[0] === 'How to pay' && r[1] === 'Pay by check to the firm.'))
+  const billingText = more.filter((f) => billingNames.includes(f.name)).map((f) => f.text).join('\n')
+  const billingIds = [owner.entries, owner.plans, owner.invoices!, owner.invoices![0].lines, owner.invoices![0].payments, owner.templates!, owner.services].flatMap((rows) => rows.map((r) => r.id ?? '')).concat(['outbox-aaaa-0001', 'counselor-one-id', ...seed.students.map((s) => s.id)])
+  check('no id in the billing files, not even the outbox message’s', billingIds.every((id) => !id || !billingText.includes(id)))
+  check('nothing of the parent’s invoice link: no secret, hash, token or revoked mark', !/secret|hash|token|revoked|\/invoice#/i.test(billingText))
+
+  const counselor: BillingOverview = { ...owner, role: 'counselor', amounts: true }
+  const theirs = exportMoreFiles(seed, { billing: { overview: counselor, wholeFirm: true } })
+  check('a counselor’s download has no billing file, even with prices on for counselors', !theirs.some((f) => billingNames.includes(f.name)))
+  const theirText = theirs.map((f) => f.text).join('\n')
+  check('…and no rate, price, amount, invoice or payment anywhere in it', !['185.00', '6000.00', '175.00', 'INV-0007', 'Zelle', 'Pay by check'].some((w) => theirText.includes(w)))
+
+  const scoped = forStudent(seed, a.id)
+  const one = exportMoreFiles(scoped, { billing: { overview: owner, wholeFirm: false } })
+  const oneNames = one.map((f) => f.name)
+  check('one student’s download holds their plan, hours and invoices, not the firm’s settings, services, rates or plans it sells', ['student-plans.csv', 'time-entries.csv', 'invoices.csv', 'invoice-lines.csv', 'invoice-payments.csv'].every((n) => oneNames.includes(n)) && !['billing-settings.csv', 'billing-services.csv', 'billing-rates.csv', 'plan-templates.csv'].some((n) => oneNames.includes(n)))
+  check('…only that student’s rows', table('time-entries.csv', one).length === 2 && table('student-plans.csv', one).length === 2 && table('invoices.csv', one).length === 2 && !one.some((f) => f.text.includes('Second draft of the main essay.') || f.text.includes(`${b.firstName} ${b.lastName}`)))
+  check('an empty overview gives each billing file with its header row only', exportMoreFiles(seed, { billing: { overview: { ...owner, entries: [], plans: [], invoices: [], templates: [], services: [], rates: { byCounselor: {}, byService: {} } }, wholeFirm: true } }).filter((f) => billingNames.includes(f.name) && f.name !== 'billing-settings.csv').every((f) => parseDelimited(f.text).length === 1))
+  check('with no overview given there is no billing file', !exportMoreFiles(seed).some((f) => billingNames.includes(f.name)))
 }
 
 // ── students.csv goes back in through Import students ───────────────────────

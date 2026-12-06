@@ -46,7 +46,8 @@ function Source({ e }: { e: TimeEntry }) {
   return (
     <>
       <CalendarDays size={14} strokeWidth={1.75} aria-hidden className="mr-1 inline-block align-[-2px] text-faint" />
-      {e.note}
+      {/* A calendar entry keeps no title, so it says where it came from. */}
+      {e.note || (e.source === 'calendar' ? 'From your Google Calendar' : '')}
     </>
   )
 }

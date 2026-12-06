@@ -88,6 +88,8 @@ Beside `data`, the answer may carry `home`, counts for the Home tab:
 
 `essaysWithNewComments`: shared essays with an open counselor comment newer than the student's own last version of that essay. `unreadMessages`: counselor messages the student has not marked read. `filesRequested`: the student's open tasks that expect a document and have none. `home` is left out when the counts could not be read; the page still opens.
 
+`home` may also carry `hoursLeft: { "leftMinutes": 195, "perMonth": false }`, only while the firm has "Students see hours left" on and the student has an active hours package or monthly retainer. `leftMinutes` is below zero when the hours are used up; `perMonth` means they are this month's. Show it as one line ("3.25 h left", "3.25 h left this month", "0.5 h over"). It is never anything else about money, and it is left out whenever it could not be read.
+
 Fetch it when the app opens and when it comes back to the foreground. There is no push and no realtime.
 
 ### POST: one of three writes

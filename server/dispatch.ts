@@ -4,12 +4,16 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
+  INVOICE_LINK_PLACEHOLDER,
   STUDENT_LINK_PLACEHOLDER,
   allowlistAllows,
+  fillInvoiceLink,
   fillStudentLink,
+  invoiceLinkUrl,
   parseAllowlist,
   resolveAddress,
   studentLinkExpiry,
+  withoutInvoiceLinks,
   withoutStudentLinks,
   type RecipientContact, studentLinkUrl } from '../shared/dispatch.js'
 import { emailSubject } from '../shared/emailSubject.js'
@@ -17,6 +21,7 @@ import { QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
+import { newInvoiceLink } from './invoiceLink.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
@@ -202,6 +207,20 @@ async function withStudentLink(row: OutboxRow, body: string, bodyEn: string | nu
   }
 }
 
+/**
+ * For an invoice's email that has {{invoice_link}}, make the parent's link now
+ * (only its hash is stored, and the invoice's earlier links are revoked) and
+ * replace the placeholder in the text handed to the transport. The row keeps
+ * the placeholder.
+ */
+async function withInvoiceLink(row: OutboxRow, body: string, bodyEn: string | null): Promise<{ body: string; bodyEn: string | null }> {
+  if (row.kind !== 'invoice' || !body.includes(INVOICE_LINK_PLACEHOLDER)) return { body, bodyEn }
+  const base = env.publicAppUrl()
+  if (!base) throw new Error('PUBLIC_APP_URL is not set on the server')
+  const url = invoiceLinkUrl(base, await newInvoiceLink(row.id))
+  return { body: fillInvoiceLink(body, url), bodyEn: bodyEn ? fillInvoiceLink(bodyEn, url) : bodyEn }
+}
+
 /** True when this row is still in the firm. A lookup error is thrown, so a database failure does not become a send. */
 async function rowExists(table: 'students' | 'parents' | 'tasks', id: string, firmId: string): Promise<boolean> {
   const { data, error } = await serviceClient().from(table).select('id').eq('id', id).eq('firm_id', firmId).maybeSingle()
@@ -264,7 +283,8 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
       }
     }
 
-    const filled = await withStudentLink(row, row.body, row.body_en)
+    const student = await withStudentLink(row, row.body, row.body_en)
+    const filled = await withInvoiceLink(row, student.body, student.bodyEn)
     // Chosen per channel, and only after the allowlist check above.
     const transport = getTransport(row.channel as QueueChannel)
     const result = await transport.send({
@@ -288,7 +308,7 @@ async function processOne(row: OutboxRow, allowlist: ReturnType<typeof parseAllo
     if (result.threadId) await saveThreadId(row.id, result.threadId).catch(() => undefined)
     return 'sent'
   } catch (error) {
-    const message = withoutStudentLinks(error instanceof Error ? error.message : 'send failed')
+    const message = withoutInvoiceLinks(withoutStudentLinks(error instanceof Error ? error.message : 'send failed'))
     // The phone transport says why a text can be sent by hand instead.
     const detail = error instanceof Error && 'deliveryDetail' in error && typeof error.deliveryDetail === 'string' ? error.deliveryDetail : undefined
     // LogTransport and allowlist refusal never throw into here for the allowlist

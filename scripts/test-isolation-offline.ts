@@ -525,6 +525,10 @@ const CALLS: Record<string, Call> = {
     })
     return [{ name: 'sync_meeting_entries makes no entry for another firm’s meetings', pass: after.ok && after.value === before, detail: after.ok ? `${before} → ${after.value}` : after.message }]
   },
+  suggest_calendar_entries: async ({ other }) => {
+    const event = { eventId: 'isolation-event', studentId: other.rows.students.id, parent: false, date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), startTime: '10:00', minutes: 30 }
+    return [fails('suggest_calendar_entries refuses another firm’s student', await one(asOwner(A), `select public.suggest_calendar_entries($1::jsonb)`, [JSON.stringify([event])]))]
+  },
   billing_overview: async ({ other }) => {
     const r = await one<{ v: unknown }>(asOwner(A), `select public.billing_overview() v`)
     const text = r.ok ? JSON.stringify(r.value) : ''
@@ -548,7 +552,7 @@ const CALLS: Record<string, Call> = {
   draft_invoice: async ({ other }) => [fails('draft_invoice refuses another firm’s plan', await one(asOwner(A), `select public.draft_invoice($1, 'package')`, [other.rows.student_plans.id]))],
   save_invoice_draft: async ({ other }) => [fails('save_invoice_draft refuses another firm’s invoice', await one(asOwner(A), `select public.save_invoice_draft($1, '[]'::jsonb, null, '2999-01-01')`, [other.rows.invoices.id]))],
   delete_invoice_draft: async ({ other }) => [fails('delete_invoice_draft refuses another firm’s invoice', await one(asOwner(A), `select public.delete_invoice_draft($1)`, [other.rows.invoices.id]))],
-  approve_invoice: async ({ other }) => [fails('approve_invoice refuses another firm’s invoice', await one(asOwner(A), `select public.approve_invoice($1, $2, '{"toName": "P", "channel": "email", "language": "en", "body": "Hi."}'::jsonb, '2999-01-01')`, [other.rows.invoices.id, hex64()]))],
+  approve_invoice: async ({ other }) => [fails('approve_invoice refuses another firm’s invoice', await one(asOwner(A), `select public.approve_invoice($1, '{"toName": "P", "channel": "email", "language": "en", "body": "Hi {{invoice_link}}"}'::jsonb, '2999-01-01')`, [other.rows.invoices.id]))],
   void_invoice: async ({ other }) => [fails('void_invoice refuses another firm’s invoice', await one(asOwner(A), `select public.void_invoice($1)`, [other.rows.invoices.id]))],
   record_payment: async ({ other }) => [fails('record_payment refuses another firm’s invoice', await one(asOwner(A), `select public.record_payment($1, '{"cents": 1, "paidOn": "2026-12-01", "method": "cash"}'::jsonb)`, [other.rows.invoices.id]))],
   revoke_invoice_link: async ({ other }) => [fails('revoke_invoice_link refuses another firm’s invoice', await one(asOwner(A), `select public.revoke_invoice_link($1)`, [other.rows.invoices.id]))],
@@ -568,6 +572,27 @@ const CALLS: Record<string, Call> = {
   check('a student account is not a member of its firm', (await one<{ v: boolean }>(s, `select public.is_firm_member($1) v`, [A.id])).ok && (await one<{ v: boolean }>(s, `select public.is_firm_member($1) v`, [A.id]) as { ok: true; value: { v: boolean } }).value.v === false)
   check('a student account cannot queue a message', !(await one(s, `select public.queue_message($1::jsonb)`, [JSON.stringify({ studentId: A.rows.students.id, toKind: 'student', toName: 'Me', channel: 'email', language: 'en', kind: 'reminder_upcoming', body: 'Hi.' })])).ok)
   check('a student account cannot change its firm’s rows through apply_changes', !(await one(s, `select public.apply_changes($1, '{}'::jsonb)`, [A.id])).ok)
+}
+
+// ── A student's hours left (the server's alone) ──────────────────────────────
+
+{
+  // As GET /api/student calls it: the service role, with the firm and student a link or sign-in gave. Both firms show
+  // students their hours and firm B's student has a package; rolled back afterwards.
+  const answers: unknown[] = []
+  try {
+    await db.transaction(async (tx) => {
+      await tx.query(`update public.billing_settings set students_see_hours = true where firm_id in ($1, $2)`, [A.id, B.id])
+      await tx.query(`update public.student_plans set kind = 'hours_package', included_minutes = 600, active = true where id = $1`, [B.rows.student_plans.id])
+      await tx.exec('set local role service_role')
+      for (const firm of [A.id, B.id]) answers.push((await tx.query<{ v: unknown }>(`select public.student_hours_left($1, $2) v`, [firm, B.rows.student_plans.student_id])).rows[0].v)
+      throw new Rollback()
+    })
+  } catch (error) {
+    if (!(error instanceof Rollback)) throw error
+  }
+  check('student_hours_left answers nothing for another firm’s student', answers[0] === null, JSON.stringify(answers[0]))
+  check('student_hours_left answers for the firm’s own student (so the refusal above is about the firm)', typeof answers[1] === 'object' && answers[1] !== null, JSON.stringify(answers[1]))
 }
 
 // ── Stored files ─────────────────────────────────────────────────────────────

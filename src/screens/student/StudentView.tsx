@@ -18,6 +18,8 @@ import { ExternalLink } from '../../components/ExternalLink'
 import { safeHref } from '../../../shared/safeUrl'
 import { useHomeCounts, useStudentBase } from '../../components/student/StudentTabs'
 import { homeLines } from '../../lib/studentApp'
+import { hours } from '../../../shared/billing'
+import type { StudentHoursLeft } from '../../../shared/studentApi'
 
 /** The student this view belongs to, provided by StudentLayout. */
 const useStudent = () => useOutletContext<Student>()
@@ -27,6 +29,9 @@ const TEXT_LINK = 'text-label inline-flex min-h-8 items-center text-accent hover
 /** The firm and the counselor, for the top of the page. A firm with no counselor's name on record shows the firm alone. */
 export const fromLine = (firmName: string, counselorName: string) => (counselorName.trim() && counselorName !== 'Your counselor' && counselorName !== firmName ? `${firmName} · ${counselorName}` : firmName)
 
+/** "3.25 h left", "3.25 h left this month", or "0.5 h over" when past the hours. */
+const hoursLeftText = ({ leftMinutes, perMonth }: StudentHoursLeft) => `${hours(Math.abs(leftMinutes))} ${leftMinutes < 0 ? 'over' : 'left'}${perMonth ? ' this month' : ''}`
+
 export function StudentHome() {
   const data = useData()
   const student = useStudent()
@@ -34,6 +39,8 @@ export function StudentHome() {
   const onLink = useStore((s) => s.mode === 'student_link')
   // Signed in with a student account: the bar above already names the firm.
   const signedIn = useStore((s) => s.account.status === 'student')
+  // Only when the firm shows students their hours.
+  const hoursLeft = useHomeCounts()?.hoursLeft
   usePageTitle(onLink ? 'Your page' : `${student.firstName}’s page`)
   const all = tasksFor(data, student.id)
   const mine = sortByUrgency(all.filter((t) => t.owner === 'student'))
@@ -71,6 +78,7 @@ export function StudentHome() {
         <h1 tabIndex={-1} className="text-title focus:outline-none">
           Hi {student.firstName}
         </h1>
+        {onLink && hoursLeft && <p className="text-caption nums mt-1 text-muted">{hoursLeftText(hoursLeft)}</p>}
       </header>
 
       <Line entries={coming} label="Coming up" />

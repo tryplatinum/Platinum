@@ -511,12 +511,24 @@ async function invoiceIn(f: Firm, invoiceId: string): Promise<Invoice> {
   if (!found) throw new Error(`invoice ${invoiceId} is not in the owner’s overview`)
   return found
 }
-const MESSAGE = { channel: 'email', language: 'en', body: 'Invoice {number} is ready.', approvedBy: 'Avery Stone' }
+const MESSAGE = { channel: 'email', language: 'en', body: 'Invoice {number} is ready: {{invoice_link}}', approvedBy: 'Avery Stone' }
+/**
+ * The dispatcher's step for an invoice's email: with the row claimed
+ * ('sending'), invoice_link_for_send keeps the hash of a new secret. The row
+ * is put back where it was after, so the checks that follow see it as before.
+ */
+async function sendLink(outboxId: string, secret = newSecret()): Promise<string> {
+  const [{ status }] = await svc('select status from public.outbox where id = $1', [outboxId])
+  await svc(`update public.outbox set status = 'sending' where id = $1`, [outboxId])
+  const [{ made }] = await svc('select public.invoice_link_for_send($1, $2) made', [outboxId, sha(secret)])
+  await svc('update public.outbox set status = $2 where id = $1', [outboxId, status])
+  if (made !== true) throw new Error('invoice_link_for_send refused')
+  return sha(secret)
+}
 async function approve(f: Firm, invoiceId: string, secret = newSecret()): Promise<{ number: string; outboxId: string; hash: string }> {
   const inv = await invoiceIn(f, invoiceId)
-  const hash = sha(secret)
-  const r = await v1<{ number: string; outboxId: string }>(f.owner, 'select public.approve_invoice($1, $2, $3::jsonb, $4) v', [invoiceId, hash, JSON.stringify({ ...MESSAGE, toName: inv.payerName }), inv.updatedAt])
-  return { ...r, hash }
+  const r = await v1<{ number: string; outboxId: string }>(f.owner, 'select public.approve_invoice($1, $2::jsonb, $3) v', [invoiceId, JSON.stringify({ ...MESSAGE, toName: inv.payerName }), inv.updatedAt])
+  return { ...r, hash: await sendLink(r.outboxId, secret) }
 }
 async function page(hash: string): Promise<ParentInvoicePage | null> {
   return v1<ParentInvoicePage | null>('service', 'select public.invoice_page($1) v', [hash])
@@ -587,7 +599,8 @@ async function sameAnswers(f: Firm, cases: Case[], frozenAsRateFor = true): Prom
     if (!invId) continue
     const { hash } = await approve(f, invId)
     const pg = await page(hash)
-    eq(`${c.label}: invoice_page’s hours are minutesLeft, usedOn and periodOf`, pg?.hours, { leftMinutes: minutesLeft(plan, ctx1.entries, ctx1.today), includedMinutes: plan.includedMinutes ?? 0, usedMinutes: usedOn(plan, ctx1.entries, ctx1.today), since: periodOf(plan, ctx1.today).from, perMonth: plan.kind === 'retainer' })
+    const left = minutesLeft(plan, ctx1.entries, ctx1.today)!
+    eq(`${c.label}: invoice_page’s hours are minutesLeft, usedOn, periodOf and isLow`, pg?.hours, { leftMinutes: left, includedMinutes: plan.includedMinutes ?? 0, usedMinutes: usedOn(plan, ctx1.entries, ctx1.today), since: periodOf(plan, ctx1.today).from, perMonth: plan.kind === 'retainer', low: isLow(plan, left, after.settings) })
   }
   return drafted
 }
@@ -870,7 +883,7 @@ group('4. Invoices’ rules')
   const d2 = await draft(f, plan, key)
   const staleDraft = await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, '2000-01-01') v`, [d2])
   ok('save_invoice_draft with an older p_updated_at is refused with PT409', !staleDraft.ok && staleDraft.code === 'PT409', staleDraft.ok ? 'it ran' : staleDraft.code)
-  const staleApprove = await probe(f.owner, `select public.approve_invoice($1, $2, $3::jsonb, '2000-01-01') v`, [d2, sha(newSecret()), JSON.stringify({ ...MESSAGE, toName: 'Mara Kestrel' })])
+  const staleApprove = await probe(f.owner, `select public.approve_invoice($1, $2::jsonb, '2000-01-01') v`, [d2, JSON.stringify({ ...MESSAGE, toName: 'Mara Kestrel' })])
   ok('approve_invoice with an older p_updated_at is refused with PT409', !staleApprove.ok && staleApprove.code === 'PT409', staleApprove.ok ? 'it ran' : staleApprove.code)
   const d2Now = await invoiceIn(f, d2)
   const saved = await v1<Invoice>(f.owner, 'select public.save_invoice_draft($1, $2::jsonb, null, $3) v', [d2, JSON.stringify([d2Now.lines[0]]), d2Now.updatedAt])
@@ -883,18 +896,20 @@ group('4. Invoices’ rules')
   ok('a direct queue_message of kind invoice is refused, even from an owner', !direct.ok && direct.code === '42501', direct.ok ? 'it ran' : direct.message)
   const d2Saved = await invoiceIn(f, d2)
   const secret = newSecret()
-  const approved = await v1<{ number: string; outboxId: string }>(f.owner, 'select public.approve_invoice($1, $2, $3::jsonb, $4) v', [d2, sha(secret), JSON.stringify({ ...MESSAGE, channel: 'text', toName: 'Mara Kestrel' }), d2Saved.updatedAt])
+  const approved = await v1<{ number: string; outboxId: string }>(f.owner, 'select public.approve_invoice($1, $2::jsonb, $3) v', [d2, JSON.stringify({ ...MESSAGE, channel: 'text', toName: 'Mara Kestrel' }), d2Saved.updatedAt])
   const [ob] = await svc('select kind, status, channel, body, parent_id, to_kind, trigger from public.outbox where id = $1', [approved.outboxId])
-  eq('approve_invoice queues one outbox row: kind invoice, queued, by email (whatever was asked), to the payer, {number} filled in', ob, { kind: 'invoice', status: 'queued', channel: 'email', body: `Invoice ${approved.number} is ready.`, parent_id: quin.parent, to_kind: 'parent', trigger: 'approved' })
+  eq('approve_invoice queues one outbox row: kind invoice, queued, by email (whatever was asked), to the payer, {number} filled in', ob, { kind: 'invoice', status: 'queued', channel: 'email', body: `Invoice ${approved.number} is ready: {{invoice_link}}`, parent_id: quin.parent, to_kind: 'parent', trigger: 'approved' })
   ok('…with the Activity line every approved message has', Number((await svc(`select count(*) n from public.activity where firm_id = $1 and text = 'Approved an invoice to Mara Kestrel.'`, [f.id]))[0].n) === 1)
   ok('…and nothing else in the outbox for it', Number((await svc(`select count(*) n from public.outbox where firm_id = $1`, [f.id]))[0].n) === 1)
   const whileSending = await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [d2])
   ok('an approved invoice refuses save_invoice_draft while its message waits', refused(whileSending))
+  ok('…and no link yet: it is made when the email is sent', Number((await svc('select count(*) n from public.invoice_links where invoice_id = $1', [d2]))[0].n) === 0)
+  await sendLink(approved.outboxId, secret)
   await svc(`update public.outbox set status = 'sent', sent_at = now() where id = $1`, [approved.outboxId])
   const whenSent = await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [d2])
   ok('a sent invoice refuses save_invoice_draft', refused(whenSent))
   ok('…and delete_invoice_draft', refused(await probe(f.owner, 'select public.delete_invoice_draft($1) v', [d2])))
-  ok('…and a second approve_invoice', refused(await probe(f.owner, `select public.approve_invoice($1, $2, $3::jsonb, now()) v`, [d2, sha(newSecret()), JSON.stringify({ ...MESSAGE, toName: 'M' })])))
+  ok('…and a second approve_invoice', refused(await probe(f.owner, `select public.approve_invoice($1, $2::jsonb, now()) v`, [d2, JSON.stringify({ ...MESSAGE, toName: 'M' })])))
 
   // Payments.
   const total = (await invoiceIn(f, d2)).lines.reduce((n, l) => n + l.cents, 0)
@@ -975,7 +990,7 @@ group('4. Invoices’ rules')
   const tg = await draft(f, tiaPlan, 'payment:2')
   const tga = await approve(f, tg)
   await svc('delete from public.outbox where id = $1', [tga.outboxId])
-  ok('an approved invoice whose message row is gone is not a draft: it is not saved, deleted or approved again', refused(await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [tg])) && refused(await probe(f.owner, 'select public.delete_invoice_draft($1) v', [tg])) && refused(await probe(f.owner, 'select public.approve_invoice($1, $2, $3::jsonb, now()) v', [tg, sha(newSecret()), JSON.stringify({ ...MESSAGE, toName: 'M' })])))
+  ok('an approved invoice whose message row is gone is not a draft: it is not saved, deleted or approved again', refused(await probe(f.owner, `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [tg])) && refused(await probe(f.owner, 'select public.delete_invoice_draft($1) v', [tg])) && refused(await probe(f.owner, 'select public.approve_invoice($1, $2::jsonb, now()) v', [tg, JSON.stringify({ ...MESSAGE, toName: 'M' })])))
   const goneStatus = await statusFromParts(f, tg)
   eq('…it shows as invoiceStatus says (sending)', [goneStatus.shown, goneStatus.computed], ['sending', 'sending'])
 
@@ -983,7 +998,7 @@ group('4. Invoices’ rules')
   const uli = await addStudent(f, 'Uli', 'Ponder')
   await svc('update public.parents set email = null where id = $1', [uli.parent])
   const ud = await draft(f, await addPlan(f, uli, { kind: 'fixed', name: 'Comprehensive', start: dayIn(f.L2, 1), price: 100, payments: [{ due: f.today, cents: 100 }] }), 'payment:1')
-  const noEmail = await probe(f.owner, 'select public.approve_invoice($1, $2, $3::jsonb, now()) v', [ud, sha(newSecret()), JSON.stringify({ ...MESSAGE, channel: 'text', toName: 'Mara Ponder' })])
+  const noEmail = await probe(f.owner, 'select public.approve_invoice($1, $2::jsonb, now()) v', [ud, JSON.stringify({ ...MESSAGE, channel: 'text', toName: 'Mara Ponder' })])
   ok('approve_invoice refuses a payer with no email address (it never sends by text)', refused(noEmail) && (await svc('select number from public.invoices where id = $1', [ud]))[0].number === null)
 }
 
@@ -1030,7 +1045,7 @@ group('5. A counselor’s token reads no money')
   const keysIn = (value: unknown, keys: string[]) => keys.filter((k) => JSON.stringify(value).includes(`"${k}"`))
   const ownerCalls = (who: Who) => [
     ['draft_invoice', 'select public.draft_invoice($1, $2) v', [plan, `hours:${f.L}`]],
-    ['approve_invoice', 'select public.approve_invoice($1, $2, $3::jsonb, now()) v', [draftLeft, sha(newSecret()), JSON.stringify({ ...MESSAGE, toName: 'M' })]],
+    ['approve_invoice', 'select public.approve_invoice($1, $2::jsonb, now()) v', [draftLeft, JSON.stringify({ ...MESSAGE, toName: 'M' })]],
     ['void_invoice', 'select public.void_invoice($1) v', [inv]],
     ['record_payment', 'select public.record_payment($1, $2::jsonb) v', [inv, JSON.stringify({ cents: 1, paidOn: f.today, method: 'cash' })]],
     ['save_invoice_draft', `select public.save_invoice_draft($1, '[{"label": "X", "cents": 1}]'::jsonb, null, now()) v`, [draftLeft]],
@@ -1236,17 +1251,17 @@ group('7. The preview backend holds the same rules')
     const d2 = await owner.draftInvoice(sophia.planId, sophia.key)
     const id2 = d2.ok ? d2.value : ''
     const emilyNow = now.invoices?.find((i) => i.id === 'inv-draft-emily') as Invoice
-    const a1 = await owner.approveInvoice(emilyNow.id, 'a'.repeat(64), { body: 'Invoice {number} is ready.' }, emilyNow.updatedAt)
+    const a1 = await owner.approveInvoice(emilyNow.id, { body: 'Invoice {number} is ready: {{invoice_link}}' }, emilyNow.updatedAt)
     const sophiaDraft = ((await owner.overview()) as BillingOverview).invoices?.find((i) => i.id === id2) as Invoice
-    const a2 = await owner.approveInvoice(id2, 'b'.repeat(64), { body: 'Invoice {number} is ready.' }, sophiaDraft.updatedAt)
+    const a2 = await owner.approveInvoice(id2, { body: 'Invoice {number} is ready: {{invoice_link}}' }, sophiaDraft.updatedAt)
     eq('approving gives the next numbers in order: Emily INV-0041, Sophia INV-0042', [a1.ok && a1.value.number, a2.ok && a2.value.number], ['INV-0041', 'INV-0042'])
-    ok('…and fills {number} in the message', owner.inspect().messages.some((m) => m.body === 'Invoice INV-0042 is ready.' && m.kind === 'invoice'))
-    ok('…a stale approve is refused', !(await owner.approveInvoice(id2, 'c'.repeat(64), {}, 'old')).ok)
+    ok('…and fills {number} in the message', owner.inspect().messages.some((m) => m.body === 'Invoice INV-0042 is ready: {{invoice_link}}' && m.kind === 'invoice'))
+    ok('…a stale approve is refused', !(await owner.approveInvoice(id2, {}, 'old')).ok)
     eq('…Sophia’s invoice is sending', ((await owner.overview()) as BillingOverview).invoices?.find((i) => i.id === id2)?.status, 'sending')
     owner.messageUndone(a2.ok ? a2.value.outboxId : '')
     const undone = ((await owner.overview()) as BillingOverview).invoices?.find((i) => i.id === id2) as Invoice
     eq('its message undone, it is a draft again with its number', [undone.status, undone.number], ['draft', 'INV-0042'])
-    const a3 = await owner.approveInvoice(id2, 'c'.repeat(64), { body: 'x' }, undone.updatedAt)
+    const a3 = await owner.approveInvoice(id2, { body: 'x {{invoice_link}}' }, undone.updatedAt)
     eq('…approved again it keeps its number', a3.ok && a3.value.number, 'INV-0042')
     owner.messageUndone(a3.ok ? a3.value.outboxId : '', 'failed')
     const failedNow = ((await owner.overview()) as BillingOverview).invoices?.find((i) => i.id === id2) as Invoice
@@ -1312,7 +1327,7 @@ group('7. The preview backend holds the same rules')
       ['draftInvoice', () => b.draftInvoice('plan-sophia', 'hours:2026-11')],
       ['saveDraft', () => b.saveDraft('inv-draft-emily', [{ label: 'X', cents: 1 }], undefined, 'x')],
       ['deleteDraft', () => b.deleteDraft('inv-draft-emily')],
-      ['approveInvoice', () => b.approveInvoice('inv-draft-emily', 'a'.repeat(64), {}, 'x')],
+      ['approveInvoice', () => b.approveInvoice('inv-draft-emily', {}, 'x')],
       ['voidInvoice', () => b.voidInvoice('inv-0040')],
       ['recordPayment', () => b.recordPayment('inv-0038', { cents: 1, paidOn: today, method: 'cash' })],
       ['revokeLink', () => b.revokeLink('inv-0037')],

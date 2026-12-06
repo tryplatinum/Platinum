@@ -20,12 +20,14 @@ const KIND_WORDS: Record<string, OutboxMessage['kind']> = {
   'essay feedback': 'essay_feedback',
   'weekly text': 'weekly_text',
   'meeting notice': 'meeting_notice',
+  invoice: 'invoice',
+  'billing note': 'billing_note',
 }
 
-/** "a reminder", "a parent update", "a meeting recap", "a message": the screen's label in lower case, with its article. */
+/** "a reminder", "a parent update", "an invoice", "a message": the screen's label in lower case, with its article. */
 export function kindPhrase(m: Pick<OutboxMessage, 'kind' | 'taskId' | 'dedupeKey' | 'note'>): string {
   const label = kindLabelOf(m).replace(/:.*$/, '').toLowerCase()
-  return label === 'essay feedback' ? label : `a ${label}`
+  return label === 'essay feedback' ? label : `${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label}`
 }
 
 /** What the assistant's kinds of draft are called inside a sentence. */

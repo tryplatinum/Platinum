@@ -13,6 +13,7 @@
 //   savefail=2                                      the second save of an import is refused (Import students, a failure partway)
 //   offline=1                                       no connection: every save fails (also __preview.offline = true|false from a script; __preview.expire() ends the session)
 //   empty=1                                         a firm with no students yet, as a new account finds it (folders only)
+//   idle=1|session                                  automatic sign-out after 90 s idle, or a 2 minute longest session
 //   reminders=auto                                  "Send reminders automatically" is on: every rule that is on is stored as automatic, as after a reload with the switch on
 //   student=new                                     the student's own page (/s#x, or account=student on /me) for a student with nothing yet
 //   size=large                                      a large invented firm for measuring speed (preview.large.ts): 300 students, 3,000 tasks, 1,500 meetings, 5,000 messages
@@ -55,9 +56,12 @@ import { emptyAppData, useStore } from './src/store/store'
 import { notify } from './src/lib/notify'
 import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
-import { PREVIEW_MEMBERS, previewBillingBackend } from './preview.billing'
+import { PREVIEW_MEMBERS, previewBillingBackend, previewInvoicePage, previewStudentHoursLeft } from './preview.billing'
+import { setInvoiceLinkBackend } from './src/services/invoiceLink'
 import { setBillingBackend } from './src/services/billingBackend'
 import { useBilling } from './src/services/billing'
+import { IDLE_KEYS, overrideIdleDeps } from './src/services/idle'
+import { useSessionLapse } from './src/store/session'
 import { setConsentBackend, type ConsentState } from './src/services/consent'
 import { setEssayBackend } from './src/services/essays'
 import { memoryEssays } from './src/services/essayMemory'
@@ -78,6 +82,10 @@ function automaticOn<T extends { reminderRules: { mode: string }[] }>(data: T): 
 }
 
 const params = new URLSearchParams(location.search)
+// A fresh sign-out clock on every load, so a preview opened long ago is not signed out at once.
+for (const key of Object.values(IDLE_KEYS)) localStorage.removeItem(key)
+// `idle=1`: signed out after 90 seconds idle (the warning from 30 s). `idle=session`: after 2 minutes whatever the activity.
+if (params.get('idle')) overrideIdleDeps({ limits: () => (params.get('idle') === 'session' ? { idleMinutes: 30, sessionHours: 2 / 60, warn: true } : { idleMinutes: 1.5, sessionHours: 12, warn: true }) })
 document.documentElement.dataset.theme = params.get('theme') ?? 'light'
 // The sample's readable ids ("s-kevin") become uuids, as the database needs, and the same ones every
 // time, so an address from one run opens in the next. A readable id in ?path= is swapped the same way.
@@ -264,13 +272,25 @@ const billingPreview = previewBillingBackend({
   students: params.get('empty') ? [] : seed.students,
   today: new Date().toLocaleDateString('en-CA'),
   counselorsSeeAmounts: Boolean(params.get('prices')),
+  studentsSeeHours: Boolean(params.get('studenthours')),
   meetings: () => useStore.getState().data.meetings,
   outboxStatus: (id) => useStore.getState().data.outbox.find((m) => m.id === id)?.status,
   onChange: () => void useBilling.getState().load(true),
+  queue: (payload) => void previewBackend('/rest/v1/rpc/queue_message', { method: 'POST', body: JSON.stringify({ payload }) }),
 })
 setBillingBackend(billingPreview)
 // For a script: what the billing stand-in holds, and `__billing.messageUndone(outboxId)`.
 ;(window as unknown as { __billing: typeof billingPreview }).__billing = billingPreview
+// The parent's invoice page, answered by the same stand-in: `?path=%2Finvoice` opens the sample's sent invoice
+// with a fixed sample secret, `%2Finvoice%23x` is a link that opens nothing, `&invoice=fail` a read that failed.
+const INVOICE_LINK = 'pRv1Wq8sTn3yXc6Lb0Hd2Kf5Gj9Mz4Ae7Uo_Ni-YtSw'
+setInvoiceLinkBackend({
+  read: async (secret) => {
+    if (params.get('invoice') === 'fail') return { ok: false, reason: 'failed' }
+    const page = previewInvoicePage(secret)
+    return page ? { ok: true, page } : { ok: false, reason: 'not_found' }
+  },
+})
 
 // ── The counselor's own profile (How I work) ────────────────────────────────
 // An in-memory stand-in for the three profile tables, so How I work, its saves, "Forget this" and what
@@ -427,7 +447,7 @@ if (profileMode !== 'off') {
 // For a script driving the preview: `__notify('Saved.')` shows a notification.
 ;(window as unknown as { __notify: typeof notify }).__notify = notify
 
-const studentApi = previewStudentApi(studentPageNow, { empty: studentPage !== fullStudentPage })
+const studentApi = previewStudentApi(studentPageNow, { empty: studentPage !== fullStudentPage, hoursLeft: () => previewStudentHoursLeft(student.id) })
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -467,7 +487,13 @@ net.expire = () => {
   net.expired = true
   ended = useStore.getState().data
 }
-auth.signOut = async () => {
+auth.signOut = async (options?: { scope?: string }) => {
+  // Automatic sign-out ends this device's session only: the page stays under the sign-in cover, as with __preview.expire().
+  if (options?.scope === 'local' && useStore.getState().account.status === 'ready') {
+    ended = useStore.getState().data
+    session = null
+    return { error: null }
+  }
   session = null
   useStore.setState({ account: { status: 'signed_out' }, mode: 'firm' })
   return { error: null }
@@ -489,6 +515,8 @@ auth.signInWithPassword = async ({ email, password }: { email: string; password:
     session = { access_token: 'preview', user: { id: 'u', email } }
     useStore.setState({ account: { status: 'ready', userId: 'u', email, firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: ended })
     ended = undefined
+    // The preview's auth sends no event, so the cover is taken away here.
+    useSessionLapse.setState({ lapsed: false, email: '' })
     return { data: { session }, error: null }
   }
   enterAs(email)
@@ -499,6 +527,9 @@ auth.resetPasswordForEmail = async () => ({ data: {}, error: null })
 
 if (path.startsWith('/s/') || path.startsWith('/s#')) {
   // The student link: the page comes from /api/student, answered above.
+} else if (path.startsWith('/invoice')) {
+  // A parent's invoice link: no account, no session.
+  useStore.setState({ account: { status: 'signed_out' }, load: 'idle', mode: 'firm' })
 } else if (who === 'out') {
   useStore.setState({ account: { status: 'signed_out' }, load: 'idle', mode: 'firm' })
 } else if (who === 'needs') {
@@ -527,7 +558,7 @@ function Go() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[path === '/invoice' ? `/invoice#${INVOICE_LINK}` : path]}>
       <Go />
       <ToastProvider>
         <App />

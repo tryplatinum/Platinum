@@ -22,7 +22,7 @@
 -- firm's "Counselors see prices" is on. Every member reads the settings
 -- (without the invoice counter and the pay text), the services, the time
 -- entries and the plans. A student's own sign-in is no member of a firm, so
--- every policy here answers no; nothing of billing reaches /api/student.
+-- every policy here answers no; of billing, /api/student gets only minutes left, through student_hours_left(), while the firm shows students their hours.
 --
 -- Nothing is counted or billed twice: one entry per meeting, one per calendar
 -- event per counselor, one invoice line per entry, one live invoice per plan
@@ -338,7 +338,8 @@ create table public.payments (
 create index payments_invoice_idx on public.payments (firm_id, invoice_id);
 
 -- The parent's private link: only the SHA-256 of its secret. Read only by the
--- server's own client (invoice_page), written only by approve_invoice.
+-- server's own client (invoice_page), written only by invoice_link_for_send
+-- (the dispatcher, as it sends) and revoked by the functions below.
 create table public.invoice_links (
   id uuid primary key default gen_random_uuid(),
   firm_id uuid not null references public.firms (id) on delete cascade,
@@ -456,12 +457,46 @@ create policy outbox_billing_select on public.outbox as restrictive for select t
     or exists (select 1 from public.billing_settings b where b.firm_id = outbox.firm_id and b.counselors_see_amounts)
   );
 
+-- A reply to an email is read only by someone who may read the email it
+-- answers: a parent's answer to an invoice can quote the amount. The outbox
+-- row is read under the caller's own policies, so this follows
+-- outbox_billing_select, and every other reply is read as before.
+create policy inbound_messages_follow_outbox on public.inbound_messages as restrictive for select to authenticated
+  using (exists (select 1 from public.outbox o where o.id = inbound_messages.outbox_id));
+
+-- Billing's two notes (hours running low, an invoice past due) are drafted for
+-- an owner only, and an owner's Skip is kept in reminder_skips under a key
+-- that starts "billing:" ("billing:low:<plan>:<period start>",
+-- "billing:overdue:<invoice>"). Those rows are an owner's alone: a counselor
+-- neither reads nor writes nor removes one. Every other key is as it was.
+create policy reminder_skips_billing_select on public.reminder_skips as restrictive for select to authenticated
+  using (dedupe_key not like 'billing:%' or public.is_firm_owner(firm_id));
+create policy reminder_skips_billing_insert on public.reminder_skips as restrictive for insert to authenticated
+  with check (dedupe_key not like 'billing:%' or public.is_firm_owner(firm_id));
+create policy reminder_skips_billing_delete on public.reminder_skips as restrictive for delete to authenticated
+  using (dedupe_key not like 'billing:%' or public.is_firm_owner(firm_id));
+
+-- An owner's Edit of a billing note is kept in reminder_edits under the same
+-- key, with the template's words beside it (the invoice number, the amount
+-- owed). The same holds there: only an owner reads, adds, changes or removes one.
+create policy reminder_edits_billing_select on public.reminder_edits as restrictive for select to authenticated
+  using (reminder_key not like 'billing:%' or public.is_firm_owner(firm_id));
+create policy reminder_edits_billing_insert on public.reminder_edits as restrictive for insert to authenticated
+  with check (reminder_key not like 'billing:%' or public.is_firm_owner(firm_id));
+create policy reminder_edits_billing_update on public.reminder_edits as restrictive for update to authenticated
+  using (reminder_key not like 'billing:%' or public.is_firm_owner(firm_id))
+  with check (reminder_key not like 'billing:%' or public.is_firm_owner(firm_id));
+create policy reminder_edits_billing_delete on public.reminder_edits as restrictive for delete to authenticated
+  using (reminder_key not like 'billing:%' or public.is_firm_owner(firm_id));
+
 -- queue_message is the version from 20261215000015 with these changes only:
 -- 'invoice' and 'billing_note' are kinds; both are queued only by an owner of
 -- the firm and only to a parent; an invoice only from inside approve_invoice()
 -- (which names the invoice in the transaction-local setting
--- platinum.invoice_send), so a browser cannot queue one by itself; and the
--- activity line says "an invoice".
+-- platinum.invoice_send), so a browser cannot queue one by itself, and only
+-- with the {{invoice_link}} placeholder in its body; a billing message only
+-- with trigger 'approved'; a dedupe key starting "billing:" only on a billing
+-- note; and the activity line says "an invoice".
 create or replace function public.queue_message(payload jsonb, p_meeting_id uuid default null)
 returns jsonb
 language plpgsql
@@ -519,6 +554,10 @@ begin
     if payload ->> 'toKind' <> 'parent' then
       raise exception 'A billing message goes to a parent.' using errcode = '22023';
     end if;
+    -- Only rule reminders are ever queued without a press.
+    if coalesce(payload ->> 'trigger', 'approved') <> 'approved' then
+      raise exception 'A billing message is sent only when an owner approves it.' using errcode = '22023';
+    end if;
     if payload ->> 'kind' = 'invoice' and not exists (
       select 1 from public.invoices i
       where i.id::text = nullif(current_setting('platinum.invoice_send', true), '')
@@ -526,6 +565,19 @@ begin
     ) then
       raise exception 'An invoice is sent only by approving it.' using errcode = '42501';
     end if;
+    -- An invoice email carries the link's placeholder, never a link: the dispatcher makes the link when it sends.
+    if payload ->> 'kind' = 'invoice' and (
+      position('{{invoice_link}}' in payload ->> 'body') = 0
+      or (nullif(payload ->> 'bodyEn', '') is not null and position('{{invoice_link}}' in payload ->> 'bodyEn') = 0)
+    ) then
+      raise exception 'The invoice email needs its link.' using errcode = '22023';
+    end if;
+  end if;
+
+  -- A key starting "billing:" is a billing note's: no other message may hold one and
+  -- so keep the owner's note from being drafted.
+  if payload ->> 'dedupeKey' like 'billing:%' and payload ->> 'kind' <> 'billing_note' then
+    raise exception 'Only a billing note has a billing key.' using errcode = '22023';
   end if;
 
   -- A meeting notice names a meeting of this firm and this student. No other kind names one.
@@ -616,9 +668,10 @@ $$;
 revoke execute on function public.queue_message(jsonb, uuid) from public, anon;
 grant execute on function public.queue_message(jsonb, uuid) to authenticated;
 
--- cancel_message is the version from 20261129000001 with one change only: a
+-- cancel_message is the version from 20261129000001 with these changes only: a
 -- message of kind 'invoice' or 'billing_note' is cancelled only by an owner
--- of its firm, so a counselor who knows its id cannot undo an invoice.
+-- of its firm, so a counselor who knows its id cannot undo an invoice; and the
+-- activity line says "an invoice", as queue_message's does.
 create or replace function public.cancel_message(id uuid)
 returns jsonb
 language plpgsql
@@ -652,7 +705,7 @@ begin
     message.firm_id,
     message.student_id,
     'counselor',
-    'Cancelled a ' || replace(message.kind, '_', ' ') || ' to ' || message.to_name || '.'
+    'Cancelled ' || case when message.kind = 'invoice' then 'an ' else 'a ' end || replace(message.kind, '_', ' ') || ' to ' || message.to_name || '.'
   ) returning * into entry;
 
   return jsonb_build_object('message', to_jsonb(message), 'activity', to_jsonb(entry));
@@ -1075,6 +1128,88 @@ begin
      and (e.date <> x.date or e.start_time is distinct from x.time)
      and not e.flags @> '[{"kind": "meeting_changed", "what": "moved"}]'::jsonb;
 
+  return made;
+end
+$$;
+
+-- Suggestions from the caller's own Google Calendar (server/billingCalendar.ts
+-- calls it with the caller's token): [{eventId, studentId, parent, date,
+-- startTime, minutes}] become to_confirm entries of the caller, source
+-- 'calendar', the "family" service when `parent` is true and "meeting"
+-- otherwise, with an empty note. One entry per event per counselor (the unique
+-- index): a repeat makes nothing, and one the counselor skipped stays skipped.
+-- An event that is a meeting's own Google event is never suggested. Every
+-- event is checked before any is made: a student of the caller's firm, a day
+-- in the last 14 of the firm's calendar, 5 to 1440 minutes, at most 200.
+-- While the firm's "Suggest from Google Calendar" is off it makes nothing.
+-- Any member; answers how many entries it made.
+create function public.suggest_calendar_entries(p_events jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller uuid := (select auth.uid());
+  firm uuid;
+  today date;
+  item jsonb;
+  day date;
+  service public.billing_services;
+  made integer := 0;
+  one integer;
+begin
+  if caller is null then
+    raise exception 'Sign in first.' using errcode = '28000';
+  end if;
+  select fm.firm_id into firm from public.firm_members fm where fm.user_id = caller;
+  if firm is null then
+    raise exception 'You are not a member of a firm.' using errcode = '42501';
+  end if;
+  if p_events is null or jsonb_typeof(p_events) <> 'array' or jsonb_array_length(p_events) > 200 then
+    raise exception 'The events are missing.' using errcode = '22023';
+  end if;
+  perform public.billing_ensure_(firm);
+  if not (select b.from_calendar from public.billing_settings b where b.firm_id = firm) then
+    return 0;
+  end if;
+  today := public.billing_today_(firm);
+
+  for item in select value from jsonb_array_elements(p_events) loop
+    if jsonb_typeof(item) is distinct from 'object'
+       or jsonb_typeof(item -> 'eventId') is distinct from 'string' or (item ->> 'eventId') !~ '^[A-Za-z0-9_-]{1,200}$'
+       or jsonb_typeof(item -> 'studentId') is distinct from 'string' or (item ->> 'studentId') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       or jsonb_typeof(item -> 'parent') is distinct from 'boolean'
+       or jsonb_typeof(item -> 'date') is distinct from 'string' or (item ->> 'date') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       or jsonb_typeof(item -> 'startTime') is distinct from 'string' or (item ->> 'startTime') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+       or jsonb_typeof(item -> 'minutes') is distinct from 'number' or (item ->> 'minutes') !~ '^[0-9]{1,4}$'
+       or (item ->> 'minutes')::integer not between 5 and 1440 then
+      raise exception 'An event is not one this can suggest.' using errcode = '22023';
+    end if;
+    begin
+      day := to_date(item ->> 'date', 'YYYY-MM-DD');
+    exception when others then
+      raise exception 'An event is not one this can suggest.' using errcode = '22023';
+    end;
+    if to_char(day, 'YYYY-MM-DD') <> item ->> 'date' or day > today or day < today - 14 then
+      raise exception 'An event is not one this can suggest.' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.students s where s.id = (item ->> 'studentId')::uuid and s.firm_id = firm) then
+      raise exception 'That student is not in your firm.' using errcode = '42501';
+    end if;
+  end loop;
+
+  for item in select value from jsonb_array_elements(p_events) loop
+    -- A Platinum meeting's own event: its hours come from the meeting.
+    continue when exists (select 1 from public.meetings x where x.firm_id = firm and x.google_event_id = item ->> 'eventId');
+    select * into service from public.billing_services s
+     where s.firm_id = firm and s.key = case when (item ->> 'parent')::boolean then 'family' else 'meeting' end;
+    insert into public.time_entries (firm_id, student_id, counselor_id, service_id, date, start_time, minutes, note, source, calendar_event_id, state, billable)
+    values (firm, (item ->> 'studentId')::uuid, caller, service.id, (item ->> 'date')::date, item ->> 'startTime', (item ->> 'minutes')::integer, '', 'calendar', item ->> 'eventId', 'to_confirm', service.billable)
+    on conflict (counselor_id, calendar_event_id) where calendar_event_id is not null do nothing;
+    get diagnostics one = row_count;
+    made := made + one;
+  end loop;
   return made;
 end
 $$;
@@ -1837,13 +1972,15 @@ $$;
 
 -- "Approve and send": gives the draft the firm's next number if it has none
 -- (INV-0001 onward, in order, under the settings row's lock), marks it
--- approved and issued today, replaces the parent's link with p_secret_hash
--- (the SHA-256 of a new secret, in hex), and queues its email to the payer
--- (by email only; a payer with no email address is refused before a number
--- is given) through queue_message(), all in one transaction. "{number}" in the body is
--- replaced by the number. Nothing is sent here: the outbox, its 10 second
--- undo and the dispatcher do that. Owner only; PT409 on a newer row.
-create function public.approve_invoice(p_invoice uuid, p_secret_hash text, p_message jsonb, p_updated_at timestamptz)
+-- approved and issued today, revokes any earlier link to it, and queues its
+-- email to the payer (by email only; a payer with no email address is refused
+-- before a number is given) through queue_message(), all in one transaction.
+-- "{number}" in the body is replaced by the number. The body carries the
+-- placeholder {{invoice_link}}, never a link: the dispatcher makes the
+-- parent's link when it sends (invoice_link_for_send). Nothing is sent here:
+-- the outbox, its 10 second undo and the dispatcher do that. Owner only;
+-- PT409 on a newer row.
+create function public.approve_invoice(p_invoice uuid, p_message jsonb, p_updated_at timestamptz)
 returns jsonb
 language plpgsql
 security definer
@@ -1881,9 +2018,6 @@ begin
   if not exists (select 1 from public.parents x where x.id = inv.payer_parent_id and nullif(btrim(coalesce(x.email, '')), '') is not null) then
     raise exception 'Add an email address for the payer first. An invoice goes by email.' using errcode = '22023';
   end if;
-  if p_secret_hash is null or p_secret_hash !~ '^[0-9a-f]{64}$' then
-    raise exception 'The invoice link is missing.' using errcode = '22023';
-  end if;
   if p_message is null or jsonb_typeof(p_message) <> 'object' then
     raise exception 'The message is missing.' using errcode = '22023';
   end if;
@@ -1903,8 +2037,8 @@ begin
     due_on = coalesce(x.due_on, public.billing_today_(inv.firm_id) + (select b.terms_days from public.billing_settings b where b.firm_id = inv.firm_id))
   where x.id = inv.id;
 
+  -- An earlier link dies when the invoice is approved again; the new one is made when it is sent.
   update public.invoice_links k set revoked_at = now() where k.invoice_id = inv.id and k.revoked_at is null;
-  insert into public.invoice_links (firm_id, invoice_id, secret_hash) values (inv.firm_id, inv.id, p_secret_hash);
 
   payload := (p_message - 'trigger' - 'dedupeKey' - 'taskId') || jsonb_build_object(
     'kind', 'invoice',
@@ -2068,13 +2202,48 @@ begin
 end
 $$;
 
+-- ── The parent's link (server only) ─────────────────────────────────────────
+
+-- Called by the dispatcher as it sends an invoice's email, with the outbox
+-- row it has claimed and the SHA-256 (hex) of the secret it just made. Only
+-- for the invoice whose message that row is: approved, the row of kind
+-- 'invoice' and being sent. Revokes the invoice's earlier links and keeps the
+-- new hash, in one statement's transaction. The secret itself is never here:
+-- it goes only into the text handed to the transport. False, and nothing
+-- written, when the row is not that invoice's message being sent.
+create function public.invoice_link_for_send(p_outbox_id uuid, p_secret_hash text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  inv public.invoices;
+begin
+  if p_outbox_id is null or p_secret_hash is null or p_secret_hash !~ '^[0-9a-f]{64}$' then
+    return false;
+  end if;
+  select i.* into inv from public.invoices i
+    join public.outbox o on o.id = i.outbox_id and o.firm_id = i.firm_id
+   where i.outbox_id = p_outbox_id and i.status = 'approved' and o.kind = 'invoice' and o.status = 'sending'
+   for update of i;
+  if inv.id is null then
+    return false;
+  end if;
+  update public.invoice_links k set revoked_at = now() where k.invoice_id = inv.id and k.revoked_at is null;
+  insert into public.invoice_links (firm_id, invoice_id, secret_hash) values (inv.firm_id, inv.id, p_secret_hash);
+  return true;
+end
+$$;
+
 -- ── The parent's page (server only) ─────────────────────────────────────────
 
 -- What POST /api/invoice answers for the hash of a secret, in the contract's
 -- ParentInvoicePage shape, or null when there is no unrevoked link with that
 -- hash or its invoice is void or still a draft. Only the server's service
 -- role calls it. It carries the firm's name, the student's first name, the
--- counselor's name, a package's or retainer's hours, the recent hours (only
+-- counselor's name, the hours of the student's active package or retainer
+-- (with `low` as isLow() in shared/billing.ts reads it), the recent hours (only
 -- while "Parents see the hours behind an invoice" is on: day, service and
 -- minutes, never a note), the invoice's lines and total, and the pay text.
 -- Nothing of another family, no rate table.
@@ -2125,7 +2294,9 @@ begin
     select fm.display_name into who from public.firm_members fm where fm.firm_id = inv.firm_id and fm.role = 'owner' order by fm.created_at, fm.id limit 1;
   end if;
 
-  select * into p from public.student_plans x where x.id = inv.plan_id and x.kind in ('hours_package', 'retainer');
+  -- The student's plan as it is now, so an older invoice's link shows the hours left today, not those of a package since renewed.
+  select * into p from public.student_plans x
+   where x.firm_id = inv.firm_id and x.student_id = inv.student_id and x.active and x.kind in ('hours_package', 'retainer');
   if p.id is not null then
     if p.kind = 'retainer' then
       period_from := greatest(date_trunc('month', today)::date, p.period_start);
@@ -2138,7 +2309,12 @@ begin
      where x.firm_id = inv.firm_id and x.student_id = inv.student_id and x.billable and x.state in ('confirmed', 'invoiced')
        and x.date >= period_from and (period_to is null or x.date <= period_to);
     hours_part := jsonb_build_object('leftMinutes', coalesce(p.included_minutes, 0) - used, 'includedMinutes', coalesce(p.included_minutes, 0),
-      'usedMinutes', used, 'since', period_from, 'perMonth', p.kind = 'retainer');
+      'usedMinutes', used, 'since', period_from, 'perMonth', p.kind = 'retainer',
+      -- isLow(): a package only, never once over, at or under the firm's level.
+      'low', p.kind = 'hours_package' and coalesce(p.included_minutes, 0) - used >= 0 and case b.low_level
+        when '20pct' then (coalesce(p.included_minutes, 0) - used) * 5 <= coalesce(p.included_minutes, 0)
+        when '2h' then coalesce(p.included_minutes, 0) - used <= 120
+        else coalesce(p.included_minutes, 0) - used <= 180 end);
   end if;
 
   if b.parents_see_hours then
@@ -2202,6 +2378,7 @@ revoke all on function public.meeting_entry_follows_delete_() from public, anon,
 
 -- Every member; each checks the caller's firm and role itself.
 revoke all on function public.sync_meeting_entries() from public, anon;
+revoke all on function public.suggest_calendar_entries(jsonb) from public, anon;
 revoke all on function public.confirm_time_entries(jsonb) from public, anon;
 revoke all on function public.confirm_meeting_entry(uuid, integer) from public, anon;
 revoke all on function public.skip_time_entry(uuid) from public, anon;
@@ -2209,6 +2386,7 @@ revoke all on function public.log_time(jsonb) from public, anon;
 revoke all on function public.edit_time_entry(uuid, jsonb, timestamptz) from public, anon;
 revoke all on function public.billing_overview() from public, anon;
 grant execute on function public.sync_meeting_entries() to authenticated;
+grant execute on function public.suggest_calendar_entries(jsonb) to authenticated;
 grant execute on function public.confirm_time_entries(jsonb) to authenticated;
 grant execute on function public.confirm_meeting_entry(uuid, integer) to authenticated;
 grant execute on function public.skip_time_entry(uuid) to authenticated;
@@ -2221,7 +2399,7 @@ revoke all on function public.save_student_plan(jsonb, timestamptz) from public,
 revoke all on function public.draft_invoice(uuid, text) from public, anon;
 revoke all on function public.save_invoice_draft(uuid, jsonb, date, timestamptz) from public, anon;
 revoke all on function public.delete_invoice_draft(uuid) from public, anon;
-revoke all on function public.approve_invoice(uuid, text, jsonb, timestamptz) from public, anon;
+revoke all on function public.approve_invoice(uuid, jsonb, timestamptz) from public, anon;
 revoke all on function public.void_invoice(uuid) from public, anon;
 revoke all on function public.record_payment(uuid, jsonb) from public, anon;
 revoke all on function public.revoke_invoice_link(uuid) from public, anon;
@@ -2229,7 +2407,7 @@ grant execute on function public.save_student_plan(jsonb, timestamptz) to authen
 grant execute on function public.draft_invoice(uuid, text) to authenticated;
 grant execute on function public.save_invoice_draft(uuid, jsonb, date, timestamptz) to authenticated;
 grant execute on function public.delete_invoice_draft(uuid) to authenticated;
-grant execute on function public.approve_invoice(uuid, text, jsonb, timestamptz) to authenticated;
+grant execute on function public.approve_invoice(uuid, jsonb, timestamptz) to authenticated;
 grant execute on function public.void_invoice(uuid) to authenticated;
 grant execute on function public.record_payment(uuid, jsonb) to authenticated;
 grant execute on function public.revoke_invoice_link(uuid) to authenticated;
@@ -2237,3 +2415,54 @@ grant execute on function public.revoke_invoice_link(uuid) to authenticated;
 -- The server only.
 revoke all on function public.invoice_page(text) from public, anon, authenticated;
 grant execute on function public.invoice_page(text) to service_role;
+revoke all on function public.invoice_link_for_send(uuid, text) from public, anon, authenticated;
+grant execute on function public.invoice_link_for_send(uuid, text) to service_role;
+
+-- ── A student's own hours left (server only) ────────────────────────────────
+
+-- What GET /api/student adds to a student's page, by either way in (a student
+-- link or a student's own sign-in; both reach the page through the server's
+-- service role with the firm and student already worked out). Null unless the
+-- firm has "Students see hours left" on and the student has an active package
+-- or retainer. Then only the minutes left (below zero when over) and whether
+-- they are this month's: no included minutes, no price, no plan name, no
+-- entry. The same sum as invoice_page and minutesLeft() in shared/billing.ts.
+create function public.student_hours_left(p_firm uuid, p_student uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  p public.student_plans;
+  today date;
+  period_from date;
+  period_to date;
+  used integer;
+begin
+  if not exists (select 1 from public.billing_settings b where b.firm_id = p_firm and b.students_see_hours) then
+    return null;
+  end if;
+  select * into p from public.student_plans x
+   where x.firm_id = p_firm and x.student_id = p_student and x.active and x.kind in ('hours_package', 'retainer');
+  if p.id is null then
+    return null;
+  end if;
+  today := public.billing_today_(p_firm);
+  if p.kind = 'retainer' then
+    period_from := greatest(date_trunc('month', today)::date, p.period_start);
+    period_to := (date_trunc('month', today) + interval '1 month - 1 day')::date;
+  else
+    period_from := p.period_start;
+    period_to := p.expires_on;
+  end if;
+  select coalesce(sum(x.minutes), 0) into used from public.time_entries x
+   where x.firm_id = p_firm and x.student_id = p_student and x.billable and x.state in ('confirmed', 'invoiced')
+     and x.date >= period_from and (period_to is null or x.date <= period_to);
+  return jsonb_build_object('leftMinutes', coalesce(p.included_minutes, 0) - used, 'perMonth', p.kind = 'retainer');
+end
+$$;
+
+revoke all on function public.student_hours_left(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.student_hours_left(uuid, uuid) to service_role;

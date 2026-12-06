@@ -27,6 +27,7 @@ import Firm from './screens/counselor/Firm'
 import Meetings from './screens/counselor/Meetings'
 import Messages from './screens/counselor/Messages'
 import PhoneSetup from './screens/PhoneSetup'
+import InvoicePage from './screens/InvoicePage'
 import Settings from './screens/counselor/Settings'
 import Templates from './screens/counselor/Templates'
 import SignIn, { FirmSetup, ResetPassword, SignUp, Start } from './screens/counselor/SignIn'
@@ -98,6 +99,7 @@ export default function App() {
       <Route path="/terms" element={<Terms />} />
 
       <Route path="/phone-setup" element={<PhoneSetup />} />
+      <Route path="/invoice" element={<InvoicePage />} />
 
       {/* /s#<secret> is the address of a student link: the secret is after #, which a browser never sends to a server. */}
       <Route path="/s" element={<StudentLinkLayout />}>

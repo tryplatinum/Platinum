@@ -10,6 +10,7 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import type { BillingContext, BillingOverview, BillingResult, BillingSettings, EntryPatch, InvoiceLine, LogTimeInput, PaymentInput, PlanInput, PlanTemplate } from '../../shared/billing'
+import { billingNotesDue, type BillingNoteDue } from '../lib/billingNotes'
 import { onDeviceCleared } from '../lib/deviceData'
 import { useStore } from '../store/store'
 import type { ID } from '../types'
@@ -23,7 +24,7 @@ interface BillingState {
   overview?: BillingOverview
   /** Reads the overview. Keeps the old one on a failed re-read. Without `force`, an overview already read is kept. */
   load(force?: boolean): Promise<void>
-  /** Makes the entries of meetings that have ended, then reads the overview again when it made any. */
+  /** Makes the entries of meetings that have ended, then the calendar's suggestions, reading the overview again after each that made any. */
   sync(): Promise<void>
 }
 
@@ -64,10 +65,13 @@ export const useBilling = create<BillingState>((set, get) => ({
   },
   async sync() {
     if (!me() || get().status === 'off') return
-    const made = await billingBackend()
-      .syncMeetings()
-      .catch(() => 0)
+    const backend = billingBackend()
+    const made = await backend.syncMeetings().catch(() => 0)
     if (made > 0) await get().load(true)
+    // The firm's switch as last read; the database checks it again.
+    if (!backend.suggestFromCalendar || get().overview?.settings.fromCalendar === false) return
+    const suggested = await backend.suggestFromCalendar().catch(() => 0)
+    if (suggested > 0) await get().load(true)
   },
 }))
 
@@ -144,23 +148,10 @@ export const billing = {
   draftInvoice: (planId: string, key: string) => save(() => billingBackend().draftInvoice(planId, key)),
   saveDraft: (invoiceId: string, lines: InvoiceLine[], dueOn: string | undefined, updatedAt: string) => save(() => billingBackend().saveDraft(invoiceId, lines, dueOn, updatedAt)),
   deleteDraft: (invoiceId: string) => save(() => billingBackend().deleteDraft(invoiceId)),
-  approveInvoice: (invoiceId: string, secretHash: string, message: Record<string, unknown>, updatedAt: string) => save(() => billingBackend().approveInvoice(invoiceId, secretHash, message, updatedAt)),
+  approveInvoice: (invoiceId: string, message: Record<string, unknown>, updatedAt: string) => save(() => billingBackend().approveInvoice(invoiceId, message, updatedAt)),
   voidInvoice: (invoiceId: string) => save(() => billingBackend().voidInvoice(invoiceId)),
   recordPayment: (invoiceId: string, payment: PaymentInput, id?: string) => save(() => billingBackend().recordPayment(invoiceId, payment, id)),
   revokeLink: (invoiceId: string) => save(() => billingBackend().revokeLink(invoiceId)),
-}
-
-/**
- * A new secret for a parent's invoice link and its SHA-256 (hex): 32 random
- * bytes, base64url (43 characters, matching INVOICE_SECRET). The secret itself
- * is only ever put in the message's link; the database keeps the hash.
- */
-export async function newInvoiceSecret(): Promise<{ secret: string; hash: string }> {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-  const secret = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))
-  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-  return { secret, hash }
 }
 
 /** For sign-out and for checks: back to nothing. */
@@ -171,3 +162,42 @@ export function resetBilling(): void {
 
 // Signing out, or someone else signing in: one person's billing is not kept for the next.
 onDeviceCleared(resetBilling)
+
+// ── Billing's notes in the Inbox ────────────────────────────────────────────
+// What the owner's overview says is due (a package running low, an invoice
+// past due) is put on the firm's data as `billingNotes`, where reminderQueue
+// finds it and the Inbox shows it as a draft (lib/billingNotes.ts). Worked out
+// again only when the overview changes; put back when the firm's data is
+// replaced by a reload. A counselor's overview, or none, puts nothing there.
+
+const NONE: BillingNoteDue[] = []
+let readFrom: BillingOverview | undefined
+let due = NONE
+
+function publishNotes(): void {
+  const overview = useBilling.getState().overview
+  if (overview !== readFrom) {
+    readFrom = overview
+    const found = overview ? billingNotesDue(overview) : NONE
+    due = found.length ? found : NONE
+  }
+  const { data, mode } = useStore.getState()
+  const want = mode === 'firm' ? due : NONE
+  if ((data.billingNotes ?? NONE) === want) return
+  useStore.setState({ data: { ...data, billingNotes: want } })
+}
+// Started as soon as the store exists. In a load order that reaches this file while the store module is
+// still loading, `useStore` is not there yet (undefined, or not yet initialised): try again on the next turn.
+let notesStarted = false
+function startNotes(): void {
+  if (notesStarted) return
+  try {
+    useStore.subscribe(publishNotes)
+  } catch {
+    setTimeout(startNotes, 0)
+    return
+  }
+  notesStarted = true
+  useBilling.subscribe(publishNotes)
+}
+startNotes()

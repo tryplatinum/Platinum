@@ -19,6 +19,7 @@
 import { z } from 'zod'
 import { calendarEventsInput, calendarPutInput, calendarRemoveInput } from '../shared/calendar.js'
 import { browseInput, connectInput, folderInput, foldersInput, importInput, linkInput, syncInput } from '../shared/google.js'
+import { suggestCalendarEntries } from '../server/billingCalendar.js'
 import { FileError } from '../server/documentSorting.js'
 import { putEvent, readCalendar, removeEvent } from '../server/google/calendar.js'
 import { GoogleError, calendarOff, pickerTokenFor, clearStateCookie, connectionStatus, disconnect, finishConnect, repliesOff, scopesOf, startConnect } from '../server/google/connection.js'
@@ -84,6 +85,11 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   },
   /** Removes the event Platinum made for a meeting. An event it did not make is left alone. */
   calendar_remove: async (caller, ctx) => ({ data: await removeEvent(caller, checked(ctx, calendarRemoveInput)) }),
+  /** Billing's suggestions from the caller's own calendar: makes their to_confirm entries and answers only how many. No event's title, place or time is answered. */
+  billing_suggestions: async (caller, ctx) => {
+    checked(ctx, NOTHING)
+    return { data: await suggestCalendarEntries(caller) }
+  },
   /** Stops using the calendar. Meetings are untouched. */
   calendar_off: async (caller, ctx) => {
     checked(ctx, NOTHING)

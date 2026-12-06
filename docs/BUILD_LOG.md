@@ -4,16 +4,19 @@
 
 Six phases in one run. Status is kept current here so another person can carry on.
 
-**Where it stands.** Phase 1 (contracts, migration, preview backend, `scripts/test-billing.ts`) and Phase 2 (Hours, Log time) are committed. Phase 3 (Students tab, a student's Billing tab, Setup) is written and with its fidelity reviewer; its files are in the Phase 2 commit because the Billing page imports them. Phases 4 to 6 are not started: the Invoices tab is a stub.
+**Where it stands.** Phases 1 to 5 are committed: contracts, the migration and the preview backend; Hours and Log time; plans, a student's Billing tab and Setup; Invoices, the parent's page, billing notes and calendar suggestions; Signing out and the idle warning. Phase 6 (the click-through, the 390px pass, the last two reviews) is what remains, then the pull request.
 
-**Migration `20261215000022_billing.sql`, written and NOT pushed.** `npx supabase migration list --remote` on Dec 6 showed the remote ending at `20261215000020`; `…000021` is the essay workspace branch's, not on `main`, and this file does not depend on it. It only adds: thirteen tables, their policies and grants, the billing functions, two triggers on `meetings` (who made a meeting; what happens to its hours when it is deleted), a restrictive select policy on `outbox` for the two new kinds, and `create or replace` of `queue_message` and `cancel_message` (the two new kinds; a billing message is an owner's).
+**Migration `20261215000022_billing.sql`, written and NOT pushed.** `npx supabase migration list --remote` on Dec 6 showed the remote ending at `20261215000020`; `…000021` is the essay workspace branch's, not on `main`, and this file does not depend on it. It only adds: thirteen tables, their policies and grants, the billing functions, two triggers on `meetings` (who made a meeting; what happens to its hours when it is deleted), restrictive policies on `outbox`, `inbound_messages`, `reminder_skips` and `reminder_edits` (the two new kinds and the `billing:` keys are an owner's), and `create or replace` of `queue_message` and `cancel_message` (the two new kinds; a billing message is an owner's, only on Approve; an invoice's email only from inside `approve_invoice`, with the link's placeholder). Server-only functions: `invoice_page`, `invoice_link_for_send`, `student_hours_left`.
 
 **How it is laid out.**
 - `shared/billing.ts`: Part 1 is the contract (Zod shapes); Part 2 is the sums, pure functions used by the browser, the preview backend and the tests. The database functions give the same answers.
 - `src/services/billingBackend.ts` (the swappable backend and the database one), `src/services/billing.ts` (the billing store, a Zustand store of its own), `preview.billing.ts` (the in-memory backend, seeded with the approved prototype's firm, dated from today).
 - `src/screens/counselor/Billing.tsx` and `src/screens/counselor/billing/` (one file per tab, `parts.tsx`, `LogTime.tsx`, `PlanModals.tsx`); `src/screens/counselor/student/BillingTab.tsx`.
+- The parent's page: `api/invoice.ts`, `server/invoiceLink.ts`, `src/screens/InvoicePage.tsx`; the link is made in `server/dispatch.ts` as the email is sent. See `docs/billing/README.md`.
+- Billing notes (low hours, overdue): `src/lib/billingNotes.ts`, drafted into the reminder queue for an owner. Calendar suggestions: `server/billingCalendar.ts`, `shared/calendarSuggest.ts`, the `billing_suggestions` action of `/api/google`.
+- Signing out: `src/services/idle.ts`, `src/services/idleClock.ts`, `src/components/IdleWarning.tsx`, `src/screens/counselor/firm/SigningOut.tsx`.
 
-**Preview.** `preview.html?path=%2Fapp%2Fbilling`; `&account=counselor` for a counselor, `&prices=1` with "Counselors see prices" on, `&empty=1` for a new firm.
+**Preview.** `preview.html?path=%2Fapp%2Fbilling`; `&account=counselor` for a counselor, `&prices=1` with "Counselors see prices" on, `&empty=1` for a new firm, `&idle=1` for a one-minute idle limit, `&studenthours=1` with "Students see hours left" on, `&invoice=fail` for a send that failed. The parent's page is `preview.html?path=%2Finvoice`.
 
 ### Deviations from the approved prototype
 
@@ -42,6 +45,14 @@ Each is one of the five faked things made real, or something the scope's rules r
 21. The sample firm is the product's own invented caseload with real entries behind every total: payers are those students' parents in the sample (not the prototype's strings), earlier payments of a fixed plan have their invoices, the Time list holds what "Showing since" says it holds, and "to invoice" counts only time not yet on an invoice.
 22. "Choose a plan" is an owner's, also when "Counselors see prices" is on: that switch lets a counselor read, never write.
 23. A calendar entry's icon is labelled "From your calendar", not "From a meeting".
+24. An invoice row wraps at phone width (`flex-wrap`, a basis on the name): the prototype's fixed columns are cut off at 390px.
+25. "Approve and send" shows the product's own countdown with Undo ("Sending in 10s"), the one every approved message gets, not a toast naming the number and payer.
+26. "Record payment" opens a short form (amount, date, how it was paid) and an invoice can be part paid; the prototype marks the whole invoice paid on one press.
+27. An approved invoice has "Turn off link" (the scope: the link can be revoked); Void, Delete draft and Turn off link ask first; a draft's Edit opens its lines and due date in the window.
+28. The parent's page has Print, and words for loading, a link that opens nothing and a failed read; it is not kept across a reload, since the secret is never stored in the browser.
+29. Calendar suggestions keep no event title: the entry reads "From your Google Calendar". The prototype shows the title; a title is the counselor's own and other members read time entries.
+30. The parent's page also carries the payer's name, the student's full name, the invoice's number and dates, and the hours used since the plan began: the paper and the "used since" line of the approved design need them.
+31. The parent's link is made when the email is sent, by the dispatcher, as a student link is; the stored message holds a placeholder, never the secret.
 
 ### Fidelity, Phase 2: the Billing header, Hours, entry rows and Log time
 
@@ -408,6 +419,225 @@ Not checked: the database function behind "Counselors see prices" (the preview i
 | 11 | Deviation 23. |
 | Modals | The prototype's buttons open nothing; the modals hold the fields of their row (the scope's rule). "Bills to" now reads "(Mom)" and "(Dad)" as the student's tab does. |
 
+### Fidelity, Phases 4 and 5: Invoices, the parent's page, Signing out, the idle warning
+
+The fresh reviewer's tables, unedited, from the first round; screenshots in `docs/billing/fidelity/`. Appendix line numbers are lines of the build brief.
+
+#### 1. Billing → Invoices tab (appendix 763–943)
+
+Build: `src/screens/counselor/billing/InvoicesTab.tsx`, `InvoicePaper.tsx`, `parts.tsx`, print rules in `src/index.css:1123-1143`.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Wrapper `flex flex-col gap-12` | Present | Same | n/a | Same | Match |
+| Numerals grid `grid grid-cols-2 border-y border-line sm:grid-cols-4` | Present | Same | n/a | Same | Match |
+| Numeral "Outstanding" | Present | Same | Same ($1,000, data) | Same `Numeral` | Match |
+| Numeral "Overdue", tone bad when above zero, else muted | Present | Same | Same ($400, data) | Same | Match |
+| Numeral "Unbilled hours" | Present | Same | Same ($971.25, data) | Same | Match |
+| Numeral "Paid since Aug" | Present | Same | Same ($8,750, data) | Same | Match |
+| Section "Ready to invoice" with count | Present | Same | Same; count is the number of due items | Same `Section` | Match |
+| Its sub "Worked out from confirmed hours and each plan’s dates. A draft goes nowhere until you approve it." | Present | Same | Same | Same | Match |
+| Ready row `li` with `ROW` | Present | Same | n/a | Same | Match |
+| `Who` (portrait 28, name linked to the student's Billing tab, sub) in `min-w-0 flex-1` | Present | Same | "Hourly · 4 confirmed entries in November · 4.25 h" (appendix: 3 entries, 3.5 h; data) | Same | Match |
+| Amount `text-row nums shrink-0` | Present | Same | $786.25 (data) | Same | Match |
+| Button "Draft invoice" (default variant) | Present | Same | Same | Same, plus a `busy` state | Match |
+| Toast after Draft invoice | Present | Same | Changed: "Draft made. Those 4 entries are locked to it." | Same `useToast` | Not a match |
+| Draft invoice opens the new draft's window | Present | Same | n/a | Same | Match |
+| Section "Invoices" with count | Present | Same | Same | Same | Match |
+| FilterChips label "Status": All, Drafts, Sent, Overdue, Paid | Present | Same (section action) | Same | Same | Match |
+| Invoice row: `button` with `ROW` + `w-full text-left hover:bg-surface-2` | Present | Same | n/a | Different: build adds `flex-wrap` | Not a match |
+| Number `text-caption nums w-[84px] shrink-0 text-muted` | Present | Same | Changed for a draft never approved: reads "Draft", appendix reads "INV-0041" | Same | Not a match |
+| `InvoiceWho` wrapper `min-w-0 flex-1` | Present | Same | n/a | Different: build adds `basis-[220px]` | Not a match |
+| `InvoiceWho`: Portrait 28, name `text-row truncate`, "{about} · to {payer}" `text-caption truncate text-muted` | Present | Same | Same pattern (payer names are data) | Same | Match |
+| Due column `text-caption w-[120px] shrink-0 text-muted`: "Paid" or "Due {date}" | Present | Same | Same; empty for a void invoice or one with no due date | Same | Match |
+| Status `w-[96px] shrink-0` with `StateDot` | Present | Same | Draft, Sent, Overdue, Paid same | Same; tones the same (accent, neutral, bad, good) | Match |
+| Total `text-row nums w-[88px] shrink-0 text-right` | Present | Same | Same | Same | Match |
+| `InvoiceWindow` opened from `?invoice=` | Present | Same | n/a | Same; keyed by id, appendix by number | Match |
+| Modal title "{number} · {status}", `wide` | Present | Same | Changed for a draft never approved: title is "Draft", appendix "INV-0041 · Draft" | Same `Modal wide` | Not a match |
+| `InvoicePaper`: `Paper` | Present | Same | n/a | Same | Match |
+| Paper head: firm `text-letter font-semibold text-heading`; number `text-caption nums text-muted` | Present | Same | Number reads "Draft" on a draft never approved | Different: number has `shrink-0 whitespace-nowrap` added | Not a match |
+| "For {payer}, for {student}" `text-letter mt-4` | Present | Same | Same | Same | Match |
+| "Issued {date} · due {date}" `text-caption mt-1 text-muted` | Present | Same | Same; shown only when a date exists | Same | Match |
+| Lines table `mt-6 w-full`; row `border-b border-paper-edge`; label cell `text-letter py-2 pr-4`; detail `text-caption block text-muted`; amount `text-letter py-2 text-right align-top` | Present | Same | Same | Same | Match |
+| Total row "Paid" or "Due", `text-letter py-3 font-semibold text-heading` | Present | Same | Same | Same | Match |
+| `hoursLeft` line `text-caption mt-2 text-muted` | Present (prop) | Same | n/a | Same | Match |
+| Pay line `text-caption mt-4 text-muted` | Present | Same | Same as shown: "Pay by Zelle to billing@alderandvine.example, or by check to Alder & Vine College Counseling." (from the firm's setting; hidden when empty) | Same | Match |
+| Draft hint "Sending goes through Approve like every message: 10 seconds to undo, then by email to {payer} from your Gmail, with a private link to this page." `text-caption mt-3 text-muted` | Present | Same | Same | Same | Match |
+| Overdue line `text-caption mt-3 text-bad` | Present | Same | "21 days past due. A reminder is drafted in your Inbox, waiting for Approve." (days worked out; second sentence only while the reminder waits) | Same | Match |
+| `ModalFooter` note on a draft: "A sent invoice cannot be edited, only voided and reissued." | Present | Same | Same | Same | Match |
+| Button Print (Printer icon, default) | Present | Second when "Turn off link" shows, else first | Same | Same | Match |
+| Button Edit (Pencil icon, default), draft only | Present | Same | Same | Same | Match |
+| Button "Approve and send" (primary, `SendLabel`), draft only | Present | Same | Same | Same | Match |
+| Toast after Approve and send | Missing as written | Bottom left | Changed: no toast; the outbox notice reads "Sending in 10s Undo" | Different | Not a match |
+| Approve closes the window | Present | Same | n/a | Same | Match |
+| Button Void (danger), sent and overdue | Present | Same | Same | Same; asks a confirm first | Match |
+| Button "Record payment" (primary), sent and overdue | Present | Same | Same | Same variant; behaviour differs: opens a form in the window | Not a match |
+| Toast after payment "{amount} recorded as paid." | Present | Same | Same ("$600 recorded as paid.") | Same | Match |
+| Payment closes the window | Present | After the form's own "Record payment" | n/a | Same | Match |
+| Paid window: Print only | Present | Same | Same | Build also shows "Turn off link" | Not a match |
+
+##### Not a match
+
+1. **Draft toast.** `InvoicesTab.tsx:93-97` gives "Draft made." / "Draft made. That entry is locked to it." / `Draft made. Those ${n} entries are locked to it.` Appendix 804: `toast('Draft INV-0042 made. Those 3 entries are locked to it.')`. The number is gone.
+2. **Row classes.** `InvoicesTab.tsx:274` `cx(ROW, 'w-full flex-wrap text-left hover:bg-surface-2')`. Appendix 818: `cx(ROW, 'w-full text-left hover:bg-surface-2')`.
+3. **Row name wrapper.** `InvoicesTab.tsx:276` `"min-w-0 flex-1 basis-[220px]"`. Appendix 820: `"min-w-0 flex-1"`.
+4. **Draft's number in the row.** `InvoicesTab.tsx:275` `{i.number ?? 'Draft'}`; the seeded draft row reads "Draft". Appendix 819 `{i.number}` with the draft as `INV-0041` (328).
+5. **Draft's window title.** `InvoicesTab.tsx:384` `invoice.number ? `${invoice.number} · ${status}` : status`, shown as "Draft". Appendix 896: `${invoice.number} · ${STATUS[invoice.status].label}`.
+6. **Paper number.** `InvoicePaper.tsx:50` `className="text-caption nums shrink-0 whitespace-nowrap text-muted"` with `{number ?? 'Draft'}`. Appendix 860: `className="text-caption nums text-muted"` with `{invoice.number}`.
+7. **Approve toast.** `InvoicesTab.tsx:327-367` shows no toast; it calls `notifyQueued` (line 365) and the screen shows "Sending in 10s" with "Undo". Appendix 915: `toast(`Sending ${invoice.number} to ${invoice.payer} in 10 seconds. Undo`)`. The number and the payer's name are not in the notice.
+8. **Record payment.** `InvoicesTab.tsx:425` `onClick={() => setMode('pay')}` opens `PaymentForm` (508-556). Appendix 928-932 records the full total, toasts and closes on the one press.
+9. **Paid window's footer.** `InvoicesTab.tsx:395-399` shows "Turn off link" for every approved, non-void invoice whose link is on. Appendix 901-904 has only Print on a paid invoice.
+
+##### On the built screen and not in the appendix
+
+- Empty states: "No invoices yet." and "None with this status." (`InvoicesTab.tsx:270`). With `empty=1` the four numerals read $0, there is no "Ready to invoice" section, and "Invoices 0" shows "No invoices yet."
+- Statuses and chips: Sending, Not sent, Part paid (warn tone), Void. The "Sent" chip also lists Sending, Not sent and Part paid; Void is under All only.
+- "Turn off link" (text button, first in the footer) with a confirm: "Turn off the family’s link?" / "The page in the email will no longer open." / Cancel / "Turn off link". Toast "Link turned off." Footer note afterwards: "The family’s link is off."
+- Void confirm: "Void this invoice?" / "Its hours can be invoiced again, and the family’s link stops working." / Cancel / Void. Toast "Voided. Its hours can be invoiced again." The row then reads "Void" with an empty due column; its window is "INV-0038 · Void" with Print only.
+- Edit mode (`DraftEditor`): per line the inputs "What for", "Detail", a `$` amount (`w-[120px]`) and an X "Remove line"; "Add a line"; a "Due" date field (`max-w-[200px]`); footer note "Total $786.25"; buttons "Delete draft" (text), Cancel, Save. Toasts "Draft saved." and "Draft deleted."; confirm "Delete this draft?" / "Its hours can be invoiced again." / "Delete draft".
+- Payment form: "$600 owed of $600" (plus "· $X paid"), fields Amount, "Paid on", "How" (Zelle, Check, Card, Cash, Other), Cancel, "Record payment".
+- Refusal toasts on approve: "Choose who pays on the student’s plan first." and "Add an email address for the payer first. An invoice goes by email."
+- Busy states on Draft invoice, Approve and send, Void, Turn off link, Save, Delete draft and Record payment.
+- After Approve then Undo, the invoice goes back to Draft, keeps its number (INV-0041) and lists first. While sending, its row read "Sending".
+- A hidden print copy of the paper at the end of `body` (`[data-print-invoice]`). In print media only the paper shows, with no border, padding or max width.
+- The draft window's footer wraps at 1440px: note, Print and Edit on one line, "Approve and send" on the next.
+
+
+#### 2. The parent's page (appendix 1342–1396)
+
+Build: `src/screens/InvoicePage.tsx`.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Outer `min-h-dvh bg-canvas px-4 py-10` | Present | Same | n/a | Same | Match |
+| Column `mx-auto flex max-w-[560px] flex-col gap-6` | Present | Same | n/a | Same | Match |
+| Firm name `text-caption text-muted` | Present | Same | Same | Same | Match |
+| Card `page p-6 sm:p-8` | Present | Same | n/a | Same | Match |
+| `h1` "Kevin’s hours" `text-title` | Present | Same | Same on the sample; reads "{name}’s invoice" when there is no plan and no recent time | Same | Match |
+| Numeral "3.25 h" `text-numeral text-warn` | Present | Same | Same | Different: the sample renders `text-numeral` with no `text-warn` (computed colour rgb(17, 40, 75)) | Not a match |
+| "left of 20.0 h" `text-label text-muted` | Present | Same | Same | Same | Match |
+| Bar `mt-3 h-1 overflow-hidden rounded-full bg-track`, fill `h-1 bg-accent` at 83.75% | Present | Same | n/a | Same; width 83.75% | Match |
+| `h2` "Recent time" `text-section mt-10 border-b border-line pb-3` | Present | Same | Same | Same | Match |
+| Recent rows `flex min-h-12 items-center gap-4 border-b border-line`; date `text-caption nums w-[64px] text-muted`; service `text-body flex-1`; length `text-body nums` | Present | Same | 13 rows on the sample, appendix 4 (data) | Same | Match |
+| "16.75 h used since Aug 18." `text-caption mt-2 text-muted` | Present | Same | Same | Same | Match |
+| `h2` "Invoice" | Present | Same | Same | Same | Match |
+| `InvoicePaper` in `mt-4` | Present | Same | INV-0037, "For Zhang Wei, for Kevin Zhang", "Issued Aug 18 · due Sep 1", "20-hour senior package $3,800", "Paid $3,800", the pay line | Same | Match |
+| "Questions about this page go to Sarah Lindqvist at {firm}." `text-caption mt-6 text-muted` | Present | Same, but a Print button now sits between the paper and it | Same | Same | Match |
+| Logo `flex justify-center opacity-60`, width 96 | Present | Same | n/a | Same | Match |
+
+##### Not a match
+
+1. **Numeral colour.** `InvoicePage.tsx:111` `const tone = left < 0 ? 'text-bad' : plan?.low ? 'text-warn' : undefined`, and line 121 `cx('text-numeral', tone)`. The sample page shows 3.25 h of 20.0 h with no warn colour. Appendix 1353: `<span className="text-numeral text-warn">3.25 h</span>`.
+
+##### On the built screen and not in the appendix
+
+- A "Print" button (Printer icon, default variant, `mt-4 print:hidden`) under the paper (`InvoicePage.tsx:152-157`).
+- Loading state: a skeleton inside the card.
+- A link that opens nothing (`/invoice#x`): "This page is not available" / "This link does not work. Ask your counselor for a new one." (red).
+- A failed read (`invoice=fail`): "This page is not available" / "It didn’t load just now." / "Try again".
+- An over-the-package wording in code: "over 20.0 h" with a `text-bad` numeral (not reached).
+- Page title "Invoice · Platinum".
+
+
+#### 3. Firm → Signing out (appendix 1397–1429)
+
+Build: `src/screens/counselor/firm/SigningOut.tsx`, placed at `src/screens/counselor/Firm.tsx:89`, directly after Invitations in the main column.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `Section id="firm-security"`, `className="scroll-mt-20"` | Present | Under Invitations | n/a | Same | Match |
+| Title "Signing out" | Present | Same | Same | Same | Match |
+| Sub "For everyone in the firm. Nothing typed is lost: the page stays as it was behind the sign-in." | Present | Same | Same | Same | Match |
+| Grid `grid gap-4 sm:grid-cols-2` | Present | Same | n/a | Same | Match |
+| Field "Sign out after no activity for" | Present | Same | Same | Same `Field` | Match |
+| Its select `${inputBase} w-full`: 15 minutes, 30 minutes, 1 hour, 4 hours | Present | Same | Same; shows 30 minutes | Same | Match |
+| Field "Always ask for the password after" | Present | Same | Same | Same | Match |
+| Its select: 12 hours, 24 hours, 7 days | Present | Same | Same; shows 12 hours | Same | Match |
+| CheckRow "Warn one minute before", `className="mt-2"` | Present | Same | Same; checked | Same | Match |
+| Its hint "A meeting being logged or an essay being typed counts as activity." | Present | Same | Same | Same | Match |
+| Button "See the warning" (text) | Missing | n/a | n/a | n/a | Listed in the prompt as not to ship |
+
+##### Not a match
+
+None.
+
+##### On the built screen and not in the appendix
+
+- All three controls save: the selects went to 15 and 24 and the check went off, with no toast; a refused save says its message in a toast.
+- A loading state (two skeleton rows) and an empty state "Billing is not set up yet" (`SigningOut.tsx:28-39`); neither was seen in the preview.
+
+
+#### 4. The idle warning (appendix 1430–1461)
+
+Build: `src/components/IdleWarning.tsx`, mounted in `src/components/Layout.tsx:201` and `src/screens/student/Me.tsx:132`.
+
+| Element | Present | Place | Words | Component and width classes | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Container `role="alertdialog"`, `aria-label="Signing out soon"`, `float-page fixed left-1/2 top-6 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-4 p-4 pl-6 shadow-float` | Present | Same (520px wide at x 460, y 24 at 1440px) | Same | Same | Match |
+| Text block `min-w-0 flex-1` | Present | Same | n/a | Same | Match |
+| "Signing you out in {N} seconds" `text-row` | Present | Same | Same; counts from 60 | Same | Match |
+| "No activity for 29 minutes. What you typed stays on the page." `text-caption text-muted` | Present | Same | Same on the idle limit; minutes worked out from the firm's setting | Same | Match |
+| Button "Stay signed in" (primary) | Present | Same | Same | Same | Match |
+| At zero: signed out, cover shown, page still mounted | Present | Same | Cover reads "Sign in again" / "You were signed out. Sign in as sarah@alderandvine.example to carry on: what you typed is still here." | Existing `SessionLapsed` | Match |
+| 20-second countdown, `proto:idle` listener | Missing | n/a | n/a | n/a | Listed in the prompt as not to ship |
+
+##### Not a match
+
+None.
+
+##### On the built screen and not in the appendix
+
+- A screen-reader line inside the float: `<p className="sr-only" aria-live="polite" aria-atomic="true">Signing you out in {tens} seconds</p>` (`IdleWarning.tsx:38-40`).
+- A second wording for the longest-session limit: "Signed in for 12 hours. What you typed stays on the page." (seen with `idle=session`).
+
+##### Timing as seen
+
+- `idle=1`: the warning appeared at about 30 s reading "60 seconds" and was gone at about 90 s, followed by the cover. Same for owner, counselor and at 390px.
+- `idle=session`: the warning appeared at about 60 s and was gone at about 120 s, followed by the cover.
+- A pointer move put the warning away, and it came back 30 s later.
+- "Stay signed in" put it away when clicked from script. A real pointer click could not land: moving the pointer toward the button dismissed the warning first.
+- On the parent's page with `idle=1`, no warning in 100 s.
+
+
+#### 390px: cut off or overflowing
+
+No page scrolled sideways and no element extended past the viewport on any screen or window checked.
+
+- **Invoices numerals.** The "Outstanding" label runs 8px past its grid cell (label right edge 203, cell right edge 195) and touches the next numeral: it reads "Outstanding$400". The other three fit, with "Unbilled hours" and "Paid since Aug" wrapping to two lines.
+- **Ready to invoice row.** The name is cut to "Sophia Mar…" and the sub to "Hourly · 4 con…".
+- **Invoice rows.** Each wraps to two lines (number and name, then due, status, total). The sub line truncates on some rows ("Payment 2 of 3 · to Chen Chih-h…", "December retainer · to Wu Jian…").
+- **Invoice window.** Fits. The footer wraps: note on its own line, then Print and Edit, then "Approve and send". On overdue: "Turn off link", Print, Void, then "Record payment".
+- **Edit mode.** Each line wraps to three rows (label; detail and amount; the X). Nothing cut off.
+- **Payment form.** Fields stack in one column. Nothing cut off.
+- **Parent's page.** Nothing cut off; the firm name on the paper wraps to two lines.
+- **Signing out.** The two selects stack. Nothing cut off.
+- **Idle warning.** 358px wide, text on three lines, the button whole.
+- In the neighbouring "Student sign-ins" section (outside these four screens) the lines "… · expires Dec 10, 5:07 AM" are clipped at the right edge.
+
+
+#### Role rules as seen
+
+- **Counselor, Billing** (`account=counselor`, also with `prices=1`): the sidebar place is "Hours"; tabs are "My hours" and "Students" only. Opening `?tab=invoices` (also with `&invoice=x`) shows My hours; no Invoices tab, no invoice list, no invoice window.
+- **Counselor, Firm** (`/app/firm`): the Today page renders instead; no Firm page and no "Signing out" controls. `SigningOut.tsx:26` also returns nothing for a non-owner.
+- **Parent's page** (sample INV-0037): shows the firm's name, "Kevin’s hours", hours left and included, recent time as date, service and length, the invoice's number, payer and student names, dates, one line, the total, the pay text, and the counselor's name.
+  - No entry note appears.
+  - No rate or "at $…" appears on this sample.
+  - No other student or family appears.
+  - No sidebar, sign-in or link into the app.
+  - The contract `ParentInvoicePage` (`shared/billing.ts:334-353`) has no note field. Its invoice lines carry an optional `detail` string; in the owner's window, hourly lines read "1.0 h at $160" in that field. No hourly invoice could be opened on the parent's page in the preview, so what it shows there was not seen.
+
+#### What was done about each row that was not a match
+
+| Screen, # | Outcome |
+| --- | --- |
+| Invoices 1, 4, 5, 6 | Deviation 3 (a draft has no number). The paper's number does not wrap (it broke as "INV-" / "0037" at 390px). |
+| Invoices 2, 3 | Deviation 24. |
+| Invoices 7 | Deviation 25. |
+| Invoices 8 | Deviation 26. |
+| Invoices 9 | Deviation 27. |
+| Parent's page 1 | Deviation 5: the page takes "low" from the firm's own level, worked out by the server. |
+| 390px, "Outstanding" touching the next numeral | Fixed. |
+
 ### Known and accepted
 
 - Sending runs only while someone is signed in, so automatic sign-out delays automatic reminders until the next sign-in. Not worked around.
@@ -415,6 +645,9 @@ Not checked: the database function behind "Counselors see prices" (the preview i
 - A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key.
 - An invoice voided in the moment the dispatcher is sending it may still go out; it then shows Void.
 - A parent's reply to an invoice email lands in `inbound_messages`, which members can read. Not verified against a live inbox.
+- At automatic sign-out the essay editor's autosave is not waited for: the essay files are not this branch's. Saves made through the store are waited for (`writesSettled`).
+- A student who is signed out for being idle is signed out fully, with no cover over the page: the student's sign-out is as it was.
+- Any movement dismisses the idle warning, as the scope says, so a pointer rarely reaches "Stay signed in" before the warning has gone; the keyboard reaches it.
 - There is no screen for changing or deleting a confirmed entry: the approved design has none. `edit_time_entry` and the backend's `editEntry` / `removeEntry` exist and are tested.
 
 ### For Aaron and the essay branch
@@ -429,6 +662,19 @@ Every line changed in a shared file. Expect a merge in the first three if the es
 - `preview.tsx`: three imports and the block that installs the in-memory billing backend.
 - `package.json`: the billing checks appended to `test:notes`.
 - `scripts/test-access.ts`, `scripts/test-isolation-offline.ts`: the billing tables and functions added to the sweeps.
+
+From Phases 4 and 5:
+
+- `src/components/Layout.tsx` and `src/screens/student/Me.tsx`: one effect that starts the idle watch, and `<IdleWarning />`.
+- `src/App.tsx`: the public route `/invoice`. `src/screens/counselor/Firm.tsx`: `<SigningOut />` under Invitations and the part `security`.
+- `src/store/session.ts`: `markSignIn()` on sign-in and `endSessionHere()`. `src/store/store.ts`: `writesInFlight` and `writesSettled`; no activity line for a skipped billing note.
+- `src/lib/deviceData.ts`: the four `platinum.idle.*` keys are cleared with the rest. `src/lib/exportData.ts`, `src/services/exportDownload.ts`: the billing files, for an owner only.
+- `shared/outbox.ts`, `shared/rowContracts.ts`, `shared/emailSubject.ts`, `src/types.ts`, `src/lib/conversations.ts`, `src/lib/activityLine.ts`, `src/lib/derive.ts`, `src/lib/reminders.ts`: the kinds `invoice` and `billing_note`. `server/agent/tools.ts`: the assistant is given neither kind.
+- `shared/dispatch.ts`, `server/dispatch.ts`: the `{{invoice_link}}` placeholder, filled as the email is sent.
+- `shared/studentApi.ts`, `server/studentLink.ts`, `api/student.ts`, `src/services/studentHome.ts`, `src/screens/student/StudentView.tsx`, `preview.student.ts`: `hoursLeft`, only when "Students see hours left" is on.
+- `api/google.ts`: the action `billing_suggestions`. `server/timeouts.ts`: its limit.
+- `vercel.json`, `public/_headers`, `vite.config.ts`, `scripts/check-headers.ts`: `/invoice` and `/api/invoice`, with the student link's headers.
+- For the essay editor: `keepSignedInWhile` in `src/services/idle.ts` takes a function that says a save is on its way, so the idle sign-out waits for it. The essay autosave does not call it yet.
 
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 

@@ -18,17 +18,19 @@ import { watchReplies } from '../services/replies'
 import { useUnreadInApp, watchInApp } from '../services/inAppMessages'
 import { watchEssayActivity } from '../services/essayActivity'
 import { watchSentNotices } from '../services/sentNotices'
+import { IdleWarning } from './IdleWarning'
 import { useBilling } from '../services/billing'
+import { browserIdleDeps, startIdleWatch } from '../services/idle'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
 import { activeStudents, findStudent, fullName } from '../lib/derive'
 import { inboxCount } from '../lib/inbox'
-import { signOut } from '../store/session'
+import { endSessionHere, signOut, useSessionLapse } from '../store/session'
 import { reportProblemHref } from '../lib/report'
 import { setWhere } from '../lib/where'
 import { PageBoundary } from './ErrorBoundary'
-import { useData, useStore } from '../store/store'
+import { useData, useStore, writesInFlight, writesSettled } from '../store/store'
 import { setAppearance, useAppearance } from '../theme'
 import { NEW_ACTIONS, NewActions, runNew } from './actions'
 import { GOOGLE_RETURN } from './google/GoogleAccount'
@@ -136,6 +138,8 @@ export function CounselorLayout() {
   useEffect(() => void useBilling.getState().load().then(() => useBilling.getState().sync()), [])
   // Past midnight every page draws again with the new date. Nothing is saved by it.
   useEffect(() => watchDayChange(), [])
+  // Automatic sign-out: the firm's idle and longest-session limits, one clock for every tab. Saves on their way are waited for.
+  useEffect(() => startIdleWatch(browserIdleDeps({ endSession: endSessionHere, lapsed: () => useSessionLapse.getState().lapsed, saves: [{ pending: writesInFlight, settle: writesSettled }] })), [])
 
   // The only count in the navigation, so nothing is counted twice.
   // Student messages in Platinum nobody has read count too: they leave once their thread is opened.
@@ -194,6 +198,7 @@ export function CounselorLayout() {
 
   return (
     <div className="min-h-full lg:flex">
+      <IdleWarning />
       <a
         href="#main"
         inert={covered}

@@ -13,6 +13,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { linkIsExpired } from '../shared/dispatch.js'
 import { STUDENT_FILES_PER_DAY, STUDENT_TOTAL_BYTES, STUDENT_UPLOAD_SECONDS, DOCUMENTS_BUCKET, uploadWindowClosed } from '../shared/files.js'
 import type { StudentUpload, StudentUploadTicket, StudentWrite } from '../shared/student.js'
+import { STUDENT_HOURS_LEFT, type StudentHoursLeft } from '../shared/studentApi.js'
 import type { AppData, Attachment, CollegeApp, EssayFeedback, Meeting, Recap, StudentDocument, Task } from '../src/types.js'
 import { FileError, checkDeclared, confirmUpload, firmHasRoom, removeAbandonedUploads, removeObjects, sortStudentDrop, uploadingRow } from './documentSorting.js'
 import { serviceClient } from './supabase.js'
@@ -82,6 +83,21 @@ export async function findStudentAccount(userId: string): Promise<Link | 'off' |
   if (student.error) throw new Error(`student account lookup failed: ${student.error.message}`)
   if (!student.data || student.data.archived) return 'off'
   return { firmId: data.firm_id, studentId: data.student_id }
+}
+
+/** student_hours_left() is not in src/lib/database.types.ts until `npm run db:types` runs after the billing migration. */
+type HoursRpc = { rpc(fn: 'student_hours_left', args: { p_firm: string; p_student: string }): PromiseLike<{ data: unknown; error: { message: string } | null }> }
+
+/**
+ * The student's hours left, or undefined: only while the firm has "Students
+ * see hours left" on and the student has an active package or retainer. The
+ * database's answer is cut to the contract; anything else is left out.
+ */
+export async function studentHoursLeft(link: Link): Promise<StudentHoursLeft | undefined> {
+  const { data, error } = await (serviceClient() as unknown as HoursRpc).rpc('student_hours_left', { p_firm: link.firmId, p_student: link.studentId })
+  if (error) throw new Error(`student hours left read failed: ${error.message}`)
+  const read = STUDENT_HOURS_LEFT.safeParse(data)
+  return read.success ? read.data : undefined
 }
 
 /** Done tasks stay on the page this long. */
