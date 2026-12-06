@@ -11,14 +11,14 @@
 // with a closing mark when it was shortened. Nothing here logs.
 
 import { TRANSCRIPT_BODY_MAX, TRANSCRIPT_SECONDS_MAX, standardTranscript, type StandardTranscript, type TranscriptSegment, type TranscriptSource } from '../../shared/transcripts.js'
+import { TRANSCRIPT_FILE_BYTES, transcriptFileKind } from '../../shared/uploads.js'
 import { docxFullText } from '../fileText.js'
 
 /** The mark a shortened transcript ends with. */
 export const SHORTENED_MARK = '\n[Transcript shortened]'
 /** The most segments one transcript keeps (an hour of Whisper is a few hundred). */
 export const SEGMENTS_MAX = 20_000
-/** The largest transcript file read: 2 MB. */
-export const TRANSCRIPT_FILE_BYTES = 2 * 1024 * 1024
+export { TRANSCRIPT_FILE_BYTES }
 
 export class NormalizeError extends Error {
   readonly code: 'unreadable' | 'too_large'
@@ -106,8 +106,6 @@ export function fromPaste(text: string): StandardTranscript {
 
 // ── Transcript files (upload_text) ──────────────────────────────────────────
 
-export type TranscriptFileKind = 'txt' | 'vtt' | 'srt' | 'docx'
-
 /** A cue time: "01:02:03.450", "02:03,450" or "02:03". Seconds, or undefined. */
 function cueSeconds(stamp: string): number | undefined {
   const m = stamp.trim().match(/^(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$/)
@@ -163,19 +161,7 @@ export function cuesToSegments(text: string): TranscriptSegment[] {
   return out
 }
 
-/** The kind of transcript file, by name and first bytes. Undefined when it is none of them. */
-export function transcriptFileKind(name: string, bytes: Uint8Array): TranscriptFileKind | undefined {
-  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1]
-  const zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04
-  if (ext === 'docx') return zip ? 'docx' : undefined
-  if (zip) return undefined
-  if (ext === 'vtt' || ext === 'srt' || ext === 'txt') {
-    // Text: no NUL byte in the first 8 KB.
-    if (bytes.subarray(0, 8192).includes(0)) return undefined
-    return ext
-  }
-  return undefined
-}
+export { transcriptFileKind, type TranscriptFileKind } from '../../shared/uploads.js'
 
 /** A .txt, .vtt, .srt or .docx transcript file. Times kept from VTT and SRT. */
 export function fromTranscriptFile(name: string, bytes: Uint8Array): StandardTranscript {

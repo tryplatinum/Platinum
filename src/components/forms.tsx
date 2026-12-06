@@ -29,6 +29,8 @@ import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/de
 import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE } from '../lib/language'
 import { adoptLegacyDrafts, clearDraft, draftKey, draftScope, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
+import { loadRecordingStatus } from '../services/recorder'
+import { keepPastedTranscript } from '../services/transcriptUpload'
 import type { DraftMode } from '../services/workflows'
 import { attempt, removedParent, useData, useStore, type Attempt } from '../store/store'
 import { notifyUndo } from '../lib/notify'
@@ -733,6 +735,10 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
         }
         id = saved.value
         setLogged(id)
+        // The pasted notes are also kept as the meeting's transcript, when recording is on here and it has none.
+        const pasted = notes
+        const meetingId = id
+        void loadRecordingStatus().then((s) => (s.on ? keepPastedTranscript(meetingId, pasted) : undefined))
         // The draft goes only once the save has landed.
         clearDraft(key)
       }

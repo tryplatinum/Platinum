@@ -22,6 +22,7 @@ import { Line, type DotKind, type LineEntry } from '../Line'
 import { usePeek } from '../Peek'
 import { Button, Section, SectionLink, useAi } from '../ui'
 import { RecordButton } from '../meeting/Recorder'
+import { AddTranscriptAnyButton, AddTranscriptButton } from '../meeting/AddTranscript'
 
 export interface ScheduleActions {
   onLog: (studentId: ID, meetingId: ID) => void
@@ -79,6 +80,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
           <CalendarLine meeting={m} />
           {m.googleEventId && <GoogleChangeNote meeting={m} events={google.events} />}
           {m.date === today && m.status === 'scheduled' && <RecordButton meeting={m} student={student} />}
+          {m.date <= today && <AddTranscriptButton meeting={m} short />}
         </>
       ),
     }
@@ -97,6 +99,7 @@ export function ScheduleCard({ meetings, ...actions }: { meetings: ReturnType<ty
           <Button variant="text" onClick={actions.onSchedule} aria-label="Schedule a meeting">
             Schedule
           </Button>
+          <AddTranscriptAnyButton />
           <SectionLink to="/app/meetings?view=calendar">Calendar</SectionLink>
         </>
       }

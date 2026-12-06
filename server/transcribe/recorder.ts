@@ -9,7 +9,10 @@
 //   transcribe         the next part transcribed (job.ts), any member of the firm
 //   transcript_retry   a failed row back to transcribing while its audio is kept
 //   transcripts_sweep  recordings whose tab closed (no slice for 15 minutes)
-//                      finished as transcribing; returns what is still waiting
+//                      finished as transcribing, uploads left half-way
+//                      cancelled; returns what is still waiting
+//
+// The upload actions ("Add a recording or transcript") are in upload.ts.
 //
 // Every action but rec_status and transcripts_sweep is refused while RECORDING
 // is not exactly 'on'; those two answer "off" and do nothing. The caller's firm
@@ -43,32 +46,32 @@ export class RecorderError extends Error {
 }
 
 const OFF = 'Recording is off on this server.'
-const MISSING_TABLE = ['PGRST205', '42P01', '42703', 'PGRST204']
+export const MISSING_TABLE = ['PGRST205', '42P01', '42703', 'PGRST204']
 /** Recording rows one sweep looks at. */
 const SWEEP_ROWS = 20
 
-function needOn(): void {
+export function needOn(): void {
   // 409, not 403: the person may do this; the server has it switched off.
   if (!env.recording()) throw new RecorderError(OFF, 409, 'recording_off')
 }
 
-function db(): Db {
+export function db(): Db {
   if (!serviceConfigured()) throw new RecorderError('The server has no database settings for recording.', 503, 'not_configured')
   return serviceClient()
 }
 
-const consentOf = (s: { recording_consent_at: string | null; recording_consent_method: string | null; recording_opt_out: boolean } | null) =>
+export const consentOf = (s: { recording_consent_at: string | null; recording_consent_method: string | null; recording_opt_out: boolean } | null) =>
   s ? { at: s.recording_consent_at ?? undefined, method: (s.recording_consent_method ?? undefined) as RecordingConsentMethod | undefined, optOut: s.recording_opt_out } : undefined
 
 /** A transcript row of the caller's firm, with what the actions check. */
-async function rowOf(d: Db, caller: Member, transcriptId: string) {
+export async function rowOf(d: Db, caller: Member, transcriptId: string) {
   const { data, error } = await d.from('meeting_transcripts').select('id, firm_id, meeting_id, student_id, source, status, parts, created_by, created_at').eq('firm_id', caller.firmId).eq('id', transcriptId).maybeSingle()
   if (error) throw new Error(`reading the transcript failed: ${error.message}`)
   if (!data) throw new RecorderError('That recording was not found.', 404, 'not_found')
   return data
 }
 
-function mustBeMaker(row: { created_by: string | null }, caller: Member): void {
+export function mustBeMaker(row: { created_by: string | null }, caller: Member): void {
   if (row.created_by !== caller.userId) throw new RecorderError('Only the person recording can do that.', 403, 'forbidden')
 }
 
@@ -255,7 +258,34 @@ export async function finishAbandoned(d: Db, firmId: string, now = Date.now()): 
     }
   }
   if (finished) log.info('recordings finished after their tab closed', { count: finished })
-  return finished
+  return finished + (await cancelAbandonedUploads(d, firmId, now))
+}
+
+/**
+ * Uploads ("Add a recording or transcript") whose tab closed: nothing new for
+ * 15 minutes. An upload is whole or useless, so each is cancelled and what
+ * arrived removed. Returns how many.
+ */
+export async function cancelAbandonedUploads(d: Db, firmId: string, now = Date.now()): Promise<number> {
+  const cutoff = new Date(now - ABANDONED_MS).toISOString()
+  const rows = await d.from('meeting_transcripts').select('id, firm_id, meeting_id, created_at').eq('firm_id', firmId).eq('status', 'uploading').lt('created_at', cutoff).limit(SWEEP_ROWS)
+  if (rows.error) {
+    if (MISSING_TABLE.includes(rows.error.code ?? '')) return 0
+    throw new Error(`reading uploads failed: ${rows.error.message}`)
+  }
+  let cancelled = 0
+  for (const row of rows.data) {
+    try {
+      const { newest } = await slicesOf(d, row)
+      if (newest !== undefined && newest > now - ABANDONED_MS) continue
+      await cancelTranscript(d, firmId, row.id)
+      cancelled++
+    } catch (error) {
+      log.error('upload not cancelled', {}, error)
+    }
+  }
+  if (cancelled) log.info('uploads cancelled after their tab closed', { count: cancelled })
+  return cancelled
 }
 
 /** On app load: finish recordings whose tab closed, and say which transcripts still wait for the server. */

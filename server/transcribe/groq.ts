@@ -28,6 +28,7 @@ import { GROQ_CALL_MS, timedFetch } from '../timeouts.js'
 import { fakeGroqFetch } from './fake.js'
 import { fromAudio } from './normalize.js'
 import type { StandardTranscript } from '../../shared/transcripts.js'
+import type { AudioMime } from '../../shared/uploads.js'
 
 export const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
 export const GROQ_MODEL = 'whisper-large-v3-turbo'
@@ -72,21 +73,8 @@ export interface TranscribeOptions {
 
 // ── The audio's type ────────────────────────────────────────────────────────
 
-export const AUDIO_MIME = { webm: 'audio/webm', ogg: 'audio/ogg', mp4: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav' } as const
-export type AudioMime = (typeof AUDIO_MIME)[keyof typeof AUDIO_MIME]
+export { AUDIO_MIME, sniffAudio, type AudioMime } from '../../shared/uploads.js'
 const EXTENSION: Record<AudioMime, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }
-
-/** The audio's type by its first bytes, or undefined when it is not audio Groq reads. MP4 video counts (Groq reads its sound). */
-export function sniffAudio(bytes: Uint8Array): AudioMime | undefined {
-  const at = (i: number, ...want: number[]) => want.every((b, j) => bytes[i + j] === b)
-  if (at(0, 0x1a, 0x45, 0xdf, 0xa3)) return AUDIO_MIME.webm
-  if (at(0, 0x4f, 0x67, 0x67, 0x53)) return AUDIO_MIME.ogg
-  if (at(4, 0x66, 0x74, 0x79, 0x70)) return AUDIO_MIME.mp4
-  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x41, 0x56, 0x45)) return AUDIO_MIME.wav
-  if (at(0, 0x49, 0x44, 0x33)) return AUDIO_MIME.mp3
-  if (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0) return AUDIO_MIME.mp3
-  return undefined
-}
 
 // ── Groq's answer ───────────────────────────────────────────────────────────
 

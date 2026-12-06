@@ -2794,7 +2794,39 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Finishes the firm's recordings whose tab closed (no slice for 15 minutes) and lists the transcripts still waiting. Does nothing while RECORDING is not on."
+      "note": "Finishes the firm's recordings whose tab closed (no slice for 15 minutes), cancels uploads left half-way (nothing new for 15 minutes), and lists the transcripts still waiting. Does nothing while RECORDING is not on."
+    },
+    "POST /api/documents upload_start": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Add a recording or transcript: an uploading row for a meeting of the caller's firm. Audio needs the family's recording consent on record; a transcript file needs it or the caller's tick that they have it; a family that opted out gets neither. 20 an hour. Refused while RECORDING is not on."
+    },
+    "POST /api/documents upload_chunk": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A one-time signed upload URL for one part of the caller's own upload (firm/meeting/transcript/chunk-PPP-000): audio parts of at most 24 MB, at most 12; a transcript file is part 0, at most 2 MB. 500 MB of waiting audio a firm, 100 an hour."
+    },
+    "POST /api/documents upload_finish": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller's own upload is all there. Audio: first bytes checked, then transcribing. A transcript file: read (.txt, .vtt, .srt, .docx), saved ready (an older ready one becomes replaced) and the file removed. A wrong file cancels the row and removes it. 20 an hour."
+    },
+    "POST /api/documents transcript_paste": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Notes pasted on Log a meeting (at most 24,000 characters) also kept as the meeting's paste transcript, unless it already has one or the family opted out. 40 an hour. Refused while RECORDING is not on."
     },
     "POST /api/google status": {
       "owner": "allowed",

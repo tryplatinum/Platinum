@@ -20,6 +20,7 @@ import type { Meeting, Student } from '../../types'
 import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
 import { RecordingFact, useRecordingStatus } from './Recorder'
+import { AddTranscriptButton } from './AddTranscript'
 import { AddLinks, RemoveLink } from './MeetingLinkActions'
 import { meetingAhead } from '../../lib/meetingVideo'
 import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
@@ -153,6 +154,7 @@ export function BriefCard({
             hide: !meeting.videoLink && !actions && linkRow !== 'always',
           },
           { label: 'Recording', value: <RecordingFact meeting={meeting} student={student} />, hide: !recording?.on || meeting.status !== 'scheduled' },
+          { label: 'Transcript', value: <AddTranscriptButton meeting={meeting} />, hide: !recording?.on },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },
