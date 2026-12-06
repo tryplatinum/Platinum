@@ -28,6 +28,7 @@
 //
 // Logged: counts and codes only, never transcript text, a name or a draft.
 
+import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { FeatureInput, FeatureOutput, StudentFacts } from '../../shared/contract.js'
 import { transcriptSegment, type TranscriptCapture, type TranscriptSegment } from '../../shared/transcripts.js'
@@ -289,13 +290,13 @@ async function runJob(caller: DraftCaller, db: Db, row: TranscriptRow, claimedAt
   const source = condensed.text.length >= 20 ? condensed.text : `${condensed.text}\n(The transcript is very short.)`
   const result = await draftDeps.run({ facts: record.facts, meeting: { title: meeting.title, date: meeting.date }, source, condensed: condensed.condensed, familyMessages, studentLanguage: language, alreadyDrafted: keptTitles(kept) }, profile)
 
-  let n = 0
   const shaped = shapeTranscriptDrafts(
     result.draft,
     record.student,
     {
       today,
-      newId: (prefix) => `${prefix}-${draftDeps.now().toString(36)}-${row.id.slice(0, 4)}${++n}`,
+      // Random, not the clock: two runs in the same millisecond (or a retry) must never reuse a draft's id.
+      newId: (prefix) => `${prefix}-${randomUUID()}`,
       openTaskTitles: record.facts.openTasks.map((t) => t.title),
       meetingDate: meeting.date,
       nextMeeting: record.facts.nextMeeting?.date,
@@ -389,11 +390,10 @@ export async function transcriptDraftFamily(caller: DraftCaller, input: { meetin
   const profile = meeting.counselor_id ? await draftDeps.profile(db, caller.firmId, meeting.counselor_id, record.facts.parents.map((p) => p.language)) : ''
   if (!(await draftDeps.take(caller.firmId, who))) return answer('skipped_budget')
   const result = await draftDeps.run({ facts: record.facts, meeting: { title: meeting.title, date: meeting.date }, source: condensed.text, condensed: condensed.condensed, familyMessages: true, studentLanguage: language, alreadyDrafted: keptTitles(keptFrom(existing)) }, profile)
-  let n = 0
   const shaped = shapeTranscriptDrafts(
     result.draft,
     record.student,
-    { today, newId: (prefix) => `${prefix}-${draftDeps.now().toString(36)}-f${++n}`, openTaskTitles: [], meetingDate: meeting.date, nextMeeting: record.facts.nextMeeting?.date, segments: segmentsOf(t.segments), studentLanguage: language, familyMessages: true, essays },
+    { today, newId: (prefix) => `${prefix}-${randomUUID()}`, openTaskTitles: [], meetingDate: meeting.date, nextMeeting: record.facts.nextMeeting?.date, segments: segmentsOf(t.segments), studentLanguage: language, familyMessages: true, essays },
     { kind: 'claude', model: result.model },
   )
   const auto = { transcriptId: t.id, at: new Date(draftDeps.now()).toISOString(), ...(shaped.familyLeftOut ? { familyLeftOut: shaped.familyLeftOut } : {}) }
