@@ -7,7 +7,7 @@ import { amount, clock, dayLabel, effect, flagText, flagsFor, hours, money, plan
 import { Button, FilterChips, Section, StateDot, cx, useToast } from '../../../components/ui'
 import { billing, useBillingContext } from '../../../services/billing'
 import { useData } from '../../../store/store'
-import { ICON, Numeral, ROW, Who, memberName, tone, useMe } from './parts'
+import { FROM_CALENDAR, ICON, Numeral, ROW, Who, memberName, tone, useMe } from './parts'
 
 /** Newest first: date, then start time, then when it was made. */
 const newestFirst = (a: TimeEntry, b: TimeEntry) => b.date.localeCompare(a.date) || (b.startTime ?? '').localeCompare(a.startTime ?? '') || b.createdAt.localeCompare(a.createdAt)
@@ -47,7 +47,7 @@ function Source({ e }: { e: TimeEntry }) {
     <>
       <CalendarDays size={14} strokeWidth={1.75} aria-hidden className="mr-1 inline-block align-[-2px] text-faint" />
       {/* A calendar entry keeps no title, so it says where it came from. */}
-      {e.note || (e.source === 'calendar' ? 'From your Google Calendar' : '')}
+      {e.note || (e.source === 'calendar' ? FROM_CALENDAR : '')}
     </>
   )
 }

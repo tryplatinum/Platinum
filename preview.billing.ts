@@ -66,6 +66,8 @@ export interface PreviewBillingOptions {
   today: ISODate
   /** The page's meetings now, for "made when each meeting ended" and "Log a meeting". */
   meetings?: () => Meeting[]
+  /** Whether the page has archived this student since it opened: the parent's invoice page then opens nothing. */
+  archived?: (studentId: string) => boolean
   /** The status of an outbox message in the page, when the page holds it. */
   outboxStatus?: (outboxId: string) => OutboxStatus | undefined
   /** `&prices=1`: the firm has "Counselors see prices" on, so a counselor's screens can be seen with amounts. */
@@ -469,9 +471,13 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
     async confirmMeeting(meetingId, minutes) {
       if (!isMinutes(minutes)) return refuse(`An entry is at least ${ENTRY_MIN_MINUTES} minutes.`)
       const e = entries.find((x) => x.meetingId === meetingId)
+      const m = options.meetings?.().find((x) => x.id === meetingId)
+      // As confirm_meeting_entry: never for a meeting whose day has not come, as log_time.
+      if (m && m.date > today) return refuse(FUTURE_DAY)
       if (!e) {
-        const m = options.meetings?.().find((x) => x.id === meetingId)
         if (!m || !studentKnown(m.studentId)) return refuse('That meeting is not there any more.')
+        // As confirm_meeting_entry: with "Meetings become hours" off, nothing is made and nothing is refused.
+        if (!settings.fromMeetings) return ok()
         entries.push(meetingEntry(m, 'confirmed', minutes))
         return ok()
       }
@@ -688,8 +694,9 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       if (!owner) return refuse(OWNER_ONLY)
       const i = invoice(invoiceId)
       if (!i) return refuse('That invoice is not there any more.')
-      // As void_invoice: only a sent (or not sent) invoice that is not fully paid. Its link is turned off and a waiting message cancelled.
-      if (!['sending', 'failed', 'sent', 'overdue', 'part_paid'].includes(shownStatus(i))) return refuse('Only a sent invoice that is not fully paid can be voided.')
+      // As void_invoice: only a sent (or not sent) invoice with no payment on it. Its link is turned off and a waiting message cancelled.
+      if (i.payments.length > 0) return refuse('An invoice with a payment on it can’t be voided.')
+      if (!['sending', 'failed', 'sent', 'overdue'].includes(shownStatus(i))) return refuse('Only a sent invoice can be voided.')
       const waiting = outboxOf(i) === 'queued'
       release(i.lines.flatMap((l) => (l.entryId ? [l.entryId] : [])))
       // Its lines no longer hold the entries: they can be billed again.
@@ -744,9 +751,9 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
       const s = options.students.find((x) => x.id === i?.studentId)
       // As invoice_page: the hours of the student's plan as it is now.
       const plan = plans.find((p) => p.studentId === i?.studentId && p.active)
-      // As invoice_page: nothing for a revoked or expired link, or an invoice that is void or a draft again. One not sent still answers.
+      // As invoice_page: nothing for a revoked or expired link, an invoice that is void or a draft again, or an archived student. One not sent still answers.
       const link = i && linkOf(i)
-      if (!i || !s || !i.issuedOn || !i.dueOn || (link && linkOff(link)) || i.stored !== 'approved' || ['draft', 'void'].includes(shownStatus(i))) return undefined
+      if (!i || !s || s.archived || options.archived?.(s.id) || !i.issuedOn || !i.dueOn || (link && linkOff(link)) || i.stored !== 'approved' || ['draft', 'void'].includes(shownStatus(i))) return undefined
       const ctx = fullContext()
       const left = plan && minutesLeft(plan, ctx.entries, today)
       const counted = ctx.entries.filter((e) => e.studentId === s.id && e.billable && (e.state === 'confirmed' || e.state === 'invoiced'))

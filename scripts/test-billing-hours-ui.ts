@@ -70,6 +70,8 @@ globalThis.fetch = (async () => new Response('null', { status: 200, headers: { '
 const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, esbuild: { jsx: 'automatic' } })
 const { hoursView } = (await vite.ssrLoadModule('/src/screens/counselor/billing/HoursTab.tsx')) as typeof import('../src/screens/counselor/billing/HoursTab')
+const { logDraft, logPlanLine } = (await vite.ssrLoadModule('/src/screens/counselor/billing/LogTime.tsx')) as typeof import('../src/screens/counselor/billing/LogTime')
+const { FROM_CALENDAR } = (await vite.ssrLoadModule(`/${DIR}/parts.tsx`)) as typeof import('../src/screens/counselor/billing/parts')
 await vite.close()
 
 const at = '2026-12-01T00:00:00Z'
@@ -124,6 +126,22 @@ check('Everyone with an unknown name prints no empty separator', /showWho && fir
 // Under 640px the numerals' grid keeps a gap and lets a label go under its value, as on Invoices; a value never breaks inside itself.
 check('the Hours numerals get the Invoices grid’s phone classes', read(`${DIR}/HoursTab.tsx`).includes('grid grid-cols-2 border-y border-line sm:grid-cols-4 max-sm:gap-x-4 max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-0') && read(`${DIR}/InvoicesTab.tsx`).includes('grid grid-cols-2 border-y border-line sm:grid-cols-4 max-sm:gap-x-4 max-sm:[&>div]:flex-wrap max-sm:[&>div]:gap-y-0'))
 check('a numeral’s value never breaks inside itself (“2.5 h”)', read(`${DIR}/parts.tsx`).includes("cx('text-numeral whitespace-nowrap'"))
+
+// A calendar entry with no note says where it came from, in the words a student's Billing tab shares.
+check('a calendar entry with no note: “From your Google Calendar”, from the one shared constant', FROM_CALENDAR === 'From your Google Calendar' && read(`${DIR}/HoursTab.tsx`).includes("e.note || (e.source === 'calendar' ? FROM_CALENDAR : '')") && !code(read(`${DIR}/HoursTab.tsx`)).includes("'From your Google Calendar'"))
+
+// Log time: with no valid length the plan line is the plan and what is left now, never "after" (the Log button is disabled then).
+{
+  const logForm = (studentId: string, minutes: number | undefined) => ({ studentId, serviceId: 'meeting', date: '2026-12-06', minutes, note: '' })
+  const noLength = logPlanLine(logDraft(logForm('s2', undefined), 'me', ctx()), ctx(), true)
+  check('Log time, no valid length, a package: what is left now, no “after”', noLength.text === '10-hour package · 6.5 h left', noLength.text)
+  const withLength = logPlanLine(logDraft(logForm('s2', 45), 'me', ctx()), ctx(), true)
+  check('Log time, a valid length, a package: exactly as before, “… left after”', withLength.text === '10-hour package · 5.75 h left after', withLength.text)
+  const hourlyNoLength = logPlanLine(logDraft(logForm('s1', undefined), 'me', ctx()), ctx(), true)
+  check('Log time, no valid length, hourly: no price for no time', hourlyNoLength.text === 'Hourly · Billed hourly', hourlyNoLength.text)
+  const hourlyLength = logPlanLine(logDraft(logForm('s1', 30), 'me', ctx()), ctx(), true)
+  check('Log time, a valid length, hourly: the amount at the rate as before', hourlyLength.text === 'Hourly · $90 at $180/h', hourlyLength.text)
+}
 
 const none = hoursView(ctx(), { me: undefined, everyone: false })
 check('nobody signed in: nothing listed', none.scope.length === 0 && none.waiting.length === 0)

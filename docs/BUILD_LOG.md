@@ -31,8 +31,8 @@ Each is one of the five faked things made real, or something the scope's rules r
 7. Sample data with real dates: an entry the prototype dates Mon, Nov 30 falls in November, so Sophia's "Ready to invoice" row has four entries, not three; and on the first days of a month a retainer has no earlier days in the month to carry the prototype's opening balance.
 8. An invoice goes by email only, and is refused until the payer has an email address.
 9. "To confirm" lists every entry still waiting, whatever its week: the prototype's list is its one sample week, and a meeting from last Friday still has to be confirmed.
-10. States the prototype never reaches have words: "Nothing confirmed yet this week.", billing not set up, billing not read (with "Try again"), loading rows, "No students yet.", "No plans yet.", "No invoices yet.", "None with this status.".
-11. A waiting entry that is someone else's shows its length with no stepper, Confirm or Skip to a counselor: a counselor confirms only their own.
+10. States the prototype never reaches have words: "Nothing confirmed yet this week.", billing not set up, billing not read (with "Try again"), loading rows, "No students yet.", "No plans yet.", "No invoices yet.", "None with this status.", and in Log time "Add a student first.".
+11. A waiting entry that is someone else's shows its length with no stepper, Confirm or Skip to a counselor (on a student's tab, a "To confirm" dot where the button would be): a counselor confirms only their own.
 12. An entry can carry more than one flag (late notes and an overlap, say); each is its own line.
 13. Buttons that save show the product's `busy` state while the save is on its way.
 14. Log time: "Log" is disabled until there is a student, a service and a length, and for a date after today; the duplicate warning says "that day" when the date is not today.
@@ -53,19 +53,20 @@ Each is one of the five faked things made real, or something the scope's rules r
 29. Calendar suggestions keep no event title: the entry reads "From your Google Calendar". The prototype shows the title; a title is the counselor's own and other members read time entries.
 30. The parent's page also carries the payer's name, the invoice's number and dates, and the hours used since the plan began: the paper and the "used since" line of the approved design need them. The student is named by first name only.
 31. The parent's link is made when the email is sent, by the dispatcher, as a student link is; the stored message holds a placeholder, never the secret.
-32. The parent's page lists up to 20 recent entries (the prototype's four are its sample), is titled "…’s invoice" when it shows no hours, and reads "over 20.0 h" past a package's end.
+32. The parent's page lists up to 20 recent entries (the prototype's four are its sample; with none, no "Recent time" heading), says "this month" for a retainer, is titled "…’s invoice" when it shows no hours, and reads "over 20.0 h" past a package's end.
 33. A student with no plan still has the "Time" section under the "no plan yet" line: their hours are tracked and have to be seen somewhere.
-34. The idle warning has a second sentence for the longest-session limit ("Signed in for 12 hours.") and a line for screen readers that speaks every ten seconds.
+34. The idle warning sits in the browser's top layer (inside an open window when there is one), so a window that is open cannot hide it; it has a second sentence for the longest-session limit ("Signed in for 12 hours.") and a line for screen readers that speaks every ten seconds.
 35. The invoice number on the paper does not wrap (it broke as "INV-" / "0037" at phone width).
 36. An hourly plan with no rate of its own shows no rate on the Students tab: the prototype prints "$0/h", and the rate that applies depends on the service and the counselor.
-37. Windows and words the prototype has no source for, built from the scope: "Add a plan" / "Edit plan" (with Archive), "Add a service", "Choose a plan" / "Change plan" / "Renew package", and the flags for an overlap and for a meeting changed after its hours were confirmed.
+37. Windows and words the prototype has no source for, built from the scope: the notes under a plan in Setup for plans the sample does not have ("Hours tracked, not billed" and two more), "Add a plan" / "Edit plan" (with Archive), "Add a service", "Choose a plan" / "Change plan" / "Renew package", and the flags for an overlap and for a meeting changed after its hours were confirmed.
 38. A counselor who may not read prices sees "Invoiced" on an entry, not "On INV-0012": an invoice's number is the owner's.
 39. An invoice or a billing note writes no line in Activity, which every member reads. The invoice's own status says where it is.
 40. The parent's link stops working 90 days after it is sent, as a student link expires; the owner's window then reads "The family’s link is off."
 41. A part-paid invoice's paper reads Total, Paid and Due; the prototype has only paid or not.
-42. A counselor on a low package reads "Running low." alone, and an owner reads the sentence about the renewal note only while that note waits in the Inbox: the prototype prints both always, and neither is always true.
+42. A counselor on a low package reads "Running low." alone, and an owner reads the sentence about the renewal note only while that note waits in the Inbox, as with the overdue line's "A reminder is drafted in your Inbox": the prototype prints them always, and they are not always true.
 43. A plan whose name is its kind reads "Hourly", not "Hourly · Hourly", as Setup's rows already do.
-44. At phone width the numerals' labels go under their figures and rows that would cut a name wrap; the prototype's own rows are cut off at 390px.
+44. At phone width the numerals' labels go under their figures and rows that would cut a name wrap; the prototype's own rows are cut off at 390px. A numeral's figure never breaks inside itself, at any width.
+45. On a student's tab an invoice row is a link only for an owner: a counselor has no Invoices tab for it to open.
 
 ### Fidelity, Phase 2: the Billing header, Hours, entry rows and Log time
 
@@ -654,16 +655,19 @@ No page scrolled sideways and no element extended past the viewport on any scree
 ### Known and accepted
 
 - Sending runs only while someone is signed in, so automatic sign-out delays automatic reminders until the next sign-in. Not worked around.
-- A counselor sees an invoice's number on an entry ("On INV-0012"), as the approved design shows; no amount comes with it.
-- A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key. What is due is also keyed by the plan's row, so choosing a plan afresh for a student (not editing it) makes that plan's package or payments due again.
+- A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key. What is due is also keyed by the plan's row, so choosing a plan afresh for a student (not editing it) makes that plan's package or payments due again. That is what "Renew package" is for; an owner who means to correct a plan uses "Change".
 - An invoice voided in the moment the dispatcher is sending it may still go out; it then shows Void and its link does not open.
-- A parent's reply to an invoice email lands in `inbound_messages`, which members can read. Not verified against a live inbox.
+- A parent's reply to an invoice email is kept with its message, which only an owner reads. Not verified against a live inbox.
 - At automatic sign-out the essay editor's autosave is not waited for: the essay files are not this branch's (the one call it needs is under "For Aaron and the essay branch"). Saves made through the store and typed work a window is guarding are waited for, up to 5 seconds; the essay's text stays on the page under the cover either way.
 - A student who is signed out for being idle is signed out fully, with no cover over the page: the student's sign-out is as it was.
 - Any movement dismisses the idle warning, as the scope says, so a pointer rarely reaches "Stay signed in" before the warning has gone; the keyboard reaches it.
 - A draft's "Approve and send" note says "from your Gmail", the approved design's words; email goes through Gmail only when `TRANSPORT_EMAIL=gmail`.
 - At phone width Setup's "Plans you sell" rows are tall (the name and note wrap in a narrow column), "How to pay" scrolls past two lines, and a long plan name is cut in its own Name box. Nothing leaves the page.
 - Toasts cover the foot of the sidebar for a few seconds, as elsewhere in the product.
+- An invoice with a payment recorded on it cannot be voided: reissuing it would bill the paid part again, and there is no screen for moving a payment.
+- Until a tab has read the firm's sign-out limits it uses the shortest the setting allows (15 minutes, 12 hours); a firm with billing not set up gets 30 minutes and 12 hours. A limit an owner shortens reaches an open tab when it next comes back into view, at most five minutes stale.
+- A note typed in Log time and not yet saved does not hold the sign-out for its 5 seconds: nothing is on its way to be saved. It stays in the window under the cover.
+- A student's own sign-in is asked for the password again 7 days after the last password sign-in, as well as after 7 days idle.
 - There is no screen for changing or deleting a confirmed entry: the approved design has none. `edit_time_entry` and the backend's `editEntry` / `removeEntry` exist and are tested.
 
 ### For Aaron and the essay branch

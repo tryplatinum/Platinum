@@ -1275,12 +1275,16 @@ begin
 end
 $$;
 
--- "Log a meeting": makes the meeting's entry if it is not there yet (whatever
--- the clock says) and confirms it at the length shown. Any member of the
--- meeting's firm may call it, but only the entry's own counselor or an owner
--- confirms: for anyone else the entry is made and left to_confirm, and
--- answered without an error, so the meeting's save is not disturbed. An entry
--- already confirmed, invoiced or skipped is left alone.
+-- "Log a meeting": makes the meeting's entry if it is not there yet (on its
+-- day or after it, whatever the hour) and confirms it at the length shown.
+-- A meeting whose day has not come is refused as log_time refuses one. While
+-- the firm's "Meetings become hours" is off it makes nothing and answers null,
+-- without an error; an entry made before the switch was turned off is still
+-- confirmed. Any member of the meeting's firm may call it, but only the
+-- entry's own counselor or an owner confirms: for anyone else the entry is
+-- made and left to_confirm, and answered without an error, so the meeting's
+-- save is not disturbed. An entry already confirmed, invoiced or skipped is
+-- left alone.
 create function public.confirm_meeting_entry(p_meeting uuid, p_minutes integer)
 returns jsonb
 language plpgsql
@@ -1290,21 +1294,34 @@ as $$
 declare
   caller uuid := (select auth.uid());
   firm uuid;
+  on_day date;
+  meetings_on boolean;
   e public.time_entries;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '28000';
   end if;
-  select x.firm_id into firm from public.meetings x where x.id = p_meeting;
+  select x.firm_id, x.date into firm, on_day from public.meetings x where x.id = p_meeting;
   if firm is null or not public.is_firm_member(firm) then
     raise exception 'That meeting is not in your firm.' using errcode = '42501';
   end if;
   if p_minutes is null or p_minutes < 5 or p_minutes > 1440 then
     raise exception 'An entry is between 5 minutes and 24 hours.' using errcode = '22023';
   end if;
-  perform public.billing_meeting_entry_(p_meeting);
+  if on_day > public.billing_today_(firm) then
+    raise exception 'Time can’t be logged for a day that hasn’t come yet.' using errcode = '22023';
+  end if;
+  perform public.billing_ensure_(firm);
+  select b.from_meetings into meetings_on from public.billing_settings b where b.firm_id = firm;
+  if meetings_on then
+    perform public.billing_meeting_entry_(p_meeting);
+  end if;
   select * into e from public.time_entries x where x.meeting_id = p_meeting for update;
   if e.id is null then
+    -- "Meetings become hours" is off and the meeting has no entry from before: nothing is made.
+    if not meetings_on then
+      return null;
+    end if;
     raise exception 'That meeting has no time to log.' using errcode = '22023';
   end if;
   if e.state = 'to_confirm' and (e.counselor_id = caller or public.is_firm_owner(firm)) then
@@ -2070,11 +2087,14 @@ begin
 end
 $$;
 
--- Voids an approved invoice (sending, not sent, sent, overdue or part paid). Its
--- entries are given back (confirmed again; each line keeps the entry in
--- released_entry_id), its links are revoked, and its message is cancelled if
--- it is still waiting. A sent invoice is never edited: it is voided and drafted
--- again. Owner only.
+-- Voids an approved invoice (sending, not sent, sent or overdue) with no
+-- payment on it. Its entries are given back (confirmed again; each line keeps
+-- the entry in released_entry_id), its links are revoked, and its message is
+-- cancelled if it is still waiting. A sent invoice is never edited: it is
+-- voided and drafted again. One with any payment recorded is never voided, so
+-- a reissue cannot bill again what was paid; the check is made under the
+-- invoice's row lock, which record_payment takes too, so a payment and a void
+-- cannot cross. Owner only.
 create function public.void_invoice(p_invoice uuid)
 returns jsonb
 language plpgsql
@@ -2093,9 +2113,12 @@ begin
   if inv.id is null or not public.is_firm_owner(inv.firm_id) then
     raise exception 'Only an owner can void an invoice.' using errcode = '42501';
   end if;
+  if exists (select 1 from public.payments x where x.invoice_id = inv.id) then
+    raise exception 'An invoice with a payment on it can’t be voided.' using errcode = '22023';
+  end if;
   shown := public.billing_invoice_status_(inv.id, public.billing_today_(inv.firm_id));
-  if shown not in ('sending', 'failed', 'sent', 'overdue', 'part_paid') then
-    raise exception 'Only a sent invoice that is not fully paid can be voided.' using errcode = '42501';
+  if shown not in ('sending', 'failed', 'sent', 'overdue') then
+    raise exception 'Only a sent invoice can be voided.' using errcode = '42501';
   end if;
 
   update public.time_entries x set state = 'confirmed'
@@ -2246,7 +2269,8 @@ $$;
 
 -- What POST /api/invoice answers for the hash of a secret, in the contract's
 -- ParentInvoicePage shape, or null when there is no unrevoked, unexpired link
--- with that hash or its invoice is void or still a draft. Only the server's service
+-- with that hash, its invoice is void or still a draft, or its student is
+-- archived. Only the server's service
 -- role calls it. It carries the firm's name, the student's first name, the
 -- counselor's name, the hours of the student's active package or retainer
 -- (with `low` as isLow() in shared/billing.ts reads it), the recent hours (only
@@ -2290,7 +2314,11 @@ begin
   if shown in ('void', 'draft') then
     return null;
   end if;
-  select * into s from public.students x where x.id = inv.student_id;
+  select * into s from public.students x where x.id = inv.student_id and x.firm_id = inv.firm_id;
+  -- An archived student's link opens nothing, as the student link (server/studentLink.ts) and a revoked link.
+  if s.id is null or s.archived then
+    return null;
+  end if;
   select * into b from public.billing_settings x where x.firm_id = inv.firm_id;
   select coalesce(sum(l.cents), 0) into total from public.invoice_lines l where l.invoice_id = inv.id;
   select coalesce(sum(x.cents), 0) into paid from public.payments x where x.invoice_id = inv.id;

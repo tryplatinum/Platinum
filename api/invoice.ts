@@ -4,8 +4,8 @@
 // bytes, base64url. It travels only in this request's body, never in a path,
 // a query string or a log, and only its SHA-256 is stored. What it opens is
 // server/invoiceLink.ts: one invoice of one family, cut to the contract
-// (ParentInvoicePage). An unknown secret, a revoked link, and an invoice that
-// is a draft or void all get the same 404.
+// (ParentInvoicePage). An unknown secret, a revoked link, an invoice that is
+// a draft or void, and an archived student all get the same 404.
 //
 // Requests are limited by address, by the secret and by its first characters,
 // and links that open nothing are counted per address, as for a student link

@@ -274,6 +274,7 @@ const billingPreview = previewBillingBackend({
   counselorsSeeAmounts: Boolean(params.get('prices')),
   studentsSeeHours: Boolean(params.get('studenthours')),
   meetings: () => useStore.getState().data.meetings,
+  archived: (id) => useStore.getState().data.students.find((s) => s.id === id)?.archived === true,
   outboxStatus: (id) => useStore.getState().data.outbox.find((m) => m.id === id)?.status,
   onChange: () => void useBilling.getState().load(true),
   queue: (payload) => void previewBackend('/rest/v1/rpc/queue_message', { method: 'POST', body: JSON.stringify({ payload }) }),

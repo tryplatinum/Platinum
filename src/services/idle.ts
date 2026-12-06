@@ -7,18 +7,25 @@
 // storage, so work in one tab keeps the others signed in, and when the time
 // runs out they all go together. Only times are kept there, never who.
 //
-// At zero: saves on their way are waited for (up to 5 seconds), then the
-// session ends on this device only, and the page stays under the sign-in
-// cover with whatever was typed (endSessionHere in store/session.ts).
+// At zero: the tab says so in the shared storage, gives the other tabs a
+// moment to answer that they are still saving, and saves on their way in any
+// tab are waited for (up to 5 seconds); then the session ends on this device
+// only, and the page stays under the sign-in cover with whatever was typed
+// (endSessionHere in store/session.ts).
+//
+// A member's limits are the firm's settings, read by the watcher itself on
+// every signed-in page, and again when the tab comes back (at most every few
+// minutes), through the billing store's own read. Until they are read, the
+// shortest the firm can choose apply.
 //
 // A page opened from a secret link has no sign-in and is not touched. Nothing
-// here calls the network or writes a log line.
+// here calls the network itself (only that read does) or writes a log line.
 //
 // `idleVerdict` is pure, and `startIdleWatch` takes everything that touches the
 // browser as `deps`, so the checks run both on a fake clock and fake storage.
 
 import { create } from 'zustand'
-import { DEFAULT_SETTINGS, SESSION_HOURS, STUDENT_IDLE_MINUTES } from '../../shared/billing'
+import { DEFAULT_SETTINGS, IDLE_MINUTES, SESSION_HOURS, STUDENT_IDLE_MINUTES, type BillingSettings } from '../../shared/billing'
 import { useStore } from '../store/store'
 import { useBilling } from './billing'
 import { IDLE_KEYS, browserStorage, type IdleStorage } from './idleClock'
@@ -44,6 +51,16 @@ export const WARN_SECONDS = 60
 export const WRITE_EVERY_MS = 5_000
 /** The longest wait for saves on their way before signing out. */
 export const FLUSH_MS = 5_000
+/**
+ * After a tab writes that it is ending the session, how long it waits before
+ * looking for another tab's hold: time for the `storage` event to reach the
+ * other tabs, and for a tab with saves on its way to write its hold back.
+ */
+export const HEAR_MS = 300
+/** A member's limits not read (or the read failed): tried again this often. */
+export const LIMITS_RETRY_MS = 60_000
+/** The firm's limits read again when the tab comes back into view or gains focus, at most this often. */
+export const LIMITS_REREAD_MS = 5 * 60_000
 
 /**
  * Where this person stands at `now`: fine, warned (how many seconds are left,
@@ -65,6 +82,8 @@ export function idleVerdict(limits: IdleLimits, lastActivity: number, signedInAt
 export interface IdleWarning {
   secondsLeft: number
   limit: IdleLimit
+  /** The limits the watcher is counting with, for the warning's sentence. */
+  limits: IdleLimits
 }
 
 interface IdleState {
@@ -107,6 +126,12 @@ export interface IdleDeps {
   who(): SignedIn | null
   /** Read at each tick. */
   limits(who: SignedIn): IdleLimits
+  /**
+   * Told on each tick (`wake` false) and when the tab comes back into view or
+   * gains focus (`wake` true), with whoever is signed in: reads the limits
+   * when they are not known yet, and again on waking. Never counted as activity.
+   */
+  freshenLimits?(who: SignedIn, wake: boolean, now: number): void
   /** Whether a save is on its way. */
   savesInFlight(): boolean
   /** Resolves when the saves on their way are done. Waited for up to FLUSH_MS. */
@@ -162,7 +187,7 @@ export function startIdleWatch(deps: IdleDeps): () => void {
 
   const setWarning = (next: IdleWarning | null) => {
     const now = useIdle.getState().warning
-    if (now === next || (now && next && now.secondsLeft === next.secondsLeft && now.limit === next.limit)) return
+    if (now === next || (now && next && now.secondsLeft === next.secondsLeft && now.limit === next.limit && now.limits.idleMinutes === next.limits.idleMinutes && now.limits.sessionHours === next.limits.sessionHours)) return
     useIdle.setState({ warning: next })
   }
 
@@ -192,8 +217,10 @@ export function startIdleWatch(deps: IdleDeps): () => void {
     const capped = new Promise<void>((done) => {
       cancel = deps.after(FLUSH_MS, done)
     })
-    void Promise.race([deps.flush().catch(() => undefined), capped]).then(() => {
-      cancel()
+    // The other tabs hear `out` as a later task, not in this one: a tab with nothing of its own to save still waits a moment for their holds.
+    const heard = new Promise<void>((done) => void deps.after(HEAR_MS, done))
+    const flushed = Promise.race([deps.flush().catch(() => undefined), capped]).then(() => cancel())
+    void Promise.all([flushed, heard]).then(() => {
       if (ending !== mineNow) return
       mineNow.flushed = true
       try {
@@ -258,9 +285,10 @@ export function startIdleWatch(deps: IdleDeps): () => void {
     }
     // Activity here the throttle held back is written now.
     if (mine > last && now - wrote >= WRITE_EVERY_MS) writeLast(mine)
-    const verdict = idleVerdict(deps.limits(who), Math.max(last, mine), since, now)
+    const limits = deps.limits(who)
+    const verdict = idleVerdict(limits, Math.max(last, mine), since, now)
     if (verdict.state === 'out') return beginEnding()
-    setWarning(verdict.state === 'warn' ? { secondsLeft: verdict.secondsLeft, limit: verdict.limit } : null)
+    setWarning(verdict.state === 'warn' ? { secondsLeft: verdict.secondsLeft, limit: verdict.limit, limits } : null)
   }
 
   const activity = (force: boolean) => {
@@ -273,22 +301,36 @@ export function startIdleWatch(deps: IdleDeps): () => void {
     if (warned) look()
   }
 
+  /** The limits read when not known yet (each tick), and again when the tab comes back (wake). */
+  const freshen = (wake: boolean) => {
+    if (stopped || !deps.freshenLimits) return
+    const who = deps.who()
+    if (who) deps.freshenLimits(who, wake, deps.now())
+  }
+  const tick = () => {
+    freshen(false)
+    look()
+  }
+
   const onActivity = () => activity(false)
   const onStorage = (event: Event) => {
     const key = (event as Partial<StorageEvent>).key
     if (key === IDLE_KEYS.last || key === IDLE_KEYS.out || key === IDLE_KEYS.hold) look()
   }
   // A laptop that slept: no timer fired while it did. The clock says whether the limit passed meanwhile.
-  const onWake = () => look()
+  const onWake = () => {
+    freshen(true)
+    look()
+  }
 
   for (const type of ACTIVITY_EVENTS) deps.activity.addEventListener(type, onActivity, LISTEN)
   deps.activity.addEventListener('focus', onWake)
   deps.storageEvents.addEventListener('storage', onStorage)
   deps.wake.addEventListener('visibilitychange', onWake)
-  const stopTicking = deps.every(TICK_MS, look)
+  const stopTicking = deps.every(TICK_MS, tick)
   const me = { activity }
   running = me
-  look()
+  tick()
 
   return () => {
     stopped = true
@@ -324,11 +366,53 @@ function memoryStorage(): IdleStorage {
   return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v), removeItem: (k) => void kept.delete(k) }
 }
 
-/** The firm's settings for a member; seven days idle for a student's own sign-in, who cannot read the firm's settings. */
+/** Until a member's firm's settings are read: the shortest the firm can choose, so an unread setting never keeps anyone signed in longer than the firm chose. */
+export const UNREAD_LIMITS: IdleLimits = { idleMinutes: Math.min(...IDLE_MINUTES), sessionHours: Math.min(...SESSION_HOURS), warn: DEFAULT_SETTINGS.warnBeforeSignOut }
+
+/**
+ * The signed-in member's firm's settings as last read, or undefined while not
+ * known. A firm with nowhere to keep billing (status 'off') has no settings of
+ * its own: the defaults are its settings.
+ */
+function firmSettings(): BillingSettings | undefined {
+  const { account } = useStore.getState()
+  const { status, owner, overview } = useBilling.getState()
+  if (account.status !== 'ready' || owner !== account.userId) return undefined
+  if (overview) return overview.settings
+  return status === 'off' ? DEFAULT_SETTINGS : undefined
+}
+
+/** The firm's settings for a member (the shortest while not read); seven days idle for a student's own sign-in, who cannot read the firm's settings. */
 export function limitsFor(who: SignedIn): IdleLimits {
   if (who === 'student') return { idleMinutes: STUDENT_IDLE_MINUTES, sessionHours: SESSION_HOURS[SESSION_HOURS.length - 1], warn: DEFAULT_SETTINGS.warnBeforeSignOut }
-  const settings = useBilling.getState().overview?.settings ?? DEFAULT_SETTINGS
-  return { idleMinutes: settings.idleMinutes, sessionHours: settings.sessionHours, warn: settings.warnBeforeSignOut }
+  const settings = firmSettings()
+  return settings ? { idleMinutes: settings.idleMinutes, sessionHours: settings.sessionHours, warn: settings.warnBeforeSignOut } : UNREAD_LIMITS
+}
+
+/**
+ * Keeps a member's limits read, for `IdleDeps.freshenLimits`. The first read
+ * joins one already under way (the counselor's layout reads the same
+ * overview), so it is never read twice for it. Not known: tried again every
+ * LIMITS_RETRY_MS. Known: read again on waking, at most every LIMITS_REREAD_MS.
+ */
+export function keepLimitsRead(reader: { known(): boolean; read(again: boolean): Promise<unknown> }): NonNullable<IdleDeps['freshenLimits']> {
+  let tried: number | undefined
+  let reading = false
+  return (who, wake, now) => {
+    if (who !== 'member' || reading) return
+    const known = reader.known()
+    const due = tried === undefined || (known ? wake && now - tried >= LIMITS_REREAD_MS : now - tried >= LIMITS_RETRY_MS)
+    if (!due) return
+    const again = tried !== undefined && known
+    tried = now
+    reading = true
+    void reader
+      .read(again)
+      .catch(() => undefined)
+      .finally(() => {
+        reading = false
+      })
+  }
 }
 
 /** A member of a firm or a student, signed in with a session. A secret link's page has none: its account is signed out. */
@@ -351,6 +435,7 @@ export function overrideIdleDeps(over: Partial<IdleDeps>): void {
  */
 export function browserIdleDeps(from: { endSession(): Promise<void>; lapsed(): boolean; saves?: SaveSource[] }): IdleDeps {
   const all = () => [...(from.saves ?? []), ...sources]
+  const memberLimits = keepLimitsRead({ known: () => firmSettings() !== undefined, read: (again) => useBilling.getState().load(again) })
   return {
     now: () => Date.now(),
     storage: browserStorage() ?? memoryStorage(),
@@ -367,6 +452,11 @@ export function browserIdleDeps(from: { endSession(): Promise<void>; lapsed(): b
     },
     who: () => (from.lapsed() ? null : signedIn()),
     limits: limitsFor,
+    freshenLimits: (who, wake, now) => {
+      // Coming back means shown again: a tab being hidden is not a reason to read.
+      if (wake && document.visibilityState === 'hidden') return
+      memberLimits(who, wake, now)
+    },
     savesInFlight: () => all().some((s) => s.pending()),
     flush: () => Promise.all(all().filter((s) => s.pending()).map((s) => s.settle().catch(() => undefined))),
     endSession: from.endSession,

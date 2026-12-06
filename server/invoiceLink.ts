@@ -7,7 +7,8 @@
 //     database, as the argument of invoice_page(), which only the service
 //     role may call;
 //   * invoice_page() answers one invoice of one family, or null for an
-//     unknown or revoked link and for an invoice that is a draft or void;
+//     unknown or revoked link, for an invoice that is a draft or void, and
+//     for an archived student;
 //   * the answer is parsed with ParentInvoicePage before it goes anywhere, so
 //     a field the contract does not name is dropped, and an answer that does
 //     not fit it is an error, never a page;

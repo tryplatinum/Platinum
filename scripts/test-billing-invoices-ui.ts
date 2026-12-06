@@ -92,6 +92,7 @@ globalThis.fetch = (async () => new Response('null', { status: 200, headers: { '
 const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, esbuild: { jsx: 'automatic' } })
 const ui = (await vite.ssrLoadModule(`/${TAB}`)) as typeof import('../src/screens/counselor/billing/InvoicesTab')
+const { statusLook, STATUS_TONE } = (await vite.ssrLoadModule('/src/screens/counselor/billing/parts.tsx')) as typeof import('../src/screens/counselor/billing/parts')
 const { paperDates, partPaid, InvoicePaper } = (await vite.ssrLoadModule(`/${PAPER}`)) as typeof import('../src/screens/counselor/billing/InvoicePaper')
 await vite.close()
 
@@ -145,7 +146,10 @@ function ctx(entries: TimeEntry[], invoices: Invoice[], today = '2026-12-06'): B
   check('a draft that holds a payment: neither edited nor deleted', !can('draft', { payments: [{ id: 'y', cents: 1, paidOn: '2026-12-01', method: 'cash' }] }).edit && !can('draft', { payments: [{ id: 'y', cents: 1, paidOn: '2026-12-01', method: 'cash' }] }).remove)
   check('sending: void, but no payment and no edit', can('sending').void && !can('sending').pay && !can('sending').edit)
   check('not sent: void or a payment, never edited', can('failed').void && can('failed').pay && !can('failed').edit && !can('failed').remove && !can('failed').approve)
-  for (const s of ['sent', 'overdue', 'part_paid'] as const) check(`${s}: void and a payment, no edit`, can(s).void && can(s).pay && !can(s).edit && !can(s).approve)
+  for (const s of ['sent', 'overdue'] as const) check(`${s}: void and a payment, no edit`, can(s).void && can(s).pay && !can(s).edit && !can(s).approve)
+  const onePayment = { payments: [{ id: 'y', cents: 100, paidOn: '2026-12-01', method: 'cash' as const }] }
+  check('part paid: a payment, but no void and no edit', !can('part_paid', onePayment).void && can('part_paid', onePayment).pay && !can('part_paid', onePayment).edit)
+  check('no "Void" once any payment is recorded, whatever the status', ['failed', 'sent', 'overdue', 'part_paid', 'paid'].every((s) => !can(s as InvoiceStatus, onePayment).void))
   check('paid and void: nothing but print', ['paid', 'void'].every((s) => Object.values(can(s as InvoiceStatus)).every((v) => !v)))
   check('the link can be turned off while it is on, never on a draft or a void invoice', can('sent', { linkRevoked: false }).revoke && !can('sent', { linkRevoked: true }).revoke && !can('sent').revoke && !can('draft', { linkRevoked: false }).revoke && !can('void', { linkRevoked: false }).revoke)
   check('overdue line with the reminder waiting, word for word', ui.overdueLine(13, true) === '13 days past due. A reminder is drafted in your Inbox, waiting for Approve.')
@@ -209,6 +213,14 @@ function ctx(entries: TimeEntry[], invoices: Invoice[], today = '2026-12-06'): B
 // Under 640px a "Ready to invoice" row wraps so the student's name is whole; at 1440px it is the design's ROW.
 check('Ready to invoice wraps under 640px only', code.includes("className={cx(ROW, 'max-sm:flex-wrap')}") && code.includes('<div className="min-w-0 flex-1 max-sm:basis-[220px]">\n                  <Who studentId={item.studentId} sub={item.sub} />'))
 check('the due date in edit mode has its name, “Due”', /<Field label="Due"[^>]*>\s*<input type="date"[^\n]*aria-label="Due" \/>/.test(code))
+
+// One source for a status's tone and label: the Invoices list and a student's Billing tab both read parts.tsx.
+{
+  const studentTab = codeOf(read('src/screens/counselor/student/BillingTab.tsx'))
+  check('the Invoices list colours and names a status with the shared statusLook', code.includes('<StateDot tone={statusLook(i.status).tone}>{statusLook(i.status).label}</StateDot>') && !/STATUS_TONE\s*[:=]/.test(code))
+  check('a student’s Billing tab keeps no tone of its own', studentTab.includes('statusLook(') && !/invoiceTone|STATUS_TONE/.test(studentTab))
+  check('the shared tones: Part paid warn, Not sent bad, Overdue bad, Draft accent, Paid good', statusLook('part_paid').tone === 'warn' && statusLook('part_paid').label === 'Part paid' && statusLook('failed').tone === 'bad' && statusLook('failed').label === 'Not sent' && STATUS_TONE.overdue === 'bad' && STATUS_TONE.draft === 'accent' && STATUS_TONE.paid === 'good')
+}
 
 console.log(failed === 0 ? `\nAll ${count} billing invoices checks passed.` : `\n${failed} of ${count} billing invoices checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

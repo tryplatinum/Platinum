@@ -2769,7 +2769,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Any member, for a meeting of the firm (Log a meeting): makes its entry; confirms it only for the entry’s own counselor or an owner, and otherwise leaves it to_confirm without an error."
+      "note": "Any member, for a meeting of the firm (Log a meeting) whose day has come (otherwise refused as log_time refuses one): makes its entry; confirms it only for the entry’s own counselor or an owner, and otherwise leaves it to_confirm without an error. While “Meetings become hours” is off it makes nothing and answers null; an entry made before is still confirmed."
     },
     "skip_time_entry": {
       "owner": "allowed",
@@ -2841,7 +2841,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Owner only, for a sent invoice or one whose send failed. Gives its entries back, revokes its links, cancels its message if still waiting, with no Activity line."
+      "note": "Owner only, for a sent invoice or one whose send failed, never one with a payment recorded on it (checked under the invoice’s row lock). Gives its entries back, revokes its links, cancels its message if still waiting, with no Activity line."
     },
     "record_payment": {
       "owner": "allowed",
@@ -2873,7 +2873,7 @@
       "student_account": "server",
       "student_link": "server",
       "anonymous": "refused",
-      "note": "The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry."
+      "note": "The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry, a draft or void invoice, or an archived student."
     },
     "student_hours_left": {
       "owner": "server",

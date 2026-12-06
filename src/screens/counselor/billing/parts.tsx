@@ -3,8 +3,9 @@
 
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { INVOICE_STATUS_LABEL, type InvoiceStatus } from '../../../../shared/billing'
 import { Portrait } from '../../../components/Portrait'
-import { cx } from '../../../components/ui'
+import { cx, type Tone } from '../../../components/ui'
 import { useData, useStore } from '../../../store/store'
 import type { ID } from '../../../types'
 
@@ -19,6 +20,15 @@ export const useMe = (): ID | undefined => useStore((s) => (s.account.status ===
 
 /** A member's display name, or '' when the firm's names could not be read. */
 export const memberName = (members: Readonly<Record<ID, string>> | undefined, id: string): string => members?.[id] ?? ''
+
+/** What a calendar entry with no note says, on Hours and on a student's Billing tab: it keeps no title. */
+export const FROM_CALENDAR = 'From your Google Calendar'
+
+/** An invoice status's tone, the one source for Invoices and a student's Billing tab. */
+export const STATUS_TONE: Record<InvoiceStatus, Tone> = { draft: 'accent', sending: 'neutral', failed: 'bad', sent: 'neutral', overdue: 'bad', part_paid: 'warn', paid: 'good', void: 'neutral' }
+
+/** An invoice status as both lists show it: its label and its tone. */
+export const statusLook = (status: InvoiceStatus): { label: string; tone: Tone } => ({ label: INVOICE_STATUS_LABEL[status], tone: STATUS_TONE[status] })
 
 /** The colour of what confirming does: bad, warn, or muted. */
 export const tone = (what: { tone?: 'warn' | 'bad' }) => (what.tone === 'bad' ? 'text-bad' : what.tone === 'warn' ? 'text-warn' : 'text-muted')

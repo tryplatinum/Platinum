@@ -59,9 +59,13 @@ export function logDraft(form: LogForm, me: string, ctx: Pick<BillingContext, 's
   }
 }
 
-/** The line under the note: the plan's name and what saving does, with its tone. */
+/**
+ * The line under the note: the plan's name and what saving does, with its tone.
+ * While there is no valid length (the draft's 0 minutes) it says what is left
+ * now, without "after", and never a price for no time ("Billed hourly").
+ */
 export function logPlanLine(draft: TimeEntry, ctx: BillingContext, amounts: boolean): { text: string; tone?: 'warn' | 'bad' } {
-  const what = effect(draft, ctx, amounts)
+  const what = draft.minutes > 0 ? effect(draft, ctx, amounts) : effect({ ...draft, state: 'confirmed' }, ctx, false)
   return { text: `${planOf(draft.studentId, ctx.plans)?.name ?? 'No plan'} · ${what.text}`, tone: what.tone }
 }
 

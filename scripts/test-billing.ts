@@ -790,12 +790,13 @@ group('2. The database gives the same answers as the sums')
   ok('status: …its parent page still answers', (await page(a3.hash))?.invoice.number === a3.number)
   await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [three, JSON.stringify({ cents: 1000, paidOn: f.today, method: 'zelle' })])
   await same('a failed invoice takes a payment and stays failed', three, 'failed')
-  await v1(f.owner, 'select public.void_invoice($1) v', [three])
-  await same('a failed invoice can be voided', three, 'void')
+  ok('status: …and, with a payment on it, cannot be voided', refused(await probe(f.owner, 'select public.void_invoice($1) v', [three])))
+  await same('…so it stays failed', three, 'failed')
   const again = await approve(f, two)
   eq('status: approving the undone one again keeps its number', again.number, a2.number)
+  await svc(`update public.outbox set status = 'failed' where id = $1`, [again.outboxId])
   await v1(f.owner, 'select public.void_invoice($1) v', [two])
-  await same('void', two, 'void')
+  await same('a failed invoice with no payment can be voided: void', two, 'void')
 }
 
 // ── 3. Nothing is counted or billed twice ───────────────────────────────────
@@ -856,6 +857,38 @@ group('3. Nothing is counted or billed twice')
   const gPlan = await addPlan(g, pia, { kind: 'fixed', name: 'Comprehensive', start: dayIn(g.L2, 1), price: 100000, payments: [{ due: g.today, cents: 100000 }] })
   eq('a second firm starts at INV-0001', (await approve(g, await draft(g, gPlan, 'payment:1'))).number, 'INV-0001')
 }
+{
+  // "Log a meeting" follows the "Meetings become hours" switch, and never logs a day that has not come.
+  const f = await makeFirm('Switch Lane Counseling')
+  const tia = await addStudent(f, 'Tia', 'Varden')
+  const entriesOf = async (m: string) => Number((await svc('select count(*) n from public.time_entries where meeting_id = $1', [m]))[0].n)
+  const ahead = await meeting(f, f.counselor, tia.id, addDays(f.today, 20), '10:00', 45)
+  const tomorrow = await meeting(f, f.counselor, tia.id, addDays(f.today, 1), '10:00', 45)
+  for (const [label, m] of [['20 days ahead', ahead], ['tomorrow', tomorrow]] as const) {
+    const r = await probe(f.counselor, 'select public.confirm_meeting_entry($1, 45) v', [m])
+    ok(`confirm_meeting_entry refuses a meeting ${label} with log_time’s words and 22023, and makes nothing`, !r.ok && r.code === '22023' && r.message === 'Time can’t be logged for a day that hasn’t come yet.' && (await entriesOf(m)) === 0, r.ok ? 'it ran' : `${r.code} ${r.message}`)
+  }
+  const logged = await log(f, f.counselor, tia.id, 'Meeting', f.today, 30).catch((e: Error) => e.message)
+  const loggedAhead = await probe(f.counselor, 'select public.log_time($1::jsonb) v', [JSON.stringify({ studentId: tia.id, serviceId: f.service.Meeting, date: addDays(f.today, 1), minutes: 30, note: '' })])
+  ok('…the same words and code as log_time’s own refusal', typeof logged !== 'string' && !loggedAhead.ok && loggedAhead.code === '22023' && loggedAhead.message === 'Time can’t be logged for a day that hasn’t come yet.', loggedAhead.ok ? 'it ran' : loggedAhead.message)
+  const laterToday = await meeting(f, f.counselor, tia.id, f.today, '23:59', 30)
+  eq('a meeting later today is logged and confirmed (its day has come)', (await v1<TimeEntry>(f.counselor, 'select public.confirm_meeting_entry($1, 30) v', [laterToday]))?.state, 'confirmed')
+
+  // An entry made by sync while the switch was on, then the switch turned off.
+  const before = await meeting(f, f.counselor, tia.id, addDays(f.today, -2), '10:00', 30)
+  eq('(sync makes its entry while the switch is on)', await v1<number>(f.counselor, 'select public.sync_meeting_entries() v'), 1)
+  await svc('update public.billing_settings set from_meetings = false where firm_id = $1', [f.id])
+  const quiet = await meeting(f, f.counselor, tia.id, addDays(f.today, -1), '10:00', 45)
+  eq('switch off: sync_meeting_entries makes nothing', await v1<number>(f.counselor, 'select public.sync_meeting_entries() v'), 0)
+  const offAnswer = await run(f.counselor, 'select public.confirm_meeting_entry($1, 45) v', [quiet])
+  ok('switch off: confirm_meeting_entry answers null, without an error, and makes no entry', offAnswer.ok && offAnswer.rows[0]?.v === null && (await entriesOf(quiet)) === 0, offAnswer.ok ? offAnswer.rows[0]?.v : offAnswer.message)
+  ok('…for an owner too', (await v1(f.owner, 'select public.confirm_meeting_entry($1, 45) v', [quiet])) === null && (await entriesOf(quiet)) === 0)
+  const kept = await v1<TimeEntry>(f.counselor, 'select public.confirm_meeting_entry($1, 40) v', [before])
+  eq('switch off: an entry made before the switch was turned off is still confirmed', [kept?.state, kept?.minutes, await entriesOf(before)], ['confirmed', 40, 1])
+  const offAhead = await probe(f.counselor, 'select public.confirm_meeting_entry($1, 45) v', [ahead])
+  ok('switch off: a meeting whose day has not come is still refused', !offAhead.ok && offAhead.code === '22023', offAhead.ok ? 'it ran' : offAhead.message)
+  ok('…and the browser takes the null answer as “nothing made”, not a failure', /confirmMeeting\(meetingId, minutes\) \{\n\s+return write\(\(\) => db\(\)\.rpc\('confirm_meeting_entry'/.test(readFileSync(join(ROOT, 'src/services/billingBackend.ts'), 'utf8')))
+}
 
 // ── 4. Invoices' rules ──────────────────────────────────────────────────────
 
@@ -912,17 +945,7 @@ group('4. Invoices’ rules')
   ok('…and delete_invoice_draft', refused(await probe(f.owner, 'select public.delete_invoice_draft($1) v', [d2])))
   ok('…and a second approve_invoice', refused(await probe(f.owner, `select public.approve_invoice($1, $2::jsonb, now()) v`, [d2, JSON.stringify({ ...MESSAGE, toName: 'M' })])))
 
-  // Payments.
-  const total = (await invoiceIn(f, d2)).lines.reduce((n, l) => n + l.cents, 0)
-  const over = await probe(f.owner, 'select public.record_payment($1, $2::jsonb) v', [d2, JSON.stringify({ cents: total + 1, paidOn: f.today, method: 'zelle' })])
-  ok('record_payment refuses more than is owed', refused(over))
-  await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [d2, JSON.stringify({ cents: total - 500, paidOn: f.today, method: 'check' })])
-  ok('…and, after a part payment, more than what is still owed', refused(await probe(f.owner, 'select public.record_payment($1, $2::jsonb) v', [d2, JSON.stringify({ cents: 501, paidOn: f.today, method: 'zelle' })])))
-  const d3 = await draft(f, plan, `hours:${f.T}`).catch(() => undefined)
-  ok('(this month’s hours are not due yet)', d3 === undefined)
-  ok('record_payment refuses a draft', refused(await probe(f.owner, 'select public.record_payment($1, $2::jsonb) v', [(await draft(f, await addPlan(f, await addStudent(f, 'Rae', 'Linden'), { kind: 'fixed', name: 'Comprehensive', start: dayIn(f.L2, 1), price: 100, payments: [{ due: f.today, cents: 100 }] }), 'payment:1')), JSON.stringify({ cents: 1, paidOn: f.today, method: 'cash' })])))
-
-  // Void.
+  // Void, of a sent invoice with no payment on it.
   ok('the parent’s link works before the void', (await page(sha(secret)))?.invoice.number === approved.number)
   await v1(f.owner, 'select public.void_invoice($1) v', [d2])
   eq('void releases the entries (confirmed again)', await stateOf(e1.id), 'confirmed')
@@ -939,10 +962,44 @@ group('4. Invoices’ rules')
   ok('…and the same key can be drafted again', typeof redraft === 'string' && /^[0-9a-f-]{36}$/.test(redraft), redraft)
   ok('void refuses a draft', refused(await probe(f.owner, 'select public.void_invoice($1) v', [redraft])))
   const a = await approve(f, redraft)
-  const owed = (await invoiceIn(f, redraft)).lines.reduce((n, l) => n + l.cents, 0)
   await svc(`update public.outbox set status = 'sent', sent_at = now() where id = $1`, [a.outboxId])
-  await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [redraft, JSON.stringify({ cents: owed, paidOn: f.today, method: 'card' })])
-  ok('void refuses a paid invoice', refused(await probe(f.owner, 'select public.void_invoice($1) v', [redraft])))
+
+  // Payments.
+  const total = (await invoiceIn(f, redraft)).lines.reduce((n, l) => n + l.cents, 0)
+  const over = await probe(f.owner, 'select public.record_payment($1, $2::jsonb) v', [redraft, JSON.stringify({ cents: total + 1, paidOn: f.today, method: 'zelle' })])
+  ok('record_payment refuses more than is owed', refused(over))
+  await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [redraft, JSON.stringify({ cents: total - 500, paidOn: f.today, method: 'check' })])
+  ok('…and, after a part payment, more than what is still owed', refused(await probe(f.owner, 'select public.record_payment($1, $2::jsonb) v', [redraft, JSON.stringify({ cents: 501, paidOn: f.today, method: 'zelle' })])))
+  const d3 = await draft(f, plan, `hours:${f.T}`).catch(() => undefined)
+  ok('(this month’s hours are not due yet)', d3 === undefined)
+  ok('record_payment refuses a draft', refused(await probe(f.owner, 'select public.record_payment($1, $2::jsonb) v', [(await draft(f, await addPlan(f, await addStudent(f, 'Rae', 'Linden'), { kind: 'fixed', name: 'Comprehensive', start: dayIn(f.L2, 1), price: 100, payments: [{ due: f.today, cents: 100 }] }), 'payment:1')), JSON.stringify({ cents: 1, paidOn: f.today, method: 'cash' })])))
+
+  // A part-paid invoice is never voided: the reissue would bill again what was paid.
+  const partVoid = await probe(f.owner, 'select public.void_invoice($1) v', [redraft])
+  ok('void refuses a part-paid hourly invoice, with 22023 and its words', !partVoid.ok && partVoid.code === '22023' && partVoid.message === 'An invoice with a payment on it can’t be voided.', partVoid.ok ? 'it ran' : `${partVoid.code} ${partVoid.message}`)
+  eq('…its entries stay invoiced, its link stays on, and it is not void', [await stateOf(e1.id), await stateOf(e2.id), (await page(a.hash))?.invoice.paidCents, (await svc('select status from public.invoices where id = $1', [redraft]))[0].status], ['invoiced', 'invoiced', total - 500, 'approved'])
+  ok('…and its hours cannot be drafted again', refused(await probe(f.owner, 'select public.draft_invoice($1, $2) v', [plan, key])))
+  {
+    // The probe: a fixed plan of one $1,000 payment, $400 paid, then a void and a second draft.
+    const pia = await addStudent(f, 'Pia', 'Orland')
+    const fixedPlan = await addPlan(f, pia, { kind: 'fixed', name: 'Comprehensive', start: dayIn(f.L2, 1), price: 100000, payments: [{ due: f.today, cents: 100000 }] })
+    const inv = await draft(f, fixedPlan, 'payment:1')
+    const sent = await approve(f, inv)
+    await svc(`update public.outbox set status = 'sent', sent_at = now() where id = $1`, [sent.outboxId])
+    await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [inv, JSON.stringify({ cents: 40000, paidOn: f.today, method: 'zelle' })])
+    const tried = await probe(f.owner, 'select public.void_invoice($1) v', [inv])
+    ok('fixed plan, $400 of $1,000 paid: void is refused with 22023 and its words', !tried.ok && tried.code === '22023' && tried.message === 'An invoice with a payment on it can’t be voided.', tried.ok ? 'it ran' : `${tried.code} ${tried.message}`)
+    ok('…the same payment cannot be drafted again', refused(await probe(f.owner, 'select public.draft_invoice($1, $2) v', [fixedPlan, 'payment:1'])))
+    eq('…and the invoice and the family’s page are as before: part paid, $400 of $1,000', [(await invoiceIn(f, inv)).status, (await page(sent.hash))?.invoice.paidCents, (await page(sent.hash))?.invoice.totalCents], ['part_paid', 40000, 100000])
+    // As the student link: an archived student's link opens nothing, the same way a revoked one does.
+    await svc('update public.students set archived = true where id = $1', [pia.id])
+    ok('invoice_page answers null once the student is archived', (await page(sent.hash)) === null)
+    await svc('update public.students set archived = false where id = $1', [pia.id])
+    ok('…and the page again once the student is not', (await page(sent.hash))?.invoice.number === sent.number)
+  }
+  await v1(f.owner, 'select public.record_payment($1, $2::jsonb) v', [redraft, JSON.stringify({ cents: 500, paidOn: f.today, method: 'card' })])
+  const paidVoid = await probe(f.owner, 'select public.void_invoice($1) v', [redraft])
+  ok('void refuses a paid invoice, with the same words', !paidVoid.ok && paidVoid.message === 'An invoice with a payment on it can’t be voided.', paidVoid.ok ? 'it ran' : paidVoid.message)
   eq('revoke_invoice_link turns off the link', [await v1(f.owner, 'select public.revoke_invoice_link($1) v', [redraft]), await page(a.hash)], [1, null])
 
   // Plans: save_student_plan, inactive plans, the payments' shape.
@@ -1251,6 +1308,17 @@ group('7. The preview backend holds the same rules')
   eq('a sample link sent more than 90 days ago (INV-0037) shows as off; one sent 61 days ago (INV-0039) is on', [o.invoices?.find((i) => i.number === 'INV-0037')?.linkRevoked, o.invoices?.find((i) => i.number === 'INV-0039')?.linkRevoked], [true, false])
   const parentPage = previewInvoicePage(newSecret())
   ok('the preview’s parent page carries what was paid (INV-0039, paid in full)', parentPage?.invoice.paidCents === parentPage?.invoice.totalCents && parentPage?.invoice.paid === true)
+  {
+    // As invoice_page: an archived student's link opens nothing, as a revoked one. The stand-in made last answers the page.
+    const secret = newSecret()
+    previewBillingBackend({ role: 'owner', empty: false, students: students.map((x) => (x.id === sid('Aarav') ? { ...x, archived: true } : x)), today })
+    ok('preview: an archived student’s invoice page opens nothing', previewInvoicePage(secret) === undefined)
+    let archivedNow = false
+    previewBillingBackend({ role: 'owner', empty: false, students, today, archived: (id) => archivedNow && id === sid('Aarav') })
+    const opened = previewInvoicePage(secret)
+    archivedNow = true
+    ok('preview: …nor once the page archives the student', opened?.invoice.number === 'INV-0039' && previewInvoicePage(secret) === undefined)
+  }
   // A calendar entry keeps no event title: the sample's has an empty note, as the database gives it.
   ok('the sample’s calendar entries carry no event title', o.entries.some((e) => e.source === 'calendar') && o.entries.filter((e) => e.source === 'calendar').every((e) => e.note === ''))
   eq('the preview’s parent page opens the live one, with the student’s first name only', [parentPage?.invoice.number, parentPage?.studentFirstName, 'studentName' in (parentPage?.invoice ?? {}) || JSON.stringify(parentPage ?? {}).includes(`Aarav ${students.find((x) => x.id === sid('Aarav'))?.lastName}`)], ['INV-0039', 'Aarav', false])
@@ -1311,6 +1379,13 @@ group('7. The preview backend holds the same rules')
     const daniel = v.invoices?.find((i) => i.number === 'INV-0038') as Invoice
     ok('record payment refuses more than is owed', !(await owner.recordPayment(daniel.id, { cents: 40001, paidOn: today, method: 'zelle' })).ok)
     ok('a part payment on the overdue invoice leaves it overdue', (await owner.recordPayment(daniel.id, { cents: 10000, paidOn: today, method: 'zelle' })).ok && ((await owner.overview()) as BillingOverview).invoices?.find((i) => i.id === daniel.id)?.status === 'overdue')
+    const partVoid = await owner.voidInvoice(daniel.id)
+    ok('a part-paid invoice cannot be voided, in the database’s words', !partVoid.ok && partVoid.message === 'An invoice with a payment on it can’t be voided.', partVoid.ok ? 'it voided' : partVoid.message)
+    ok('…and it stays as it was, its entries still invoiced', await (async () => {
+      const after = (await owner.overview()) as BillingOverview
+      const inv = after.invoices?.find((i) => i.id === daniel.id)
+      return inv?.status === 'overdue' && inv.lines.every((l) => !l.entryId || after.entries.find((e) => e.id === l.entryId)?.state === 'invoiced')
+    })())
     ok('paying the rest makes it paid', (await owner.recordPayment(daniel.id, { cents: 30000, paidOn: today, method: 'check' })).ok && ((await owner.overview()) as BillingOverview).invoices?.find((i) => i.id === daniel.id)?.status === 'paid')
     ok('a paid invoice cannot be voided', !(await owner.voidInvoice(daniel.id)).ok)
     ok('a sent invoice’s draft cannot be saved or deleted', !(await owner.saveDraft(daniel.id, daniel.lines, daniel.dueOn, daniel.updatedAt)).ok && !(await owner.deleteDraft(daniel.id)).ok)
@@ -1336,6 +1411,16 @@ group('7. The preview backend holds the same rules')
       await live.confirmMeeting('preview-ended', 30)
       await live.confirmMeeting('preview-ended', 45)
       eq('preview: “Log a meeting” twice still leaves one entry for it', live.inspect().entries.filter((e) => e.meetingId === 'preview-ended').length, 1)
+      const ahead = await live.confirmMeeting('preview-future', 45)
+      ok('preview: “Log a meeting” for a meeting whose day has not come is refused, as log_time, and makes nothing', !ahead.ok && ahead.message === (await live.logTime({ studentId: sid('Mia'), serviceId: 'svc-meeting', date: addDays(today, 1), minutes: 30, note: '' }).then((r) => (r.ok ? '' : r.message))) && !live.inspect().entries.some((e) => e.meetingId === 'preview-future'))
+      // An entry made while the switch was on (Kevin's waiting meeting), then the switch turned off.
+      const waiting = live.inspect().entries.find((e) => e.id === 'e1')
+      meetings.push({ ...base, id: 'preview-off', date: addDays(today, -1), time: '10:00', durationMin: 45 })
+      ok('(the switch turns off)', (await live.saveSettings({ fromMeetings: false })).ok && waiting?.state === 'to_confirm' && Boolean(waiting.meetingId))
+      const off = await live.confirmMeeting('preview-off', 45)
+      ok('preview: switch off, “Log a meeting” makes nothing and is not refused', off.ok && !live.inspect().entries.some((e) => e.meetingId === 'preview-off'))
+      await live.confirmMeeting(waiting?.meetingId ?? '', 40)
+      eq('preview: switch off, an entry made before is still confirmed', [live.inspect().entries.find((e) => e.id === 'e1')?.state, live.inspect().entries.find((e) => e.id === 'e1')?.minutes], ['confirmed', 40])
     } finally {
       Date.now = realNow
     }

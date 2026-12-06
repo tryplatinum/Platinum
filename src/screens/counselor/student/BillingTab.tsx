@@ -6,20 +6,16 @@
 import { CalendarDays } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { INVOICE_STATUS_LABEL, KIND_LABEL, addDays, clock, dayLabel, hours, invoiceTotal, isLow, minutesLeft, money, periodOf, planOf, serviceName, shortDay, usedOn, type BillingContext, type Invoice, type InvoiceStatus, type StudentPlan, type TimeEntry } from '../../../../shared/billing'
-import { Button, Columns, Empty, Facts, ProgressBar, Section, SkeletonRows, StateDot, cx, useToast } from '../../../components/ui'
+import { KIND_LABEL, addDays, clock, dayLabel, hours, invoiceTotal, isLow, minutesLeft, money, periodOf, planOf, serviceName, shortDay, usedOn, type BillingContext, type Invoice, type StudentPlan, type TimeEntry } from '../../../../shared/billing'
+import { Button, Columns, Empty, Facts, ProgressBar, Section, SkeletonRows, StateDot, cx, useToast, type Tone } from '../../../components/ui'
 import { billingNoteDrafts, lowKey } from '../../../lib/billingNotes'
 import { billing, useAmounts, useBilling, useBillingContext } from '../../../services/billing'
 import { useData } from '../../../store/store'
 import type { Parent, Student } from '../../../types'
 import { LogTime } from '../billing/LogTime'
-import { memberName, useMe, useOwner } from '../billing/parts'
+import { FROM_CALENDAR, memberName, statusLook, useMe, useOwner } from '../billing/parts'
 import { ChoosePlan } from '../billing/PlanModals'
 
-type Tone = 'good' | 'accent' | 'bad' | 'neutral'
-
-/** The tone an invoice's status is shown in, as in the Invoices list. */
-const invoiceTone = (status: InvoiceStatus): Tone => (status === 'paid' ? 'good' : status === 'overdue' ? 'bad' : status === 'draft' ? 'accent' : 'neutral')
 
 /** How a payer's relationship reads after their name: "Zhang Wei (Dad)". */
 const RELATIONSHIP: Record<Parent['relationship'], string> = { Mother: 'Mom', Father: 'Dad', Guardian: 'Guardian' }
@@ -72,7 +68,7 @@ export function studentBilling(studentId: string, ctx: BillingContext, who: { me
   const invoices = ctx.invoices
     ?.filter((i) => i.studentId === studentId)
     .sort((a, b) => (b.issuedOn ?? b.createdAt).localeCompare(a.issuedOn ?? a.createdAt) || b.createdAt.localeCompare(a.createdAt))
-    .map((i) => ({ id: i.id, label: i.number ?? 'Draft', about: i.about, cents: invoiceTotal(i), status: INVOICE_STATUS_LABEL[i.status], tone: invoiceTone(i.status) }))
+    .map((i) => ({ id: i.id, label: i.number ?? 'Draft', about: i.about, cents: invoiceTotal(i), status: statusLook(i.status).label, tone: statusLook(i.status).tone }))
   if (!plan) return { used: 0, low: false, tracked: 0, since, rows, confirmable, invoices }
 
   const used = usedOn(plan, ctx.entries, ctx.today)
@@ -88,7 +84,7 @@ export function studentBilling(studentId: string, ctx: BillingContext, who: { me
   const paymentState = (n: number): { label: string; tone: Tone } => {
     const invoice: Invoice | undefined = ofPlan.find((i) => i.dueKey === `payment:${n}`)
     if (!invoice) return { label: 'Later', tone: 'neutral' }
-    return { label: INVOICE_STATUS_LABEL[invoice.status], tone: invoiceTone(invoice.status) }
+    return statusLook(invoice.status)
   }
   const payments = plan.payments?.length ? plan.payments.map((p, i) => ({ due: p.due, cents: p.cents, ...paymentState(i + 1) })) : undefined
 
@@ -152,7 +148,7 @@ export default function BillingTab({ student }: { student: Student }) {
                 {serviceName(e.serviceId, ctx.services)}
                 {e.source !== 'manual' && <CalendarDays size={14} strokeWidth={1.75} className="shrink-0 text-faint" aria-label={e.source === 'meeting' ? 'From a meeting' : 'From your calendar'} />}
               </p>
-              <p className="text-caption truncate text-muted">{[memberName(members, e.counselorId), e.note].filter(Boolean).join(' · ')}</p>
+              <p className="text-caption truncate text-muted">{[memberName(members, e.counselorId), e.note || (e.source === 'calendar' ? FROM_CALENDAR : '')].filter(Boolean).join(' · ')}</p>
             </div>
             <span className="nums text-label w-[72px] shrink-0 text-right text-heading">{clock(e.minutes)}</span>
             <span className="flex w-[112px] shrink-0 justify-end">

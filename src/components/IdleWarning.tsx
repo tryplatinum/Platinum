@@ -5,22 +5,27 @@
 // showing it is never counted as activity.
 
 import { createPortal } from 'react-dom'
-import { useStore } from '../store/store'
-import { limitsFor, useIdle, type IdleLimit, type SignedIn } from '../services/idle'
+import { useIdle, type IdleWarning as Warning } from '../services/idle'
 import { Button } from './ui'
 
-/** A length of time as the warning says it: minutes, then hours, then days. */
+/** A length of time as the warning says it: seconds under a minute, then minutes, then hours, then days. */
 function span(minutes: number): string {
-  if (minutes < 120) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+  if (minutes < 1) {
+    const seconds = Math.max(1, Math.round(minutes * 60))
+    return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`
+  }
+  if (minutes < 120) {
+    const whole = Math.round(minutes)
+    return `${whole} ${whole === 1 ? 'minute' : 'minutes'}`
+  }
   if (minutes < 2 * 24 * 60) return `${Math.round(minutes / 60)} hours`
   return `${Math.round(minutes / (24 * 60))} days`
 }
 
-/** Why it is happening, under the countdown. */
-function because(limit: IdleLimit, who: SignedIn): string {
-  const limits = limitsFor(who)
+/** Why it is happening, under the countdown: from the limits the watcher is counting with. */
+export function because(warning: Pick<Warning, 'limit' | 'limits'>): string {
   // The warning shows one minute before the limit.
-  return limit === 'idle' ? `No activity for ${span(limits.idleMinutes - 1)}.` : `Signed in for ${span(limits.sessionHours * 60)}.`
+  return warning.limit === 'idle' ? `No activity for ${span(warning.limits.idleMinutes - 1)}.` : `Signed in for ${span(warning.limits.sessionHours * 60)}.`
 }
 
 /** The browser's own popover box taken away: the warning inside places itself, as before. */
@@ -53,7 +58,6 @@ function openWindow(): HTMLDialogElement | undefined {
 export function IdleWarning() {
   const warning = useIdle((s) => s.warning)
   const stay = useIdle((s) => s.stay)
-  const who = useStore((s): SignedIn => (s.account.status === 'student' ? 'student' : 'member'))
   if (!warning) return null
   const left = warning.secondsLeft
   const host = openWindow()
@@ -64,7 +68,7 @@ export function IdleWarning() {
       <div role="alertdialog" aria-label="Signing out soon" className="float-page fixed left-1/2 top-6 z-[150] flex w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-4 p-4 pl-6 shadow-float">
         <div className="min-w-0 flex-1">
           <p className="text-row">Signing you out in {left} seconds</p>
-          <p className="text-caption text-muted">{because(warning.limit, who)} What you typed stays on the page.</p>
+          <p className="text-caption text-muted">{because(warning)} What you typed stays on the page.</p>
           {/* Read out every ten seconds rather than every second, without taking the focus from the page. */}
           <p className="sr-only" aria-live="polite" aria-atomic="true">
             Signing you out in {left > 10 ? Math.ceil(left / 10) * 10 : left} seconds

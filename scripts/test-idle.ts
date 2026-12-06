@@ -85,6 +85,7 @@ const servers = await Promise.all(
 type IdleModule = typeof import('../src/services/idle')
 const [tabA, tabB] = (await Promise.all(servers.map((s) => s.ssrLoadModule('/src/services/idle.ts')))) as unknown as IdleModule[]
 const settle = () => new Promise<void>((done) => setImmediate(done))
+const { DEFAULT_SETTINGS: DEFAULT_BILLING } = await import('../shared/billing')
 
 // ── One clock for every tab, and timers that only move when the test says ───
 
@@ -124,7 +125,12 @@ class Clock {
   }
 }
 
-/** This browser's storage, shared by the tabs; a write in one is heard by the others, as a `storage` event. */
+/**
+ * This browser's storage, shared by the tabs; a write in one is heard by the
+ * others as a `storage` event, delivered as a browser does: a later task in the
+ * other tab (a timer on the fake clock, DELIVER_MS on), never in the same turn.
+ */
+const DELIVER_MS = 10
 class SharedStorage {
   map = new Map<string, string>()
   writes: { tab: string; key: string; value: string | null; at: number }[] = []
@@ -134,7 +140,7 @@ class SharedStorage {
     const target = new EventTarget()
     this.listeners.push({ tab, target })
     const tell = (key: string) => {
-      for (const l of this.listeners) if (l.tab !== tab) queueMicrotask(() => l.target.dispatchEvent(Object.assign(new Event('storage'), { key })))
+      for (const l of this.listeners) if (l.tab !== tab) this.clock.after(DELIVER_MS, () => void l.target.dispatchEvent(Object.assign(new Event('storage'), { key })))
     }
     return {
       storageEvents: target,
@@ -174,7 +180,12 @@ function startTab(
   name: string,
   clock: Clock,
   shared: SharedStorage,
-  options: { limits?: Limits | ((who: 'member' | 'student') => Limits); who?: () => 'member' | 'student' | null; saves?: { pending: () => boolean; flush: () => Promise<unknown> } } = {},
+  options: {
+    limits?: Limits | ((who: 'member' | 'student') => Limits)
+    who?: () => 'member' | 'student' | null
+    saves?: { pending: () => boolean; flush: () => Promise<unknown> }
+    freshenLimits?: ReturnType<IdleModule['browserIdleDeps']>['freshenLimits']
+  } = {},
 ): Tab {
   const activity = new EventTarget()
   const wake = new EventTarget()
@@ -191,6 +202,7 @@ function startTab(
     after: clock.after,
     who: options.who ?? (() => 'member'),
     limits: typeof limits === 'function' ? limits : () => limits,
+    freshenLimits: options.freshenLimits,
     savesInFlight: options.saves?.pending ?? (() => false),
     flush: options.saves?.flush ?? (() => Promise.resolve()),
     endSession: () => {
@@ -332,8 +344,15 @@ function fresh() {
     }
   })
   const a = startTab(tabA, 'a', clock, shared)
+  // B's ticks fall half a second after A's: B hears of the limit from A's `out`, as a later task, before its own tick.
+  await clock.advance(500)
   const b = startTab(tabB, 'b', clock, shared, { saves: { pending: () => pending, flush: () => saving } })
-  await clock.advance(15 * MIN + 1000)
+  await clock.advance(15 * MIN - 500)
+  const outAt = shared.writes.find((w) => w.key === tabA.IDLE_KEYS.out)
+  check('tab A reaches the limit first and says so', outAt?.tab === 'a' && outAt.at === T0 + 15 * MIN, outAt)
+  await clock.advance(400)
+  check('B heard it before its own tick and holds the session', shared.writes.some((w) => w.tab === 'b' && w.key === tabA.IDLE_KEYS.hold && w.value !== null && w.at < T0 + 15 * MIN + 500))
+  await clock.advance(600)
   check('a tab with nothing to save waits for another tab’s save', a.ended.length === 0 && b.ended.length === 0, { a: a.ended, b: b.ended })
   finish()
   await settle()
@@ -394,7 +413,9 @@ function fresh() {
   clock.sleep(3 * HOUR)
   a.wake.dispatchEvent(new Event('visibilitychange'))
   await settle()
-  check('or at once when the tab is shown again', a.ended.length === 1 && a.ended[0] === T0 + 3 * HOUR, a.ended.map((t) => t - T0))
+  check('or at once when the tab is shown again (it says it is ending, with no tick)', shared.writes.some((w) => w.tab === 'a' && w.key === tabA.IDLE_KEYS.out && w.at === T0 + 3 * HOUR))
+  await clock.advance(tabA.HEAR_MS)
+  check('…and ends once the other tabs have had their moment to answer', a.ended.length === 1 && a.ended[0] === T0 + 3 * HOUR + tabA.HEAR_MS, a.ended.map((t) => t - T0))
   a.stop()
 }
 
@@ -415,7 +436,131 @@ function fresh() {
   check('and signed out at 7 days', a.ended.length === 1)
   a.stop()
   const member = tabA.limitsFor('member')
-  check('a member with no billing settings read gets the firm defaults (30 minutes, 12 hours, warned)', member.idleMinutes === 30 && member.sessionHours === 12 && member.warn === true, member)
+  check('a member whose firm’s settings are not read gets the shortest the firm can choose (15 minutes, 12 hours, warned), not the 30-minute default', member.idleMinutes === 15 && member.sessionHours === 12 && member.warn === true, member)
+}
+
+// ── The firm's limits, read by the watcher on every member page ────────────
+//
+// The real pieces (browserIdleDeps' limits and freshenLimits, the billing
+// store) with a billing backend answered here, on the fake clock.
+{
+  const billingMod = (await servers[0].ssrLoadModule('/src/services/billing.ts')) as typeof import('../src/services/billing')
+  const backendMod = (await servers[0].ssrLoadModule('/src/services/billingBackend.ts')) as typeof import('../src/services/billingBackend')
+  const storeMod = (await servers[0].ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+  const before = { account: storeMod.useStore.getState().account, mode: storeMod.useStore.getState().mode }
+  const firm = { idleMinutes: 240, sessionHours: 24, ok: true }
+  let reads = 0
+  const overviewWith = (idleMinutes: number, sessionHours: number) => ({ role: 'counselor', amounts: false, today: '2026-12-07', settings: { ...DEFAULT_BILLING, idleMinutes, sessionHours }, services: [], entries: [], plans: [] })
+  backendMod.setBillingBackend({
+    available: async () => true,
+    overview: async () => {
+      reads++
+      await new Promise((done) => setTimeout(done, 5))
+      return firm.ok ? overviewWith(firm.idleMinutes, firm.sessionHours) : undefined
+    },
+    syncMeetings: async () => 0,
+  } as never)
+  storeMod.useStore.setState({ account: { status: 'ready', userId: 'user-idle-a', email: 'counselor@example.com', firmId: 'firm-idle', role: 'counselor' } as never, mode: 'firm' })
+  const wait = () => new Promise((done) => setTimeout(done, 30))
+  const memberTab = (clock: Clock, shared: SharedStorage) => {
+    const real = tabA.browserIdleDeps({ endSession: () => Promise.resolve(), lapsed: () => false })
+    return startTab(tabA, 'a', clock, shared, { limits: real.limits, freshenLimits: real.freshenLimits })
+  }
+
+  // (a) A tab opened at /student/:id: nothing but the watcher reads the overview.
+  {
+    billingMod.resetBilling()
+    reads = 0
+    const { clock, shared } = fresh()
+    const a = memberTab(clock, shared)
+    await wait()
+    check('a member’s watcher reads the firm’s settings itself (a tab opened at /student/:id, no layout reading them)', reads === 1 && tabA.limitsFor('member').idleMinutes === 240, { reads, limits: tabA.limitsFor('member') })
+    a.stop()
+  }
+  // (a) On /app the layout reads the same overview: one read between them, whichever starts first.
+  for (const layoutFirst of [true, false]) {
+    billingMod.resetBilling()
+    reads = 0
+    const { clock, shared } = fresh()
+    const layoutRead = () => void billingMod.useBilling.getState().load().then(() => billingMod.useBilling.getState().sync())
+    if (layoutFirst) layoutRead()
+    const a = memberTab(clock, shared)
+    if (!layoutFirst) layoutRead()
+    await wait()
+    await clock.advance(10_000)
+    await wait()
+    check(`on /app the overview is read once, not twice (${layoutFirst ? 'the layout' : 'the watcher'} first)`, reads === 1, { reads })
+    a.stop()
+  }
+  // (b) An owner shortens the limit from 4 hours to 15 minutes: an open tab takes it when it comes back, at most every few minutes.
+  {
+    billingMod.resetBilling()
+    reads = 0
+    firm.idleMinutes = 240
+    const { clock, shared } = fresh()
+    const a = memberTab(clock, shared)
+    await wait()
+    firm.idleMinutes = 15
+    await clock.advance(2 * MIN)
+    a.activity.dispatchEvent(new Event('focus'))
+    await wait()
+    check('focus soon after a read does not read again', reads === 1 && tabA.limitsFor('member').idleMinutes === 240, { reads })
+    await clock.advance(tabA.LIMITS_REREAD_MS - 2 * MIN)
+    const lastWrites = shared.writes.filter((w) => w.key === tabA.IDLE_KEYS.last).length
+    a.wake.dispatchEvent(new Event('visibilitychange'))
+    await wait()
+    check('coming back into view a few minutes on reads the settings again: the shortened limit applies in the open tab', reads === 2 && tabA.limitsFor('member').idleMinutes === 15, { reads, limits: tabA.limitsFor('member') })
+    check('reading the settings is not activity (nothing written to the shared clock)', shared.writes.filter((w) => w.key === tabA.IDLE_KEYS.last).length === lastWrites)
+    await clock.advance(15 * MIN - (clock.t - T0) + 1000)
+    check('…and the open tab is signed out 15 minutes after its last activity, not 4 hours', a.ended.length === 1 && a.ended[0] - T0 <= 15 * MIN + 1000, a.ended.map((t) => (t - T0) / MIN))
+    a.stop()
+  }
+  // (b) A read that fails is tried again later, not left to the tab's life.
+  {
+    billingMod.resetBilling()
+    reads = 0
+    firm.ok = false
+    firm.idleMinutes = 60
+    const { clock, shared } = fresh()
+    const a = memberTab(clock, shared)
+    await wait()
+    check('a failed read leaves the shortest limits meanwhile', reads === 1 && tabA.limitsFor('member').idleMinutes === 15, { reads, limits: tabA.limitsFor('member') })
+    firm.ok = true
+    a.act()
+    await clock.advance(tabA.LIMITS_RETRY_MS + 1000)
+    await wait()
+    check('…and is tried again a minute on: the firm’s own limit then applies', reads === 2 && tabA.limitsFor('member').idleMinutes === 60, { reads, limits: tabA.limitsFor('member') })
+    a.stop()
+  }
+  // (c) While not known, the shortest; a firm with nowhere to keep billing has the defaults as its settings; a student keeps 7 days.
+  {
+    billingMod.resetBilling()
+    check('nothing read yet: 15 minutes and 12 hours', JSON.stringify(tabA.limitsFor('member')) === JSON.stringify({ idleMinutes: 15, sessionHours: 12, warn: true }), tabA.limitsFor('member'))
+    billingMod.useBilling.setState({ status: 'off', owner: 'user-idle-a', overview: undefined })
+    check('billing not set up at all (no tables): the defaults, 30 minutes and 12 hours', tabA.limitsFor('member').idleMinutes === 30)
+    billingMod.useBilling.setState({ status: 'ready', owner: 'someone-else', overview: overviewWith(240, 168) as never })
+    check('another person’s overview left on the tab is not this member’s settings', tabA.limitsFor('member').idleMinutes === 15)
+    check('a student’s own sign-in keeps its 7 days', tabA.limitsFor('student').idleMinutes === 7 * 24 * 60)
+  }
+  billingMod.resetBilling()
+  backendMod.setBillingBackend(backendMod.noBillingBackend)
+  storeMod.useStore.setState(before)
+}
+
+// ── The warning's sentence reads the limits the watcher counts with ────────
+{
+  const { clock, shared } = fresh()
+  // The preview's 90 seconds: warned at 30 seconds of no activity.
+  const a = startTab(tabA, 'a', clock, shared, { limits: { idleMinutes: 1.5, sessionHours: 12, warn: true } })
+  await clock.advance(31_000)
+  const shown = a.warning()
+  check('the warning carries the limits the watcher is using', shown?.limits.idleMinutes === 1.5, shown)
+  const warningMod = (await servers[0].ssrLoadModule('/src/components/IdleWarning.tsx')) as typeof import('../src/components/IdleWarning')
+  check('under a minute it reads in seconds: "No activity for 30 seconds."', shown !== null && warningMod.because(shown) === 'No activity for 30 seconds.', shown && warningMod.because(shown))
+  check('the firm’s 15 minutes read "No activity for 14 minutes."', warningMod.because({ limit: 'idle', limits: LIMITS }) === 'No activity for 14 minutes.')
+  check('the longest session reads "Signed in for 12 hours."', warningMod.because({ limit: 'session', limits: LIMITS }) === 'Signed in for 12 hours.')
+  check('a student’s seven days read "No activity for 7 days."', warningMod.because({ limit: 'idle', limits: tabA.limitsFor('student') }) === 'No activity for 7 days.')
+  a.stop()
 }
 
 // ── Nobody signed in: nothing happens ───────────────────────────────────────

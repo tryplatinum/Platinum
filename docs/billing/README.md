@@ -35,7 +35,7 @@ Each entry under "To confirm" has a length with − and +, then **Confirm** and 
 
 A counselor confirms only their own entries. An owner can confirm anyone's. An owner's Hours tab has **Mine** and **Everyone**.
 
-Logging a meeting through "Log a meeting" also confirms that meeting's entry, at the length on that form.
+Logging a meeting through "Log a meeting" also confirms that meeting's entry, at the length on that form. While "Meetings become hours" is off it makes no entry, and the meeting is logged all the same; an entry made before the switch was turned off is still confirmed. A meeting whose day has not come gives no hours, as "Log time" refuses such a day.
 
 ### What each row says
 
@@ -126,7 +126,7 @@ A draft can be edited (its lines and its due date) and deleted. Deleting a draft
 
 The invoice gets the firm's next number when it is first approved: INV-0001, INV-0002 and onward, in order. A number is never used twice, even if its draft is later deleted. Undo within the 10 seconds makes it a draft again, with its number.
 
-A sent invoice is never edited. To change one, void it and draft it again.
+A sent invoice is never edited. To change one, void it and draft it again. Once a payment is recorded on it, it can no longer be voided.
 
 An invoice, and a note to the payer, writes no line in Activity: not when it is approved, sent, undone, voided or fails. Every member reads Activity, and a counselor who does not see prices must not learn from it which family was billed.
 
@@ -142,12 +142,12 @@ An invoice, and a note to the payer, writes no line in Activity: not when it is 
 | Part paid | Some of it is paid |
 | Paid | Payments reach the total |
 | Overdue | Past its due date with money still owed |
-| Not sent | The send failed. It may still have reached the family, so it never becomes a draft again. Void it, or record a payment |
+| Not sent | The send failed. It may still have reached the family, so it never becomes a draft again. Void it (while nothing is paid on it), or record a payment |
 | Void | Voided |
 
 ### Void
 
-**Void** cancels an invoice that was approved. Its entries are released and can be invoiced again. Its private link stops working. If its email has not gone yet, it is cancelled.
+**Void** cancels an invoice that was approved and has no payment recorded on it. Its entries are released and can be invoiced again. Its private link stops working. If its email has not gone yet, it is cancelled. An invoice that is part paid or paid offers no **Void**, and the database refuses it: "An invoice with a payment on it can’t be voided." A reissue would otherwise bill the family again for what they had paid.
 
 ### Print
 
@@ -168,7 +168,7 @@ A family never sees an entry's note, a rate table or anything of another family.
 
 The link works for 90 days from when the email was sent. After that it opens nothing, and the invoice says the family's link is off.
 
-An owner can revoke the link. It then opens nothing. Voiding an invoice revokes its link too.
+An owner can revoke the link. It then opens nothing. Voiding an invoice revokes its link too. A link of an archived student opens nothing, as a student link does.
 
 ## Notes that draft themselves
 
@@ -263,7 +263,7 @@ Each checks the caller's firm and role itself.
 
 `approve_invoice` queues the email with `queue_message`, so an invoice takes the same path as every message: the 10 second undo, the outbox, the dispatcher, the allowlist. Nothing in billing calls a transport. Saves over a newer row are refused. `log_time` and `record_payment` take an id made in the browser, so a retry saves once.
 
-`api/invoice.ts` answers the parent's page. It goes through `server/http.ts` with a rate limit and returns only the contract's `ParentInvoicePage`. A malformed secret, an unknown, revoked or expired link, and a draft or void invoice all get the same 404, and each counts against the address's limit on links that open nothing, as for a student link. The secret is in the link's fragment (`/invoice#<secret>`), never in a path or a log. The browser never makes or sees it: the invoice's email is queued with the placeholder `{{invoice_link}}`, and the dispatcher, as it sends, makes the secret, keeps only its hash through `invoice_link_for_send` (which revokes the invoice's earlier links) and puts the link in the copy handed to the transport. The outbox row keeps the placeholder, so no row, export or backup holds a working link.
+`api/invoice.ts` answers the parent's page. It goes through `server/http.ts` with a rate limit and returns only the contract's `ParentInvoicePage`. A malformed secret, an unknown, revoked or expired link, a draft or void invoice, and an archived student all get the same 404, and each counts against the address's limit on links that open nothing, as for a student link. The secret is in the link's fragment (`/invoice#<secret>`), never in a path or a log. The browser never makes or sees it: the invoice's email is queued with the placeholder `{{invoice_link}}`, and the dispatcher, as it sends, makes the secret, keeps only its hash through `invoice_link_for_send` (which revokes the invoice's earlier links) and puts the link in the copy handed to the transport. The outbox row keeps the placeholder, so no row, export or backup holds a working link.
 
 ### The sums
 

@@ -7,7 +7,7 @@
 //   node --import tsx scripts/test-billing-studenttab-ui.ts
 
 import { readFileSync } from 'node:fs'
-import { DEFAULT_SETTINGS, type BillingContext, type Invoice, type StudentPlan, type TimeEntry } from '../shared/billing.js'
+import { DEFAULT_SETTINGS, INVOICE_STATUSES, type BillingContext, type Invoice, type StudentPlan, type TimeEntry } from '../shared/billing.js'
 
 let failed = 0
 let count = 0
@@ -60,6 +60,8 @@ check('a Time row wraps under 640px only', code.includes('className="flex min-h-
 // "Running low." says the renewal note is in the Inbox only while it waits there (as Invoices' overdue line).
 check('the renewal note is named only while it waits in the Inbox', /billingNoteDrafts\(data\)\.some\(\(d\) => d\.key === lowKey\(plan\.id, periodOf\(plan, ctx\.today\)\.from\)\)/.test(code) && /const renewalWaiting = owner && low &&/.test(code) && code.includes('lowLine(renewalWaiting ?'))
 check('a counselor is not told the owner was told (a counselor cannot know)', !source.includes('owner has been told'))
+check('a calendar entry with no note reads “{counselor} · From your Google Calendar”, the Hours row’s words', code.includes("[memberName(members, e.counselorId), e.note || (e.source === 'calendar' ? FROM_CALENDAR : '')].filter(Boolean).join(' · ')"))
+check('no tone of its own for an invoice status: the shared statusLook', !/invoiceTone|STATUS_TONE/.test(code) && code.includes('statusLook(invoice.status)') && code.includes('statusLook(i.status)'))
 check('the plan line is planCaption, not the name and kind side by side', code.includes('{planCaption(plan)}') && !code.includes('{plan.name} · {KIND_LABEL[plan.kind]}'))
 
 // ── What the tab works out ─────────────────────────────────────────────────
@@ -91,6 +93,7 @@ globalThis.fetch = (async () => new Response('null', { status: 200, headers: { '
 const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, esbuild: { jsx: 'automatic' } })
 const { studentBilling, lowLine, planCaption } = (await vite.ssrLoadModule(`/${FILE}`)) as typeof import('../src/screens/counselor/student/BillingTab')
+const { statusLook, FROM_CALENDAR } = (await vite.ssrLoadModule('/src/screens/counselor/billing/parts.tsx')) as typeof import('../src/screens/counselor/billing/parts')
 await vite.close()
 
 // The words under a package running low, and the plan's line.
@@ -206,7 +209,16 @@ check('Invoices: the total comes from the lines', emi.invoices?.[0].cents === 30
 const emiNone = studentBilling('emi', { ...owner, entries: [] }, { me: 'me', owner: true })
 check('fixed with nothing tracked: no "works out to"', emiNone.tracked === 0 && emiNone.perHourCents === undefined)
 const sent = studentBilling('emi', { ...owner, invoices: [invoice({ id: 'x', studentId: 'emi', planId: 'p-emi', dueKey: 'payment:1', status: 'sent', number: 'INV-1' }), invoice({ id: 'y', studentId: 'emi', planId: 'p-emi', dueKey: 'payment:2', status: 'part_paid', number: 'INV-2' }), invoice({ id: 'z', studentId: 'emi', planId: 'p-emi', dueKey: 'payment:3', status: 'sending', number: 'INV-3' })] }, { me: 'me', owner: true })
-check('payments: sent, part paid and sending read as the invoice does', (sent.payments ?? []).slice(0, 3).map((p) => `${p.label}/${p.tone}`).join(',') === 'Sent/neutral,Part paid/neutral,Sending/neutral')
+check('payments: sent, part paid and sending read as the invoice does, in the Invoices tab’s tones', (sent.payments ?? []).slice(0, 3).map((p) => `${p.label}/${p.tone}`).join(',') === 'Sent/neutral,Part paid/warn,Sending/neutral', (sent.payments ?? []).slice(0, 3).map((p) => `${p.label}/${p.tone}`).join(','))
+{
+  const all = INVOICE_STATUSES.map((status, k) => invoice({ id: `s-${status}`, studentId: 'emi', status, number: `INV-${k}`, createdAt: `2026-11-${10 + k}T00:00:00Z` }))
+  const listed = studentBilling('emi', { ...owner, invoices: all }, { me: 'me', owner: true }).invoices ?? []
+  const differ = INVOICE_STATUSES.filter((status) => {
+    const row = listed.find((i) => i.id === `s-${status}`)
+    return !row || row.status !== statusLook(status).label || row.tone !== statusLook(status).tone
+  })
+  check('every invoice status reads and is coloured as on the Invoices tab (one source)', differ.length === 0 && statusLook('part_paid').tone === 'warn' && statusLook('failed').label === 'Not sent' && statusLook('failed').tone === 'bad', differ.join(','))
+}
 
 // No plan.
 const mia = studentBilling('mia', owner, { me: 'me', owner: true })
@@ -214,6 +226,7 @@ check('no plan: no plan, no minutes, the time still listed', mia.plan === undefi
 check('no plan: the owner may confirm', mia.confirmable.has('n1'))
 
 // A counselor's context: no prices, no payments, no invoices.
+check('the calendar words are the shared constant', FROM_CALENDAR === 'From your Google Calendar')
 const counselorCtx: BillingContext = { ...owner, rates: undefined, invoices: undefined, plans: PLANS.map(({ priceCents: _p, rateCents: _r, payments: _m, ...rest }) => rest) }
 const cEmi = studentBilling('emi', counselorCtx, { me: 'me', owner: false })
 check('counselor: no invoices', cEmi.invoices === undefined)

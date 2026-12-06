@@ -108,6 +108,9 @@ export const IDLE_SAVES: SaveSource[] = [{ pending: writesInFlight, settle: writ
  * Automatic sign-out on this page: the limits of whoever is signed in (the
  * firm's for a member, seven days for a student's own sign-in), one clock for
  * every tab. Called once per tab: by MemberIdleWatch, or by the student's /me.
+ * For a member the watcher reads the firm's settings itself (browserIdleDeps'
+ * freshenLimits), on /student/:id too; on /app it joins CounselorLayout's read
+ * of the billing overview rather than reading it a second time.
  */
 export function useIdleWatch(): void {
   useEffect(() => startIdleWatch(browserIdleDeps({ endSession: endSessionHere, lapsed: () => useSessionLapse.getState().lapsed, saves: IDLE_SAVES })), [])

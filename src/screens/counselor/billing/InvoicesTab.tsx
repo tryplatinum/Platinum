@@ -11,7 +11,7 @@ import { useSearchParams } from 'react-router-dom'
 import { addDays, amount, dueNow, INVOICE_STATUS_LABEL, invoiceOwed, invoicePaid, invoiceTotal, money, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, planOf, shortDay, type BillingContext, type DueItem, type Invoice, type InvoiceLine, type InvoiceStatus, type PaymentMethod } from '../../../../shared/billing'
 import { UNDO_SECONDS } from '../../../../shared/outbox'
 import { Portrait } from '../../../components/Portrait'
-import { Button, Field, FilterChips, Modal, ModalFooter, Section, SendLabel, StateDot, cx, inputClass, useConfirm, useToast, type Tone } from '../../../components/ui'
+import { Button, Field, FilterChips, Modal, ModalFooter, Section, SendLabel, StateDot, cx, inputClass, useConfirm, useToast } from '../../../components/ui'
 import { billingNoteDrafts, overdueKey } from '../../../lib/billingNotes'
 import { zhGiven, zhGreeting } from '../../../lib/language'
 import { notifyQueued } from '../../../lib/notify'
@@ -21,7 +21,7 @@ import { billing, useBilling, useBillingContext } from '../../../services/billin
 import { useData, useStore } from '../../../store/store'
 import type { Language, OutboxMessage, Parent, Student } from '../../../types'
 import { InvoicePaper, type InvoicePaperProps } from './InvoicePaper'
-import { ICON, Numeral, ROW, Who, useMe } from './parts'
+import { ICON, Numeral, ROW, Who, statusLook, useMe } from './parts'
 import { MoneyInput, centsToDollars, dollarsToCents } from './PlanModals'
 
 // ── What the tab works out ──────────────────────────────────────────────────
@@ -30,8 +30,6 @@ export type InvoiceFilter = 'all' | 'draft' | 'sent' | 'overdue' | 'paid'
 
 /** The statuses under each chip. "Sent" is everything on its way to the family or with them and not overdue or paid. A void invoice is only under All. */
 const UNDER: Record<Exclude<InvoiceFilter, 'all'>, readonly InvoiceStatus[]> = { draft: ['draft'], sent: ['sending', 'failed', 'sent', 'part_paid'], overdue: ['overdue'], paid: ['paid'] }
-
-export const STATUS_TONE: Record<InvoiceStatus, Tone> = { draft: 'accent', sending: 'neutral', failed: 'bad', sent: 'neutral', overdue: 'bad', part_paid: 'warn', paid: 'good', void: 'neutral' }
 
 /** Money the family owes on these: sent, part paid or overdue. */
 const OWING: readonly InvoiceStatus[] = ['sent', 'part_paid', 'overdue']
@@ -73,7 +71,8 @@ export function invoiceActions(i: Invoice): { edit: boolean; remove: boolean; ap
     edit: plain,
     remove: plain,
     approve: draft,
-    void: ['sending', 'failed', 'sent', 'overdue', 'part_paid'].includes(i.status),
+    // As void_invoice: never once a payment is recorded, so a reissue cannot bill again what was paid.
+    void: ['sending', 'failed', 'sent', 'overdue'].includes(i.status) && i.payments.length === 0,
     pay: ['failed', 'sent', 'overdue', 'part_paid'].includes(i.status),
     revoke: i.linkRevoked === false && !draft && i.status !== 'void',
   }
@@ -282,7 +281,7 @@ export function InvoicesTab() {
                 </div>
                 <span className="text-caption w-[120px] shrink-0 text-muted">{i.status === 'paid' ? 'Paid' : i.status === 'void' || !i.dueOn ? '' : `Due ${shortDay(i.dueOn)}`}</span>
                 <span className="w-[96px] shrink-0">
-                  <StateDot tone={STATUS_TONE[i.status]}>{INVOICE_STATUS_LABEL[i.status]}</StateDot>
+                  <StateDot tone={statusLook(i.status).tone}>{statusLook(i.status).label}</StateDot>
                 </span>
                 <span className="text-row nums w-[88px] shrink-0 text-right">{money(invoiceTotal(i))}</span>
               </button>
