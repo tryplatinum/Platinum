@@ -36,3 +36,26 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 **Questions (recommended answer taken).**
 - Q10. Should `claim_meeting` write an Activity line? **No** for now; the meeting row shows the counselor.
 - Q11. A decision-word line like "Keep working on the essay" is made done. Narrow the list (drop "keep")? **No** until real lines show it; the counselor reopens with one press (R1).
+
+## Phase 3: promises from drafting (done, commit in the line below)
+
+**Done.** Creation and replacement were already in SQL (Phase 2, inside `save_transcript_drafts`); this phase adds the rest in code:
+- `shared/meetingPromises.ts`: `sameMoment`, `autoLinks`, `suggestedTask` + `notSameKey`, `doneStep`/`reopenStep` (status both ways), `withoutTasks` (deleted task), `taskForPromise` (Make a task), `promisesWhere`, `promiseCounts`/`countsText`, `promiseWho`, `PAGE_FIRST`/`PAGE_MORE`/`paged`.
+- `src/services/meetingPromises.ts`: `useMeetingPromises` (`loaded`, `failed`, `available` (false before the table exists), `byId`, `notSame`), `refreshPromises`, `runAutoLinks` (after `whenSaved()`, `link_promise(…,'auto')`, ≤ 3 tries per pair per session), `watchPromises` (follows the store's tasks: a deleted task unlinks locally, any task change re-runs auto-links after 500 ms), `setPromiseStatus`, `linkPromise`, `unlinkPromise`, `dropPromise`, `markPromiseDone`, `reopenPromise`, `makeTaskForPromise(p, { title?, dueDate? })`, `claimMeeting`, `markNotSame`, hooks `useStudentPromises(studentId)`, `useMeetingPromisesOf(meetingId)`, and `promisesForExport` (as before).
+- `src/services/transcripts.ts`: `watchTranscripts` starts `watchPromises` and reads promises on load and focus; `showServerDrafts` reads them after the reload. `src/store/store.ts`: `addTask` answers the new id; `NewTask` takes `meetingId`. `src/lib/deviceData.ts`: key `platinum.promises.notSame.` (personal).
+- Checks: new `scripts/test-meeting-history.ts` (65 pure checks, in `test:notes`): same moment, auto-links (touched, other transcript, pending draft, unsaved task, hand-made task, idempotent, one draft one promise), suggestions and Not the same, status both ways, Done/Reopen steps, drop/unlink as shown, deleted task, Make a task, counts, who, paging, and source guards (writes only by RPC, auto-link waits for saves, read with transcripts, device key personal). `scripts/test-meeting-promises-db.ts` +6 (79): drafting → TS `autoLinks` → `link_promise auto` in PGlite, task done/reopened → shown done/overdue, redraft keeps the auto-linked one and replaces the untouched one, drop unlinks and leaves the task. `scripts/test-device-data.ts` knows the new file. Typecheck, lint, test:notes, test:outbox, build (ZOOM_FAKE=0), check:bundle pass.
+
+**Decisions.**
+- D15. `addTask` now returns the new task's id (as `addMeeting` does) and `NewTask` accepts `meetingId`, so Make a task can link the task it made. No other caller changes.
+- D16. `sameMoment` also compares the draft's `original` title (a draft reworded before approval still pairs); a date counts only when `dueDateBasis === 'stated'`. `autoLinks` pairs one draft with one promise (closest `at`, then most alike) and never pairs a task already carrying an `auto` link again.
+- D17. The promise read is not on the transcripts' 15-second poll (load, focus, and after drafts are shown only). `Layout.tsx` untouched: the watch starts inside `watchTranscripts`.
+- D18. No server change: the RPC answers no count, so the drafting log line is unchanged (PLAN 4.4 allowed this).
+- D19. Pure checks in `scripts/test-meeting-history.ts` (PLAN 10), the SQL round trip in `scripts/test-meeting-promises-db.ts` (D9), not `test-consent-db`.
+
+**Left.** Phases 4–7. Phase 4/5 screens: use `useMeetingPromises((s) => s.available)` to decide whether to show promise actions (fallback to today's agreements view when false); `suggestedTask(p, tasks, useMeetingPromises.getState().notSame)`; `promiseState(p, taskOf(p.taskId), todayISO())`; Make a task's dialog shows `taskForPromise(p, today).dueDate` and passes edits to `makeTaskForPromise`. Phase 7: `docs/OVERVIEW.md`, BUILD_LOG.
+
+**Notes.** Two unrelated checks flaked once each in `test:notes` and passed on rerun: `test-billing-student-hours` ("nothing about hours reaches a log line", a rate-limit warn line) and `test-billing-link` ("a second send revokes the earlier link"). Not touched.
+
+**Questions (recommended answer taken).**
+- Q12. Make a task's category: always `planning`, or guess from the words (essay, testing…)? **planning** (PLAN 5.3); the counselor can change it.
+- Q13. Should an auto-link run for every member's tab (any member may link another counselor's meeting's promise)? **Yes**: it is idempotent and only links the drafted task that member's firm approved; restricting to the meeting's counselor would delay links when a colleague approves.

@@ -8,6 +8,7 @@
 
 import { z } from 'zod'
 import type { TranscriptAgreement } from './transcripts.js'
+import { MATCH_AT, likeness } from './agreements.js'
 
 export const PROMISE_WHO = ['student', 'parent', 'counselor', 'other'] as const
 export const PROMISE_STATUSES = ['open', 'done', 'dropped'] as const
@@ -151,3 +152,237 @@ export function promiseState(p: Pick<MeetingPromise, 'status' | 'due' | 'taskId'
   const due = promiseDue(p, linked)
   return due && due < today ? 'overdue' : 'open'
 }
+
+// ── Linking (PLAN section 5) ────────────────────────────────────────────────
+
+/** The draft fields "the same moment" reads (a drafted task, src/types.ts DraftTask). */
+export interface PromiseDraft {
+  id: string
+  title: string
+  /** The title as drafted, when the counselor changed it before approving. */
+  original?: string
+  owner: string
+  dueDate: string
+  dueDateBasis?: 'stated' | 'inferred' | 'unsaid'
+  at?: number
+  review: string
+}
+
+/** The meeting fields automatic linking reads. */
+export interface PromiseMeeting {
+  id: string
+  ai?: { draftTasks: readonly PromiseDraft[]; auto?: { transcriptId: string } } | null
+}
+
+/** The task fields linking and suggestions read. */
+export interface LinkTask extends PromiseTask {
+  studentId: string
+  title: string
+  owner: string
+  meetingId?: string
+  source?: string
+}
+
+/** Seconds apart that still count as the same moment in a transcript. */
+export const SAME_MOMENT_SECONDS = 15
+/** Days apart a suggested task's date may be from the promise's. */
+export const SUGGEST_DAYS = 7
+
+const draftLikeness = (p: Pick<MeetingPromise, 'what'>, d: Pick<PromiseDraft, 'title' | 'original'>) => Math.max(likeness(p.what, d.title), d.original ? likeness(p.what, d.original) : 0)
+
+/**
+ * Whether a drafted task and a promise were said at the same moment of the
+ * same drafting run: the same person (never "everyone"), the same thing
+ * (titles alike), and the same date said or the same time in the transcript.
+ */
+export function sameMoment(p: Pick<MeetingPromise, 'who' | 'what' | 'due' | 'atSeconds'>, d: PromiseDraft): boolean {
+  if (p.who === 'other' || d.owner !== p.who) return false
+  if (draftLikeness(p, d) < MATCH_AT) return false
+  const sameDate = d.dueDateBasis === 'stated' && Boolean(p.due) && d.dueDate === p.due
+  const sameTime = typeof d.at === 'number' && typeof p.atSeconds === 'number' && Math.abs(d.at - p.atSeconds) <= SAME_MOMENT_SECONDS
+  return sameDate || sameTime
+}
+
+/** A link to make: this promise is carried out by this task. */
+export interface PromiseLink {
+  promiseId: string
+  taskId: string
+}
+
+/**
+ * The automatic links still to make (link_kind 'auto'): for each open promise
+ * nobody touched and nothing links, from the transcript its meeting's drafts
+ * came from, the approved drafted task of the same moment, once that task
+ * exists. One draft pairs with one promise, the closest in time first; a task
+ * already carrying an automatic link of that meeting is not paired again.
+ * Running it twice makes nothing new (the links made are no longer unlinked).
+ */
+export function autoLinks(promises: readonly MeetingPromise[], meetings: readonly PromiseMeeting[], tasks: readonly LinkTask[]): PromiseLink[] {
+  const autoTaken = new Set(promises.filter((p) => p.linkKind === 'auto' && p.taskId).map((p) => p.taskId as string))
+  const out: PromiseLink[] = []
+  const byMeeting = new Map<string, MeetingPromise[]>()
+  for (const p of promises) {
+    if (p.status !== 'open' || p.taskId || p.touchedAt || !p.transcriptId) continue
+    byMeeting.set(p.meetingId, [...(byMeeting.get(p.meetingId) ?? []), p])
+  }
+  for (const [meetingId, open] of byMeeting) {
+    const meeting = meetings.find((m) => m.id === meetingId)
+    const transcriptId = meeting?.ai?.auto?.transcriptId
+    if (!meeting?.ai || !transcriptId) continue
+    const pairs: { p: MeetingPromise; taskId: string; draftId: string; apart: number; alike: number }[] = []
+    for (const d of meeting.ai.draftTasks) {
+      if (d.review !== 'approved') continue
+      const task = tasks.find((t) => t.meetingId === meetingId && t.source === 'ai_meeting' && t.title === d.title && !autoTaken.has(t.id))
+      if (!task) continue
+      for (const p of open) {
+        if (p.transcriptId !== transcriptId || !sameMoment(p, d)) continue
+        const apart = typeof d.at === 'number' && typeof p.atSeconds === 'number' ? Math.abs(d.at - p.atSeconds) : SAME_MOMENT_SECONDS + 1
+        pairs.push({ p, taskId: task.id, draftId: d.id, apart, alike: draftLikeness(p, d) })
+      }
+    }
+    pairs.sort((a, b) => a.apart - b.apart || b.alike - a.alike)
+    const promisesUsed = new Set<string>()
+    const draftsUsed = new Set<string>()
+    for (const pair of pairs) {
+      if (promisesUsed.has(pair.p.id) || draftsUsed.has(pair.draftId)) continue
+      promisesUsed.add(pair.p.id)
+      draftsUsed.add(pair.draftId)
+      out.push({ promiseId: pair.p.id, taskId: pair.taskId })
+    }
+  }
+  return out
+}
+
+/** "Not the same" pairs are kept as `promiseId:taskId`. */
+export const notSameKey = (promiseId: string, taskId: string): string => `${promiseId}:${taskId}`
+
+const dayNumber = (iso: string): number => Math.floor(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / 86_400_000)
+
+/**
+ * The existing task an open, unlinked promise most likely means, to offer as
+ * "Looks like the task X": a task of the same student, not done, with the same
+ * owner kind ("everyone" matches any), a title alike enough, and, when both
+ * have a date, due within 7 days of the promise's. Pairs the counselor called
+ * "Not the same" are left out. The most alike first, then the nearest date.
+ */
+export function suggestedTask<T extends LinkTask>(p: MeetingPromise, tasks: readonly T[], notSame: ReadonlySet<string> = new Set()): T | undefined {
+  if (p.status !== 'open' || p.taskId) return undefined
+  let best: { t: T; alike: number; apart: number } | undefined
+  for (const t of tasks) {
+    if (t.studentId !== p.studentId || t.status === 'done') continue
+    if (p.who !== 'other' && t.owner !== p.who) continue
+    if (notSame.has(notSameKey(p.id, t.id))) continue
+    const alike = likeness(p.what, t.title)
+    if (alike < MATCH_AT) continue
+    const apart = p.due && t.dueDate ? Math.abs(dayNumber(p.due) - dayNumber(t.dueDate)) : 0
+    if (apart > SUGGEST_DAYS) continue
+    if (!best || alike > best.alike || (alike === best.alike && apart < best.apart)) best = { t, alike, apart }
+  }
+  return best?.t
+}
+
+// ── Status both ways (PLAN section 3) ───────────────────────────────────────
+
+/** What a press does: change the linked task, change the promise itself, or nothing. */
+export type PromiseStep = { kind: 'task'; taskId: string; status: 'done' | 'todo' } | { kind: 'promise'; status: PromiseStatus } | { kind: 'none' }
+
+const linkedTask = (p: Pick<MeetingPromise, 'taskId'>, task: PromiseTask | undefined) => (p.taskId && task && task.id === p.taskId ? task : undefined)
+
+/** Done: a linked promise marks its task done (the promise follows); an unlinked one is marked done itself. */
+export function doneStep(p: MeetingPromise, task: PromiseTask | undefined): PromiseStep {
+  if (p.status === 'dropped') return { kind: 'none' }
+  const t = linkedTask(p, task)
+  if (t) return t.status === 'done' ? { kind: 'none' } : { kind: 'task', taskId: t.id, status: 'done' }
+  return p.status === 'done' ? { kind: 'none' } : { kind: 'promise', status: 'done' }
+}
+
+/** Reopen: a linked promise reopens its task; an unlinked done or dropped one is opened again. */
+export function reopenStep(p: MeetingPromise, task: PromiseTask | undefined): PromiseStep {
+  const t = p.status === 'dropped' ? undefined : linkedTask(p, task)
+  if (t) return t.status === 'done' ? { kind: 'task', taskId: t.id, status: 'todo' } : { kind: 'none' }
+  return p.status === 'open' ? { kind: 'none' } : { kind: 'promise', status: 'open' }
+}
+
+/** Promises whose task is gone from the firm's tasks: open and unlinked, as the database leaves them (FK set null). */
+export function withoutTasks(byId: Readonly<Record<string, MeetingPromise>>, goneTaskIds: ReadonlySet<string>): Record<string, MeetingPromise> {
+  if (goneTaskIds.size === 0) return { ...byId }
+  return Object.fromEntries(Object.entries(byId).map(([id, p]) => [id, p.taskId && goneTaskIds.has(p.taskId) ? { ...p, taskId: undefined, linkKind: undefined } : p]))
+}
+
+// ── Make a task (PLAN 5.3) ──────────────────────────────────────────────────
+
+/** Days after today a task made from a promise with no date is due. */
+export const NO_DATE_DAYS = 7
+
+export interface PromiseNewTask {
+  studentId: string
+  meetingId: string
+  title: string
+  owner: 'student' | 'parent' | 'counselor'
+  ownerParentId?: string
+  dueDate: string
+  category: 'planning'
+}
+
+const addDays = (iso: string, days: number): string => new Date((dayNumber(iso) + days) * 86_400_000).toISOString().slice(0, 10)
+
+/** The task "Make a task" makes: the promise's owner ("everyone" becomes the counselor), words and date (or 7 days from today). */
+export function taskForPromise(p: MeetingPromise, today: string): PromiseNewTask {
+  const owner = p.who === 'other' ? 'counselor' : p.who
+  return {
+    studentId: p.studentId,
+    meetingId: p.meetingId,
+    title: p.what.trim().replace(/[.。]$/, ''),
+    owner,
+    ...(owner === 'parent' && p.parentId ? { ownerParentId: p.parentId } : {}),
+    dueDate: p.due ?? addDays(today, NO_DATE_DAYS),
+    category: 'planning',
+  }
+}
+
+// ── Lists and counts ────────────────────────────────────────────────────────
+
+/** A student's or a meeting's promises in reading order: by meeting, then the order they were said. */
+export function promisesWhere(byId: Readonly<Record<string, MeetingPromise>>, test: (p: MeetingPromise) => boolean): MeetingPromise[] {
+  return Object.values(byId)
+    .filter(test)
+    .sort((a, b) => a.meetingId.localeCompare(b.meetingId) || (a.agreementIndex ?? 99) - (b.agreementIndex ?? 99) || (a.atSeconds ?? 0) - (b.atSeconds ?? 0) || a.createdAt.localeCompare(b.createdAt))
+}
+
+export interface PromiseCounts {
+  agreed: number
+  open: number
+  overdue: number
+  done: number
+  dropped: number
+}
+
+/** How a list of promises stands on a day. */
+export function promiseCounts(list: readonly MeetingPromise[], taskOf: (id: string | undefined) => PromiseTask | undefined, today: string): PromiseCounts {
+  const counts: PromiseCounts = { agreed: list.length, open: 0, overdue: 0, done: 0, dropped: 0 }
+  for (const p of list) counts[promiseState(p, taskOf(p.taskId), today)]++
+  return counts
+}
+
+/** "3 agreed · 1 open · 1 overdue": parts at 0 left out, except agreed. */
+export function countsText(c: PromiseCounts): string {
+  const parts = [`${c.agreed} agreed`]
+  if (c.open) parts.push(`${c.open} open`)
+  if (c.overdue) parts.push(`${c.overdue} overdue`)
+  if (c.done) parts.push(`${c.done} done`)
+  if (c.dropped) parts.push(`${c.dropped} dropped`)
+  return parts.join(' · ')
+}
+
+/** Who a promise is for, in a counselor's words: the student's first name, the parent's name, "You", "Everyone". */
+export function promiseWho(p: Pick<MeetingPromise, 'who' | 'parentId' | 'name'>, student: { firstName: string; parents: readonly { id: string; name: string }[] }): string {
+  if (p.who === 'student') return student.firstName
+  if (p.who === 'parent') return student.parents.find((x) => x.id === p.parentId)?.name ?? p.name?.trim() ?? 'Parent'
+  if (p.who === 'counselor') return 'You'
+  return 'Everyone'
+}
+
+/** History and the timeline: the 5 most recent first, then 20 more each time "More" is pressed. */
+export const PAGE_FIRST = 5
+export const PAGE_MORE = 20
+export const paged = <T>(list: readonly T[], shown: number): { rows: T[]; left: number } => ({ rows: list.slice(0, shown), left: Math.max(0, list.length - shown) })

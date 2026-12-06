@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isDecision } from '../shared/meetingPromises'
+import { PROMISE_COLUMNS, autoLinks, isDecision, promiseState, promisesFromRows } from '../shared/meetingPromises'
 import { MIGRATIONS, asService, asUser, chain, migrationFiles, refusal, type Db } from './pgliteChain'
 
 let failed = 0
@@ -258,6 +258,40 @@ const rowOf = async (id: string) => (await service<Row>(`select status, task_id,
   check('…then saving them replaces the older transcript’s untouched promises', (await save(t2, [agreed('Send the essay draft', { due: '2026-12-11' }), agreed('Visit Brookfield in March', { who: 'counselor', name: null })])) === undefined && (await n(`select count(*)::int n from public.meeting_promises where meeting_id = $1 and transcript_id = $2 and what = 'Finish the activities list'`, [m, t1])) === 0)
   check('…keeps the touched ones of the older transcript, out of its list (no place), standing for the same line', (await n(`select count(*)::int n from public.meeting_promises where id in ($1, $2) and transcript_id = $3 and agreement_index is null`, [touched, autoLinked, t1])) === 2 && (await n(`select count(*)::int n from public.meeting_promises where transcript_id = $1`, [t2])) === 1)
   check('a replaced transcript is never saved over', (await save(t1, [agreed('Late line')]))?.code === '22023')
+}
+
+// ── From a drafting run to an automatic link, and status both ways (Phase 3) ─
+{
+  const m = await meeting()
+  const t = await transcript(m, null)
+  await service(`update public.meeting_transcripts set draft_status = 'drafting', drafted_at = now() where id = $1`, [t])
+  await service(`select public.save_transcript_drafts($1, null, null, null, $2::jsonb, false)`, [t, JSON.stringify([agreed('Send the essay draft to Ms. Ortiz', { due: '2026-11-20', at_seconds: 120 }), agreed('Book the campus visit', { who: 'parent', name: 'Helen', at_seconds: 400 })])])
+  // As the browser reads them: the same columns, as JSON (dates and times as text).
+  const read = async () => promisesFromRows((await as<{ v: unknown }>(counselor, `select to_jsonb(p) v from (select ${PROMISE_COLUMNS} from public.meeting_promises where meeting_id = $1) p`, [m])).rows.map((r) => r.v))
+  // The counselor approves the essay draft: the store makes the task (as reviewDraftTask does) and saves it.
+  const approved = randomUUID()
+  await service(`insert into public.tasks (id, firm_id, student_id, title, category, owner, due_date, status, source, meeting_id) values ($1, $2, $3, 'Send essay draft to Ms. Ortiz', 'essay', 'student', '2026-11-20', 'todo', 'ai_meeting', $4)`, [approved, firm, student, m])
+  const meetings = [{ id: m, ai: { auto: { transcriptId: t }, draftTasks: [
+    { id: 'd1', title: 'Send essay draft to Ms. Ortiz', owner: 'student', dueDate: '2026-11-20', dueDateBasis: 'stated' as const, at: 118, review: 'approved' },
+    { id: 'd2', title: 'Book the campus visit', owner: 'parent', dueDate: '2026-12-20', dueDateBasis: 'unsaid' as const, at: 400, review: 'pending' },
+  ] } }]
+  const tasks = [{ id: approved, studentId: student, title: 'Send essay draft to Ms. Ortiz', owner: 'student', status: 'todo', dueDate: '2026-11-20', meetingId: m, source: 'ai_meeting' }]
+  const links = autoLinks(await read(), meetings, tasks)
+  check('the promises a drafting run made pair with the approved drafted task of the same moment, and only it', links.length === 1 && links[0]?.taskId === approved, JSON.stringify(links))
+  for (const l of links) await as(counselor, `select public.link_promise($1, $2, 'auto')`, [l.promiseId, l.taskId])
+  const after = await read()
+  const essay = after.find((p) => p.what.startsWith('Send'))
+  check('…linked automatically (not a touch), and asking again makes nothing new', essay?.taskId === approved && essay.linkKind === 'auto' && !essay.touchedAt && autoLinks(after, meetings, tasks).length === 0)
+  await service(`update public.tasks set status = 'done', completed_on = '2026-12-02' where id = $1`, [approved])
+  check('the task marked done: the promise shows done (its stored status untouched)', essay?.status === 'open' && promiseState(essay, { id: approved, status: 'done' }, '2026-12-06') === 'done')
+  await service(`update public.tasks set status = 'todo', completed_on = null where id = $1`, [approved])
+  check('the task reopened after its date: the promise shows overdue', essay !== undefined && promiseState(essay, { id: approved, status: 'todo', dueDate: '2026-11-20' }, '2026-12-06') === 'overdue')
+  await service(`update public.meeting_transcripts set draft_status = 'drafting', drafted_at = now() where id = $1`, [t])
+  await service(`select public.save_transcript_drafts($1, null, null, null, $2::jsonb, false)`, [t, JSON.stringify([agreed('Book the campus visit', { who: 'parent', name: 'Helen', at_seconds: 400 })])])
+  const redrafted = await read()
+  check('drafting again keeps the automatically linked promise (it has a task) and replaces the untouched one', redrafted.length === 2 && redrafted.some((p) => p.id === essay?.id && p.taskId === approved) && !after.some((p) => p.what.startsWith('Book') && redrafted.some((q) => q.id === p.id)))
+  const dropped = (await as<{ v: Row }>(counselor, `select public.set_promise_status($1, 'dropped', 'Not needed now.') v`, [essay?.id])).rows[0]?.v
+  check('dropping the linked promise unlinks it; its task stays as it was', dropped?.task_id === null && dropped.status === 'dropped' && (await n(`select count(*)::int n from public.tasks where id = $1 and status = 'todo'`, [approved])) === 1)
 }
 
 // ── What deleting does ───────────────────────────────────────────────────────

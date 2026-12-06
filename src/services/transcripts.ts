@@ -12,6 +12,7 @@
 // and the poll asks the server to run a job that waits (services/transcriptDrafts.ts).
 // Since phase 5 each summary also carries "what was agreed" (agreements),
 // for the meeting screens and the next meeting's brief: never the text itself.
+// The meeting promises (services/meetingPromises.ts) are read with them.
 
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
@@ -21,6 +22,7 @@ import { AGREEMENT_COLUMNS, DRAFT_COLUMNS, TRANSCRIPT_COLUMNS, agreementsFromRow
 import { byMeeting, draftWaiting, type TranscriptSummary } from '../../shared/transcriptView'
 import { callDocuments } from './files'
 import { runDrafting } from './transcriptDrafts'
+import { refreshPromises, watchPromises } from './meetingPromises'
 
 /** The most transcripts one download holds. */
 const EXPORT_ROWS = 5_000
@@ -188,7 +190,8 @@ function showServerDrafts(before: Record<string, TranscriptSummary>, shown: Reco
   const due = stale.filter((t) => (reloads.get(t.id) ?? 0) < 3)
   if (due.length === 0) return
   for (const t of due) reloads.set(t.id, (reloads.get(t.id) ?? 0) + 1)
-  void useStore.getState().reload(true)
+  // The drafting run also made the meeting's promises (save_transcript_drafts): read them with the drafts.
+  void useStore.getState().reload(true).then(() => refreshPromises())
 }
 
 /** One meeting's shown transcript (undefined when none). */
@@ -222,8 +225,14 @@ export function dismissTranscript(id: string): void {
 /** Reads on load, on focus, and every 15 seconds while a transcript is under way. Returns the stop. For Layout. */
 export function watchTranscripts(): () => void {
   useTranscripts.setState({ dismissed: readDismissed() })
+  // Meeting promises are read with the transcripts: on load and on focus (services/meetingPromises.ts).
+  const stopPromises = watchPromises()
+  void refreshPromises()
   const look = () => {
     if (document.visibilityState === 'visible') void refreshTranscripts()
+  }
+  const lookAtPromises = () => {
+    if (document.visibilityState === 'visible') void refreshPromises()
   }
   // Drafting that waits for someone to drive it (queued, or left by a tab that closed): run here.
   const drive = () => {
@@ -238,9 +247,12 @@ export function watchTranscripts(): () => void {
     drive()
   }, LIVE_POLL_MS)
   addEventListener('focus', look)
+  addEventListener('focus', lookAtPromises)
   return () => {
     clearInterval(timer)
     removeEventListener('focus', look)
+    removeEventListener('focus', lookAtPromises)
+    stopPromises()
   }
 }
 

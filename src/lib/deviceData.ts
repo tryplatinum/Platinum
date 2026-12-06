@@ -35,6 +35,7 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   { key: 'platinum.idle.', prefix: true, storage: 'local', holds: 'Times only: the last activity in any tab, the last password sign-in, and an automatic sign-out under way, for signing out when idle', personal: true },
   { key: 'platinum.recorder.declined.', prefix: true, storage: 'local', holds: 'Meetings this person chose not to record on this device', personal: true },
   { key: 'platinum.transcripts.dismissed.', prefix: true, storage: 'local', holds: 'Transcripts this person put aside in the Inbox on this device (their ids only)', personal: true },
+  { key: 'platinum.promises.notSame.', prefix: true, storage: 'local', holds: 'Tasks this person said a meeting promise is not the same as (ids only)', personal: true },
   // Automatic drafting's lease between tabs (services/transcriptDrafts.ts): a time, nothing about anyone.
   { key: 'platinum.transcriptDrafts.lease', prefix: false, storage: 'local', holds: 'Until when a tab of this browser is asking the server to draft from a transcript, so only one does', personal: false },
   // The meeting recorder's lock between tabs: a tab id and a time, nothing about anyone.

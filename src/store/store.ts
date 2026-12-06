@@ -112,7 +112,7 @@ export function removedParent(data: AppData, studentId: ID, parentId: ID): Remov
 export type StudentFields = Partial<Omit<Student, 'id' | 'parents' | 'onboardedOn'>>
 
 export type NewTask = Pick<Task, 'studentId' | 'title' | 'owner' | 'dueDate'> &
-  Partial<Pick<Task, 'detail' | 'category' | 'ownerParentId' | 'expectsDocument'>>
+  Partial<Pick<Task, 'detail' | 'category' | 'ownerParentId' | 'expectsDocument' | 'meetingId'>>
 
 export type NewMeeting = Pick<Meeting, 'studentId' | 'title' | 'date' | 'time'> & Partial<Pick<Meeting, 'durationMin' | 'location' | 'googleEventId' | 'googleSync' | 'videoLink' | 'videoProvider' | 'counselorId'>>
 
@@ -220,7 +220,8 @@ interface Actions {
   removeStudents: (ids: ID[]) => Promise<number | string>
 
   // Tasks
-  addTask: (task: NewTask) => void
+  /** Answers the new task's id. */
+  addTask: (task: NewTask) => ID
   updateTask: (id: ID, patch: Partial<Pick<Task, 'title' | 'detail' | 'owner' | 'ownerParentId' | 'dueDate' | 'expectsDocument'>>) => void
   /** Status and/or progress note. Used by both views. */
   updateTaskProgress: (id: ID, patch: { status?: TaskStatus; progressNote?: string }, actor: Actor) => void
@@ -1202,11 +1203,13 @@ export const useStore = create<State & Actions>()((set, get) => {
 
     // ── Tasks ──
     addTask: (task) => {
+      const id = newId()
       touch(task.studentId, 'task')
       change((data) => ({
         ...data,
-        tasks: [...data.tasks, { category: 'planning', ...task, id: newId(), source: 'counselor', status: 'todo', createdOn: todayISO(), attachments: [] }],
+        tasks: [...data.tasks, { category: 'planning', ...task, id, source: 'counselor', status: 'todo', createdOn: todayISO(), attachments: [] }],
       }))
+      return id
     },
 
     updateTask: (id, patch) => {
