@@ -32,6 +32,7 @@ import { log } from '../log.js'
 import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
 import { removeRecordingsLeftBehind, removeTranscriptAudio, transcriptPrefix } from './audio.js'
 import { cancelTranscript, transcribeNextPart, type JobResult } from './job.js'
+import { queueMissed } from '../transcriptDrafts/queue.js'
 
 type Db = SupabaseClient<Database>
 type Member = Extract<Caller, { ok: true }>
@@ -315,6 +316,8 @@ export async function transcriptsSweep(caller: Member): Promise<{ on: boolean; w
   if (!env.recording() || !serviceConfigured()) return { on: false, waiting: [] }
   const d = serviceClient()
   await finishAbandoned(d, caller.firmId)
+  // Ready transcripts whose drafting was never queued (a lost request): queued now, once.
+  await queueMissed(d, caller.firmId)
   const waiting = await d.from('meeting_transcripts').select('id').eq('firm_id', caller.firmId).eq('status', 'transcribing').order('created_at').limit(10)
   if (waiting.error) {
     if (MISSING_TABLE.includes(waiting.error.code ?? '')) return { on: true, waiting: [] }

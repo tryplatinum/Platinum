@@ -25,7 +25,7 @@ import { FilingRow } from '../../components/files/FilingRow'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { InboxLine } from '../../components/InboxLine'
 import { StudentsActivity } from '../../components/inbox/StudentsActivity'
-import { TranscriptsReady, useTranscriptsWaiting } from '../../components/inbox/TranscriptsReady'
+import { TranscriptsReady, useDraftNotices, useTranscriptsWaiting } from '../../components/inbox/TranscriptsReady'
 import { useStudentActivity } from '../../services/essayActivity'
 import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
@@ -145,7 +145,7 @@ export default function Inbox() {
   const shown = inTab(narrowed, tab)
   const count = inboxSize(shown)
   // Ready transcripts with no drafts yet: rows of their own above the list, on All only (no text of them is shown).
-  const transcripts = useTranscriptsWaiting(studentId)
+  const transcripts = [...useTranscriptsWaiting(studentId), ...useDraftNotices(studentId).map((n) => n.t)]
   const transcriptRows = tab === 'all' && !kind && !query.trim() ? <TranscriptsReady studentId={studentId} /> : null
   const filtered = Boolean(studentId || kind || query.trim() || tab !== 'all')
   const students = activeStudents(data)

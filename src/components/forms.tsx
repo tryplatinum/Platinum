@@ -719,6 +719,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
       if (!student) return
       // Log the meeting first so nothing typed is lost if drafting fails.
       let id = logged
+      let kept: string | undefined
       if (!id) {
         // A meeting logged after it was held is a record, not an appointment: it does not go on the calendar.
         keep()
@@ -739,16 +740,21 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
         id = saved.value
         setLogged(id)
         // The pasted notes are also kept as the meeting's transcript, when recording is on here and it has none.
+        // Kept, its follow-ups are drafted from it on the server (transcripts part 2): waited on below, once.
         const pasted = notes
         const meetingId = id
-        void loadRecordingStatus().then((s) => (s.on ? keepPastedTranscript(meetingId, pasted) : undefined))
+        kept = notes.trim()
+          ? await loadRecordingStatus()
+              .then((s) => (s.on ? keepPastedTranscript(meetingId, pasted, mode === 'full') : undefined))
+              .catch(() => undefined)
+          : undefined
         // The draft goes only once the save has landed.
         clearDraft(key)
       }
       // The meeting is saved either way. If the drafts cannot be written, its review says so and offers "Try again".
       // While this form is open the counselor is waiting here, and it opens the review itself: the drafts, or the
       // sentence that they could not be written, are there. Closed meanwhile, a notification says when they are ready.
-      const drafted = notes.trim() ? await draftMeetingNow(id, mode, () => here.current) : undefined
+      const drafted = notes.trim() ? await draftMeetingNow(id, mode, () => here.current, kept && mode === 'full' ? 'transcript' : undefined) : undefined
       if (!here.current) return
       if (drafted === undefined) toast('Meeting logged.')
       open(student)

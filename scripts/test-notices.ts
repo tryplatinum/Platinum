@@ -153,7 +153,7 @@ const src = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta
   check('…nothing for one already seen, or already here', replyLine({ before: [], now: [{ ...reply, seenAt: '2026-12-03T10:00:00Z' }], where: at('/app') }) === null && replyLine({ before: ['r1'], now: [reply], where: at('/app') }) === null)
   check('…several are one line', replyLine({ before: [], now: [reply, { ...reply, id: 'r2' }], where: at('/app/today') })?.message === '2 replies')
 
-  check('Log meeting waits for its own drafts and opens the review itself, with no line', /draftMeetingNow\(id, mode, \(\) => here\.current\)/.test(src('components/forms.tsx')) && !src('components/forms.tsx').includes('Drafts are ready for your review'))
+  check('Log meeting waits for its own drafts and opens the review itself, with no line', /draftMeetingNow\(id, mode, \(\) => here\.current[,)]/.test(src('components/forms.tsx')) && !src('components/forms.tsx').includes('Drafts are ready for your review'))
   check('the reminders line is said once a load, and remembered on the device by firm', /if \(!toldAtLoad\)/.test(src('services/draftNotices.ts')) && src('services/draftNotices.ts').includes('platinum.reminders-told.'))
 }
 

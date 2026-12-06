@@ -7,15 +7,18 @@
 // (shared/transcriptView.ts), without its text: the text is read only when the
 // transcript is opened or drafted from. It is read on app load, on focus, and
 // every 15 seconds while one is under way. Transcripts put aside in the Inbox
-// are remembered on this device, per firm and person.
+// are remembered on this device, per firm and person. Since part 2 the list
+// also says where each transcript's automatic drafting stands (draft_status),
+// and the poll asks the server to run a job that waits (services/transcriptDrafts.ts).
 
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { onDeviceCleared, scopedKey } from '../lib/deviceData'
 import { useStore } from '../store/store'
-import { AGREEMENT_COLUMNS, TRANSCRIPT_COLUMNS, agreementsFromRows, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingAgreements, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod, type RecordingConsentParty } from '../../shared/transcripts'
-import { byMeeting, type TranscriptSummary } from '../../shared/transcriptView'
+import { AGREEMENT_COLUMNS, DRAFT_COLUMNS, TRANSCRIPT_COLUMNS, agreementsFromRows, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingAgreements, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod, type RecordingConsentParty } from '../../shared/transcripts'
+import { byMeeting, draftWaiting, type TranscriptSummary } from '../../shared/transcriptView'
 import { callDocuments } from './files'
+import { runDrafting } from './transcriptDrafts'
 
 /** The most transcripts one download holds. */
 const EXPORT_ROWS = 5_000
@@ -99,8 +102,11 @@ export async function saveRecordingConsent(studentId: string, input: { method?: 
 
 // ── What each meeting's card shows ──────────────────────────────────────────
 
-/** The columns of the list: everything but the text and the segments. */
-const SUMMARY_COLUMNS = TRANSCRIPT_COLUMNS.replace(', body, segments', '')
+/** The columns of the list: everything but the text and the segments, and where drafting stands. */
+const SUMMARY_COLUMNS = `${TRANSCRIPT_COLUMNS.replace(', body, segments', '')}, ${DRAFT_COLUMNS}`
+/** The same before migration 22 is pushed (no drafting columns yet). */
+const SUMMARY_COLUMNS_BEFORE_DRAFTS = TRANSCRIPT_COLUMNS.replace(', body, segments', '')
+let draftColumns = true
 /** Rows one read takes: the newest. */
 const LIST_ROWS = 500
 const LIVE_POLL_MS = 15_000
@@ -137,12 +143,20 @@ export function refreshTranscripts(): Promise<void> {
   const firmId = account.firmId
   reading ??= (async () => {
     try {
-      const { data, error, status } = await supabase.from('meeting_transcripts').select(SUMMARY_COLUMNS).eq('firm_id', firmId).not('status', 'in', '(cancelled,replaced)').order('created_at', { ascending: false }).limit(LIST_ROWS)
+      const read = (columns: string) => supabase.from('meeting_transcripts').select(columns).eq('firm_id', firmId).not('status', 'in', '(cancelled,replaced)').order('created_at', { ascending: false }).limit(LIST_ROWS)
+      let { data, error, status } = await read(draftColumns ? SUMMARY_COLUMNS : SUMMARY_COLUMNS_BEFORE_DRAFTS)
+      if (error && draftColumns && (error as { code?: string }).code === '42703') {
+        draftColumns = false
+        ;({ data, error, status } = await read(SUMMARY_COLUMNS_BEFORE_DRAFTS))
+      }
       if (error) {
         useTranscripts.setState(tableMissing(error, status) ? { loaded: true, failed: false, byMeeting: {} } : { loaded: true, failed: true })
         return
       }
-      useTranscripts.setState({ loaded: true, failed: false, byMeeting: byMeeting(summaryFrom(data ?? [])) })
+      const before = useTranscripts.getState().byMeeting
+      const shown = byMeeting(summaryFrom((data ?? []) as unknown[]))
+      useTranscripts.setState({ loaded: true, failed: false, byMeeting: shown })
+      showServerDrafts(before, shown)
     } catch {
       useTranscripts.setState({ loaded: true, failed: true })
     }
@@ -150,6 +164,29 @@ export function refreshTranscripts(): Promise<void> {
     reading = undefined
   })
   return reading
+}
+
+/** Reloads per transcript, so a meeting that never shows its drafts is not read again and again. */
+const reloads = new Map<string, number>()
+
+/**
+ * A transcript's drafting just finished, or this page does not yet hold the
+ * drafts the server wrote: the firm's data is read again (quietly) so the
+ * meeting's review and the Inbox show them.
+ */
+function showServerDrafts(before: Record<string, TranscriptSummary>, shown: Record<string, TranscriptSummary>): void {
+  const meetings = useStore.getState().data.meetings
+  const stale = Object.values(shown).filter((t) => {
+    if (t.status !== 'ready' || t.draftStatus !== 'ready') return false
+    const meeting = meetings.find((m) => m.id === t.meetingId)
+    const justNow = before[t.meetingId]?.id === t.id && before[t.meetingId]?.draftStatus !== 'ready'
+    const missing = meeting && (!meeting.ai || (meeting.ai.auto && meeting.ai.auto.transcriptId !== t.id))
+    return justNow || missing
+  })
+  const due = stale.filter((t) => (reloads.get(t.id) ?? 0) < 3)
+  if (due.length === 0) return
+  for (const t of due) reloads.set(t.id, (reloads.get(t.id) ?? 0) + 1)
+  void useStore.getState().reload(true)
 }
 
 /** One meeting's shown transcript (undefined when none). */
@@ -183,13 +220,20 @@ export function dismissTranscript(id: string): void {
 /** Reads on load, on focus, and every 15 seconds while a transcript is under way. Returns the stop. For Layout. */
 export function watchTranscripts(): () => void {
   useTranscripts.setState({ dismissed: readDismissed() })
-  void refreshTranscripts()
   const look = () => {
     if (document.visibilityState === 'visible') void refreshTranscripts()
   }
+  // Drafting that waits for someone to drive it (queued, or left by a tab that closed): run here.
+  const drive = () => {
+    if (document.visibilityState !== 'visible') return
+    if (Object.values(useTranscripts.getState().byMeeting).some((t) => draftWaiting(t))) void runDrafting()
+  }
+  void refreshTranscripts().then(drive)
   const timer = setInterval(() => {
-    const live = Object.values(useTranscripts.getState().byMeeting).some((t) => t.status === 'recording' || t.status === 'uploading' || t.status === 'transcribing')
+    const shown = Object.values(useTranscripts.getState().byMeeting)
+    const live = shown.some((t) => t.status === 'recording' || t.status === 'uploading' || t.status === 'transcribing' || t.draftStatus === 'queued' || t.draftStatus === 'drafting')
     if (live) look()
+    drive()
   }, LIVE_POLL_MS)
   addEventListener('focus', look)
   return () => {

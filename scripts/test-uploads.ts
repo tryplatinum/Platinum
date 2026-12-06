@@ -144,6 +144,7 @@ check('chunk: a signed upload for firm/meeting/transcript/chunk-000-000', ticket
 db.objects.set(`recordings/${ticket.path}`, enc('WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n<v Mara Quill>Welcome, Owen.\n'))
 const done = await S.uploadFinish(me, { transcriptId: text.transcriptId, filename: 'call.vtt' })
 check('finish: a .vtt is read, saved ready with its times and speaker', done.status === 'ready' && rowOf(text.transcriptId).status === 'ready' && rowOf(text.transcriptId).body === 'Mara Quill: Welcome, Owen.' && (rowOf(text.transcriptId).segments as { start: number }[])[0].start === 1)
+check('finish: …and its automatic drafting is queued, once (part 2)', rowOf(text.transcriptId).draft_status === 'queued')
 check('finish: the file is removed at once and parts cleared', objectsOf(text.transcriptId).length === 0 && rowOf(text.transcriptId).parts === null)
 
 const bad = await S.uploadStart(me, { meetingId: F.bare, kind: 'text', consentTicked: true })
@@ -180,6 +181,7 @@ check('sweep: an upload left half-way is cancelled and what arrived removed', ro
 const paste = await S.transcriptPaste(me, { meetingId: F.pasted, text: 'Owen wants to visit Northgate in March.\u0007' })
 const pasteRow = db.table('meeting_transcripts').find((r) => r.meeting_id === F.pasted && r.source === 'paste')
 check('paste: kept as a ready paste transcript, cleaned, no segments', paste.status === 'ready' && pasteRow?.status === 'ready' && pasteRow.body === 'Owen wants to visit Northgate in March.' && pasteRow.parts == null)
+check('paste: queued for automatic drafting (part 2)', pasteRow?.draft_status === 'queued')
 check('paste: a second paste never replaces the meeting’s transcript', (await S.transcriptPaste(me, { meetingId: F.pasted, text: 'Later notes.' })).status === 'skipped' && db.table('meeting_transcripts').filter((r) => r.meeting_id === F.pasted && r.status === 'ready').length === 1)
 check('paste: none for a family that opted out, or empty text', (await S.transcriptPaste(me, { meetingId: F.out, text: 'Notes' })).status === 'skipped' && (await S.transcriptPaste(me, { meetingId: F.bare, text: ' \u0000 ' })).status === 'skipped')
 check('paste: another firm’s meeting is not found', await throwsLike(() => S.transcriptPaste(me, { meetingId: F.theirs, text: 'Notes' }), refused(404)))

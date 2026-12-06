@@ -31,6 +31,7 @@ import { supabase } from '../lib/supabase'
 import { callDocuments, FileFailure } from './files'
 import { driveTranscription } from './recorder'
 import { refreshTranscripts } from './transcripts'
+import { runDrafting } from './transcriptDrafts'
 
 /** A phone decodes only files up to this size: it has far less memory than a computer. */
 const PHONE_DECODE_BYTES = 300 * 1024 * 1024
@@ -160,7 +161,8 @@ export async function addRecordingOrTranscript(input: { file: File; meetingId: s
       await send(transcriptId, 0, input.file, TRANSCRIPT_FILE_MIME[kind.file])
       onStep({ step: 'finishing' })
       await callDocuments('upload_finish', { transcriptId, filename: input.file.name.slice(-400) })
-      void refreshTranscripts()
+      // Ready: its follow-ups are drafted by themselves (transcripts part 2), started from here.
+      void refreshTranscripts().then(() => runDrafting(transcriptId))
       return 'ready'
     }
     const list = parts ?? []
@@ -184,9 +186,17 @@ export async function addRecordingOrTranscript(input: { file: File; meetingId: s
 /**
  * Notes pasted on "Log a meeting", kept as the meeting's transcript as well
  * (the server leaves it when the meeting has one already). Best effort: the
- * notes are saved on the meeting either way.
+ * notes are saved on the meeting either way. Answers the transcript's id when
+ * it was kept, so the page can wait on its automatic drafting; `draft` false
+ * ("Tasks only") keeps it without queueing drafting.
  */
-export async function keepPastedTranscript(meetingId: string, text: string): Promise<void> {
-  if (!text.trim()) return
-  await callDocuments('transcript_paste', { meetingId, text }).then(() => refreshTranscripts(), () => undefined)
+export async function keepPastedTranscript(meetingId: string, text: string, draft = true): Promise<string | undefined> {
+  if (!text.trim()) return undefined
+  try {
+    const answer = await callDocuments<{ status: string; transcriptId?: string }>('transcript_paste', { meetingId, text, draft })
+    await refreshTranscripts()
+    return answer.status === 'ready' ? answer.transcriptId : undefined
+  } catch {
+    return undefined
+  }
 }

@@ -1,5 +1,7 @@
 // Writing the drafts from a saved meeting's notes, in a way a screen can
-// follow: it is under way, it produced drafts, or it could not.
+// follow: it is under way, it produced drafts, or it could not. A meeting
+// drafted from its ready transcript is drafted on the server instead
+// (services/transcriptDrafts.ts); this waits for it the same way.
 //
 // The meeting is saved before this is called and nothing here touches it
 // unless drafts come back. A meeting with no notes is drafted from its ready
@@ -22,7 +24,8 @@ import type { ID } from '../types'
 import { compactTranscript } from '../../shared/transcriptView'
 import { todayISO } from '../lib/dates'
 import { AiFailure, draftFromMeeting, draftTasksOnly } from './ai'
-import { readyTranscriptOf } from './transcripts'
+import { readyTranscriptOf, refreshTranscripts, useTranscripts } from './transcripts'
+import { draftTranscriptNow } from './transcriptDrafts'
 
 const running = new Map<ID, Promise<boolean>>()
 
@@ -76,6 +79,22 @@ async function work(meetingId: ID, mode: DraftMode, from?: 'transcript'): Promis
   writeAttempt(meetingId, { status: 'drafting', mode, at })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
+    // From a ready transcript, the drafts are written on the server (transcripts part 2): one engine, and the
+    // same drafts whether a press or the transcript becoming ready started them. "Tasks only" stays here.
+    if (mode === 'full' && (from === 'transcript' || !found.transcript?.trim())) {
+      if (!useTranscripts.getState().loaded) await refreshTranscripts()
+      const shown = useTranscripts.getState().byMeeting[meetingId]
+      if (shown?.status === 'ready') {
+        const answer = await Promise.race([
+          draftTranscriptNow(shown.id),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new TookTooLong()), limit)
+          }),
+        ])
+        writeAttempt(meetingId, undefined)
+        return answer.state === 'ready' && answer.drafted !== false ? 'written' : 'dropped'
+      }
+    }
     // No notes, or asked for: the ready transcript, compact, for this request only.
     let meeting = found
     if (from === 'transcript' || !found.transcript?.trim()) {

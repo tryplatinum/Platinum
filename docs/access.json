@@ -2649,7 +2649,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss)."
+      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss). Automatic drafting from a ready transcript (transcriptDraftRun, transcriptDraftRetry, transcriptDraftFamily; any member of the transcript’s firm, only while RECORDING is on, 25 a person per 5 minutes): the server reads the transcript of the caller’s firm with the service role and the student’s record and essays as the caller, takes the firm’s AI allowance in the meeting counselor’s share, and writes pending drafts through save_transcript_drafts; nothing is sent."
     },
     "POST /api/colleges search": {
       "owner": "allowed",
@@ -2866,7 +2866,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Notes pasted on Log a meeting (at most 24,000 characters) also kept as the meeting's paste transcript, unless it already has one or the family opted out. 40 an hour. Refused while RECORDING is not on."
+      "note": "Notes pasted on Log a meeting (at most 24,000 characters) also kept as the meeting's paste transcript, unless it already has one or the family opted out; queued for automatic drafting unless draft is false (Tasks only). 40 an hour. Refused while RECORDING is not on."
     },
     "POST /api/google status": {
       "owner": "allowed",

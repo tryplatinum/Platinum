@@ -18,7 +18,7 @@ import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
 import { Button, Section } from '../ui'
-import { useTranscriptsWaiting } from '../inbox/TranscriptsReady'
+import { useDraftNotices, useTranscriptsWaiting } from '../inbox/TranscriptsReady'
 
 export const BRIEF_ME = 'Brief me on today'
 
@@ -48,6 +48,16 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
   const essayChanges = useEssayChanges()
   const essaysWithActivity = useStudentActivity().filter((r) => r.kind === 'essay').length
   const transcriptsReady = useTranscriptsWaiting().length
+  const notices = useDraftNotices()
+  const draftsReady = useMemo(
+    () =>
+      notices.flatMap((n) => {
+        const meeting = data.meetings.find((m) => m.id === n.t.meetingId)
+        const student = data.students.find((s) => s.id === n.t.studentId)
+        return n.kind === 'ready' && meeting && student ? [{ meetingId: meeting.id, studentId: student.id, firstName: student.firstName }] : []
+      }),
+    [notices, data.meetings, data.students],
+  )
   const lines = useMemo(() => {
     const all = summarizeAll(data)
     const today = todayISO()
@@ -57,13 +67,14 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       meetingsToday: meetingsForToday(data).list.filter((m) => m.when === 'today'),
       draftsWaiting: inboxSize(inboxContents(data)),
       transcriptsReady,
+      draftsReady,
       unreadStudentMessages,
       essaysWithActivity,
       essayChanges,
       attention: slippingStudents(all).length,
       followUps: followUps(data, all, today),
     })
-  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, transcriptsReady])
+  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, transcriptsReady, draftsReady])
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>

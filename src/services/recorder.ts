@@ -42,6 +42,7 @@ import { useStore } from '../store/store'
 import type { Meeting, Student } from '../types'
 import { callDocuments, FileFailure } from './files'
 import { meetingsWithTranscript, refreshTranscripts } from './transcripts'
+import { runDrafting } from './transcriptDrafts'
 
 // ── The server's switch and the counselor's own ─────────────────────────────
 
@@ -585,7 +586,11 @@ export async function driveTranscription(id: string, studentName?: string): Prom
       } catch {
         return
       }
-      if (answer.status === 'ready') return notify(studentName ? `Transcript ready for ${studentName}’s meeting.` : 'A meeting transcript is ready.')
+      if (answer.status === 'ready') {
+        // Its follow-ups are drafted by themselves (transcripts part 2): this page asks the server to start.
+        void refreshTranscripts().then(() => runDrafting(id))
+        return notify(studentName ? `Transcript ready for ${studentName}’s meeting. Drafting its follow-ups.` : 'A meeting transcript is ready.')
+      }
       if (answer.status === 'failed') return notify(studentName ? `The transcript of ${studentName}’s meeting failed. The audio is kept 24 hours for a retry.` : 'A meeting transcript failed.')
       if (answer.status !== 'transcribing') return
       if (answer.retryAfter) await wait(Math.min(60, Math.max(5, answer.retryAfter)) * 1000)

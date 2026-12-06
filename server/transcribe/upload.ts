@@ -28,6 +28,7 @@ import type { Json } from '../../src/lib/database.types.js'
 import { log } from '../log.js'
 import type { Caller } from '../supabase.js'
 import { announceReady } from './announce.js'
+import { queueDrafting } from '../transcriptDrafts/queue.js'
 import { chunkPath, removeTranscriptAudio } from './audio.js'
 import { cancelTranscript } from './job.js'
 import { NormalizeError, fromPaste, fromTranscriptFile } from './normalize.js'
@@ -158,6 +159,7 @@ export async function uploadFinish(caller: Member, input: { transcriptId: string
   log.info('transcript ready', { kind: row.source, count: standard.segments.length })
   await removeTranscriptAudio(d, row).catch((error: unknown) => log.error('transcript file not removed', {}, error))
   await announceReady(d, row)
+  await queueDrafting(d, caller.firmId, row.id)
   return { status: 'ready' }
 }
 
@@ -166,9 +168,10 @@ export async function uploadFinish(caller: Member, input: { transcriptId: string
  * well as on the meeting (as today). Left alone when the meeting already has a
  * transcript (recording, on its way or ready: a paste never replaces one) or
  * the family asked not to be recorded. No consent tick: the text is the
- * counselor's own notes, already kept on the meeting.
+ * counselor's own notes, already kept on the meeting. Queued for automatic
+ * drafting (transcripts part 2) unless `draft` is false ("Tasks only").
  */
-export async function transcriptPaste(caller: Member, input: { meetingId: string; text: string }): Promise<{ status: 'ready' | 'skipped' }> {
+export async function transcriptPaste(caller: Member, input: { meetingId: string; text: string; draft?: boolean }): Promise<{ status: 'ready' | 'skipped'; transcriptId?: string }> {
   needOn()
   const d = db()
   const { meeting, consent } = await meetingAndConsent(d, caller, input.meetingId)
@@ -187,5 +190,7 @@ export async function transcriptPaste(caller: Member, input: { meetingId: string
   const ready = await d.rpc('ready_transcript', { p_transcript: made.data.id, p_body: standard.text, p_segments: [] as unknown as Json, p_language: null, p_seconds: null })
   if (ready.error) throw new Error(`saving the pasted transcript failed: ${ready.error.message}`)
   log.info('transcript ready', { kind: 'paste' })
-  return { status: 'ready' }
+  // Queued for automatic drafting unless the page asked for tasks only (it drafts those itself).
+  if (input.draft !== false) await queueDrafting(d, caller.firmId, made.data.id)
+  return { status: 'ready', transcriptId: made.data.id }
 }

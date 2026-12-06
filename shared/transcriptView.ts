@@ -136,7 +136,8 @@ export function transcriptsWaiting<T extends TranscriptSummary>(shown: Record<st
   const byId = new Map(meetings.map((m) => [m.id, m]))
   return Object.values(shown)
     .filter((t) => {
-      if (t.status !== 'ready' || t.source === 'paste' || dismissed.has(t.id)) return false
+      // Automatic drafting has started (or finished, failed, waits on the allowance): its own rows say so (draftNotices).
+      if (t.status !== 'ready' || t.source === 'paste' || t.draftStatus || dismissed.has(t.id)) return false
       const meeting = byId.get(t.meetingId)
       if (!meeting || meeting.drafted) return false
       const at = Date.parse(t.readyAt ?? t.createdAt)
@@ -144,6 +145,54 @@ export function transcriptsWaiting<T extends TranscriptSummary>(shown: Record<st
     })
     .sort((a, b) => (b.readyAt ?? b.createdAt).localeCompare(a.readyAt ?? a.createdAt))
 }
+
+/** What the Inbox says about a transcript's automatic drafting. */
+export type DraftNoticeKind = 'drafting' | 'ready' | 'failed' | 'skipped_budget'
+
+/** A claim older than this is someone's tab that closed: the next look takes it over (server/transcriptDrafts/run.ts). */
+export const DRAFT_CLAIM_STALE_MS = 3 * 60_000
+
+/**
+ * The Inbox rows for automatic drafting, newest first: under way (queued or
+ * drafting), drafts ready (only when this transcript's drafts are on the
+ * meeting and some still wait), failed, or waiting on the allowance. Ready
+ * transcripts in the last 14 days, of a meeting still here, not put aside on
+ * this device (`dismissed` holds "drafts:<id>" for these rows).
+ */
+export function draftNotices<T extends TranscriptSummary>(
+  shown: Record<string, T>,
+  meetings: readonly (MeetingForInbox & { autoFrom?: string; waiting?: boolean })[],
+  dismissed: ReadonlySet<string>,
+  now = Date.now(),
+): { t: T; kind: DraftNoticeKind }[] {
+  const byId = new Map(meetings.map((m) => [m.id, m]))
+  const out: { t: T; kind: DraftNoticeKind }[] = []
+  for (const t of Object.values(shown)) {
+    if (t.status !== 'ready' || !t.draftStatus || dismissed.has(`drafts:${t.id}`)) continue
+    const meeting = byId.get(t.meetingId)
+    if (!meeting) continue
+    const at = Date.parse(t.readyAt ?? t.createdAt)
+    if (!Number.isFinite(at) || now - at >= INBOX_DAYS * 86_400_000) continue
+    if (t.draftStatus === 'queued' || t.draftStatus === 'drafting') out.push({ t, kind: 'drafting' })
+    else if (t.draftStatus === 'failed') out.push({ t, kind: 'failed' })
+    else if (t.draftStatus === 'skipped_budget') out.push({ t, kind: 'skipped_budget' })
+    else if (meeting.autoFrom === t.id && meeting.waiting) out.push({ t, kind: 'ready' })
+  }
+  return out.sort((a, b) => (b.t.readyAt ?? b.t.createdAt).localeCompare(a.t.readyAt ?? a.t.createdAt))
+}
+
+/** The Inbox's words for each, with the student's first name only. */
+export const draftNoticeLine = (kind: DraftNoticeKind, firstName: string): string =>
+  ({
+    drafting: `Drafting follow-ups for ${firstName}’s meeting…`,
+    ready: `Drafts ready for ${firstName}’s meeting`,
+    failed: `Couldn’t draft ${firstName}’s meeting`,
+    skipped_budget: `Follow-ups for ${firstName}’s meeting wait for tomorrow’s AI allowance`,
+  })[kind]
+
+/** True while a transcript's drafting waits for someone to drive it (the poll runs it). */
+export const draftWaiting = (t: Pick<TranscriptSummary, 'status' | 'draftStatus' | 'draftedAt'>, now = Date.now()): boolean =>
+  t.status === 'ready' && (t.draftStatus === 'queued' || (t.draftStatus === 'drafting' && now - Date.parse(t.draftedAt ?? '') > DRAFT_CLAIM_STALE_MS))
 
 /** The Activity line and the notice: a first name, never a word of the transcript. */
 export const readyLine = (firstName: string | undefined): string => (firstName ? `Transcript ready for ${firstName}’s meeting` : 'Transcript ready for a meeting')

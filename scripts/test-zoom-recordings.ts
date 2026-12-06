@@ -258,6 +258,7 @@ check('the audio waits in the private bucket under firm/meeting/transcript/chunk
 {
   const result = await transcribeNextPart(serviceClient(), F.firm, String(fetched.id))
   check('the invented Groq transcribes it: ready', result.status === 'ready' && fetched.status === 'ready' && typeof fetched.body === 'string' && fetched.body.length > 0, result)
+  check('…and its automatic drafting is queued (part 2)', fetched.draft_status === 'queued')
   check('…and the audio is deleted from the bucket', audioKeys().length === 0)
   check('…the length kept is Zoom’s, not capped at 10 minutes', fetched.audio_seconds === 2695)
 }

@@ -96,7 +96,7 @@ const BODIES = {
   /** Audio: each part's seconds, then transcribing. A transcript file: read and saved ready. */
   upload_finish: z.object({ action: z.literal('upload_finish'), transcriptId: id, parts: z.array(z.object({ seconds: z.number().min(0).max(900) })).min(1).max(UPLOAD_PARTS_MAX).optional(), filename: z.string().min(1).max(400).optional() }),
   /** Notes pasted on "Log a meeting", also kept as the meeting's transcript when it has none. */
-  transcript_paste: z.object({ action: z.literal('transcript_paste'), meetingId: id, text: z.string().min(1).max(MAX_TEXT_CHARS) }),
+  transcript_paste: z.object({ action: z.literal('transcript_paste'), meetingId: id, text: z.string().min(1).max(MAX_TEXT_CHARS), draft: z.boolean().optional() }),
 }
 type Action = keyof typeof BODIES
 

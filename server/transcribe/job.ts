@@ -29,6 +29,7 @@ import type { Database, Json } from '../../src/lib/database.types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
 import { announceReady } from './announce.js'
+import { queueDrafting } from '../transcriptDrafts/queue.js'
 import { chunkPath, removeTranscriptAudio } from './audio.js'
 import { GROQ_REQUEST_BYTES, TranscribeError, sniffAudio, transcribe, type TranscribeOptions } from './groq.js'
 import { NORMALIZE_BY_SOURCE, fromAudio } from './normalize.js'
@@ -206,6 +207,8 @@ export async function transcribeNextPart(db: Db, firmId: string, transcriptId: s
   log.info('transcript ready', { kind: row.source, count: standard.segments.length })
   await removeTranscriptAudio(db, row).catch((error: unknown) => log.error('recordings not removed', {}, error))
   await announceReady(db, row)
+  // Automatic drafting, queued once (transcripts part 2): the browser that drives this, or the next to look, runs it.
+  await queueDrafting(db, firmId, row.id)
   return { status: 'ready', done: total, total }
 }
 

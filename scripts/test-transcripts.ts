@@ -160,6 +160,9 @@ const ACTIONS = Object.keys(VALID)
   const paste = await post('transcript_paste', { meetingId: F.bare, text: longChinese })
   check('…a paste of the notes limit in Chinese (about 3 bytes a character) gets through the door', paste.status === 200, paste)
   check('…and a paste past the notes limit is refused', (await post('transcript_paste', { meetingId: F.bare, text: 'x'.repeat(MAX_TEXT_CHARS + 1) })).status === 400)
+  // Automatic drafting (part 2): the kept paste is queued for drafting, once.
+  const pasted = db.table('meeting_transcripts').filter((r) => r.meeting_id === F.bare && r.status === 'ready')
+  check('…the kept paste is queued for automatic drafting, once', pasted.length === 1 && pasted[0].draft_status === 'queued' && paste.json.data?.transcriptId === pasted[0].id, pasted.map((r) => r.draft_status))
   // That paste was kept for Bram's meeting (consent not needed for pasted notes); clear it for what follows.
   for (const r of db.table('meeting_transcripts').filter((r) => r.meeting_id === F.bare)) r.status = 'cancelled'
 }
@@ -217,6 +220,11 @@ const ready = rowOf(tid)!
 check('transcribe: ready after one call a part, the invented words in order', ready.status === 'ready' && String(ready.body).includes(FAKE_LINES[0]) && String(ready.body).indexOf(FAKE_LINES[0]) < String(ready.body).lastIndexOf(FAKE_LINES[1]), last)
 check('…times run on across the parts (the second part starts at 120 s)', ((ready.segments as { start: number }[]) ?? []).some((s) => s.start >= 120))
 check('…the audio is deleted once the transcript is saved', objectsOf(tid).length === 0 && ready.parts === null)
+check('…and its drafting is queued (part 2), once', ready.draft_status === 'queued')
+ready.draft_status = 'drafting'
+await post('transcribe', { transcriptId: tid })
+check('…another transcribe call on the ready transcript queues nothing again', rowOf(tid)?.draft_status === 'drafting')
+ready.draft_status = 'queued'
 check('…the answer to the browser holds no transcript text', !JSON.stringify(last ?? {}).includes(FAKE_LINES[0]))
 const activity = db.table('activity').filter((a) => a.firm_id === F.firm)
 check('…an Activity line names the student’s first name, never the words', activity.length === 1 && activity[0].text === 'Transcript ready for Kestrel’s meeting' && !String(activity[0].text).includes('essay'))
@@ -241,9 +249,17 @@ function files(dir: string): string[] {
     return statSync(path).isDirectory() ? files(path) : /\.(ts|tsx)$/.test(name) ? [path] : []
   })
 }
-const TOUCH = /meeting_transcripts|transcribe\/|RECORDINGS_BUCKET|['"]recordings['"]|services\/transcripts|transcriptView/
+const TOUCH = /meeting_transcripts|transcribe\/|transcriptDrafts\/|RECORDINGS_BUCKET|['"]recordings['"]|services\/transcripts|transcriptView/
+// Narrowed in part 2, not dropped: api/ai.ts may reach transcripts through one import only, automatic drafting on
+// the server (server/transcriptDrafts/run.js, which reads the transcript with the service role and writes pending
+// drafts). Nothing else in it, and nothing in the assistant, server/claude.ts or server/prompts.ts, touches them.
+const ALLOWED: Record<string, RegExp> = { 'api/ai.ts': /^import \{ transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun \} from '\.\.\/server\/transcriptDrafts\/run\.js'$/m }
+const sourceOf = (f: string) => readFileSync(f, 'utf8').replace(ALLOWED[f] ?? /$^/, '')
 const assistant = [...files('server/agent'), 'api/agent.ts', 'api/ai.ts', 'server/claude.ts', 'server/prompts.ts', ...files('server/essays')]
-check('the assistant’s tools, prompts and routes do not read transcripts (no new access in part 1)', assistant.every((f) => !TOUCH.test(readFileSync(f, 'utf8'))), assistant.filter((f) => TOUCH.test(readFileSync(f, 'utf8'))))
+check('the assistant’s tools, prompts and routes do not read transcripts (api/ai.ts only through automatic drafting)', assistant.every((f) => !TOUCH.test(sourceOf(f))), assistant.filter((f) => TOUCH.test(sourceOf(f))))
+check('…and api/ai.ts does reach automatic drafting through that one import', ALLOWED['api/ai.ts'].test(readFileSync('api/ai.ts', 'utf8')) && (readFileSync('api/ai.ts', 'utf8').match(/transcriptDrafts\//g) ?? []).length === 1)
+const draftFiles = files('server/transcriptDrafts')
+check('nothing in automatic drafting reaches a transport, the outbox, the dispatcher or a send', draftFiles.every((f) => !/transport|outbox|dispatch|queue_message|sendMessage/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))), draftFiles.filter((f) => /transport|outbox|dispatch|queue_message|sendMessage/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))))
 const studentSide = ['api/student.ts', 'server/studentLink.ts', ...files('server/student')]
 check('the student side (link page and student platform) does not read transcripts or audio', studentSide.every((f) => !TOUCH.test(readFileSync(f, 'utf8'))), studentSide.filter((f) => TOUCH.test(readFileSync(f, 'utf8'))))
 const transcribeFiles = files('server/transcribe')

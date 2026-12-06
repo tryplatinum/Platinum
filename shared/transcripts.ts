@@ -55,6 +55,9 @@ export type StandardTranscript = z.infer<typeof standardTranscript>
 
 // ── The row ─────────────────────────────────────────────────────────────────
 
+/** Where automatic drafting stands, read with the summaries (never `condensed`). Not in TRANSCRIPT_COLUMNS, so the download works before migration 22. */
+export const DRAFT_COLUMNS = 'draft_status, drafted_at, draft_error'
+
 /** The columns a member reads. `parts` (the server's own bookkeeping) is left out. */
 export const TRANSCRIPT_COLUMNS = 'id, firm_id, student_id, meeting_id, source, status, capture, language, body, segments, audio_seconds, consent_ticked, created_by, created_at, ready_at, failed_at, error_code'
 
@@ -76,6 +79,10 @@ export const meetingTranscriptRow = z.looseObject({
   ready_at: stamp.nullable(),
   failed_at: stamp.nullable(),
   error_code: z.enum(TRANSCRIPT_ERRORS).nullable(),
+  // Automatic drafting (part 2). Absent when the summary was read without them (before migration 22).
+  draft_status: z.enum(['queued', 'drafting', 'ready', 'failed', 'skipped_budget']).nullable().optional(),
+  drafted_at: stamp.nullable().optional(),
+  draft_error: z.string().max(40).nullable().optional(),
 })
 
 export interface MeetingTranscript {
@@ -95,6 +102,12 @@ export interface MeetingTranscript {
   readyAt?: string
   failedAt?: string
   errorCode?: (typeof TRANSCRIPT_ERRORS)[number]
+  /** Automatic drafting from this transcript: where it stands. Absent: never queued. */
+  draftStatus?: 'queued' | 'drafting' | 'ready' | 'failed' | 'skipped_budget'
+  /** The claim time while drafting; the finish time once ready. */
+  draftedAt?: string
+  /** On a failure, a short code (shared/transcriptDrafts.ts draftErrorLine). */
+  draftError?: string
 }
 
 export function meetingTranscriptFrom(row: z.infer<typeof meetingTranscriptRow>): MeetingTranscript {
@@ -115,6 +128,9 @@ export function meetingTranscriptFrom(row: z.infer<typeof meetingTranscriptRow>)
     readyAt: row.ready_at ?? undefined,
     failedAt: row.failed_at ?? undefined,
     errorCode: row.error_code ?? undefined,
+    ...(row.draft_status ? { draftStatus: row.draft_status } : {}),
+    ...(row.drafted_at ? { draftedAt: row.drafted_at } : {}),
+    ...(row.draft_error ? { draftError: row.draft_error } : {}),
   }
 }
 
