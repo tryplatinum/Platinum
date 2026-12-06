@@ -45,8 +45,8 @@ export function planRow(plan: StudentPlan, ctx: BillingContext, amounts: boolean
   if (cap !== undefined && left !== undefined) {
     caption = `${left < 0 ? `${hours(-left)} over` : `${hours(left)} left`} of ${hours(cap)}${plan.kind === 'retainer' ? ' this month' : ''}`
   } else if (plan.kind === 'fixed') {
-    const tracked = ctx.entries.filter((e) => e.studentId === plan.studentId && (e.state === 'confirmed' || e.state === 'invoiced') && e.date >= plan.periodStart).reduce((n, e) => n + e.minutes, 0)
-    caption = `${hours(tracked)} tracked, not billed`
+    // The same sum as the student's own Billing tab: confirmed or invoiced, billable, since the plan started.
+    caption = `${hours(used)} tracked, not billed`
   } else {
     const open = ctx.entries.filter((e) => e.studentId === plan.studentId && e.state === 'confirmed' && e.billable).reduce((n, e) => n + e.minutes, 0)
     caption = `${hours(open)} to invoice`

@@ -170,12 +170,13 @@ check('nobody signed in confirms none', studentBilling('kev', owner, { me: undef
 
 // A package over.
 const chl = studentBilling('chl', owner, { me: 'me', owner: true })
-check('package over: left below zero, not low', chl.left === -30 && !chl.low, String(chl.left))
+check('package over: left below zero, and low (Renew package, a quiet Log time)', chl.left === -30 && chl.low, String(chl.left))
 
 // A retainer.
 const jas = studentBilling('jas', owner, { me: 'me', owner: true })
 check('retainer: this month only', jas.used === 90 && jas.left === 150 && jas.cap === 240, `${jas.used} ${jas.left}`)
 check('retainer: never low', !jas.low)
+check('retainer over: still never low', !studentBilling('jas', { ...owner, entries: [...ENTRIES, entry({ id: 'j3', studentId: 'jas', date: '2026-12-04', minutes: 300 })] }, { me: 'me', owner: true }).low)
 
 // Hourly.
 const sop = studentBilling('sop', owner, { me: 'me', owner: true })

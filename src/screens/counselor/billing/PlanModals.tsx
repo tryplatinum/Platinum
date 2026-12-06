@@ -9,6 +9,7 @@ import { KIND_LABEL, PLAN_KINDS, money, planOf, type BillingService, type PlanKi
 import { Button, CheckRow, Field, Modal, ModalFooter, SkeletonRows, cx, inputBase, inputClass, useToast } from '../../../components/ui'
 import { billing, useBilling } from '../../../services/billing'
 import { useData } from '../../../store/store'
+import type { Parent } from '../../../types'
 import { ICON } from './parts'
 
 // ── Dollars and cents ───────────────────────────────────────────────────────
@@ -382,6 +383,9 @@ export function ServiceModal({ service, onClose }: { service?: BillingService; o
   )
 }
 
+/** How a payer's relationship reads after their name: "Zhang Wei (Dad)". */
+const RELATIONSHIP: Record<Parent['relationship'], string> = { Mother: 'Mom', Father: 'Dad', Guardian: 'Guardian' }
+
 // ── A student's plan ────────────────────────────────────────────────────────
 
 /** Chooses or changes a student's plan (owner). `renew`: start a fresh plan from the same template today. */
@@ -490,7 +494,7 @@ function ChoosePlanForm({ studentId, onClose, renew, title, templates, today }: 
             <select className={inputClass} value={payer} disabled={!parents.length} onChange={(e) => setPayer(e.target.value)}>
               {parents.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({p.relationship})
+                  {p.name} ({RELATIONSHIP[p.relationship]})
                 </option>
               ))}
             </select>

@@ -33,6 +33,7 @@ export interface StudentBillingView {
   /** The plan's minutes, for a package or a retainer. */
   cap?: number
   left?: number
+  /** At or under the firm's low level, or over: a package only. */
   low: boolean
   /** A plan with no minutes: what was counted since it started. */
   tracked: number
@@ -65,7 +66,8 @@ export function studentBilling(studentId: string, ctx: BillingContext, who: { me
   const used = usedOn(plan, ctx.entries, ctx.today)
   const left = minutesLeft(plan, ctx.entries, ctx.today)
   const cap = left === undefined ? undefined : (plan.includedMinutes ?? 0)
-  const low = left !== undefined && isLow(plan, left, ctx.settings)
+  // A package over its minutes counts as low here too (Renew package, a quiet Log time); the line under the bar is only for one not yet over.
+  const low = left !== undefined && plan.kind === 'hours_package' && (left < 0 || isLow(plan, left, ctx.settings))
   const tracked = left === undefined ? used : 0
   const perHourCents = plan.kind === 'fixed' && plan.priceCents && tracked > 0 ? Math.round(plan.priceCents / (tracked / 60)) : undefined
 

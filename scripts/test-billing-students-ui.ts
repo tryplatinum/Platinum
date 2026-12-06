@@ -6,7 +6,7 @@
 //   node --import tsx scripts/test-billing-students-ui.ts
 
 import { readFileSync } from 'node:fs'
-import { DEFAULT_SETTINGS, type BillingContext, type Invoice, type LowLevel, type StudentPlan, type TimeEntry } from '../shared/billing.js'
+import { DEFAULT_SETTINGS, type BillingContext, type Invoice, type LowLevel, type StudentPlan, type TimeEntry, usedOn } from '../shared/billing.js'
 
 let failed = 0
 let count = 0
@@ -124,7 +124,8 @@ function ctx(entries: TimeEntry[], invoices?: Invoice[], lowLevel: LowLevel = '3
   const entries = [entry({ minutes: 60 }), entry({ minutes: 30, billable: false }), entry({ minutes: 90, state: 'invoiced' }), entry({ minutes: 60, state: 'to_confirm' }), entry({ minutes: 60, date: '2026-01-10' })]
   const paidFirst = invoice({ planId: 'p1', dueKey: 'payment:1', status: 'paid', lines: [{ label: 'x', cents: 350000 }], payments: [{ id: 'y1', cents: 350000, paidOn: '2026-02-02', method: 'check' }] })
   const row = planRow(p, ctx(entries, [paidFirst, invoice({ planId: 'p1', dueKey: 'payment:2', status: 'draft' })]), true)
-  check('fixed: every confirmed or invoiced entry since it started is tracked, not billed', row.caption === '3.0 h tracked, not billed' && row.cap === undefined, row.caption)
+  check('fixed: confirmed or invoiced, billable minutes since it started are tracked, not billed (not the non-billable ones)', row.caption === '2.5 h tracked, not billed' && row.cap === undefined, row.caption)
+  check('fixed: the same sum as the student’s own Billing tab (usedOn)', row.used === usedOn(p, entries, '2026-12-06') && row.used === 150, String(row.used))
   check('fixed: the next payment is the first not yet paid', row.next === '$3,000 due Dec 15' && row.right === '$3,000 due Dec 15', row.right)
   const allPaid = planRow(p, ctx(entries, [1, 2, 3].map((k) => invoice({ planId: 'p1', dueKey: `payment:${k}`, status: 'paid' }))), true)
   check('fixed, every payment paid: nothing owing', allPaid.next === undefined && allPaid.right === 'Nothing owing', allPaid.right)
