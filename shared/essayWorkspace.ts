@@ -745,9 +745,22 @@ export const NEEDS_YOU_LABEL: Record<NeedsYou, string> = { new_draft: 'New draft
 // The editor is the same wherever the essay is kept; this is what the page is
 // told about the place (server/essays/doc.ts answers it).
 
+export type NotDocWhy = 'off' | 'setup' | 'connect'
+
+/** Why an essay is not a Google Doc, in the words the essay's page uses. */
+export const NOT_DOC_LINE: Record<NotDocWhy, string> = {
+  off: 'Google Docs are switched off for this Platinum, so this essay is kept in Platinum.',
+  setup: 'Google Docs are not set up for this Platinum yet, so this essay is kept in Platinum.',
+  connect: 'Your Google Drive is not connected, so this essay is kept in Platinum. Connect Google in Settings, then choose More, Move to Google Doc.',
+}
+
 export type Kept =
-  /** In Platinum, as dated versions. `canMove`: the switch is on and the caller's Google is connected. */
-  | { where: 'platinum'; canMove: boolean }
+  /**
+   * In Platinum, as dated versions. `canMove`: the switch is on and the caller's Google is connected.
+   * `whyNot`, when it cannot move: `off` the firm's Platinum has Google Docs switched off, `setup` the
+   * database is not ready for them yet, `connect` the caller's own Google Drive is not connected.
+   */
+  | { where: 'platinum'; canMove: boolean; whyNot?: NotDocWhy }
   /** A Google Doc the caller's own connection writes. */
   | { where: 'google'; url: string; write: true; /** The address the doc was last shared with through Platinum. */ sharedWith?: string }
   /** A Google Doc the caller's connection cannot write: read from Platinum's last copy. */

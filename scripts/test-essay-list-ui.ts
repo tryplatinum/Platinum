@@ -348,6 +348,16 @@ const storyRow = (s: string, id: string) => {
   check('the limit unit: words | characters, words first', inOrder(d, ['aria-label="Limit in"', '>words</button>', '>characters</button>']) && /aria-checked="true"[^>]*>words</.test(d))
   check('no checkbox when no essay of the kind has text', !d.includes('type="checkbox"') && !d.includes('Start from'))
   check('footer: Cancel, then the one filled button Create essay', inOrder(d, ['data-modal-footer', '>Cancel</button>', 'Create essay']) && countOf(d, /bg-primary /g) === 1 && /type="submit"[^>]*class="[^"]*bg-primary[^"]*">Create essay/.test(d))
+  check('opened from a student: it does not ask for the student', !d.includes('name="student"'))
+  const STUDENTS = [
+    { id: 'maya', name: 'Maya Chen' },
+    { id: 'leo', name: 'Leo Tanaka' },
+  ]
+  const asking = html(D, dprops({ students: STUDENTS, colleges: [] }))
+  check('opened from the sidebar’s Essays: the student is asked first, before the name', inOrder(asking, ['>Student</span>', 'name="student"', '<option value="" selected="">Choose a student</option>', '>Maya Chen</option>', '>Leo Tanaka</option>', '>Name</span>', 'name="name"']))
+  check('…the student has the focus first, and the name does not', /<select[^>]*data-autofocus="true"[^>]*name="student"/.test(asking) && !/<input[^>]*data-autofocus[^>]*name="name"/.test(asking))
+  const chose = html(D, dprops({ students: STUDENTS, studentId: 'leo' }))
+  check('…a chosen student is selected, with that student’s colleges', chose.includes('<option value="leo" selected="">Leo Tanaka</option>') && chose.includes('>Halden University</option>'))
   const pre = html(D, dprops({ collegeId: 'northfield' }))
   check('opened from "No essays yet for": the college is filled in', pre.includes('<option value="northfield" selected="">Northfield College</option>'))
   const asked: string[] = []

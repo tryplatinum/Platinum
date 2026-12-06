@@ -249,6 +249,13 @@ export interface NewEssayInput {
 
 export interface NewEssayDialogProps {
   studentFirstName: string
+  /**
+   * Opened from `Essays` in the sidebar, where no student is given: the dialog asks for one first.
+   * The colleges and `startFrom` are then those of `studentId`. Absent: the student is already known.
+   */
+  students?: { id: string; name: string }[]
+  studentId?: string
+  onStudent?: (studentId: string) => void
   colleges: { id: string; name: string }[]
   /** Filled in when the dialog was opened from the "No essays yet for" line. */
   collegeId?: string

@@ -17,7 +17,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { heldItems } from '../../../../shared/essayHeld'
 import { diffCounts, wordDiff, type EssayVersion } from '../../../../shared/essays'
-import { RAIL_TABS, essayStage, planProgress, readCompare, turnOf, type CameFrom, type EssayDoc, type EssayVersionFact, type LinkGroup, type LinkTarget, type RailTab } from '../../../../shared/essayWorkspace'
+import { NOT_DOC_LINE, RAIL_TABS, essayStage, planProgress, readCompare, turnOf, type CameFrom, type EssayDoc, type EssayVersionFact, type LinkGroup, type LinkTarget, type RailTab } from '../../../../shared/essayWorkspace'
 import { EssayThread } from '../../../components/essays/EssayThread'
 import { WordDiffView } from '../../../components/essays/WordDiffView'
 import { CommentBox, CommentCard } from '../../../components/essays/editor/CommentCard'
@@ -186,15 +186,21 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
 
   // A new essay: its Google Doc is made in the counselor's Drive, once. If it cannot be, the essay stays in Platinum.
   const making = useRef(false)
+  const [notDoc, setNotDoc] = useState<string>()
   useEffect(() => {
     if (params.get('new') !== '1' || !kept || making.current) return
     making.current = true
     const done = () => setParam('new', undefined)
-    if (kept.where !== 'platinum' || !kept.canMove) return done()
+    if (kept.where !== 'platinum') return done()
+    // It cannot be a Google Doc: the page says why, once, instead of keeping it in Platinum without a word.
+    if (!kept.canMove) {
+      setNotDoc(NOT_DOC_LINE[kept.whyNot ?? 'connect'])
+      return done()
+    }
     void essayDocBackend()
       .make(essay.id)
       .then(() => doc.reload())
-      .catch(() => {})
+      .catch((error: unknown) => setNotDoc(`The Google Doc could not be made, so this essay is kept in Platinum for now. ${error instanceof Error && error.message ? error.message : ''} You can try again from More, Move to Google Doc.`.replace(/\s+/g, ' ')))
       .finally(done)
     // Once, when the place is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -401,7 +407,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
     { label: 'Find and replace', onChoose: () => setDialog('find') },
     ...ZOOMS.map((z, i) => ({ label: z.label, current: now.zoom === z.zoom, divide: i === 0, onChoose: () => handle.setZoom(z.zoom) })),
     { label: focus ? 'Leave focus' : 'Focus', hint: focus ? undefined : 'Esc leaves it.', divide: true, onChoose: () => setFocus(!focus) },
-    ...(kept?.where === 'platinum' ? [{ label: 'Move to Google Doc', divide: true, disabled: !kept.canMove, hint: kept.canMove ? undefined : 'Connect Google Drive in Settings first.', onChoose: () => setDialog('move') }] : []),
+    ...(kept?.where === 'platinum' ? [{ label: 'Move to Google Doc', divide: true, disabled: !kept.canMove, hint: kept.canMove ? undefined : kept.whyNot === 'off' ? 'Google Docs are switched off for this Platinum.' : kept.whyNot === 'setup' ? 'Google Docs are not set up for this Platinum yet.' : 'Connect Google Drive in Settings first.', onChoose: () => setDialog('move') }] : []),
   ]
 
   // From inside the essay a link opens in the peek, so the person keeps their place.
@@ -565,6 +571,11 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
                   <button type="button" className="underline" onClick={doc.reload}>
                     Try again
                   </button>
+                </Note>
+              )}
+              {doc.load === 'ready' && notDoc && kept?.where === 'platinum' && (
+                <Note tone="warn" className="mb-5" data-not-doc>
+                  {notDoc}
                 </Note>
               )}
               {doc.load === 'ready' && readOnly && (
