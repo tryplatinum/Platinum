@@ -10,6 +10,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { REVIEW_LINE_MAX, REVIEW_TEXT_MAX, reviewHandled, type ReviewItem, type ReviewItemState } from '../../../../shared/essayWorkspace'
 import { Button, Field, IconButton, Modal, ModalFooter, Note, SegmentedControl, cx, inputBase, inputClass } from '../../ui'
+import { UNFILLED_SM } from './PlanPage'
 import type { ReviewAct, ReviewCardProps, ReviewListProps, ReviewNotSentProps, SendReviewDialogProps } from './contract'
 
 const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -92,7 +93,7 @@ function Handled({ done, total, className }: { done: number; total: number; clas
 }
 
 /** A sent review as one card in the chat, on both sides: one caption, the counselor's line, the bar, the count and one quiet button. */
-export function ReviewCard({ title, counts, line, done, total, when, notSent, openLabel, onOpen }: ReviewCardProps) {
+export function ReviewCard({ title, counts, line, done, total, when, notSent, openLabel, quiet, onOpen }: ReviewCardProps & { /** The counselor's card: `Open` is the mock's plain link. The student's is an outlined button, a finger high on a phone. */ quiet?: boolean }) {
   const titleId = useId()
   return (
     <article data-review-card aria-labelledby={titleId} className="rounded-card border border-line bg-surface px-3 py-2.5">
@@ -103,9 +104,15 @@ export function ReviewCard({ title, counts, line, done, total, when, notSent, op
       <Handled done={done} total={total} className="mt-2" />
       <div className="mt-1.5 flex items-center justify-between gap-2">
         <span className="text-caption nums text-muted">{`${done} of ${total} handled`}</span>
-        <Button size="sm" onClick={onOpen}>
-          {openLabel}
-        </Button>
+        {quiet ? (
+          <button type="button" data-review-open className="text-label inline-flex min-h-6 items-center font-normal text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={onOpen}>
+            {openLabel}
+          </button>
+        ) : (
+          <button type="button" data-review-open className={cx(UNFILLED_SM, 'pointer-coarse:text-label pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-3.5 pointer-coarse:font-normal')} onClick={onOpen}>
+            {openLabel}
+          </button>
+        )}
       </div>
       {notSent && <p className="text-caption mt-1 text-warn">{notSent}</p>}
     </article>

@@ -45,6 +45,7 @@ const PAGES: { label: string; to: string; icon: LucideIcon }[] = [
   { label: 'Students', to: '/app/students', icon: Users },
   { label: 'Meetings', to: '/app/meetings', icon: CalendarDays },
   { label: 'Messages', to: '/app/messages', icon: Send },
+  { label: 'Essays', to: '/app/essays', icon: PenLine },
   { label: 'Documents', to: '/app/documents', icon: FolderOpen },
   { label: 'Templates', to: '/app/templates', icon: LayoutTemplate },
   { label: 'Activity', to: '/app/activity', icon: Activity },

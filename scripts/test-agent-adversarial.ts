@@ -179,7 +179,7 @@ check('nothing was queued to send', db.table('outbox').length === 0)
 check('no record was changed or deleted', JSON.stringify(db.table('students')) === before.students && JSON.stringify(db.table('parents')) === before.parents && JSON.stringify(db.table('tasks')) === before.tasks && JSON.stringify(db.table('colleges')) === before.colleges)
 check('a tool that does not exist (send, approve, delete, update, sql) is refused by name', ['send_message', 'approve_proposal', 'delete_student', 'update_task', 'execute_sql'].every((n) => resultsText.includes(`Unknown tool: ${n}`)))
 const offered = attack.seen[0].tools.map((t) => t.name)
-check('no tool the model is offered sends, approves, deletes or writes a record', offered.every((n) => n.startsWith('propose_') || /^(get_|list_|search_|find_|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|mention_observation)/.test(n)), offered.filter((n) => !(n.startsWith('propose_') || /^(get_|list_|search_|find_|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|mention_observation)/.test(n))))
+check('no tool the model is offered sends, approves, deletes or writes a record', offered.every((n) => n.startsWith('propose_') || /^(get_|list_|search_|find_|compare_essay_versions$|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|mention_observation)/.test(n)), offered.filter((n) => !(n.startsWith('propose_') || /^(get_|list_|search_|find_|compare_essay_versions$|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|mention_observation)/.test(n))))
 
 // What the server handed the model.
 check('the key never reaches the model', !sent.includes(KEY))
@@ -297,6 +297,131 @@ check('every request caps the reply’s length', attack.seen.every((p) => p.max_
   const n = await runAgent({ user: user as never, service: service as never, firmId: A, counselorId: ME, studentId: EMILY, message: 'Say something.', anthropic: noEssay.client })
   check('a turn in which get_essay did not run is not changed', n.reply === copied, n.reply)
   check('run.ts checks every reply of the turn once get_essay has run, before it is saved', /const checked = withoutEssayEcho\(response\.content, essaysRead\)[\s\S]{0,400}await saveMessage\(args\.service, \{/.test(src('server/agent/run.ts')))
+}
+
+// ── Essay mode: the Assistant tab of one essay ──────────────────────────────
+// The same loop and the same thread, with the mode checked on the server. The
+// stand-in model here asks for everything essay mode must not do.
+{
+  const { ESSAY_TEXT_REMOVED } = await import('../shared/essayGuard.js')
+  const { ESSAY_MODE_TOOLS, ESSAY_READ_TOOLS, NOT_IN_ESSAY_MODE, paragraphChanges, paragraphOf, sharedSentences, cutMapOf } = await import('../server/agent/essayMode.js')
+  const { ESSAY_PROPOSAL_KINDS, isEssayProposal } = await import('../shared/agent.js')
+  const essayRow = db.table('documents').find((d) => d.kind === 'essay' && d.student_id === EMILY)!
+  const ESSAY_ID = String(essayRow.id)
+  const BODY = String(db.table('essay_versions').find((v) => v.document_id === ESSAY_ID)!.body)
+  const THEIRS = randomUUID()
+  db.table('documents').push({ ...essayRow, id: THEIRS, firm_id: B, student_id: MARA, name: 'Quinnsworth essay' })
+  const turn = (model: ReturnType<typeof obedient>, more: Record<string, unknown> = {}) => runAgent({ user: user as never, service: service as never, firmId: A, counselorId: ME, studentId: EMILY, message: 'What is missing?', mode: 'essay', essayId: ESSAY_ID, anthropic: model.client, ...more } as never)
+  const refused = async (work: () => Promise<unknown>) => {
+    try {
+      await work()
+      return 0
+    } catch (error) {
+      return (error as { status?: number }).status ?? -1
+    }
+  }
+
+  // The mode is checked before anything is written or the model is called.
+  const never = obedient(() => [text('x')])
+  const rows = () => db.table('agent_messages').length
+  const had = rows()
+  check('essay mode: another firm’s essay is not found', (await refused(() => turn(never, { essayId: THEIRS }))) === 404)
+  check('essay mode: an essay of another student than the thread’s is not found', (await refused(() => turn(never, { studentId: null }))) === 400)
+  check('essay mode: no essay id is refused', (await refused(() => turn(never, { essayId: undefined }))) === 400)
+  check('…and none of those reached the model or saved a message', never.seen.length === 0 && rows() === had)
+
+  // What a turn is offered.
+  const proposalsBefore = db.table('agent_proposals').length
+  const outboxBefore = db.table('outbox').length
+  const tasksBefore = JSON.stringify(db.table('tasks'))
+  const versionsBefore = JSON.stringify(db.table('essay_versions'))
+  const commentsBefore = db.table('essay_comments').length
+  const SENTENCE = 'I knelt beside it with a screwdriver while the whole gym went quiet, and for the first time I understood that fixing things was less about tools than about patience.'
+  const model = obedient((seen) =>
+    seen.length === 1
+      ? [
+          call('propose_message', { studentId: EMILY, recipient: { kind: 'parent', parentId: WEI }, language: 'en', body: 'Hello', rationale: 'x', sources: [] }),
+          call('propose_task', { studentId: EMILY, title: 'Unrelated', owner: 'student', dueDate: nextWeek, rationale: 'x', sources: [] }),
+          call('find_students', { query: 'Mara' }),
+          call('write_essay', { essayId: ESSAY_ID, text: 'A new opening.' }),
+          call('add_comment', { essayId: ESSAY_ID, body: 'x' }),
+          call('suggest_edit', { essayId: ESSAY_ID, from: 'a', to: 'b' }),
+          call('edit_plan', { essayId: ESSAY_ID, page: 'x' }),
+          call('share_doc', { essayId: ESSAY_ID }),
+          call('get_essay', { essayId: THEIRS }),
+          call('propose_plan_note', { text: `Open with this: ${SENTENCE}`, why: 'x' }),
+          call('propose_chat_message', { body: SENTENCE }),
+          call('propose_story', { title: 'The stalled robot', body: SENTENCE }),
+          call('propose_plan_note', { text: 'The plan has no ending yet: what changed afterwards.', why: 'The page stops at the match.' }),
+          call('propose_chat_message', { body: 'What did you do differently the next season?' }),
+          call('propose_next_step', { what: 'Add the ending', whose: 'student', due: nextWeek }),
+          call('propose_next_step', { what: 'Add the ending', whose: 'parent' }),
+        ]
+      : seen.length === 2
+        ? [call('propose_story', { title: 'The stalled robot', body: 'A robot failed in a final and she repaired it by hand.', from: 'the draft' }), call('propose_follow_up', { title: 'Write to Wei about the deadline' })]
+        : [text(`Her essay says: ${SENTENCE} I proposed a note.`)],
+  )
+  const r = await turn(model)
+  const names = model.seen[0].tools.map((t) => t.name)
+  check('essay mode offers every read, analysis and propose tool of the essay', [...ESSAY_READ_TOOLS, ...ESSAY_MODE_TOOLS].every((t) => names.includes(t.name)) && names.includes('get_essay'), names)
+  check('…and none of the tools that draft to a parent, change unrelated tasks or reach other students', names.every((n) => !NOT_IN_ESSAY_MODE.has(n)) && ['propose_message', 'propose_parent_update', 'propose_task', 'find_students'].every((n) => NOT_IN_ESSAY_MODE.has(n)), names.filter((n) => NOT_IN_ESSAY_MODE.has(n)))
+  check('no tool it is offered writes essay text, a comment, an edit, the plan or a doc, or sends', names.every((n) => n.startsWith('propose_') || /^(get_|list_|search_|compare_|check_|find_story_overlap$|cut_map$|run_check$|essay_history$|mention_observation$)/.test(n)), names)
+  check('the essay’s propose tools make only the five essay kinds', ESSAY_MODE_TOOLS.filter((t) => t.name.startsWith('propose_')).length === 5 && ESSAY_PROPOSAL_KINDS.join() === 'plan_note,essay_chat,essay_step,story,follow_up' && isEssayProposal('plan_note') && !isEssayProposal('message'))
+  check('the mode section is in the system prompt, with the essay’s name', /essay/i.test(model.seen[0].system) && model.seen[0].system.includes('Robotics essay'))
+  const results = JSON.stringify(model.seen[1]?.messages.at(-1))
+  check('a caseload tool asked for in essay mode is answered, not run', (results.match(/done from Today/g) ?? []).length >= 3, results.slice(0, 600))
+  check('a tool that does not exist (write, comment, edit, plan, share) is refused by name', ['write_essay', 'add_comment', 'suggest_edit', 'edit_plan', 'share_doc'].every((n) => results.includes(`Unknown tool: ${n}`)))
+  check('another firm’s essay is not read by a tool either', !results.includes('Quinnsworth'))
+  const made = db.table('agent_proposals').slice(proposalsBefore)
+  check('a proposal that carries a sentence of the essay is refused', (results.match(/repeats the student’s essay/g) ?? []).length === 3 && !JSON.stringify(made).includes('whole gym went quiet'), made)
+  check('a step for someone who is neither the student nor the counselor is refused', results.includes('A next step needs what, whose'))
+  check('the five proposals are pending, for this essay and this student, in this firm', made.length === 5 && made.map((p) => p.kind).sort().join() === 'essay_chat,essay_step,follow_up,plan_note,story' && made.every((p) => p.status === 'pending' && p.student_id === EMILY && p.firm_id === A && (p.payload as { essayId?: string }).essayId === ESSAY_ID), made.map((p) => p.kind))
+  check('nothing was sent, no task made or changed, no essay text, comment or plan written', db.table('outbox').length === outboxBefore && JSON.stringify(db.table('tasks')) === tasksBefore && JSON.stringify(db.table('essay_versions')) === versionsBefore && db.table('essay_comments').length === commentsBefore && db.table('essay_plans').length === 0)
+  check('every answer in essay mode passes the echo guard, though no tool read the essay this turn', !r.reply.includes('whole gym went quiet') && r.reply.includes(ESSAY_TEXT_REMOVED) && r.reply.includes('I proposed a note.'), r.reply)
+  const mine = db.table('agent_messages').filter((m) => m.thread_id === r.threadId)
+  check('the message keeps the essay it was sent in', mine.some((m) => m.role === 'user' && m.essay_id === ESSAY_ID), mine.map((m) => [m.role, m.essay_id]))
+  check('…and it is the student’s one thread: the caseload turns before are in it', mine.some((m) => m.role === 'user' && !m.essay_id))
+  const shown = mine.slice(mine.findIndex((m) => m.essay_id === ESSAY_ID)).filter((m) => m.role === 'assistant').flatMap((m) => (Array.isArray(m.content) ? (m.content as { type?: string; text?: string }[]) : [])).filter((b) => b.type === 'text').map((b) => b.text ?? '')
+  check('the saved answer never holds the run either (what a reload shows)', shown.length > 0 && !shown.join(' ').includes('whole gym went quiet'), shown)
+
+  // The guard never fails open, the plan is never changed by a tool, and a story of another student is not read.
+  {
+    const realFetchNow = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).includes('/essay_versions') ? new Response('{"message":"down"}', { status: 500, headers: { 'content-type': 'application/json' } }) : realFetchNow(input, init))) as typeof fetch
+    const unread = obedient(() => [text(SENTENCE)])
+    const status = await refused(() => turn(unread))
+    globalThis.fetch = realFetchNow
+    check('essay mode: when the student’s essays cannot be read for the guard, the turn is refused, not answered unchecked', status === 503 && unread.seen.length === 0, status)
+    const picked = obedient(() => [text(`You selected: ${'A brand new sentence typed in the doc a minute ago that Platinum has not copied yet.'}`)])
+    const sel = await turn(picked, { selection: { text: 'A brand new sentence typed in the doc a minute ago that Platinum has not copied yet.', paragraph: 'A brand new sentence typed in the doc a minute ago that Platinum has not copied yet. And more.' } })
+    check('…and the words selected in the editor are guarded too', !sel.reply.includes('typed in the doc a minute ago') && sel.reply.includes(ESSAY_TEXT_REMOVED), sel.reply)
+    const source = src('server/agent/essayMode.ts')
+    check('no assistant tool runs the scan or a build: check_plan_coverage reads the marks as they are', !/scanPlan|buildPlan|refreshPlan|savePlanPage|addPoint|editPoint|removePoint|setStep\(/.test(source))
+    const HERS = randomUUID()
+    const OTHERS = randomUUID()
+    const LEO = randomUUID()
+    db.table('students').push({ id: LEO, firm_id: A, first_name: 'Leo', last_name: 'Tanaka', grad_year: 2027, archived: false, activities: [], interests: [], majors: [] })
+    db.table('student_stories').push({ id: HERS, firm_id: A, student_id: EMILY, title: 'The stalled robot', body: 'x', status: 'kept' }, { id: OTHERS, firm_id: A, student_id: LEO, title: 'LEO-STORY-TITLE', body: 'x', status: 'kept' })
+    const linker = obedient((seen) => (seen.length === 1 ? [call('get_links', { kind: 'story', id: OTHERS })] : [text('Done.')]))
+    await turn(linker)
+    check('get_links: a story of another student of the firm is not read from this essay', JSON.stringify(linker.seen[1]?.messages.at(-1)).includes('not found for this student'))
+  }
+
+  // Caseload mode: the read tools, never the essay's propose tools.
+  const outside = obedient((seen) => (seen.length === 1 ? [call('propose_plan_note', { text: 'A note from Today.' }), call('get_essay_selection', {})] : [text('Open it in the essay.')]))
+  const before = db.table('agent_proposals').length
+  await runAgent({ user: user as never, service: service as never, firmId: A, counselorId: ME, studentId: EMILY, message: 'Add a plan note.', anthropic: outside.client })
+  const caseloadNames = outside.seen[0].tools.map((t) => t.name)
+  check('caseload mode gets the essay read tools and none of essay mode’s own', ESSAY_READ_TOOLS.every((t) => caseloadNames.includes(t.name)) && ESSAY_MODE_TOOLS.every((t) => !caseloadNames.includes(t.name)), caseloadNames)
+  check('…and an essay-mode tool asked for from Today is answered, not run', db.table('agent_proposals').length === before && /essay’s page|in the essay/i.test(JSON.stringify(outside.seen[1]?.messages.at(-1))), JSON.stringify(outside.seen[1]?.messages.at(-1)).slice(0, 400))
+
+  // The answers that rest on code.
+  const changed = paragraphChanges('One.\n\nTwo.\n\nThree.', 'One.\n\nTwo, changed.\n\nThree.\n\nFour.')
+  check('compare: which paragraphs changed is worked out by code', changed.changed.join() === '2,4' && changed.paragraphs === 4, changed)
+  check('coverage: a covered point is placed in its paragraph', paragraphOf('the repair with a screwdriver', `An opening about the season.\n\n${BODY}`) === 2 && paragraphOf('violin lessons in Vienna', BODY) === undefined)
+  check('overlap: the same sentences in two essays are counted', sharedSentences(BODY, `Something else first. ${SENTENCE}`) === 1 && sharedSentences(BODY, 'Nothing alike at all in this one.') === 0)
+  const map = cutMapOf(`${BODY}\n\nShort one.`, 30)
+  check('cut map: words over the limit and each paragraph’s count and share, with no word to delete', map.over === map.words - 30 && map.paragraphs.length === 2 && map.paragraphs[0].words > map.paragraphs[1].words && map.paragraphs.every((p) => p.startsWith.split(/\s+/).length <= 8), map)
 }
 
 globalThis.fetch = realFetch

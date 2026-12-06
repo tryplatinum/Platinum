@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { POINT_TEXT_MAX, PROMPT_KINDS, STORY_BODY_MAX, STORY_TITLE_MAX, essayDoc } from '../../shared/essayWorkspace.js'
 import { failure, type Member } from '../http.js'
 import { serviceClient } from '../supabase.js'
-import { FactsError, essayFactsFor, setEssayDetails } from './facts.js'
+import { FactsError, essayFactsFor, essayFactsForAll, setEssayDetails } from './facts.js'
 import { addPoint, buildPlan, editPoint, finishStepAsMember, orderPoints, planWithStep, refreshPlan, removePoint, setStep } from './build.js'
 import { env } from '../env.js'
 import { GoogleError, googleAvailable } from '../google/connection.js'
@@ -58,6 +58,8 @@ export const WORKSPACE_BODIES = {
   review_settle: z.object({ action: z.literal('review_settle'), itemId: id, act: z.enum(['accept', 'reject', 'reply', 'resolve', 'reopen', 'drop']), body: z.string().max(REVIEW_TEXT_MAX).optional() }),
   // What the lists say about a student's essays, as far as only the server knows it.
   essay_facts: z.object({ action: z.literal('essay_facts'), studentId: id }),
+  // The same for every student the caller can read: the `Essays` queue.
+  essay_queue: z.object({ action: z.literal('essay_queue') }),
   // The three things `New essay` asks that a whole-row save does not carry. Null clears one.
   essay_details: z.object({ action: z.literal('essay_details'), documentId: id, promptKind: z.enum(PROMPT_KINDS).nullable().optional(), limitUnit: z.enum(['words', 'characters']).nullable().optional(), deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }),
 }
@@ -107,6 +109,7 @@ export const WORKSPACE_RUN: { [K in WorkspaceAction]: (caller: Member, body: z.i
   review_send: (caller, b) => withGoogle(() => sendReview(who(caller), b, reviewDeps())),
   review_settle: (caller, b) => withGoogle(() => settleItem(who(caller), b, reviewDeps())),
   essay_facts: (caller, b) => essayFactsFor(who(caller), b.studentId),
+  essay_queue: (caller) => essayFactsForAll(who(caller)),
   essay_details: (caller, b) => setEssayDetails(who(caller), b),
 }
 

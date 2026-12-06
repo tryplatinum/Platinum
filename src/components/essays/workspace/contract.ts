@@ -396,3 +396,51 @@ export interface ReviewListProps {
   onShow?: (itemId: string) => void
   onAct: (itemId: string, act: ReviewAct, body?: string) => void
 }
+
+// ── Phase 4: the Assistant tab ───────────────────────────────────────────────
+// The one assistant, opened on an essay. Layout only: the turns arrive worded,
+// and a proposal is something the counselor accepts here, never a change.
+
+/** Something the assistant proposed, as one bordered item under its answer. */
+export interface AssistantProposalView {
+  id: string
+  /** The head: a story's title ("Fixed the school PA system"), or "A note for the plan", "Next step", "A message for the chat", "A task for Today". */
+  title: string
+  /** The words proposed, or why: a caption under the head. */
+  body: string
+  /** Link-style actions in order: `Send to chat`, `Add to the plan`, `Set this step`, `Keep this story`, `Add to Today`, `Dismiss`. */
+  actions: { key: string; label: string }[]
+  /** Once decided: "Added to the plan", "Dismissed". No actions show then. */
+  done?: string
+  /** The head opens something to look at (a story's peek). */
+  peek?: boolean
+}
+
+export interface AssistantTurn {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  /** Where a turn was sent when it was not here: "On Today", "In Why Halden". A small caption above it. */
+  where?: string
+  proposals: AssistantProposalView[]
+}
+
+export interface AssistantTabProps {
+  turns: AssistantTurn[]
+  /** The history is being read. */
+  loading?: boolean
+  /** An answer is on its way, in words: "Reading the essay…". */
+  thinking?: string
+  problem?: string
+  onRetry?: () => void
+  /** The pill questions under the last answer: "Does this answer the prompt?". */
+  suggestions: string[]
+  draft: string
+  onDraft: (text: string) => void
+  /** Enter in the box, or a press on a pill. */
+  onAsk: (text: string) => void
+  onAction: (proposalId: string, key: string) => void
+  onPeek?: (proposalId: string) => void
+  /** The proposal being saved. */
+  busyId?: string
+}

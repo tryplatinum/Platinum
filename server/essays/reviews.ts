@@ -233,7 +233,7 @@ export async function sendReview(who: ReviewCaller, input: { documentId: string;
   if (!essay.current_version_id) throw new ReviewError('refused', 'This essay has no text yet, so there is nothing to review.')
   const line = input.line?.replace(/\s+/g, ' ').trim().slice(0, REVIEW_LINE_MAX) || undefined
   const name = await memberName(who.client, who.firmId, who.userId)
-  const inDoc = Boolean(essay.drive_file_id)
+  const inDoc = Boolean(essay.drive_file_id && essay.google_doc_owner)
 
   // The doc first: nothing is recorded as sent that was not written.
   let googleIds = new Map<number, string>()

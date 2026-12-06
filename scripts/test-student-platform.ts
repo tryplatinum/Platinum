@@ -213,6 +213,13 @@ const age = (doc: string, seconds = 60) => {
   const openedSignedIn = await post({ action: 'essay_get', essayId: ESSAY }, signedIn)
   const replied = await post({ action: 'essay_reply', essayId: ESSAY, commentId: NOTE, body: 'Can I see it?' })
   check('a firm-only note: essay_get never sends it, by link or by sign-in', opened.status === 200 && !opened.text.includes(MARK) && !opened.text.includes(NOTE) && openedSignedIn.status === 200 && !openedSignedIn.text.includes(MARK))
+  // The Chat tab's light read while it is open: a count, never text.
+  const shownNow = (opened.body.data as { comments: unknown[] }).comments.length
+  const all = await post({ action: 'essay_thread_since', essayId: ESSAY, since: '1970-01-01T00:00:00.000Z' })
+  const none = await post({ action: 'essay_thread_since', essayId: ESSAY, since: '2999-01-01T00:00:00.000Z' })
+  check('essay_thread_since: counts what the student is shown, never a firm-only or AI note', all.status === 200 && (all.body.data as { newer: number }).newer === shownNow && shownNow > 0, all.text)
+  check('essay_thread_since: nothing newer is 0, and the answer is a count with no text', (none.body.data as { newer: number }).newer === 0 && JSON.stringify(Object.keys(all.body.data as object)) === '["newer"]' && !all.text.includes(MARK) && !all.text.includes('What did it sound like'))
+  check('essay_thread_since: an unshared essay is the same 404, and a time that is not one is refused', (await post({ action: 'essay_thread_since', essayId: UNSHARED_ESSAY, since: '1970-01-01T00:00:00.000Z' })).status === 404 && (await post({ action: 'essay_thread_since', essayId: ESSAY, since: 'yesterday' })).status === 400)
   check('…essays_list does not count it as activity or as a new comment', listed.status === 200 && !listed.text.includes(MARK) && JSON.stringify(listed.body.data) === JSON.stringify(listBefore.body.data))
   check('…and a student cannot reply to it: the same 404 as an unknown comment', replied.status === 404 && !replied.text.includes(MARK))
   db.table('essay_comments').splice(db.table('essay_comments').findIndex((c) => c.id === NOTE), 1)

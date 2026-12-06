@@ -1089,7 +1089,7 @@ function EssayWorkspaceSizes() {
               others={[
                 { id: 'sg-essay-1', name: 'Common App personal statement', stage: 'revising', current: true },
                 { id: 'sg-essay-3', name: 'PIQ 3 · Greatest talent or skill', stage: 'drafting' },
-                { id: 'sg-essay-5', name: 'Why NYU', stage: 'not_started' },
+                { id: 'sg-essay-5', name: 'Why Halden', stage: 'not_started' },
               ]}
               onOpenOther={noop}
               student={{ name: 'Kevin Zhang', onOpen: noop }}

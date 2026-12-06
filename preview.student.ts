@@ -152,6 +152,8 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
         comments.push(comment)
         return json({ ok: true, data: comment })
       }
+      case 'essay_thread_since':
+        return shared(body.essayId) ? json({ ok: true, data: { newer: comments.filter((c) => c.documentId === body.essayId && c.createdAt > String(body.since)).length } }) : notFound()
       case 'essay_seen':
         return shared(body.essayId) ? json({ ok: true, data: { seenAt: now() } }) : notFound()
       case 'files_list':

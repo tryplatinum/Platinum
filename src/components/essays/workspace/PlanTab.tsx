@@ -51,7 +51,7 @@ export function PlanTab(props: PlanTabProps) {
       {(state === 'failed' || state === 'written') && <AsWritten {...props} />}
       {state === 'built' && <Built {...props} />}
       {state !== 'building' && days.length > 0 && <Days days={days} onCompare={props.onCompareDay} />}
-      {state === 'built' && props.side === 'counselor' && props.pattern && <p className="text-caption text-muted">{`Only you see this. ${props.pattern}`}</p>}
+      {state === 'built' && props.side === 'counselor' && props.pattern && <p className="text-caption text-muted">{`Only you see this: ${props.pattern.charAt(0).toLowerCase()}${props.pattern.slice(1)}`}</p>}
       {state !== 'building' && props.onHistory && (
         <div>
           <Button variant="text" size="sm" className="-ml-1" onClick={props.onHistory}>
@@ -70,7 +70,7 @@ function Blank({ onWrite }: { onWrite: () => void }) {
     <>
       <div>
         <p className={SEC}>No plan yet</p>
-        <p className="text-label mt-1 font-normal text-muted">Write down what this essay should do, in your own words. The assistant turns it into a summary and a checklist, and tracks the draft against it.</p>
+        <p className="text-label mt-1 font-normal text-ink-soft">Write down what this essay should do, in your own words. The assistant turns it into a summary and a checklist, and tracks the draft against it.</p>
         <Button size="sm" variant="primary" className="mt-3" onClick={onWrite}>
           Write the plan
         </Button>

@@ -107,6 +107,7 @@ const BODIES = {
   review_send: WORKSPACE_BODIES.review_send,
   review_settle: WORKSPACE_BODIES.review_settle,
   essay_facts: WORKSPACE_BODIES.essay_facts,
+  essay_queue: WORKSPACE_BODIES.essay_queue,
   essay_details: WORKSPACE_BODIES.essay_details,
 }
 type Action = keyof typeof BODIES

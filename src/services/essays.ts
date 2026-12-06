@@ -45,6 +45,8 @@ export interface EssayBackend {
   threadActivity?(firmId: string, userId: string, since: string): Promise<ThreadActivity | undefined>
   /** When the firm's essays were saved since `since`, and by whom: dates only, never text (Today's briefing). Undefined when it cannot be read. */
   changes?(firmId: string, since: string): Promise<EssayChange[] | undefined>
+  /** The chat's items newer than `since` (the Chat tab asks while it is open). Undefined when they cannot be read. */
+  since?(firmId: string, documentId: string, since: string): Promise<EssayComment[] | undefined>
   /** "Sent to Ms. Alvarez": a name on one version; empty takes it off. False when it was not saved. */
   nameVersion?(versionId: string, name: string): Promise<boolean>
 }
@@ -189,6 +191,14 @@ export const databaseEssays: EssayBackend = {
       return !error
     } catch {
       return false
+    }
+  },
+  async since(firmId, documentId, since) {
+    try {
+      const { data, error } = await supabase.from('essay_comments').select(COMMENT_COLUMNS).eq('firm_id', firmId).eq('document_id', documentId).gt('created_at', since).order('created_at', { ascending: true }).limit(PER_ESSAY)
+      return error ? undefined : fittingRows(essayCommentRow, data ?? [], essayCommentFrom)
+    } catch {
+      return undefined
     }
   },
   async exportRows(firmId, studentId) {

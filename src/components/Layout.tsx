@@ -8,7 +8,7 @@
 //
 // The Inbox count is the only number in the navigation.
 
-import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, PenLine, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
 import { watchNoticing } from '../services/noticing'
@@ -154,6 +154,7 @@ export function CounselorLayout() {
     { to: '/app/students', label: 'Students', icon: Users },
     { to: '/app/meetings', label: 'Meetings', icon: CalendarDays },
     { to: '/app/messages', label: 'Messages', icon: Send },
+    { to: '/app/essays', label: 'Essays', icon: PenLine },
     { to: '/app/documents', label: 'Documents', icon: FolderOpen },
   ]
   const more: Place[] = [
@@ -383,7 +384,7 @@ export function CounselorLayout() {
           </nav>
           {sheet && (
             <Sheet label="More" onClose={() => setSheet(false)}>
-              {[places[4], places[5], ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
+              {[...places.slice(4), ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
                 <Link key={p.to} to={p.to} className="text-label flex min-h-12 items-center gap-3 px-2 text-heading" onClick={() => setSheet(false)}>
                   <p.icon {...NAV_ICON} className="text-muted" />
                   {p.label}

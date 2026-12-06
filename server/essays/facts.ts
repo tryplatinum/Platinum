@@ -76,6 +76,32 @@ export function openQuestion(comments: readonly CommentRow[]): { body: string; a
 }
 
 /** The facts of every essay of one student, for the member asking. */
+/** The most students one queue read covers. Past it the queue shows the ones read and the page says so. */
+export const QUEUE_STUDENTS_MAX = 80
+
+/**
+ * The same facts for every student the caller can read who has an essay and is
+ * not archived: the `Essays` queue. Each student's essays are read as
+ * `essayFactsFor` reads them, a few students at a time, as the caller.
+ */
+export async function essayFactsForAll(who: { firmId: string; userId: string; client: Db }, now = Date.now()): Promise<{ facts: EssayServerFacts[]; more: boolean }> {
+  const db = who.client
+  const [essays, archived] = await Promise.all([
+    db.from('documents').select('student_id').eq('firm_id', who.firmId).eq('kind', 'essay').limit(5000),
+    db.from('students').select('id').eq('firm_id', who.firmId).eq('archived', true).limit(5000),
+  ])
+  if (essays.error || archived.error) throw failed()
+  const gone = new Set((archived.data ?? []).map((s) => s.id))
+  const students = [...new Set((essays.data ?? []).map((e) => e.student_id).filter((id): id is string => Boolean(id) && !gone.has(id as string)))]
+  const taken = students.slice(0, QUEUE_STUDENTS_MAX)
+  const facts: EssayServerFacts[] = []
+  for (let i = 0; i < taken.length; i += 6) {
+    const part = await Promise.all(taken.slice(i, i + 6).map((id) => essayFactsFor(who, id, now).catch(() => [] as EssayServerFacts[])))
+    facts.push(...part.flat())
+  }
+  return { facts, more: students.length > taken.length }
+}
+
 export async function essayFactsFor(who: { firmId: string; userId: string; client: Db }, studentId: string, now = Date.now()): Promise<EssayServerFacts[]> {
   const db = who.client
   const student = await db.from('students').select('id').eq('firm_id', who.firmId).eq('id', studentId).maybeSingle()
@@ -173,6 +199,19 @@ export async function essayFactsFor(who: { firmId: string; userId: string; clien
       ...(stepDone ? { stepFinishedAt: stepDone } : {}),
     }
   })
+}
+
+/**
+ * An essay's chat for the assistant's get_essay_chat: who said what and when, newest last. Read as the member. The firm's
+ * own notes and the old AI notes are left out, so nothing the firm kept to itself can find its way into a proposed message.
+ */
+export async function essayChatFor(who: { firmId: string; client: Db }, documentId: string, limit = 40): Promise<{ from: 'student' | 'counselor'; at: string; body: string; aboutWords: boolean; resolved: boolean }[]> {
+  const read = await who.client.from('essay_comments').select('body, kind, created_at, quote, resolved_at, counselor_only').eq('firm_id', who.firmId).eq('document_id', documentId).in('kind', ['student', 'counselor']).order('created_at', { ascending: false }).limit(limit)
+  if (read.error) throw failed()
+  return ((read.data ?? []) as { body: string; kind: string; created_at: string; quote: string; resolved_at: string | null; counselor_only: boolean | null }[])
+    .filter((c) => c.counselor_only !== true)
+    .reverse()
+    .map((c) => ({ from: c.kind === 'student' ? ('student' as const) : ('counselor' as const), at: c.created_at, body: c.body, aboutWords: c.quote.length > 0, resolved: Boolean(c.resolved_at) }))
 }
 
 // ── The three things `New essay` asks that the store does not save ───────────

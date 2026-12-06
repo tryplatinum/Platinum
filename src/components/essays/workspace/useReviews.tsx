@@ -103,7 +103,9 @@ export function useReviews({ side, essayId, load, settle, acts, elsewhere, onSho
     const sent = r.items.filter((i) => i.state !== 'text_changed')
     const lost = r.items.length - sent.length
     const { done, total } = reviewHandled(r.items)
-    return <ReviewCard title={title(r)} counts={reviewCounts(sent)} line={r.line} done={done} total={total} when={when} notSent={lost > 0 ? `${lost} ${lost === 1 ? 'was' : 'were'} not sent: the text changed` : undefined} openLabel={side === 'counselor' ? 'Open' : 'Go through them'} onOpen={() => setOpen(r.id)} />
+    // The mock's caption: "Review · sent by you, 8:05 AM · …" for a counselor, "Review · Ms. Alvarez · …" for the student.
+    const head = side === 'counselor' ? `Review · sent by ${r.sentBy.toLowerCase() === 'you' ? 'you' : r.sentBy}${when ? `, ${when}` : ''}` : `Review · ${r.sentBy}`
+    return <ReviewCard title={head} counts={reviewCounts(sent)} line={r.line} done={done} total={total} quiet={side === 'counselor'} notSent={lost > 0 ? `${lost} ${lost === 1 ? 'was' : 'were'} not sent: the text changed` : undefined} openLabel={side === 'counselor' ? 'Open' : 'Go through them'} onOpen={() => setOpen(r.id)} />
   }
   return { card, list, reload, add }
 }

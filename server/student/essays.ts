@@ -211,6 +211,14 @@ export async function getEssay(link: Link, essayId: string): Promise<StudentEssa
   }
 }
 
+/** How many items of a shared essay's chat are newer than `since`: the kinds a student is shown, never a firm-only note. A count, no text. */
+export async function threadSince(link: Link, input: { essayId: string; since: string }): Promise<{ newer: number }> {
+  const db = serviceClient()
+  const essay = await sharedEssay(db, link, input.essayId)
+  const newer = await mine(link, db.from('essay_comments').select('id', { count: 'exact', head: true })).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).not('counselor_only', 'is', true).gt('created_at', input.since)
+  return { newer: countOf(newer, 'student essay thread count') }
+}
+
 /**
  * The student opened a shared essay at `versionId`. One row per student and
  * essay, written at most every ESSAY_SEEN_GAP_SECONDS; a sooner call is

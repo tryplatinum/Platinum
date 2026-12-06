@@ -18,7 +18,6 @@ import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '
 import { heldItems } from '../../../../shared/essayHeld'
 import { diffCounts, wordDiff, type EssayVersion } from '../../../../shared/essays'
 import { RAIL_TABS, essayStage, planProgress, readCompare, turnOf, type CameFrom, type EssayDoc, type EssayVersionFact, type LinkGroup, type LinkTarget, type RailTab } from '../../../../shared/essayWorkspace'
-import { EssayAiPanel } from '../../../components/essays/EssayAiPanel'
 import { EssayThread } from '../../../components/essays/EssayThread'
 import { WordDiffView } from '../../../components/essays/WordDiffView'
 import { CommentBox, CommentCard } from '../../../components/essays/editor/CommentCard'
@@ -37,6 +36,8 @@ import { EssayPage } from '../../../components/essays/workspace/EssayPage'
 import { LinkPicker } from '../../../components/essays/workspace/LinkPicker'
 import { HeldComments, unsentLine } from '../../../components/essays/workspace/held'
 import { ReviewNotSent, SendReviewDialog } from '../../../components/essays/workspace/Review'
+import { safeHref } from '../../../../shared/safeUrl'
+import { CHAT_POLL_MS, useChatPolling } from '../../../components/essays/workspace/useChatPolling'
 import { counselorActs, reviewCounts, useReviews } from '../../../components/essays/workspace/useReviews'
 import { useEssayDocument } from '../../../components/essays/workspace/useEssayDocument'
 import type { MenuItem } from '../../../components/files/browser/Menu'
@@ -55,6 +56,7 @@ import { readStories } from '../../../services/stories'
 import { useData, useStore } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
 import { DocPeek } from './DocPeek'
+import { EssayAssistant } from './EssayAssistant'
 import { LinkDialog } from './LinkDialog'
 import { PlanRail } from './PlanRail'
 import { usePlanDoc } from './usePlanDoc'
@@ -133,6 +135,9 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
     [params, setParams],
   )
   const [railOpen, setRailOpen] = useState(railStartsOpen)
+  // New chat items every 5 seconds while the Chat tab is on screen; none while it is not.
+  const pollChat = useCallback(() => session.poll(), [session])
+  useChatPolling(pollChat, CHAT_POLL_MS.counselor, railOpen && tab === 'chat')
   const [focus, setFocus] = useState(false)
   const [dialog, setDialog] = useState<Dialog>()
   const [commenting, setCommenting] = useState<{ quote: string; before: string; top: number }>()
@@ -464,6 +469,8 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
     </div>
   )
 
+  // The doc's own address, opened in a new tab only once it has passed the rule for a followable address.
+  const docHref = google ? safeHref(google.url) : undefined
   const unsent = unsentLine(heldComments.length, heldEdits)
   // Sent reviews: a card in the chat, opened in the Chat tab's place.
   const reviews = useReviews({
@@ -611,7 +618,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
         onSelect: (key) => setParam('tab', key === 'chat' ? undefined : key),
         onOpen: () => (setFocus(false), setRailOpen(true)),
         children: (
-          <div className={cx('flex min-h-0 flex-1 flex-col gap-5 p-4', tab !== 'chat' && 'overflow-auto')}>
+          <div className={cx('flex min-h-0 flex-1 flex-col gap-5', tab === 'assistant' ? 'p-0' : 'p-4', tab === 'plan' && 'overflow-auto')}>
             {tab === 'chat' && snap.load === 'ready' && reviews.list}
             {tab === 'chat' && snap.load === 'ready' && !reviews.list && (
               <>
@@ -640,19 +647,30 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
                 onOpenPlan={() => showPlan(true)}
                 onStory={(id) => peek.open({ kind: 'story', id }, here)}
                 onCompare={(from, to) => setParam('compare', `${from ?? ''}..${to}`)}
-                onHistory={google ? () => window.open(google.url, '_blank', 'noopener') : undefined}
+                onHistory={docHref ? () => window.open(docHref, '_blank', 'noopener,noreferrer') : undefined}
               />
             )}
             {tab === 'assistant' && (
-              <EssayAiPanel
-                essay={essay}
+              <EssayAssistant
                 student={student}
-                versionId={snap.base?.id}
-                session={session}
-                onUseInThread={(text) => {
+                essay={essay}
+                selection={() => {
+                  const picked = handle.selectedQuote()
+                  if (!picked?.quote.trim()) return undefined
+                  // The paragraph the selected words are in, as the essay has it.
+                  const paragraph = handle.cleanText().text.split('\n').find((p) => p.includes(picked.quote)) ?? picked.quote
+                  return { text: picked.quote.slice(0, 4000), paragraph: paragraph.slice(0, 12_000) }
+                }}
+                onChat={(text) => {
                   setThreadDraft(text)
                   setParam('tab', undefined)
                 }}
+                onPlanNote={(text) => {
+                  showPlan(true)
+                  // The note goes onto the page once the page is there; the counselor saves it.
+                  window.setTimeout(() => plan.addNote(text, 'assistant'), 400)
+                }}
+                onChanged={() => plan.change((b) => b.get(essay.id))}
               />
             )}
           </div>

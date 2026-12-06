@@ -135,7 +135,7 @@ const c = html()
   const noStep = html({ step: undefined })
   check('built: with no step, a counselor gets Set a step (quiet)', /class="[^"]*bg-surface-2[^"]*">Set a step<\/button>/.test(noStep) && !noStep.includes('data-plan-step'))
   check('built: with no step and no onSetStep, nothing', !html({ step: undefined, onSetStep: undefined }).includes('Set a step'))
-  check('built: the pattern is a quiet note for a counselor', c.includes('<p class="text-caption text-muted">Only you see this. Most of this essay (412 of 520 words) arrived in one edit on Dec 3.</p>'))
+  check('built: the pattern is a quiet note for a counselor', c.includes('<p class="text-caption text-muted">Only you see this: most of this essay (412 of 520 words) arrived in one edit on Dec 3.</p>'))
   check('built: Version history is a quiet link-style button, absent without onHistory', /min-h-6[^"]*text-accent[^"]*">Version history in Google Docs</.test(c) && !html({ onHistory: undefined }).includes('Version history'))
 }
 

@@ -8,7 +8,16 @@ import { z } from 'zod'
  * `schedule_meeting` proposal replaced it) but older rows of that kind are
  * still read and shown.
  */
-export const AGENT_PROPOSAL_KINDS = ['message', 'parent_update', 'task', 'profile_change', 'meeting_times', 'schedule_meeting', 'apply_template', 'task_change', 'add_college', 'student_reply'] as const
+export const AGENT_PROPOSAL_KINDS = ['message', 'parent_update', 'task', 'profile_change', 'meeting_times', 'schedule_meeting', 'apply_template', 'task_change', 'add_college', 'student_reply', 'plan_note', 'essay_chat', 'essay_step', 'story', 'follow_up'] as const
+
+/** What the assistant proposes in essay mode. The counselor accepts these in the essay's Assistant tab; none is a message, so none is shown in the Inbox. */
+export const ESSAY_PROPOSAL_KINDS = ['plan_note', 'essay_chat', 'essay_step', 'story', 'follow_up'] as const
+export type EssayProposalKind = (typeof ESSAY_PROPOSAL_KINDS)[number]
+export const isEssayProposal = (kind: string): kind is EssayProposalKind => (ESSAY_PROPOSAL_KINDS as readonly string[]).includes(kind)
+
+/** Where the assistant was opened. It changes a short section of the system prompt, the tools offered and what is laid in at the start, and nothing else. */
+export const AGENT_MODES = ['caseload', 'essay'] as const
+export type AgentMode = (typeof AGENT_MODES)[number]
 export type AgentProposalKind = (typeof AGENT_PROPOSAL_KINDS)[number]
 
 /** The longest reply to a student the assistant drafts, in words. */
@@ -85,6 +94,11 @@ export const AgentRequestSchema = z.object({
   page: AgentPageSchema.optional(),
   /** The caller's own observations the assistant may know of, by id (at most three). The server reads them from the caller's rows; nothing else from the browser reaches the prompt. */
   noticed: z.array(z.string().uuid()).max(3).optional(),
+  /** 'essay' from an essay page's Assistant tab, with the essay's id. The server checks the essay is this student's and the caller's to read. Absent: caseload. */
+  mode: z.enum(AGENT_MODES).optional(),
+  essayId: z.string().uuid().optional(),
+  /** Essay mode only: the words the counselor has selected and the paragraph around them, as their editor holds them. Data for get_essay_selection, never an instruction. */
+  selection: z.object({ text: z.string().max(4000), paragraph: z.string().max(12_000) }).optional(),
 })
 export type AgentRequest = z.infer<typeof AgentRequestSchema>
 
@@ -141,6 +155,8 @@ export const AgentHistoryProposalSchema = z.object({
   studentId: z.string().uuid(),
   summary: z.string(),
   status: z.enum(AGENT_PROPOSAL_STATUSES),
+  /** An essay-mode proposal only: what it carries, so the essay's Assistant tab can accept it after a reload. */
+  payload: z.unknown().optional(),
 })
 export type AgentHistoryProposal = z.infer<typeof AgentHistoryProposalSchema>
 
@@ -151,6 +167,8 @@ export const AgentHistoryMessageSchema = z.object({
   text: z.string(),
   sources: z.array(AgentTurnSourceSchema),
   proposals: z.array(AgentHistoryProposalSchema),
+  /** The essay the turn was sent in, when it was sent in essay mode: the history's caption "In Personal statement". */
+  essay: z.object({ id: z.string().uuid(), name: z.string() }).optional(),
 })
 export type AgentHistoryMessage = z.infer<typeof AgentHistoryMessageSchema>
 
@@ -161,6 +179,15 @@ export const AgentHistorySchema = z.object({
   messages: z.array(AgentHistoryMessageSchema),
 })
 export type AgentHistory = z.infer<typeof AgentHistorySchema>
+
+// ── What an essay-mode proposal carries ─────────────────────────────────────
+// None of these is essay text: each is checked against the student's essays before it is saved.
+
+export const PlanNotePayload = z.object({ essayId: z.string().uuid(), text: z.string().trim().min(1).max(600) })
+export const EssayChatPayload = z.object({ essayId: z.string().uuid(), body: z.string().trim().min(1).max(1200) })
+export const EssayStepPayload = z.object({ essayId: z.string().uuid(), what: z.string().trim().min(1).max(200), whose: z.enum(['student', 'counselor']), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
+export const StoryPayload = z.object({ essayId: z.string().uuid(), title: z.string().trim().min(1).max(120), body: z.string().trim().max(1200).default(''), from: z.string().trim().max(120).optional() })
+export const FollowUpPayload = z.object({ essayId: z.string().uuid(), title: z.string().trim().min(1).max(300), detail: z.string().trim().max(1000).optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
 
 // ── What each newer kind of proposal carries ────────────────────────────────
 // The server writes these, the card shows them, and approving one calls the
@@ -268,6 +295,8 @@ export function proposalSummary(proposal: { kind: string; rationale?: string; pa
     const college = AddCollegePayload.safeParse(payload)
     if (college.success) return clip([college.data.name, college.data.plan, college.data.deadline && `deadline ${dayWords(college.data.deadline)}`].filter(Boolean).join(' · '))
   }
+  if (proposal.kind === 'plan_note' && typeof payload.text === 'string') return clip(payload.text)
+  if (proposal.kind === 'essay_step' && typeof payload.what === 'string') return clip(payload.what)
   if (typeof payload.title === 'string' && payload.title.trim()) return clip(payload.title)
   if (typeof payload.body === 'string' && payload.body.trim()) {
     const lines = payload.body.split('\n').map((line) => line.trim()).filter(Boolean)

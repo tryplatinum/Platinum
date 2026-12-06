@@ -12,7 +12,7 @@
 //
 // Nothing here calls a model, and nothing here saves essay text.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { essayStage, type RailTab } from '../../../shared/essayWorkspace'
 import type { StudentEssaySummary } from '../../../shared/studentApi'
@@ -21,6 +21,7 @@ import type { EssaySession, EssaySnapshot } from '../essays/session'
 import { EssayPage } from '../essays/workspace/EssayPage'
 import { DocFallback, GoogleDocFrame } from '../essays/workspace/GoogleDocFrame'
 import { StudentPhoneEssay } from '../essays/workspace/StudentPhoneEssay'
+import { CHAT_POLL_MS, useChatPolling } from '../essays/workspace/useChatPolling'
 import { useReviews } from '../essays/workspace/useReviews'
 import { StudentNextStep, StudentPlanTab, useFinishStep } from './StudentNextStep'
 import { useStudentPlan } from './StudentPlan'
@@ -89,6 +90,9 @@ export function StudentDocEssay({ session, snap, meta, doc, firstName, token, ba
     elsewhere: 'Accept, reject and reply in the Google Doc. What you do there shows here.',
     tick: snap.comments.length,
   })
+  // New chat items every 10 seconds while the Chat tab is on screen; none while it is not.
+  const pollChat = useCallback(() => session.poll(), [session])
+  useChatPolling(pollChat, CHAT_POLL_MS.student, narrow ? tabParam === 'chat' : railOpen && tabParam !== 'plan')
   const chat = reviews.list ?? <EssayThread card={reviews.card} session={session} names={{ members: meta.people, studentFirstName: firstName }} me={{ userId: '', owner: false }} onPick={() => {}} viewer="student" audience="Your counselor reads this chat." placeholder={`Message ${counselor}`} />
   const step = useFinishStep(token, meta.id, plan.update)
 

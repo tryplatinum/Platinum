@@ -15,7 +15,7 @@
 // with the tab like the link itself. Signed in, it waits in localStorage under
 // the same prefix as the counselor's drafts, so signing out clears it.
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { COMMENT_BODY_MAX, ESSAY_BODY_MAX, wordCount } from '../../../shared/essays'
 import { EssayHistory } from '../essays/EssayHistory'
@@ -23,6 +23,7 @@ import { essayDraftKey } from '../essays/essayDraft'
 import { EssaySession, type SaveState } from '../essays/session'
 import { EssayThread } from '../essays/EssayThread'
 import { WordDiffView } from '../essays/WordDiffView'
+import { CHAT_POLL_MS, useChatPolling } from '../essays/workspace/useChatPolling'
 import { useReviews } from '../essays/workspace/useReviews'
 import { Button, Facts, Note, TabPanel, Tabs, cx, textareaClass, usePageTitle, useTab, useToast, type TabItem } from '../ui'
 import type { DraftStorage } from '../../lib/unsaved'
@@ -70,6 +71,8 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
   const snap = useSyncExternalStore(session.subscribe, () => session.snapshot)
   // A review of an essay kept in Platinum: its comments and suggested edits are read here, and answered in the thread.
   const reviews = useReviews({ side: 'student', essayId, load: () => studentAction(token, { action: 'reviews_list', essayId }).catch(() => undefined), acts: () => [], elsewhere: 'Answer your counselor in the thread.', tick: snap.comments.length })
+  const pollChat = useCallback(() => session.poll(), [session])
+  useChatPolling(pollChat, CHAT_POLL_MS.student, snap.load === 'ready')
   const meta = snap.load === 'ready' ? backend.meta(essayId) : undefined
   usePageTitle(meta?.name ?? 'Essay')
   const box = useRef<HTMLTextAreaElement>(null)

@@ -36,6 +36,8 @@ export const STUDENT_PLATFORM = z.discriminatedUnion('action', [
   z.object({ action: z.literal('essay_reply'), essayId: z.uuid(), commentId: z.uuid(), body: typed(COMMENT_BODY_MAX) }),
   /** The student opened this essay, at this version (null: it has none yet). For the counselor's "seen" line. */
   z.object({ action: z.literal('essay_seen'), essayId: z.uuid(), versionId: z.uuid().nullable() }),
+  /** The Chat tab while it is open: how many items of this essay's chat are newer than `since`. A count only; the page reads the essay again when there are any. */
+  z.object({ action: z.literal('essay_thread_since'), essayId: z.uuid(), since: z.iso.datetime({ offset: true }) }),
   z.object({ action: z.literal('files_list') }),
   z.object({ action: z.literal('file_open'), documentId: z.uuid() }),
   z.object({ action: z.literal('messages_list') }),
@@ -59,7 +61,7 @@ export const STUDENT_PLATFORM = z.discriminatedUnion('action', [
 ])
 
 export type StudentPlatformAction = z.infer<typeof STUDENT_PLATFORM>
-export const STUDENT_PLATFORM_ACTIONS = ['essays_list', 'essay_get', 'essay_save', 'essay_comment', 'essay_reply', 'essay_seen', 'files_list', 'file_open', 'messages_list', 'message_send', 'messages_read', 'plan_get', 'plan_save', 'step_done', 'reviews_list', 'stories_list', 'story_add', 'story_edit', 'links'] as const satisfies readonly StudentPlatformAction['action'][]
+export const STUDENT_PLATFORM_ACTIONS = ['essays_list', 'essay_get', 'essay_save', 'essay_comment', 'essay_reply', 'essay_seen', 'essay_thread_since', 'files_list', 'file_open', 'messages_list', 'message_send', 'messages_read', 'plan_get', 'plan_save', 'step_done', 'reviews_list', 'stories_list', 'story_add', 'story_edit', 'links'] as const satisfies readonly StudentPlatformAction['action'][]
 
 /** The actions whose body carries a page of writing: these may be as large as an essay's text. */
 export const STUDENT_LARGE_ACTIONS: readonly string[] = ['essay_save', 'plan_save', 'story_add', 'story_edit']
@@ -210,6 +212,7 @@ export type StudentPlatformReply =
   | { action: 'essay_save'; data: EssayVersion }
   | { action: 'essay_comment' | 'essay_reply'; data: EssayComment }
   | { action: 'essay_seen'; data: { seenAt: string } }
+  | { action: 'essay_thread_since'; data: { newer: number } }
   | { action: 'files_list'; data: StudentFile[] }
   | { action: 'file_open'; data: { url: string; download: boolean; name: string } }
   | { action: 'messages_list'; data: StudentThreadMessage[] }

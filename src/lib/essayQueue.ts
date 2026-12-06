@@ -118,3 +118,10 @@ export function essayQueue(essays: EssayFacts[], today: string, now: string): Es
 
   return { read, answer, nudge, heading, deadlines }
 }
+
+/** The first line of a reminder about one essay. The counselor edits it; nothing is sent from here. */
+export function reminderLine(item: Pick<QueueItem, 'studentName' | 'essayName' | 'when'>): string {
+  const first = item.studentName.split(' ')[0] ?? item.studentName
+  const due = item.when?.startsWith('due ') ? `, ${item.when}` : ''
+  return `Hi ${first}, a reminder about “${item.essayName}”${due}. `
+}

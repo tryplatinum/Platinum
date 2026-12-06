@@ -264,7 +264,15 @@ export class EssaySession {
     return this.addComment({ versionId: version.id, startOffset: 0, endOffset: 0, quote: '', body: body.trim(), ...(opts.counselorOnly ? { counselorOnly: true } : {}) })
   }
 
-  /** Comments the server saved (the AI tab's margin notes), added to the list. */
+  /** The Chat tab while it is open: the chat's items newer than the newest one here, added to the list. Never touches the text. */
+  async poll(): Promise<void> {
+    if (this.snap.load !== 'ready' || !this.o.backend.since) return
+    const newest = this.snap.comments.reduce((at, c) => (c.createdAt > at ? c.createdAt : at), '1970-01-01T00:00:00.000Z')
+    const more = await this.o.backend.since(this.o.writer.firmId, this.o.documentId, newest)
+    if (more?.length) this.took(more)
+  }
+
+  /** Comments the server saved (a review's card, the chat's new items), added to the list. */
   took(comments: readonly EssayComment[]): void {
     const known = new Set(this.snap.comments.map((c) => c.id))
     this.set({ comments: [...this.snap.comments, ...comments.filter((c) => !known.has(c.id))] })

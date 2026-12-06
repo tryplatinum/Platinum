@@ -21,6 +21,7 @@ import { loadPart } from './lib/updated'
 import { homeOf } from './store/session'
 import { useStore } from './store/store'
 import Activity from './screens/counselor/Activity'
+import EssayQueue from './screens/counselor/EssayQueue'
 import Inbox from './screens/counselor/Approvals'
 import Documents from './screens/counselor/Documents'
 import Firm from './screens/counselor/Firm'
@@ -129,6 +130,7 @@ export default function App() {
           <Route index element={<Inbox />} />
           <Route path="today" element={<Today />} />
           <Route path="activity" element={<Activity />} />
+          <Route path="essays" element={<EssayQueue />} />
           <Route path="students" element={<Students />} />
           <Route path="students/import" element={<ImportStudents />} />
           <Route path="students/:studentId" element={<StudentPage />} />

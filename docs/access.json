@@ -113,7 +113,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Drafts the assistant proposed wait in the Inbox for any member; deciding goes through decide_agent_proposal."
+      "note": "Drafts the assistant proposed wait in the Inbox for any member; deciding goes through decide_agent_proposal. The five essay kinds (a plan note, a chat message, a next step, a story, a follow-up) wait in that essay’s Assistant tab instead."
     },
     "agent_threads": {
       "select": {
@@ -1570,7 +1570,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner. Read and written as the essay itself may be read (migration 20261215000020)."
+      "note": "Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. Nothing writes an AI comment any more (the essay AI tab was removed); the ones already there are still shown to members. A review’s card is written by the server (server/essays/reviews.ts). Read and written as the essay itself may be read (migration 20261215000020)."
     },
     "student_messages": {
       "select": {
@@ -2820,7 +2820,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Proposes only; nothing is written to a record or sent."
+      "note": "Proposes only; nothing is written to a record or sent. With mode `essay` and an essay id (the essay page’s Assistant tab) the essay must be one the caller can read and the thread’s student’s; that mode offers the essay tools and the five essay proposals, never a tool that writes essay text, a comment, an edit, the plan or a doc."
     },
     "GET /api/ai": {
       "owner": "allowed",
@@ -2836,7 +2836,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss)."
+      "note": "Drafts for the caller’s firm. The plan page’s two essay features (planIdeas, planMissing) read the essay, the kept stories and the plan page as the caller and save nothing."
     },
     "POST /api/colleges search": {
       "owner": "allowed",
@@ -3247,6 +3247,14 @@
       "anonymous": "refused",
       "note": "The student opened one of those essays, at a version of it: one row per student and essay in essay_views, written at most every 30 seconds. Counselors see “opened this” and “Seen by”."
     },
+    "POST /api/student essay_thread_since": {
+      "owner": "refused",
+      "counselor": "refused",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "refused",
+      "note": "The Chat tab while it is open: how many items of one of those essays’ chat are newer than a time. A count only, of the kinds a student is shown; never a firm-only note, and no text."
+    },
     "POST /api/student files_list": {
       "owner": "refused",
       "counselor": "refused",
@@ -3574,6 +3582,14 @@
       "student_link": "refused",
       "anonymous": "refused",
       "note": "What the lists say about a student’s essays (plan state, next step, dated changes, what the caller has seen), each read as the caller. Writes nothing."
+    },
+    "POST /api/documents essay_queue": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The same facts as essay_facts for every student the caller can read who has an essay and is not archived (the `Essays` queue), each read as the caller. Writes nothing and calls no model."
     },
     "POST /api/documents essay_details": {
       "owner": "allowed",

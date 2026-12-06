@@ -63,6 +63,7 @@ import { STARTING_COMMENTS, setSavedCommentsBackend } from './src/services/saved
 import { previewEssayDocs } from './preview.essayDocs'
 import { previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
 import { setEssayFactsBackend } from './src/services/essayFacts'
+import { essayReply } from './src/services/agentClient.mock'
 import { setReviewsBackend } from './src/services/essayReviews'
 import { setPlanBackend } from './src/services/essayPlan'
 import { setStoriesBackend } from './src/services/stories'
@@ -517,8 +518,7 @@ if (profileMode !== 'off') {
     // What the lists say about a student's essays: the prompt kind from the essay's name, the count and the dated
     // changes from the sample's drafts, the plan from the page kept above.
     const details = new Map<string, { promptKind?: PromptKind | null; limitUnit?: 'words' | 'characters' | null; deadline?: string | null }>()
-    setEssayFactsBackend({
-      forStudent: async (studentId) =>
+    const factsOf = async (studentId: string): Promise<EssayServerFacts[]> =>
         useStore
           .getState()
           .data.documents.filter((d) => d.kind === 'essay' && d.studentId === studentId)
@@ -544,7 +544,22 @@ if (profileMode !== 'off') {
               }),
               ...(from ? { startedFrom: { id: from.id, name: from.name } } : {}),
             }
-          }),
+          })
+    setEssayFactsBackend({
+      forStudent: factsOf,
+      // The queue's sample: the same facts, with three invented things waiting so each group of the page shows
+      // (a draft the student saved last night, a question in the chat, a step that is overdue).
+      forAll: async () => {
+        const facts = (await Promise.all(useStore.getState().data.students.filter((st) => !st.archived).map((st) => factsOf(st.id)))).flat()
+        const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+        const docs = new Map(useStore.getState().data.documents.map((d) => [d.id, d]))
+        const [read, answer, nudge] = facts.filter((f) => f.id !== '872be905-2600-4dbb-8fb3-9cb396de510f' && f.versions.length === 0 && !/final|submitted|done/i.test(docs.get(f.id)?.status ?? ''))
+        const version = (f: EssayServerFacts, by: 'student' | 'counselor', days: number, count: number) => ({ id: `${f.id}-q1`, createdAt: ago(days), authorKind: by, count, added: 84, cut: 0 })
+        if (read) Object.assign(read, { count: 412, versions: [version(read, 'student', 0.5, 412)] })
+        if (answer) Object.assign(answer, { count: 298, versions: [version(answer, 'counselor', 3, 298)], seenAt: ago(3), question: { body: 'Is it okay if the ending is about my grandmother and not the team?', at: ago(2) } })
+        if (nudge) Object.assign(nudge, { count: 505, versions: [version(nudge, 'counselor', 3, 505)], seenAt: ago(3), step: { id: 'preview-step', what: 'Cut the second paragraph to four sentences', whose: 'student', due: ago(4).slice(0, 10), done: false } })
+        return { facts, more: false }
+      },
       setDetails: async (essayId, next) => void details.set(essayId, { ...details.get(essayId), ...next }),
     })
     const saved: string[] = [...STARTING_COMMENTS]
@@ -588,6 +603,11 @@ window.fetch = async (input, init) => {
   const studentAnswer = studentApi(url, init)
   if (studentAnswer) return studentAnswer
   // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
+  // The assistant opened on an essay: a fixed stand-in answer, with nothing from a model.
+  if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+    const asked = JSON.parse(String(init?.body ?? '{}')) as { mode?: string; essayId?: string; studentId?: string; message?: string }
+    if (asked.mode === 'essay' && asked.essayId && asked.studentId) return new Response(JSON.stringify(essayReply(String(asked.message ?? ''), crypto.randomUUID(), asked.studentId, asked.essayId)), { headers: { 'content-type': 'application/json' } })
+  }
   if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
   // `&draftfail=1`: the first request for drafts is refused, the next goes through. `&draftfail=all`: every one.

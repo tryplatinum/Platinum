@@ -86,9 +86,9 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   // The counselor's page is the essay workspace: the thread is the rail's Chat tab (the rail is 320px, and is not drawn under 768px).
   check('the thread is the Chat tab of the counselor’s rail, and a tab on the student’s page', counselorEditor.includes('<EssayPage') && counselorEditor.includes("{ key: 'chat', label: 'Chat' }") && counselorEditor.includes('<EssayThread') && studentEditor.includes("key: 'thread', label: 'Thread'"))
   check('thread: plain text only, no attachment, no HTML', !/dangerouslySetInnerHTML|innerHTML|type="file"/.test(threadSource))
-  const aiPanel = readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')
-  const aiNotes = aiPanel.match(/\bnote\([^\n]*/g) ?? []
-  check('thread: the AI never posts to it for the student (the AI tab fills the box, or saves a firm-only note on the counselor’s press)', aiNotes.length === 1 && aiNotes.every((n) => n.includes('{ counselorOnly: true }')) && !/addPersonalNote|addNote\(/.test(aiPanel), aiNotes)
+  // The assistant on an essay (the Assistant tab) never posts to the thread: a proposed chat message only fills the box, and the counselor sends it.
+  const assistant = readFileSync(new URL('../src/screens/counselor/essay/EssayAssistant.tsx', import.meta.url), 'utf8')
+  check('thread: the assistant never posts to it (a proposed message only fills the chat box for the counselor to send)', !/session\.(note|comment|reply)\(|addComment|essay_comments/.test(assistant) && assistant.includes('onChat(EssayChatPayload.parse(held.payload).body)'))
 }
 
 // ── What is new from students: the Inbox's Students tab, Today, the Students list ──
@@ -348,11 +348,13 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   // the lists' facts, which are read as the member and answered to the member only, and a sent review, which only adds its one
   // card row to the chat and reads none.
   const readers = [...walk('server'), ...walk('api'), ...walk('shared'), ...walk('src')].filter((f) => !f.endsWith('database.types.ts') && /from\('essay_comments'\)/.test(source(f)))
-  check('firm-only notes: only the essay service, the essay AI and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/ai.ts', 'server/essays/facts.ts', 'server/essays/reviews.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
+  check('firm-only notes: only the essay service, the essay facts and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/facts.ts', 'server/essays/reviews.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
   const studentReads = (source('server/student/essays.ts').match(/from\('essay_comments'\)\.select\([^\n]*/g) ?? []).filter((r) => !/head: true/.test(r))
   check('firm-only notes: every read of comments the student is sent leaves them out', studentReads.length === 3 && studentReads.every((r) => r.includes(".not('counselor_only', 'is', true)")), studentReads)
-  check('firm-only notes: the essay AI reads a comment only to delete an AI one', /from\('essay_comments'\)\.select\('id, kind, author_user'\)/.test(source('server/essays/ai.ts')))
-  check('firm-only notes: the lists’ facts read comments as the member, and only from the members’ route', /who\.client/.test(source('server/essays/facts.ts')) && !/serviceClient\(\)/.test(source('server/essays/facts.ts')) && [...walk('server'), ...walk('api')].filter((f) => /[./]facts\.js'/.test(source(f))).join() === 'server/essays/workspaceActions.ts')
+  check('firm-only notes: the essay AI no longer reads or writes a comment, and the student’s count of new chat items leaves firm-only notes out', !/essay_comments/.test(source('server/essays/ai.ts')) && /select\('id', \{ count: 'exact', head: true \}\)\)\.eq\('document_id', essay\.id\)\.in\('kind', \[\.\.\.SHOWN_KINDS\]\)\.not\('counselor_only', 'is', true\)\.gt\('created_at'/.test(source('server/student/essays.ts')))
+  check('firm-only notes: the lists’ facts read comments as the member, and only from the members’ route and the assistant’s read tools', /who\.client/.test(source('server/essays/facts.ts')) && !/serviceClient\(\)/.test(source('server/essays/facts.ts')) && [...walk('server'), ...walk('api')].filter((f) => /[./]facts\.js'/.test(source(f))).sort().join() === 'server/agent/essayMode.ts,server/essays/workspaceActions.ts')
+  // The assistant's get_essay_chat reads the chat as the counselor, and never a note the firm kept to itself, so none can reach a proposed message.
+  check('firm-only notes: the chat the assistant reads leaves them out, and is read with the counselor’s own client', /c\.counselor_only !== true/.test(source('server/essays/facts.ts')) && /essayChatFor\(who\(ctx\)/.test(source('server/agent/essayMode.ts')) && /client: ctx\.user/.test(source('server/agent/essayMode.ts')))
   check('firm-only notes: no assistant tool reads essay comments', walk('server/agent').every((f) => !source(f).includes('essay_comments')))
 }
 

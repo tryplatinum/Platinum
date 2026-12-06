@@ -248,6 +248,20 @@ const textOf = (doc: EssayDoc) => doc.blocks.map((b) => (b.type === 'paragraph' 
   check('an essay with a plan page says so; one without does not', typeof one?.hasPlan === 'boolean' && facts.some((f) => f.id === ESSAY))
   check('every essay of the student is answered, and no one else’s', facts.every((f) => f.id !== LILY_ESSAY && f.id !== OTHER_ESSAY) && facts.length >= 3, facts.map((f) => f.id))
   check('another firm’s student is not found', (await refusal(() => essayFactsFor(who, THEIRS, now)))?.code === 'not_found')
+  // The `Essays` queue: the same facts for every student of the firm with an essay, in one read.
+  {
+    const { essayFactsForAll } = await import('../server/essays/facts')
+    const { reminderLine } = await import('../src/lib/essayQueue')
+    const all = await essayFactsForAll(who, now)
+    check('the queue’s read covers every student of the firm with an essay, and no other firm’s', all.facts.some((f) => f.id === FACTS) && all.facts.some((f) => f.id === LILY_ESSAY) && all.facts.every((f) => f.id !== OTHER_ESSAY) && all.more === false, all.facts.map((f) => f.id))
+    const lily = db.table('students').find((st) => st.id === LILY)!
+    lily.archived = true
+    check('…and leaves an archived student’s essays out', (await essayFactsForAll(who, now)).facts.every((f) => f.id !== LILY_ESSAY))
+    lily.archived = false
+    check('`Draft a reminder` starts a message with the student, the essay and the date, and nothing else', reminderLine({ studentName: 'Maya Chen', essayName: 'Why Halden', when: 'due Jan 5' }) === 'Hi Maya, a reminder about “Why Halden”, due Jan 5. ' && reminderLine({ studentName: 'Maya Chen', essayName: 'Why Halden' }) === 'Hi Maya, a reminder about “Why Halden”. ')
+    const screen = (await import('node:fs')).readFileSync(new URL('../src/screens/counselor/EssayQueue.tsx', import.meta.url), 'utf8')
+    check('the queue page sends nothing and calls no model: a reminder opens `Write a message`, whose draft waits for Approve', /<WriteMessage studentId=\{remind\.studentId\} startBody=/.test(screen) && !/approve|outbox|dispatch|callAi|agentClient|transport/i.test(screen.replace(/^\/\/.*$/gm, '')))
+  }
   check('a counselor’s reply closes the question', openQuestion([{ document_id: FACTS, body: 'Yes.', kind: 'counselor', created_at: '2026-12-06T08:00:00Z' }, { document_id: FACTS, body: 'Should I?', kind: 'student', created_at: '2026-12-05T23:00:00Z' }]) === undefined)
   const old = versionFact({ id: 'b', document_id: FACTS, created_at: '2026-10-02T10:00:00Z', word_count: 380, author_user: ME, author_student_id: null, name: null }, { id: 'a', document_id: FACTS, created_at: '2026-10-01T10:00:00Z', word_count: 412, author_user: ME, author_student_id: null, name: null }, new Map(), 'words')
   check('an older version without its text is told by the counts', old.added === 0 && old.cut === 32 && old.count === 380)

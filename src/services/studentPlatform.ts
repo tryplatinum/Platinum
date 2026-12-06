@@ -97,6 +97,20 @@ export function studentEssayBackend(token: string | undefined, call: typeof stud
         return e instanceof StudentPageError && e.status === 404 ? 'missing' : 'failed'
       }
     },
+    // A count first, which is light; the essay is read again only when something is new.
+    async since(_firmId, documentId, since) {
+      try {
+        const { newer } = await call(token, { action: 'essay_thread_since', essayId: documentId, since })
+        if (!newer) return []
+        const essay = await call(token, { action: 'essay_get', essayId: documentId })
+        const { versions: _v, comments, views: _w, ...meta } = essay
+        metas.set(documentId, meta)
+        seen.set(documentId, comments)
+        return comments.filter((c) => c.createdAt > since)
+      } catch {
+        return undefined
+      }
+    },
     async addVersion(_who, v): Promise<SaveAnswer> {
       try {
         const version: EssayVersion = await call(token, { action: 'essay_save', essayId: v.documentId, body: v.body, baseVersionId: v.expected ?? null })

@@ -19,6 +19,9 @@ import { formatAnswer } from './format.js'
 import { ESSAY_ECHO_NOTE, removeEssayEcho } from '../../shared/essayGuard.js'
 import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
+import { essaysToGuard, modeSection, offered, toolsFor } from './essayMode.js'
+import { readEssayDoc } from '../essays/read.js'
+import type { AgentMode } from '../../shared/agent.js'
 import type { AgentContext, CreatedProposal, Db } from './types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
@@ -201,6 +204,8 @@ async function saveMessage(
     content: unknown
     inputTokens?: number
     outputTokens?: number
+    /** The essay a turn was sent in, in essay mode. Left off otherwise, so a database without that column is untouched. */
+    essayId?: string
   },
 ): Promise<void> {
   const { error } = await service.from('agent_messages').insert({
@@ -210,6 +215,7 @@ async function saveMessage(
     content: args.content as Json,
     input_tokens: args.inputTokens ?? null,
     output_tokens: args.outputTokens ?? null,
+    ...(args.essayId ? { essay_id: args.essayId } : {}),
   })
   if (error) throw agentServerError('saving a message', error)
 }
@@ -220,9 +226,12 @@ function textFrom(content: Anthropic.ContentBlock[]): string {
 
 /** The essay text a get_essay call gave the model, from its result; none when it failed or gave no text. */
 export function essayTextOf(name: string, result: { ok: boolean; data?: unknown }): string | undefined {
-  if (name !== 'get_essay' || !result.ok) return undefined
-  const text = (result.data as { text?: unknown } | undefined)?.text
-  return typeof text === 'string' && text.trim() ? text : undefined
+  if ((name !== 'get_essay' && name !== 'get_student_essays') || !result.ok) return undefined
+  const data = result.data as { text?: unknown; textOf?: { text?: unknown } } | undefined
+  const text = name === 'get_essay' ? data?.text : data?.textOf?.text
+  // The text comes inside its data tag; the guard reads the words alone.
+  const words = typeof text === 'string' ? text.replace(/^<essay_text>\n?/, '').replace(/\n?<\/essay_text>$/, '') : ''
+  return words.trim() ? words : undefined
 }
 
 /**
@@ -264,6 +273,10 @@ export async function runAgent(args: {
   page?: AgentPage
   /** Ids of the caller's own observations the assistant may know of. Read here as the caller; never text from the browser. */
   noticed?: string[]
+  /** Where the assistant was opened. 'essay' needs the essay's id; both are checked here, never trusted from the browser. */
+  mode?: AgentMode
+  essayId?: string
+  selection?: { text: string; paragraph: string }
   /** The model client. Only offline checks pass one (a stand-in that answers as the model would); the server makes its own. */
   anthropic?: Pick<Anthropic, 'messages'>
 }): Promise<AgentRunResult> {
@@ -307,6 +320,15 @@ export async function runAgent(args: {
     studentOnboarded = packed.student.onboarded_on
     header = packed.text
   }
+  // Essay mode is checked before anything is written: the essay must be one this counselor can read, and this student's.
+  const mode: AgentMode = args.mode === 'essay' ? 'essay' : 'caseload'
+  let essay: { id: string; name: string; studentId: string; prompt?: string; wordLimit?: number; status?: string } | undefined
+  if (mode === 'essay') {
+    if (!args.essayId || !args.studentId) throw new AgentHttpError('bad_request', 'Essay mode needs the essay and its student.', 400)
+    const doc = await readEssayDoc(args.user, args.firmId, args.essayId).catch(() => undefined)
+    if (!doc || doc.studentId !== args.studentId) throw new AgentHttpError('not_found', 'Essay not found.', 404)
+    essay = { id: doc.id, name: doc.name, studentId: doc.studentId, prompt: doc.prompt || undefined, wordLimit: doc.wordLimit, status: doc.status }
+  }
   const threadId = await ensureThread(args.service, args.firmId, args.counselorId, args.studentId)
 
   const ctx: AgentContext = {
@@ -323,6 +345,19 @@ export async function runAgent(args: {
     service: args.service,
     createdProposals: [],
     today,
+    mode,
+    ...(essay ? { essay: { id: essay.id, name: essay.name, studentId: essay.studentId } } : {}),
+    ...(essay && args.selection?.text.trim() ? { selection: args.selection } : {}),
+  }
+  // In essay mode every answer passes the echo guard, whether or not a tool read the essay this turn.
+  // The words selected in the editor go in too: a Google Doc's newest words can be ahead of Platinum's last copy.
+  let guarded: string[] = []
+  if (essay) {
+    try {
+      guarded = [...(await essaysToGuard(ctx, essay.studentId)), ...(args.selection ? [args.selection.text, args.selection.paragraph].filter((t) => t.trim()) : [])]
+    } catch {
+      throw new AgentHttpError('server', 'The essay could not be read just now, so the assistant did not answer. Try again.', 503)
+    }
   }
 
   ctx.profile = profile
@@ -335,12 +370,14 @@ export async function runAgent(args: {
       firmId: args.firmId,
       role: 'user',
       content: [{ type: 'text', text: args.message }],
+      essayId: essay?.id,
     }),
   ])
 
   const messages: Anthropic.MessageParam[] = [...history, { role: 'user', content: args.message }]
   const turn = { handles: noticed.handles, mentioned: new Set<string>(), proposed: false }
-  const tools = noticed.text ? [...AGENT_TOOLS, MENTION_TOOL] : AGENT_TOOLS
+  const offeredTools = toolsFor(mode, AGENT_TOOLS)
+  const tools = noticed.text ? [...offeredTools, MENTION_TOOL] : offeredTools
   const system = agentSystemPrompt({
     counselorName: counselor.name,
     counselorFirstName: counselor.firstName,
@@ -351,6 +388,7 @@ export async function runAgent(args: {
     today,
     profile: profileBlock(ctx.profile, 'assistant', { studentId: args.studentId ?? undefined, today }),
     observations: noticed.text,
+    mode: modeSection(mode, essay),
   })
 
   const startupMs = Date.now() - started
@@ -367,7 +405,7 @@ export async function runAgent(args: {
   let toolCalls = 0
   const timing: AgentTiming = { rounds: 0, models: [], tools: [] }
   // The essay text get_essay gave the model this turn. Once there is any, every reply is checked against it before it is saved or returned.
-  const essaysRead: string[] = []
+  const essaysRead: string[] = [...guarded]
   let essayRemoved = false
 
   try {
@@ -470,7 +508,9 @@ export async function runAgent(args: {
             ? { ok: false as const, error: `Stopped: at most ${MAX_TOOL_CALLS_PER_TURN} tool calls in one turn. Answer with what you have.` }
             : use.name === MENTION_TOOL_NAME
               ? await recordMention(caller, turn, use.input)
-              : await runTool(ctx, use.name, use.input)
+              : !offered(mode, use.name)
+                ? { ok: false as const, error: mode === 'essay' ? 'That is done from Today, not from an essay. Say so in one line and offer propose_follow_up.' : 'That is done on the essay’s page. Say so and point to it: "Open in the essay".' }
+                : await runTool(ctx, use.name, use.input)
         const ms = Date.now() - started
         return { use, result, ms }
       }),

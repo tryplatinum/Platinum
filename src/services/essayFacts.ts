@@ -15,11 +15,14 @@ export interface EssayDetailsInput {
 
 export interface EssayFactsBackend {
   forStudent(studentId: string): Promise<EssayServerFacts[]>
+  /** Every student's, for the `Essays` queue. `more`: there were more students than one read covers. */
+  forAll(): Promise<{ facts: EssayServerFacts[]; more: boolean }>
   setDetails(essayId: string, details: EssayDetailsInput): Promise<void>
 }
 
 const server: EssayFactsBackend = {
   forStudent: (studentId) => callDocuments<EssayServerFacts[]>('essay_facts', { studentId }),
+  forAll: () => callDocuments<{ facts: EssayServerFacts[]; more: boolean }>('essay_queue', {}),
   setDetails: async (essayId, details) => void (await callDocuments('essay_details', { documentId: essayId, ...details })),
 }
 
