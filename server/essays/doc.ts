@@ -16,7 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { ESSAY_BODY_MAX, wordCount } from '../../shared/essays.js'
-import { cleanText, docFromText, essayDoc, type DocsRequest, type EssayDoc, type EssayDocAnswer, type Kept } from '../../shared/essayWorkspace.js'
+import { cleanText, docFromText, essayDoc, type DocsRequest, type EssayDoc, type EssayDocAnswer, type Kept, type NotDocWhy } from '../../shared/essayWorkspace.js'
 import type { Database } from '../../src/lib/database.types.js'
 import { env } from '../env.js'
 import { GoogleError, connectionStatus, googleAvailable } from '../google/connection.js'
@@ -85,14 +85,21 @@ async function lastCopy(caller: Member, row: Row): Promise<EssayDoc> {
   return docFromText(version?.body ?? '', newId)
 }
 
-async function canMove(caller: Member): Promise<boolean> {
-  if (!env.essayDocs() || !googleAvailable()) return false
+/** Why the caller cannot keep this essay as a Google Doc; undefined when they can. */
+async function whyNotDoc(caller: Member, row?: Row): Promise<NotDocWhy | undefined> {
+  if (!env.essayDocs() || !googleAvailable()) return 'off'
+  if (row?.legacy) return 'setup'
   try {
     const status = await connectionStatus(caller)
-    return status.connected && status.drive && !status.reconnect
+    return status.connected && status.drive && !status.reconnect ? undefined : 'connect'
   } catch {
-    return false
+    return 'connect'
   }
+}
+
+async function movable(caller: Member, row: Row): Promise<{ canMove: boolean; whyNot?: NotDocWhy }> {
+  const why = await whyNotDoc(caller, row)
+  return why ? { canMove: false, whyNot: why } : { canMove: true }
 }
 
 const connOf = (caller: Member): DocConnection => docConnection({ userId: caller.userId }, { userId: caller.userId, firmId: caller.firmId })
@@ -261,7 +268,7 @@ export async function essayDocsCheck(caller: Member, service: Db): Promise<{ che
  */
 export async function essayDocRead(caller: Member, service: Db, input: { documentId: string; version?: string }): Promise<EssayDocAnswer> {
   const row = await rowOf(caller, input.documentId)
-  if (!hasDoc(row)) return { kept: { where: 'platinum', canMove: !row.legacy && (await canMove(caller)) }, doc: await lastCopy(caller, row) }
+  if (!hasDoc(row)) return { kept: { where: 'platinum', ...(await movable(caller, row)) }, doc: await lastCopy(caller, row) }
   const url = row.drive_url ?? essayDocUrl(row.drive_file_id)
   const fromCopy = async (why: 'not_yours' | 'reconnect' | 'off' | 'gone'): Promise<EssayDocAnswer> => ({ kept: { where: 'google', url, write: false, why }, doc: await lastCopy(caller, row) })
   if (!env.essayDocs() || !googleAvailable()) return fromCopy('off')
@@ -357,7 +364,8 @@ export async function essayDocMake(caller: Member, service: Db, input: { documen
   const row = await rowOf(caller, input.documentId)
   if (hasDoc(row)) return essayDocRead(caller, service, input)
   if (row.legacy) throw new EssayDocError('refused', 'Essays are kept in Platinum here for now.', 409)
-  if (!(await canMove(caller))) throw new EssayDocError('refused', 'Connect Google Drive in Settings to keep an essay as a Google Doc.', 409)
+  const why = await whyNotDoc(caller, row)
+  if (why) throw new EssayDocError('refused', why === 'off' ? 'Google Docs are not switched on.' : 'Connect Google Drive in Settings to keep an essay as a Google Doc.', 409)
   const { data: who } = await caller.client.from('students').select('first_name, last_name').eq('firm_id', caller.firmId).eq('id', row.student_id).maybeSingle()
   const student = who as { first_name: string; last_name: string } | null
   if (!student) throw new EssayDocError('not_found', 'That essay was not found.', 404)

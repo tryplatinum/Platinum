@@ -1,5 +1,6 @@
 // `New essay`: the app's dialog, asking in order for the name, the college,
-// the prompt kind, the prompt, the limit and the deadline. When the student
+// the prompt kind, the prompt, the limit and the deadline (and first for the
+// student, when it was opened from `Essays` in the sidebar). When the student
 // has another essay of the chosen kind with text, one checkbox offers to start
 // from its current draft. Layout only, to the contract in ./contract.ts: it
 // holds no data, calls no service and knows no route.
@@ -17,7 +18,7 @@ const UNITS: { value: NewEssayInput['limitUnit']; label: string }[] = [
   { value: 'characters', label: 'characters' },
 ]
 
-export function NewEssayDialog({ colleges, collegeId, startFrom, busy, problem, onClose, onCreate }: NewEssayDialogProps) {
+export function NewEssayDialog({ students, studentId, onStudent, colleges, collegeId, startFrom, busy, problem, onClose, onCreate }: NewEssayDialogProps) {
   const [name, setName] = useState('')
   const [college, setCollege] = useState(collegeId && colleges.some((c) => c.id === collegeId) ? collegeId : '')
   const [kind, setKind] = useState<PromptKind>('personal_statement')
@@ -28,6 +29,8 @@ export function NewEssayDialog({ colleges, collegeId, startFrom, busy, problem, 
   // The essay the box was ticked for: a change of kind to another essay, or to none, unticks it.
   const [tickedFor, setTickedFor] = useState<string>()
   const [unnamed, setUnnamed] = useState(false)
+  const [unchosen, setUnchosen] = useState(false)
+  const studentRef = useRef<HTMLSelectElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const limitId = useId()
   const offer = startFrom(kind)
@@ -36,6 +39,11 @@ export function NewEssayDialog({ colleges, collegeId, startFrom, busy, problem, 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (busy) return
+    if (students && !studentId) {
+      setUnchosen(true)
+      studentRef.current?.focus()
+      return
+    }
     const trimmed = name.trim()
     if (!trimmed) {
       setUnnamed(true)
@@ -59,10 +67,42 @@ export function NewEssayDialog({ colleges, collegeId, startFrom, busy, problem, 
   return (
     <Modal title="New essay" onClose={onClose} typed>
       <form data-new-essay onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {students && (
+          <Field label="Student">
+            <select
+              ref={studentRef}
+              data-autofocus
+              name="student"
+              required
+              aria-invalid={unchosen || undefined}
+              className={inputClass}
+              value={studentId ?? ''}
+              onChange={(e) => {
+                // The colleges and the draft to start from are the student's own.
+                setCollege('')
+                setTickedFor(undefined)
+                if (e.target.value) setUnchosen(false)
+                onStudent?.(e.target.value)
+              }}
+            >
+              <option value="">Choose a student</option>
+              {students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {unchosen && (
+          <Note tone="bad" role="alert" className="-mt-3">
+            Choose the student this essay is for.
+          </Note>
+        )}
         <Field label="Name">
           <input
             ref={nameRef}
-            data-autofocus
+            data-autofocus={students ? undefined : true}
             name="name"
             required
             aria-invalid={unnamed || undefined}
