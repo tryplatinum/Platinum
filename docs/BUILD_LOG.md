@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting history, promises and the student timeline: phase 1, plan (branch `feat/meeting-history`, from `main` at `9977cca`)
+
+`docs/meetings/PLAN.md` (no code): the `meeting_promises` table and its functions (`claim_meeting`, `set_promise_status`, `link_promise`, `unlink_promise`), promises made inside `save_transcript_drafts` and by a backfill, how a decision is told from a to-do, automatic and suggested links, status computed from the linked task, the History tab, promises on Today, the student tab, the meeting view and the brief, the student timeline with "between meetings" from existing data, export and deletion, risks and questions. Progress for the next agent: `docs/meetings/PROGRESS.md`. Nothing pushed.
+
 ## Automatic drafting's 400: the output schema compiled to too large a grammar (branch `fix/claude-request-hint`)
 
 **Cause, reproduced with real calls** (`scripts/repro-transcript-400.ts`, invented data): every `transcriptDraft` call got 400 `invalid_request_error` "The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.", with and without the fallback option. Its output schema had 14 nullable ("string or null") fields against `draftFromMeeting`'s 8; each grows the grammar the API compiles. `meetingAgreements` and `draftFromMeeting` returned 200.
