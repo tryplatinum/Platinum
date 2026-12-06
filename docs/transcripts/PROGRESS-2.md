@@ -83,7 +83,7 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 **Left.** Phases 4 to 7.
 
 
-## Phase 4: automatic drafting (done, commit see below)
+## Phase 4: automatic drafting (done, commit 4fa79a9)
 
 **Done.**
 - Queue: `server/transcriptDrafts/queue.ts` `queueDrafting` (one conditional update: `status = 'ready' and draft_status is null`, idempotent by transcript id, never fails the transcript, quiet before migration 22) after each `ready_transcript()`: `job.ts` (recorder, uploaded audio, Zoom), `upload.ts` `uploadFinish` (transcript file) and `transcriptPaste` (paste; not when the page asks `draft: false`, i.e. "Tasks only"). `queueMissed` (ready after `DRAFTS_SINCE` = 2026-12-07, never queued) runs in `transcripts_sweep` and at the start of a run with no transcript named.
