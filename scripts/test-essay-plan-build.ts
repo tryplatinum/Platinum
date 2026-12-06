@@ -40,7 +40,7 @@ async function refusal(run: () => Promise<unknown>): Promise<{ code?: string; me
 }
 
 const { savePlanPage } = await import('../server/essays/plan')
-const { buildPlan, scanPlan, refreshPlan, addPoint, editPoint, removePoint, orderPoints, setStep, finishStepAsMember, scanMarks } = await import('../server/essays/build')
+const { buildPlan, scanPlan, refreshPlan, oncePerSource, addPoint, editPoint, removePoint, orderPoints, setStep, finishStepAsMember, scanMarks } = await import('../server/essays/build')
 const { essayAiDeps } = await import('../server/essays/ai')
 const { AiBudgetSpent } = await import('../server/aiBudget')
 const student = await import('../server/student/workspace')
@@ -299,6 +299,56 @@ check('saving the page as a member calls no model either', asked.length === 0 &&
   check('a counselor’s step is not the student’s to finish', notMine !== undefined && tasks().some((t) => t.essay_id === ESSAY && t.status !== 'done'), notMine)
   const notShared = await refusal(() => student.finishMyStep(maya, OTHER, '2026-12-06'))
   check('a step of an essay that is not shared is not found', notShared !== undefined && tasks().some((t) => t.essay_id === OTHER && t.status !== 'done'), notShared)
+}
+
+// ── Two builds of one essay at the same moment, and an essay they once left doubled ──
+{
+  const THIRD = randomUUID()
+  db.table('documents').push({ id: THIRD, firm_id: FIRM, student_id: MAYA, kind: 'essay', name: 'An activity', essay_prompt: '', shared_with_student: false, current_version_id: null, status: null, drafts: [] })
+  const { planFor } = await import('../server/essays/plan')
+  await savePlanPage(me, { documentId: THIRD, page: page('Mention the orchestra experience and the principal oboe position.', 'Mention the tour in Europe and specific moments during the tour.'), base: (await planFor(me, THIRD)).page })
+  const of = (...pts: [string, string][]) => ({ summary: 'The essay is about the orchestra and the tour.', goal: 'A reader should hear the orchestra.', points: pts.map(([point, source]) => ({ point, state: 'tracked', source, storyId: null, covered: false })), step: null })
+  const first = of(['Orchestra experience', 'the orchestra experience'], ['Principal oboe position', 'the principal oboe position'], ['The Europe tour', 'the tour in Europe'], ['Specific moments during the tour', 'specific moments during the tour'])
+  const second = of(['Orchestra experience', 'the orchestra experience'], ['Principal oboe position', 'the principal oboe position'], ['Europe tour', 'the tour in Europe'], ['Specific moments during the tour', 'specific moments during the tour'])
+  const mine = () => points().filter((p) => p.document_id === THIRD && !p.removed_at)
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  const realAsk = essayAiDeps.ask
+
+  // Save plan starts a build, and the essay being opened starts another before the first has answered.
+  let call = 0
+  essayAiDeps.ask = async () => {
+    const n = call++
+    if (n > 0) await wait(60)
+    return n === 0 ? first : second
+  }
+  const [a, b] = await Promise.all([buildPlan(me, THIRD), refreshPlan(me, THIRD)])
+  check('two builds at once: both read the page, and each point is on the plan once', call === 2 && mine().length === 4 && new Set(mine().map((p) => p.text)).size === 4, mine().map((p) => p.text))
+  check('…the one that answered second wrote nothing over the first', mine().some((p) => p.text === 'The Europe tour') && !mine().some((p) => p.text === 'Europe tour') && a.points.length === 4 && b.points.length === 4)
+
+  // Rebuild pressed twice: each replaces what is there when it writes, so the second leaves only its own.
+  call = 0
+  const [c, d] = await Promise.all([buildPlan(me, THIRD), buildPlan(me, THIRD)])
+  check('two rebuilds at once: still each point once, in the later one’s words', mine().length === 4 && mine().some((p) => p.text === 'Europe tour') && !mine().some((p) => p.text === 'The Europe tour') && c.points.length === 4 && d.points.length === 4, mine().map((p) => p.text))
+
+  // An essay the old race left with every point twice: the next build is shown each once and leaves each once.
+  const rows = db.table('essay_points') as Record<string, unknown>[]
+  for (const p of mine()) rows.push({ ...p, id: randomUUID(), text: p.text === 'Europe tour' ? 'The Europe tour' : p.text, position: p.position + 4, source_span: (p as { source_span?: string }).source_span ?? null })
+  check('(the doubled essay is set up: eight lines)', mine().length === 8)
+  let shown = ''
+  essayAiDeps.ask = async (given) => {
+    shown = given.user
+    return second
+  }
+  const healed = await buildPlan(me, THIRD)
+  check('a doubled essay: the build is shown each line once', (shown.match(/Orchestra experience/g) ?? []).length === 1 && !shown.includes('The Europe tour'), shown)
+  check('…and leaves each once', healed.points.length === 4 && mine().length === 4 && new Set(mine().map((p) => p.text)).size === 4, mine().map((p) => p.text))
+  essayAiDeps.ask = realAsk
+
+  const line = (text: string, position: number, source_span: string | null, marked_by = 'assistant') => ({ text, position, source_span, marked_by })
+  const once = oncePerSource([line('The Europe tour', 0, 'his tour in europe'), line('Europe tour', 1, 'His tour in  Europe'), line('Orchestra', 2, null), line('orchestra', 3, null), line('Oboe', 4, 'principal position')])
+  check('once per source: the same words, or the same words of the page, are one line, the first by place', once.map((p) => p.text).join('|') === 'The Europe tour|Orchestra|Oboe', once)
+  const marked = oncePerSource([line('The Europe tour', 0, 'his tour in europe'), line('Europe tour', 1, 'his tour in europe', 'counselor')])
+  check('…a line the counselor marked is the one that stays', marked.map((p) => p.text).join('|') === 'Europe tour', marked)
 }
 
 check('nothing tried to leave the machine', left === 0, left)

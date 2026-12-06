@@ -104,6 +104,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   })
 
   const refreshed = useRef(false)
+  const buildingRef = useRef(false)
   const onSavedRef = useRef(onSaved)
   onSavedRef.current = onSaved
   docNow.current = handle.getDoc
@@ -131,7 +132,8 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       setDirty(false)
       setProblem(undefined)
       // Opening the essay: the page is read by the assistant when it changed since the last build (a student added to it), and the points are checked when the draft has a new version.
-      if (!refreshed.current && got.pageText.trim()) {
+      // Not while a build is already on its way (Save plan started one): two at once each wrote their own points.
+      if (!refreshed.current && !buildingRef.current && got.pageText.trim()) {
         refreshed.current = true
         const waits = (!got.builtAt || got.changedSinceBuild) && got.buildProblem !== 'failed'
         if (waits) setBuilding(true)
@@ -149,6 +151,9 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   }, [essay.id, setDoc])
   /** The build, after a save or on `Rebuild`. The page is already saved: a build that fails leaves it so. */
   const build = useCallback(() => {
+    // This build reads the page as it is now: opening the tab has nothing left to refresh.
+    refreshed.current = true
+    buildingRef.current = true
     setBuilding(true)
     setPlanProblem(undefined)
     void planBackend()
@@ -158,7 +163,10 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
         onSavedRef.current?.(next)
       })
       .catch((e: unknown) => setPlanProblem(e instanceof Error && e.message ? e.message : 'The plan could not be built. The page is saved; try again in a moment.'))
-      .finally(() => setBuilding(false))
+      .finally(() => {
+        buildingRef.current = false
+        setBuilding(false)
+      })
   }, [essay.id])
   const change = useCallback((run: (backend: ReturnType<typeof planBackend>) => Promise<EssayPlan>) => {
     setChanging(true)
@@ -187,9 +195,10 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       setDoc(saved.page)
       setDirty(false)
       onSaved?.(saved)
-      onLeave(true)
       // Saving was the yes: the assistant reads the page and the draft, and the tab shows the built plan.
+      // Started before the page is left, so the read that leaving sets off does not start a second build.
       build()
+      onLeave(true)
     } catch (error) {
       setProblem(error instanceof Error && error.message ? error.message : 'The plan could not be saved. Your words are still here; try again in a moment.')
     } finally {
