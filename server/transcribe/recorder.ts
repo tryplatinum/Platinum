@@ -77,12 +77,13 @@ export function mustBeMaker(row: { created_by: string | null }, caller: Member):
 
 // ── Status and the counselor's switch ───────────────────────────────────────
 
-export async function recStatus(caller: Member): Promise<{ on: boolean; autoRecord: boolean }> {
+export async function recStatus(caller: Member): Promise<{ on: boolean; autoRecord: boolean; meet: boolean }> {
   const on = env.recording()
-  if (!on) return { on: false, autoRecord: false }
+  if (!on) return { on: false, autoRecord: false, meet: false }
   const { data, error } = await caller.client.from('counselor_profiles').select('auto_record').eq('firm_id', caller.firmId).eq('user_id', caller.userId).maybeSingle()
   if (error && !MISSING_TABLE.includes(error.code ?? '')) throw new Error(`reading auto_record failed: ${error.message}`)
-  return { on, autoRecord: Boolean(data?.auto_record) }
+  // MEET_RECORDINGS: the meeting view shows where a Meet recording is and how to add its audio. Nothing is fetched.
+  return { on, autoRecord: Boolean(data?.auto_record), meet: env.meetRecordings() }
 }
 
 /** The caller's own switch, written as the caller (the row is private to them). */

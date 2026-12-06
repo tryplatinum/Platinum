@@ -40,7 +40,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 const U = await import('../shared/uploads.js')
 const S = await import('../server/transcribe/upload.js')
-const { RecorderError, transcriptsSweep } = await import('../server/transcribe/recorder.js')
+const { RecorderError, recStatus, transcriptsSweep } = await import('../server/transcribe/recorder.js')
+const M = await import('../shared/meetRecording.js')
 const { serviceClient } = await import('../server/supabase.js')
 
 const throwsLike = async (fn: () => Promise<unknown> | unknown, test: (e: unknown) => boolean) => {
@@ -174,6 +175,31 @@ check('paste: another firm’s meeting is not found', await throwsLike(() => S.t
 process.env.RECORDING = 'off'
 check('off: start, chunk, finish and paste are refused', (await throwsLike(() => S.uploadStart(me, { meetingId: F.meeting, kind: 'audio' }), refused(409, 'recording_off'))) && (await throwsLike(() => S.uploadChunk(me, { transcriptId: audio.transcriptId, part: 0, size: 1 }), refused(409, 'recording_off'))) && (await throwsLike(() => S.uploadFinish(me, { transcriptId: audio.transcriptId }), refused(409, 'recording_off'))) && (await throwsLike(() => S.transcriptPaste(me, { meetingId: F.meeting, text: 'x' }), refused(409, 'recording_off'))))
 process.env.RECORDING = 'on'
+
+// ── Google Meet recordings (MEET_RECORDINGS): guidance only, nothing fetched ─
+
+{
+  const at = (date: string, time: string) => new Date(`${date}T${time}:00`).getTime()
+  const meet = { date: '2026-12-10', time: '16:00', durationMin: 45, videoLink: 'https://meet.google.com/abc-defg-hij', videoProvider: 'google_meet' }
+  check('Meet: no row before the meeting starts', M.meetRecordingStage(meet, at('2026-12-10', '15:59'), true) === 'none')
+  check('Meet: during the meeting, the row says it is saved after it ends', M.meetRecordingStage(meet, at('2026-12-10', '16:10'), true) === 'during')
+  check('Meet: after it ends, "Get the Meet recording"', M.meetRecordingStage(meet, at('2026-12-10', '16:46'), true) === 'after' && M.meetRecordingStage(meet, at('2027-01-20', '09:00'), true) === 'after')
+  check('Meet: a pasted Meet link counts; a Zoom or other link does not; no link does not', M.heldOnMeet({ videoLink: 'https://meet.google.com/abc-defg-hij', videoProvider: 'manual' }) && !M.heldOnMeet({ videoLink: 'https://example.zoom.us/j/123', videoProvider: 'zoom' }) && !M.heldOnMeet({ videoLink: 'https://meet.google.com.example.org/x' }) && !M.heldOnMeet({}))
+  check('Meet: the switch off shows nothing', M.meetRecordingStage(meet, at('2026-12-10', '17:00'), false) === 'none')
+  check('Meet: the steps send the counselor to Drive and to Add a recording, and say the video stays on the computer', M.MEET_RECORDING_STEPS.some((s) => s.includes('organizer')) && M.MEET_RECORDING_STEPS.some((s) => s.includes('Add the recording') && s.includes('never leaves your computer')) && M.MEET_DRIVE_URL.startsWith('https://drive.google.com/'))
+
+  const saved = { recording: process.env.RECORDING, meet: process.env.MEET_RECORDINGS }
+  delete process.env.MEET_RECORDINGS
+  const off = await recStatus(me)
+  process.env.MEET_RECORDINGS = 'on'
+  const on = await recStatus(me)
+  process.env.RECORDING = 'off'
+  const recordingOff = await recStatus(me)
+  process.env.RECORDING = saved.recording
+  if (saved.meet === undefined) delete process.env.MEET_RECORDINGS
+  else process.env.MEET_RECORDINGS = saved.meet
+  check('MEET_RECORDINGS: off by default; on only with RECORDING on too', off.meet === false && on.meet === true && recordingOff.meet === false && recordingOff.on === false)
+}
 
 check('no log line holds a name, a file name, a path, text or a token', !lines.some((l) => /Nora|Owen|Pellwood|Thistle|Northgate|call\.vtt|chunk-|fake-upload-token|Welcome/.test(l) || l.includes(F.meeting)), lines.find((l) => /Owen|chunk-|vtt|token/.test(l)) ?? '')
 

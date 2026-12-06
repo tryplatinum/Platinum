@@ -48,6 +48,8 @@ import { meetingsWithTranscript } from './transcripts'
 export interface RecordingStatus {
   on: boolean
   autoRecord: boolean
+  /** MEET_RECORDINGS: show the "Meet recording" guidance on meetings with a Meet link. */
+  meet?: boolean
 }
 
 export type RecPhase = 'idle' | 'countdown' | 'starting' | 'recording' | 'paused' | 'stopping' | 'lost' | 'blocked'
@@ -111,7 +113,7 @@ let statusAsked: Promise<RecordingStatus> | undefined
 export function loadRecordingStatus(force = false): Promise<RecordingStatus> {
   if (!statusAsked || force) {
     statusAsked = callDocuments<RecordingStatus>('rec_status').then(
-      (s) => ({ on: s.on === true, autoRecord: s.autoRecord === true }),
+      (s) => ({ on: s.on === true, autoRecord: s.autoRecord === true, meet: s.on === true && s.meet === true }),
       () => ({ on: false, autoRecord: false }),
     )
     void statusAsked.then((status) => set({ status }))
@@ -122,7 +124,7 @@ export function loadRecordingStatus(force = false): Promise<RecordingStatus> {
 /** The counselor's "Start recording automatically when a meeting starts". */
 export async function setAutoRecord(on: boolean): Promise<void> {
   await callDocuments('rec_auto', { on })
-  set({ status: { on: true, autoRecord: on } })
+  set({ status: { on: true, autoRecord: on, meet: get().status?.meet === true } })
 }
 
 function decline(meetingId: string, kind: 'cancel' | 'never' | undefined): void {

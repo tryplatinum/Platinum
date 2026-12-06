@@ -63,6 +63,7 @@ export const SETTINGS = {
   ZOOM_FAKE: { secret: false, about: 'Local work only: 1 swaps Zoom for an invented account.' },
   ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired, 500, recording_none, recording_large or recording_scope, to change the invented Zoom.' },
   ZOOM_RECORDINGS: { secret: false, about: 'on lets a counselor have Platinum fetch their own Zoom cloud recordings for transcription. Needs RECORDING=on too. Off by default.' },
+  MEET_RECORDINGS: { secret: false, about: 'on shows, on a meeting with a Google Meet link, where its Meet recording is and how to add its audio. Needs RECORDING=on too. Nothing is fetched from Drive. Off by default.' },
   RECORDING: { secret: false, about: 'on lets meetings be recorded and transcribed. Off by default.' },
   GROQ_API_KEY: { secret: true, about: 'Groq key for transcribing meeting audio (Whisper).' },
   GROQ_FAKE: { secret: false, about: 'Local work only: 1 swaps Groq for an invented transcriber.' },
@@ -218,6 +219,9 @@ export const env = {
   zoomFakeState: () => setting('ZOOM_FAKE_STATE'),
   /** Exactly on (and RECORDING on as well). Off by default, and then no cloud recording is looked for or fetched. */
   zoomRecordings: () => setting('ZOOM_RECORDINGS') === 'on',
+
+  /** Exactly on (and RECORDING on as well). Off by default, and then no Meet recording guidance is shown. */
+  meetRecordings: () => setting('MEET_RECORDINGS') === 'on',
 
   /** Exactly on. Off by default, and then nothing is recorded, uploaded or transcribed. */
   recording: () => setting('RECORDING') === 'on',

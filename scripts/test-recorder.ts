@@ -192,7 +192,7 @@ check('off: start is refused', await throwsLike(() => S.recStart(me, { meetingId
 check('off: a chunk is refused', await throwsLike(() => S.recChunk(me, { transcriptId, part: 0, slice: 0, size: 10 }), refused(409, 'recording_off')))
 check('off: transcribe is refused', await throwsLike(() => S.transcribeOne(me, { transcriptId }), refused(409, 'recording_off')))
 check('off: the switch cannot be turned on', await throwsLike(() => S.recAuto(me, true), refused(409, 'recording_off')))
-check('off: status says off; the sweep does nothing', JSON.stringify(await S.recStatus(me)) === '{"on":false,"autoRecord":false}' && JSON.stringify(await S.transcriptsSweep(me)) === '{"on":false,"waiting":[]}')
+check('off: status says off; the sweep does nothing', JSON.stringify(await S.recStatus(me)) === '{"on":false,"autoRecord":false,"meet":false}' && JSON.stringify(await S.transcriptsSweep(me)) === '{"on":false,"waiting":[]}')
 process.env.RECORDING = 'on'
 
 check('no log line holds a path, a name or a token', !lines.some((l) => l.includes(F.meeting) || /Kevin|Ardent|chunk-|fake-upload-token/.test(l)), lines.find((l) => /Kevin|chunk-|token/.test(l)) ?? '')
