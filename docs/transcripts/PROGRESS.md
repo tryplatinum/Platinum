@@ -128,3 +128,21 @@ Branch `feat/transcripts`, from main at 29dfc14. One phase per agent. Each phase
 **Checks.** typecheck, lint, test:outbox, build, check:bundle pass. test:notes: every script passes except `test-google.ts`'s "a revocation Google never answers is given up" (a timing check, 8.2 s against an 8 s limit), which fails the same way on a clean checkout of `f4b4589` here, so it is not from this phase; the scripts after it in the chain were run one by one and all pass.
 
 **Left.** Phases 7 to 9. Phase 8: transcript states on the card, including `zoom_cloud` `consent`/`too_large` rows. Phase 9: the 72-hour unverified items on a real Zoom.
+
+## Phase 7: Google Meet recordings (done, commit 29e0c5d)
+
+**Done (guidance, not a server fetch, as PLAN decision 3 and the brief allow).**
+- Setting `MEET_RECORDINGS` (exactly `on`, and only with `RECORDING=on`; off by default) in `server/env.ts`, `vite.config.ts` `SERVER_ENV`, `.env.example`. `rec_status` now answers `meet` (false whenever RECORDING is off). No new action, so `docs/access.json` is unchanged.
+- `shared/meetRecording.ts` (pure): `heldOnMeet` (Platinum's Meet link, or a pasted link that passes `isMeetLink`), `meetRecordingStage` (`none` before the start or when off, `during`, `after`), the row's lines, the steps, the size/phone line (1 GB, 2 hours, QuickTime › Export As › Audio Only), the plan line, and `MEET_DRIVE_URL` (a plain Drive link).
+- `src/components/meeting/MeetRecording.tsx`: a "Meet recording" row on the meeting view (BriefCard, after "Zoom recording"). During the meeting: "Google saves the recording to the organizer's Drive after it ends." After it: "Get the Meet recording" opens the steps (organizer's Drive › Google Meet › the meeting's folder, older ones in Legacy Meet Recordings; ask the organizer to share it; Download the MP4; Add the recording: the sound is taken out in this browser and only audio is uploaded, the video never leaves the computer), a consent note with a link (opt-out: cannot be added), "Open Google Drive" (new tab, no opener) and "Add the recording", which opens phase 5's `AddTranscriptModal` for this meeting (it decodes the MP4 to 16 kHz WAV parts; the transcript's source stays `upload_audio`).
+- Checks: 7 new in `scripts/test-uploads.ts` (stages, which links count, off shows nothing, the steps' wording, MEET_RECORDINGS needs RECORDING). `test-recorder.ts`' off status now includes `meet:false`.
+
+**Decisions.**
+- **No Picker and no server fetch.** A Picker-based server fetch is not viable even for small files: a Meet recording is video (up to 1080p, hundreds of MB an hour, unverified), so even a few minutes can pass Groq's 24 MB, and the server cannot take the audio out without ffmpeg or an MP4 demuxer; the download and storage would also not fit the 60-second route next to Groq. Opening the Picker only to "find" the file would grant Platinum `drive.file` access to a minor's recording it never uses, so the row links to Drive instead. No Google scope, no GOOGLE_FAKE change (nothing to answer).
+- `meet_drive` stays unused as a source (PLAN section 6): a Meet recording added this way is an `upload_audio` transcript.
+- The row shows for any started Meet meeting while the switch is on, with or without a transcript already (a "Counselor's side only" recorder transcript may still want the Meet one; the dialog says a new one replaces the ready one). Phase 8 may hide it once a full transcript is ready.
+- The folder names (Google Meet, Legacy Meet Recordings) come from PLAN 1.4; check them on a real Workspace account.
+
+**Not verified.** No browser run; the Drive folder names and download menu wording on a real account; decoding a real hour-long Meet MP4 (phase 5's memory note applies).
+
+**Left.** Phases 8 and 9. Phase 9: add `MEET_RECORDINGS` to docs/OVERVIEW.md's settings and CLICK_THROUGH steps (a Meet meeting that ended → Get the Meet recording → Add the recording).
