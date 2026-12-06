@@ -27,14 +27,40 @@ One lead and a team of agents, in six phases. This entry is updated at the end o
   - *An essay's chat is PR 81's unanchored `essay_comments`*, so the review card is a comment row with `review_id`.
   - *Server actions live on `POST /api/documents`* (members) and `POST /api/student` (students).
 
+### Phase 1, after its review — done (`8bf5fc4`)
+
+A fresh rules reviewer read Phase 1. Fixed in the migration (still not pushed), the link functions and the write guard: a whole-row save now keeps `tasks.essay_id`, the prompt kind, the limit's unit and the essay's deadline (they are set on the server); only the server names the review a chat message is the card of, and a review's card and items must be of the review's own essay; a `related` pair is one row whichever end it was made from; removing a link reads both ends as the caller; a review's edits pass the guard only as suggestions, and a person's own comment has its own kind of write (`comment`), so a student can comment; an essay moved to another student takes its plan, points and reviews and loses its links. Four trigger functions added to `docs/access.json`. A second fresh reviewer was started on these fixes and stopped on a network error before reporting: **run it again**.
+
+Still open from that review: the route for a story's page (Phase 3); the build must write a `uses` link for a point that names a story (Phase 4); `buildOutput.points[].source` must be cut to 600 characters before it is stored (Worker D's brief); the `sm` text button, segmented control, tabs and chips do not all have 10px side padding (size pass, Phase 6).
+
+### Phase 2. The essay page, the editor and its link to the Google Doc — in progress, PAUSED
+
+**Stopped mid-phase at William's word.** Nothing of Phase 2 is committed; it is all in the working tree. Typecheck is not clean yet (the editor folder is half written).
+
+Added, with William's yes: Tiptap's MIT core, pinned at 3.35.1 — `@tiptap/core`, `react`, `pm` (ProseMirror), `extension-document`, `-text`, `-bold`, `-italic`, `-underline`, `-strike` and `@tiptap/extensions` (undo, placeholder). Licence read in each package: MIT, no paid or hosted part. Highlight, link, font and size, the comment anchor, the suggestion and the locked block are Platinum's own marks and nodes in `src/components/essays/editor/schema.ts`, so `extension-highlight` and `extension-link` (and linkifyjs) are not installed.
+
+Workers, one line a round:
+- Worker 2 (Opus), `src/lib/essayProgress.ts`, `essayQueue.ts`, `essayCheck.ts`, `essayPattern.ts`, `scripts/test-essay-lib.ts`: round 1 asked for distinct repeated words in the count and final essays out of the queue; accepted after round 1 (171 checks).
+- Worker 3 (Opus), `src/components/essays/workspace/{EssayPage,LinkedButton,GoogleDocFrame,StudentPhoneEssay,stage}.tsx`, `scripts/test-essay-shell.ts`: round 1 asked for the reference's turn pill, unfilled `Linked` and `More`, one shared stage-dot mapping, "1 new" only off the Chat tab; accepted after round 1 (75 checks). Not yet opened in a browser.
+- Worker B (Fable), `shared/essayMerge.ts`, `scripts/test-essay-merge.ts`: round 1 asked for two type fixes, `heldBack` and `applyDeferred`; accepted after round 1 (87 checks). A block that holds a held suggestion of mine keeps mine and their change waits in `deferred`. **The caller must not write blocks in `heldBack(result)` and must apply `deferred` when the caret leaves.**
+- Worker 1 (Opus), `server/google/fakeDocs.ts`, a hook in `fakeDrive.ts`, `scripts/test-fake-docs.ts`: reported 105 checks; **its diff has not been read by the lead yet.**
+- Worker A (Fable), `shared/essayDiff.ts`, `scripts/test-essay-diff.ts`: **stopped on a network error before reporting.** `shared/essayDiff.ts` is on disk and unread; the test file was not written. Start a fresh Worker A on what is there.
+
+Lead's own piece so far, in `src/components/essays/editor/`: `schema.ts` (the nodes and marks, ids, a locked block that an edit cannot remove), `convert.ts` (to and from `EssayDoc`), `paste.ts` (the paste cleaner), `suggesting.ts` (Suggesting as held marks; `heldSuggestions`, `dropHeld`), `marks.ts` (decorations: Check, over the limit, paragraph counts, read aloud, search, the incoming edge; `cleanIndex`), `types.ts` (`EditorNow`, `EditorHandle`: what the toolbar draws and calls). None of it has run in a browser. Decisions: a suggestion is made of words only, so in Suggesting the format controls are off and a paragraph cannot be split or joined; a student has no sign-in of their own in the database, so a student's Google connection needs its own table (add it to the unpushed migration) and its own connect flow from `/api/student`.
+
+Next, in order: the editor's hook and stylesheet (`useEssayEditor`, commands, counts, Check, read aloud, find); add the four worker test files to `test:notes`; read Worker 1's diff; `server/google/docs.ts` behind `assertOwnWrite` against the invented Google; the browser sync module (3 s writes, 5 s watch, `mergeIncoming`, unsent changes kept); route actions and `docs/access.json`; Worker 4 (the toolbar and cards, to `types.ts`); the new page in place of PR 81's on the essay route; fidelity table and screenshots; flows 1, 6, 7; a fidelity and a rules reviewer; commit.
+
 ### Deviations (what was designed, what was built, why) — kept up to date
 
 1. **Filter chips.** The mock draws `All`, `Needs you`… as rounded pills; "Sizes" says a pill is used for one thing only, whose turn it is. Built: the app's text chips (`FilterChips size="sm"`), because the prompt decides rules and a second pill shape would break that one.
 2. **The page's margin.** "Sizes" gives 56 + 1064 + 320 at 1440px (no margin); the mock has an 8px margin at the top and right. Built: the app's own 12px page margin, as on every other screen, so the middle is 1052px at 1440px.
+3. **An eighth link group.** The prompt names seven groups for `linksFor`; a link made by hand that is neither "uses" nor "started from" needs somewhere to show, so there is `Related`.
+4. **The phone's title.** The mock draws the essay's name at 22px; "Sizes" forbids anything over `text-section` on these screens. Built: 18/26.
+5. **Suggesting changes words only.** Google's suggesting also proposes style changes and paragraph breaks. Built: in `Suggesting` the format controls are off and Enter does nothing, because a held suggestion is stored as words (quote and replacement).
 
 ### What is left
 
-Phases 2 to 6. The essay route still renders PR 81's editor (inside the new folded layout) until Phase 2 replaces it. The Styleguide section for the compact tier is added as its pieces are built.
+The rest of Phase 2 (see above), then Phases 3 to 6. The essay route still renders PR 81's editor inside the new folded layout until Phase 2 replaces it, and that screen is cut off below the fold meanwhile. The Styleguide section for the compact tier is added as its pieces are built.
 
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 
