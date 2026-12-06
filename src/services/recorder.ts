@@ -504,7 +504,7 @@ export async function addTabAudio(): Promise<void> {
   if ((get().phase !== 'recording' && get().phase !== 'paused') || !mic) return
   let stream: MediaStream
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia(callAudioOptions(navigator.mediaDevices))
+    stream = await navigator.mediaDevices.getDisplayMedia(callAudioOptions())
   } catch {
     set({ tabAudioAnswered: true })
     notify('No call audio was added. The transcript will have your side only.')

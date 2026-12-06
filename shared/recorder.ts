@@ -272,14 +272,16 @@ export const captureForCallAudio = (shared: CallAudioShared): 'mic' | 'mic_and_t
 
 /**
  * The options for getDisplayMedia, typed here because the DOM types may lack
- * some keys (windowAudio). `windowAudio` only where the browser says it knows it.
+ * some keys (windowAudio, surfaceSwitching). Always the same object: a browser
+ * ignores a key it does not know, so no capability check is needed for them.
  */
 export interface CallAudioOptions {
   video: true
   audio: true
   systemAudio: 'include'
-  windowAudio?: 'system'
+  windowAudio: 'system'
   selfBrowserSurface: 'exclude'
+  surfaceSwitching: 'include'
 }
 
 /** The parts of navigator.mediaDevices the gate and the options read. */
@@ -297,10 +299,8 @@ function supportedOf(media: DisplayMediaLike | undefined): Record<string, unknow
   }
 }
 
-export function callAudioOptions(media: DisplayMediaLike | undefined): CallAudioOptions {
-  const options: CallAudioOptions = { video: true, audio: true, systemAudio: 'include', selfBrowserSurface: 'exclude' }
-  if (supportedOf(media).windowAudio === true) options.windowAudio = 'system'
-  return options
+export function callAudioOptions(): CallAudioOptions {
+  return { video: true, audio: true, systemAudio: 'include', windowAudio: 'system', selfBrowserSurface: 'exclude', surfaceSwitching: 'include' }
 }
 
 /**
