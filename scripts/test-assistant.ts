@@ -673,7 +673,7 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
 
   const line = await essayChangesSince(emily(), EMILY, day(-9))
   check('the brief’s essay line: changes since the last meeting, by whom, no text', line.length === 1 && line[0] === 'Essays changed since the last meeting: Personal statement (1 new version, by the student)', text(line))
-  check('…and none when nothing changed', (await essayChangesSince(emily(), EMILY, day(-1))).length === 0)
+  check('…and none when nothing changed', (await essayChangesSince(emily(), EMILY, at(-1))).length === 0)
   check('prepare_meeting_brief adds the line to its changes', /changes\.push\(\.\.\.\(await essayChangesSince\(ctx, studentId, since\)\)\)/.test(readFileSync(new URL('../server/agent/brief.ts', import.meta.url), 'utf8')))
   const prompt = agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: null })
   check('the system prompt: read for context, never quote beyond a location, never write essay text, never in a message', /Reading essays\./.test(prompt) && /short location/.test(prompt) && /Never write, rewrite, continue or complete essay text/.test(prompt) && /Never put essay text in a message/.test(prompt))
