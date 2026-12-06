@@ -26,6 +26,8 @@ export class WriteRefused extends Error {
 const EDIT_REQUESTS = ['insertText', 'deleteContentRange', 'updateTextStyle', 'updateParagraphStyle', 'createParagraphBullets', 'deleteParagraphBullets'] as const
 /** What sending a review may write: comments, and suggested edits made of text only. */
 const REVIEW_REQUESTS = ['insertComment', 'insertText', 'deleteContentRange'] as const
+/** What a person's own comment may write. */
+const COMMENT_REQUESTS = ['insertComment'] as const
 /** What settling an item may write. */
 const SETTLE_REQUESTS = ['acceptSuggestion', 'rejectSuggestion', 'addCommentReply'] as const
 
@@ -57,8 +59,12 @@ export function assertOwnWrite(actor: DocActor | undefined, write: DocWrite): vo
     return
   }
 
-  const allowed: readonly string[] = write.kind === 'edit' ? EDIT_REQUESTS : write.kind === 'review' ? REVIEW_REQUESTS : SETTLE_REQUESTS
+  const allowed: readonly string[] | undefined = write.kind === 'edit' ? EDIT_REQUESTS : write.kind === 'review' ? REVIEW_REQUESTS : write.kind === 'comment' ? COMMENT_REQUESTS : write.kind === 'settle' ? SETTLE_REQUESTS : undefined
+  if (!allowed) throw new WriteRefused('That is not a write Platinum makes.')
   if (write.kind === 'edit' && write.mode !== 'EDIT' && write.mode !== 'SUGGEST') throw new WriteRefused('An edit is written as an edit or as a suggestion.')
+  // A suggestion is made of words only: a style change is never sent as one.
+  if (write.kind === 'edit' && write.mode === 'SUGGEST' && write.requests?.some((r) => !('insertText' in r) && !('deleteContentRange' in r))) throw new WriteRefused('A suggested edit is made of words only.')
+  if (write.kind === 'review' && write.mode !== 'SUGGEST') throw new WriteRefused('A review’s edits go out as suggestions, never as edits.')
   if (write.kind === 'review' && actor.person.kind !== 'member') throw new WriteRefused('Only a counselor sends a review.')
   if (!Array.isArray(write.requests) || write.requests.length === 0) throw new WriteRefused('A write holds at least one request.')
   for (const r of write.requests) {

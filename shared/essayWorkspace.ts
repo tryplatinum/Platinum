@@ -234,7 +234,10 @@ export interface MergeResult {
 /** One write to a doc or to Drive, as the guard sees it. */
 export type DocWrite =
   | { kind: 'edit'; requests: DocsRequest[]; mode: 'EDIT' | 'SUGGEST' }
-  | { kind: 'review'; requests: DocsRequest[] }
+  /** A sent review: comments, and edits that go out as suggestions and never as direct edits. */
+  | { kind: 'review'; requests: DocsRequest[]; mode: 'SUGGEST' }
+  /** One comment a person wrote themselves, straight onto the doc (a student's, or a counselor's reply flow). */
+  | { kind: 'comment'; requests: DocsRequest[] }
   | { kind: 'settle'; requests: DocsRequest[] }
   | { kind: 'create'; title: string; text: string }
   | { kind: 'share'; address: string; sendNotificationEmail: boolean }
@@ -611,3 +614,99 @@ export function essayStage(essay: { status?: string | null; hasText: boolean; ha
 
 /** Whose turn the status says it is, when it says. */
 export const turnOf = (status: string | null | undefined): 'student' | 'counselor' | undefined => (status === 'waiting_on_student' ? 'student' : status === 'needs_feedback' ? 'counselor' : undefined)
+
+// ── What is in the doc, and what is only held here ───────────────────────────
+
+/**
+ * The document as the Google Doc holds it: held marks taken off. A held
+ * insertion is not in the doc, so its run goes; a held deletion's words are
+ * still in the doc, so the run stays as plain text. Adjacent runs that end up
+ * alike are joined. The difference (Worker A) and the merge (Worker B) both
+ * compare this, never the held marks.
+ */
+export function withoutHeld(doc: EssayDoc): EssayDoc {
+  return {
+    ...doc,
+    blocks: doc.blocks.map((b) => {
+      if (b.type !== 'paragraph') return b
+      const runs: Run[] = []
+      for (const r of b.runs) {
+        if (r.suggestion?.held && r.suggestion.kind === 'insert') continue
+        const { suggestion, ...rest } = r
+        const next: Run = suggestion && !suggestion.held ? r : rest
+        const last = runs.at(-1)
+        if (last && sameMarks(last, next)) runs[runs.length - 1] = { ...last, text: last.text + next.text }
+        else if (next.text) runs.push(next)
+      }
+      return { ...b, runs }
+    }),
+  }
+}
+
+/** Two runs that differ only in their text. */
+export function sameMarks(a: Run, b: Run): boolean {
+  const key = (r: Run) => JSON.stringify([r.bold ?? false, r.italic ?? false, r.underline ?? false, r.strike ?? false, r.highlight ?? '', r.link ?? '', r.font ?? '', r.size ?? 0, [...(r.comments ?? [])].sort(), r.suggestion ? [r.suggestion.id, r.suggestion.kind, r.suggestion.held ?? false] : null, r.note ?? ''])
+  return key(a) === key(b)
+}
+
+// ── One essay's facts, for the lists ─────────────────────────────────────────
+// What the student's Essays tab, the queue and the Plan tab are worked out
+// from (src/lib/essayProgress.ts, essayQueue.ts, essayPattern.ts). The server
+// gathers these; the pure functions only read them.
+
+export interface EssayVersionFact {
+  id: string
+  /** ISO date and time. */
+  createdAt: string
+  authorKind: 'counselor' | 'student' | 'other'
+  /** In the essay's unit of count (words, or characters when the limit is in characters). */
+  count: number
+  /** Words added and cut against the version before. */
+  added: number
+  cut: number
+  name?: string
+}
+
+export interface EssayFacts {
+  id: string
+  studentId: string
+  /** The student's first name: "Waiting on Maya". */
+  studentFirstName: string
+  studentName: string
+  name: string
+  prompt?: string
+  promptKind?: PromptKind
+  collegeId?: string
+  /** The college's name, or "Common App" and the like from the essay's target. */
+  forName?: string
+  status?: string
+  limit: EssayLimit
+  /** YYYY-MM-DD: the essay's own deadline, else its college's. */
+  deadline?: string
+  /** Words (or characters) in the current clean text. */
+  count: number
+  hasPlan: boolean
+  /** Absent: no built plan. */
+  plan?: { done: number; total: number }
+  step?: NextStep
+  /** Oldest first. */
+  versions: EssayVersionFact[]
+  /** When the plan page was last saved, for "Notes added Dec 2". */
+  planSavedAt?: string
+  /** The essay this one was started from. */
+  startedFrom?: { id: string; name: string }
+  /** When this counselor last opened it, and the version they saw. */
+  seenAt?: string
+  seenVersionId?: string
+  /** A student's chat message with no reply after it. */
+  question?: { body: string; at: string }
+  /** A review the student finished that the counselor has not opened the essay since. */
+  reviewFinished?: { at: string; handled: number; total: number }
+  /** A step the student marked finished that the counselor has not opened the essay since. */
+  stepFinishedAt?: string
+  shared: boolean
+}
+
+/** Why an essay needs the counselor: the accent dot's tooltip. */
+export type NeedsYou = 'new_draft' | 'question' | 'review_finished' | 'step_finished'
+export const NEEDS_YOU_LABEL: Record<NeedsYou, string> = { new_draft: 'New draft', question: 'Question in chat', review_finished: 'Review finished', step_finished: 'Step finished' }

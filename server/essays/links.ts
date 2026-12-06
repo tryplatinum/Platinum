@@ -152,7 +152,10 @@ export async function linksFor(viewer: LinkViewer, kind: LinkKind, id: string): 
       if (from) add('Started from', target('essay', l.to_id, l.id))
       else add('Starting point for', target('essay', l.from_id, l.id))
     } else {
-      add('Related', from ? target(l.to_kind, l.to_id, l.id, kind === 'essay' ? id : undefined) : target(l.from_kind, l.from_id, l.id, kind === 'essay' ? id : undefined))
+      // A related document carries no "In the draft" or "Planned": that caption is for a story an essay uses.
+      const other = from ? { kind: l.to_kind, id: l.to_id } : { kind: l.from_kind, id: l.from_id }
+      const found = target(other.kind, other.id, l.id)
+      add('Related', found && other.kind === 'essay' && essayById.has(other.id) ? { ...found, note: stageNote(essayById.get(other.id)!, plans) } : found)
     }
   }
 
@@ -208,7 +211,10 @@ export async function addLink(who: { firmId: string; userId: string; client: Db;
     }
   }
   if (students[0] !== students[1]) throw new LinkError('refused', 'A link joins two documents of the same student.')
-  const existing = await who.service.from('workspace_links').select('id').eq('firm_id', who.firmId).eq('from_kind', link.from.kind).eq('from_id', link.from.id).eq('to_kind', link.to.kind).eq('to_id', link.to.id).eq('relation', link.relation).maybeSingle()
+  // A related pair is one row whichever end it was made from: the ends are kept in order.
+  if (link.relation === 'related' && `${link.from.kind}|${link.from.id}` > `${link.to.kind}|${link.to.id}`) link = { ...link, from: link.to, to: link.from }
+  const find = () => who.service.from('workspace_links').select('id').eq('firm_id', who.firmId).eq('from_kind', link.from.kind).eq('from_id', link.from.id).eq('to_kind', link.to.kind).eq('to_id', link.to.id).eq('relation', link.relation).maybeSingle()
+  const existing = await find()
   if (existing.error) throw failed()
   if (existing.data) return { id: existing.data.id }
   const { data, error } = await who.service
@@ -216,6 +222,11 @@ export async function addLink(who: { firmId: string; userId: string; client: Db;
     .insert({ firm_id: who.firmId, student_id: students[0], from_kind: link.from.kind, from_id: link.from.id, to_kind: link.to.kind, to_id: link.to.id, relation: link.relation, made_by_user: who.userId })
     .select('id')
     .single()
+  if (error?.code === '23505') {
+    // Two presses at once: the other one made it.
+    const made = await find()
+    if (made.data) return { id: made.data.id }
+  }
   if (error || !data) throw new LinkError('database', 'The link could not be saved.')
   return { id: data.id }
 }
@@ -223,9 +234,15 @@ export async function addLink(who: { firmId: string; userId: string; client: Db;
 /** Removes a free link of the member's firm. A link that is not there is already removed. */
 export async function removeLink(who: { firmId: string; client: Db; service: Db }, linkId: string): Promise<void> {
   // Read as the member: a link of another firm is not found.
-  const { data, error } = await who.client.from('workspace_links').select('id').eq('firm_id', who.firmId).eq('id', linkId).maybeSingle()
+  const { data, error } = await who.client.from('workspace_links').select('id, from_kind, from_id, to_kind, to_id').eq('firm_id', who.firmId).eq('id', linkId).maybeSingle()
   if (error) throw failed()
   if (!data) return
+  // And both ends, as the member: a link on a document they cannot read is not theirs to remove.
+  for (const end of [{ kind: data.from_kind, id: data.from_id }, { kind: data.to_kind, id: data.to_id }]) {
+    const read = end.kind === 'essay' ? await who.client.from('documents').select('id').eq('firm_id', who.firmId).eq('id', end.id).maybeSingle() : await who.client.from('student_stories').select('id').eq('firm_id', who.firmId).eq('id', end.id).maybeSingle()
+    if (read.error) throw failed()
+    if (!read.data) throw new LinkError('not_found', 'That link was not found.')
+  }
   const gone = await who.service.from('workspace_links').delete().eq('firm_id', who.firmId).eq('id', linkId)
   if (gone.error) throw new LinkError('database', 'The link could not be removed.')
 }

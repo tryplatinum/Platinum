@@ -32,7 +32,10 @@ alter table public.documents
 
 create index documents_google_doc_idx on public.documents (firm_id, google_doc_checked_at) where google_doc_owner is not null;
 
--- The Google columns change only on the server, like the Drive columns beside them.
+-- The Google columns change only on the server, like the Drive columns beside
+-- them. So do the prompt kind, the limit's unit and the essay's own deadline:
+-- the store saves a document as a whole row and does not know these columns,
+-- so a signed-in person's update keeps whatever was there.
 create function public.documents_keep_google_doc_columns_()
 returns trigger
 language plpgsql
@@ -48,6 +51,9 @@ begin
       new.google_doc_owner := old.google_doc_owner;
       new.google_doc_revision := old.google_doc_revision;
       new.google_doc_checked_at := old.google_doc_checked_at;
+      new.essay_prompt_kind := old.essay_prompt_kind;
+      new.essay_limit_unit := old.essay_limit_unit;
+      new.essay_deadline := old.essay_deadline;
     end if;
   end if;
   return new;
@@ -331,6 +337,8 @@ create table public.workspace_links (
   created_at timestamptz not null default now(),
   unique (from_kind, from_id, to_kind, to_id, relation),
   check (not (from_kind = to_kind and from_id = to_id)),
+  -- A related pair is one row, whichever end it was made from: the ends are kept in order.
+  check (relation <> 'related' or (from_kind, from_id::text) < (to_kind, to_id::text)),
   -- An essay uses a story; an essay is started from an essay.
   check (relation <> 'uses' or (from_kind = 'essay' and to_kind = 'story')),
   check (relation <> 'started_from' or (from_kind = 'essay' and to_kind = 'essay')),
@@ -501,6 +509,92 @@ alter table public.essay_comments add constraint essay_comments_review_fkey
   foreign key (firm_id, review_id) references public.essay_reviews (firm_id, id) on delete set null (review_id);
 create unique index essay_comments_review_key on public.essay_comments (review_id) where review_id is not null;
 
+-- A review's card and a review's items belong to the review's own essay, and
+-- only the server says which review a chat message is the card of.
+create function public.essay_review_of_same_essay_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_table_name = 'essay_comments' and current_user in ('authenticated', 'anon') then
+    if tg_op = 'INSERT' then
+      new.review_id := null;
+    else
+      new.review_id := old.review_id;
+    end if;
+  end if;
+  if new.review_id is not null and not exists (
+    select 1 from public.essay_reviews r
+    where r.id = new.review_id and r.firm_id = new.firm_id and r.document_id = new.document_id
+  ) then
+    raise exception 'A review belongs to one essay.' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.essay_review_of_same_essay_() from public, anon, authenticated;
+
+create trigger essay_comment_review before insert or update on public.essay_comments
+  for each row execute function public.essay_review_of_same_essay_();
+create trigger essay_review_item_review before insert or update on public.essay_review_items
+  for each row execute function public.essay_review_of_same_essay_();
+
+-- The version a plan or a point was checked against is a version of that essay.
+create function public.essay_checked_version_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.checked_version_id is not null and not exists (
+    select 1 from public.essay_versions v
+    where v.id = new.checked_version_id and v.firm_id = new.firm_id and v.document_id = new.document_id
+  ) then
+    raise exception 'A check is against a version of the same essay.' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.essay_checked_version_() from public, anon, authenticated;
+
+create trigger essay_plan_checked_version before insert or update of checked_version_id on public.essay_plans
+  for each row execute function public.essay_checked_version_();
+create trigger essay_point_checked_version before insert or update of checked_version_id on public.essay_points
+  for each row execute function public.essay_checked_version_();
+
+-- An essay moved to another student takes its plan, points and reviews with
+-- it. Its links go: a link joins two documents of one student.
+create function public.essay_moved_student_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.kind = 'essay' and new.student_id is distinct from old.student_id then
+    delete from public.workspace_links l
+      where l.firm_id = new.firm_id and ((l.from_kind = 'essay' and l.from_id = new.id) or (l.to_kind = 'essay' and l.to_id = new.id));
+    if new.student_id is not null then
+      update public.essay_plans set student_id = new.student_id where firm_id = new.firm_id and document_id = new.id;
+      update public.essay_points set student_id = new.student_id, story_id = null where firm_id = new.firm_id and document_id = new.id;
+      update public.essay_reviews set student_id = new.student_id where firm_id = new.firm_id and document_id = new.id;
+      update public.essay_review_items set student_id = new.student_id where firm_id = new.firm_id and document_id = new.id;
+    end if;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.essay_moved_student_() from public, anon, authenticated;
+
+create trigger essay_moved_student after update of student_id on public.documents
+  for each row execute function public.essay_moved_student_();
+
 -- ── The next step is a task that names its essay ─────────────────────────────
 
 alter table public.tasks add column essay_id uuid;
@@ -530,6 +624,31 @@ revoke all on function public.task_step_of_essay_() from public, anon, authentic
 create trigger task_step_of_essay before insert or update of essay_id, student_id on public.tasks
   for each row execute function public.task_step_of_essay_();
 
+-- Which essay a task is the step of is set on the server. The store saves a
+-- task as a whole row and does not know the column, so a signed-in person's
+-- save keeps whatever was there.
+create function public.tasks_keep_essay_()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    if tg_op = 'INSERT' then
+      new.essay_id := null;
+    else
+      new.essay_id := old.essay_id;
+    end if;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.tasks_keep_essay_() from public, anon, authenticated;
+
+create trigger tasks_keep_essay before insert or update on public.tasks
+  for each row execute function public.tasks_keep_essay_();
+
 -- ── The assistant's proposals in essay mode ──────────────────────────────────
 
 alter table public.agent_proposals drop constraint if exists agent_proposals_kind_check;
@@ -538,4 +657,6 @@ alter table public.agent_proposals add constraint agent_proposals_kind_check
                   'plan_note', 'essay_chat', 'essay_step', 'story', 'follow_up'));
 
 -- A message keeps the mode it was sent in: "In Personal statement".
-alter table public.agent_messages add column essay_id uuid references public.documents (id) on delete set null;
+alter table public.agent_messages add column essay_id uuid;
+alter table public.agent_messages add constraint agent_messages_essay_fkey
+  foreign key (firm_id, essay_id) references public.documents (firm_id, id) on delete set null (essay_id);

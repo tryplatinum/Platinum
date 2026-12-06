@@ -230,6 +230,10 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `documents_keep_google_doc_columns_` | database | database | database | database | — | Trigger: which Google connection made an essay’s doc, its revision and when it was last read change only on the server. |
 | `essay_row_of_essay_` | database | database | database | database | — | Trigger: a plan, a point, a review and a review item belong to an essay of the same student. |
 | `essay_point_written_` | database | database | database | database | — | Trigger: a point names a story of the same student. |
+| `essay_checked_version_` | database | database | database | database | — | Trigger: a plan or a point is checked against a version of the same essay. |
+| `essay_moved_student_` | database | database | database | database | — | Trigger: an essay moved to another student takes its plan, points and reviews with it and loses its links. |
+| `essay_review_of_same_essay_` | database | database | database | database | — | Trigger: a review’s card and items belong to the review’s own essay; only the server names the review a chat message is the card of. |
+| `tasks_keep_essay_` | database | database | database | database | — | Trigger: which essay a task is the step of is set on the server; a signed-in person’s save keeps it. |
 | `task_step_of_essay_` | database | database | database | database | — | Trigger: a task that is an essay’s next step names an essay of the same student. |
 | `workspace_link_written_` | database | database | database | database | — | Trigger: both ends of a link are documents of the same student in the same firm. |
 | `workspace_links_end_gone_` | database | database | database | database | — | Trigger: a link is removed when the essay or the story at either end is. |

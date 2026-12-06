@@ -2593,6 +2593,38 @@
       "anonymous": "refused",
       "note": "Trigger: a point names a story of the same student."
     },
+    "essay_checked_version_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a plan or a point is checked against a version of the same essay."
+    },
+    "essay_moved_student_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: an essay moved to another student takes its plan, points and reviews with it and loses its links."
+    },
+    "essay_review_of_same_essay_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: a review’s card and items belong to the review’s own essay; only the server names the review a chat message is the card of."
+    },
+    "tasks_keep_essay_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Trigger: which essay a task is the step of is set on the server; a signed-in person’s save keeps it."
+    },
     "task_step_of_essay_": {
       "owner": "internal",
       "counselor": "internal",
