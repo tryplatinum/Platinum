@@ -13,6 +13,7 @@
 import { INVOICE_STATUS_LABEL, KIND_LABEL, PAYMENT_METHOD_LABEL, invoiceOwed, invoicePaid, invoiceTotal, serviceName, type BillingOverview, type EntrySource, type EntryState, type LowLevel } from '../../shared/billing'
 import type { EssayComment, EssayVersion, StudentMessage } from '../../shared/essays'
 import type { MeetingAgreements, MeetingTranscript } from '../../shared/transcripts'
+import { promiseState, type MeetingPromise, type PromiseLinkKind, type PromiseState, type PromiseWho } from '../../shared/meetingPromises'
 import type { AppData, Channel, Meeting, OwnerType, Parent, Student, StudentDocument, Task } from '../types'
 import { kindLabelOf } from './conversations.js'
 import { csvCell } from './csv.js'
@@ -192,6 +193,8 @@ export interface ExportExtras {
   transcripts?: readonly MeetingTranscript[]
   /** "What was agreed" in each meeting, from its transcript. Absent when it could not be read. */
   agreements?: readonly MeetingAgreements[]
+  /** Promises from what was agreed, with the day their state is shown for. Absent when they could not be read. */
+  promises?: { list: readonly MeetingPromise[]; today: string }
 }
 
 const TRANSCRIPT_SOURCE: Record<MeetingTranscript['source'], string> = {
@@ -264,6 +267,33 @@ export function agreementFiles(data: Pick<AppData, 'students' | 'meetings'>, agr
         .map((item) => [student ? fullName(student) : '', meeting?.title ?? '', meeting?.date ?? '', AGREEMENT_WHO_WORD[item.who], item.name ?? '', item.what, item.due ?? '', item.decided ? 'Decided' : 'Still open', item.at_seconds == null ? '' : clock(item.at_seconds), item.quote])
     })
   return [{ name: 'agreements.csv', text: exportCsv(AGREEMENT_HEADERS, rows) }]
+}
+
+const PROMISE_WHO_WORD: Record<PromiseWho, string> = { student: 'Student', parent: 'Parent', counselor: 'Counselor', other: 'Someone else' }
+const PROMISE_STATE_WORD: Record<PromiseState, string> = { open: 'Open', overdue: 'Overdue', done: 'Done', dropped: 'Dropped' }
+const PROMISE_LINK_WORD: Record<PromiseLinkKind, string> = { auto: 'Automatic', confirmed: 'Suggested, confirmed', manual: 'By hand' }
+export const PROMISE_HEADERS = ['Student', 'Meeting', 'Meeting date', 'Who', 'Name', 'What', 'Due', 'Shown as', 'Dropped reason', 'Linked task', 'Link', 'Done at', 'Created']
+
+/**
+ * promises.csv: each promise from what was agreed, in meeting order then by
+ * time, with what it is shown as on `today` (a linked promise follows its
+ * task; overdue is computed). Counselors' records, like agreements.csv.
+ */
+export function promiseFiles(data: Pick<AppData, 'students' | 'meetings' | 'tasks'>, promises: readonly MeetingPromise[], today: string): ExportFile[] {
+  const byId = new Map(data.students.map((s) => [s.id, s]))
+  const meetings = new Map(data.meetings.map((m) => [m.id, m]))
+  const tasks = new Map(data.tasks.map((t) => [t.id, t]))
+  const rows = promises
+    .filter((p) => byId.has(p.studentId))
+    .map((p) => ({ p, meeting: meetings.get(p.meetingId) }))
+    .sort((x, y) => (x.meeting?.date ?? '').localeCompare(y.meeting?.date ?? '') || (x.p.agreementIndex ?? Infinity) - (y.p.agreementIndex ?? Infinity) || x.p.createdAt.localeCompare(y.p.createdAt))
+    .map(({ p, meeting }) => {
+      const student = byId.get(p.studentId)
+      const task = p.taskId ? tasks.get(p.taskId) : undefined
+      const parent = p.parentId ? student?.parents.find((x) => x.id === p.parentId)?.name : undefined
+      return [student ? fullName(student) : '', meeting?.title ?? '', meeting?.date ?? '', PROMISE_WHO_WORD[p.who], parent ?? p.name ?? '', p.what, p.due ?? '', PROMISE_STATE_WORD[promiseState(p, task, today)], p.droppedReason ?? '', task?.title ?? '', p.linkKind ? PROMISE_LINK_WORD[p.linkKind] : '', p.doneAt ?? '', p.createdAt]
+    })
+  return [{ name: 'promises.csv', text: exportCsv(PROMISE_HEADERS, rows) }]
 }
 
 const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student', google: 'Google Doc' }
@@ -477,6 +507,7 @@ export function exportMoreFiles(data: AppData, extras: ExportExtras = {}): Expor
   if (extras.billing) files.push(...billingFiles(data, extras.billing.overview, extras.billing.wholeFirm))
   if (extras.transcripts) files.push(...transcriptFiles(data, extras.transcripts))
   if (extras.agreements) files.push(...agreementFiles(data, extras.agreements))
+  if (extras.promises) files.push(...promiseFiles(data, extras.promises.list, extras.promises.today))
   if (extras.profile) files.push({ name: 'my-profile.json', text: JSON.stringify(extras.profile, null, 2) + '\n' })
   return files
 }

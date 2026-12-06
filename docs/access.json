@@ -2285,6 +2285,37 @@
       },
       "note": "One standard transcript of a meeting (recorder, uploaded file, Zoom or Meet recording, or pasted notes). Members of the firm read it; every write is the server’s, after it checks the caller’s firm, consent and who made the row. One ready transcript per meeting. A student reads nothing here. Since part 2 it also holds the drafting state (draft_status, drafted_at, draft_error), notes condensed from a long transcript, and “what was agreed” (agreements): written only by the server, read by members of the firm only, never by a student or a family. ai_units (AI units taken for the transcript) is added to by the server only and read by no member: members’ select is a column grant that leaves it out; an owner reads the week’s sum through transcript_ai_units_week."
     },
+    "meeting_promises": {
+      "select": {
+        "owner": "firm",
+        "counselor": "firm",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "One tracked promise from “what was agreed” in a meeting: who, what, by when, open, done or dropped (with a reason), and the task of the same student that carries it out (linked automatically, on a suggestion, or by hand). Overdue is computed, not stored, and a linked promise is shown by its task’s state. Members of the firm read it; a member changes it only through set_promise_status, link_promise and unlink_promise, and the database makes and replaces promises from a transcript’s agreements inside save_transcript_drafts. Counselors’ records: a student, the student link and a family read nothing here. Goes with its firm, student, meeting or transcript; a deleted task leaves the promise open and unlinked."
+    },
     "recordings_to_remove": {
       "select": {
         "owner": "none",
@@ -3448,7 +3479,7 @@
       "student_account": "server",
       "student_link": "server",
       "anonymous": "refused",
-      "note": "Finishes a drafting run in one transaction: the meeting’s drafts (ai naming the transcript in ai.auto) and recap, the transcript’s agreements, and draft_status ready. Refused if the transcript is no longer ready, and with PT409 if the meeting changed since the run read it. Called by the server only."
+      "note": "Finishes a drafting run in one transaction: the meeting’s drafts (ai naming the transcript in ai.auto) and recap, the transcript’s agreements and the meeting’s promises made from them, and draft_status ready. Refused if the transcript is no longer ready, and with PT409 if the meeting changed since the run read it. Called by the server only."
     },
     "set_recording_consent": {
       "owner": "allowed",
@@ -3513,6 +3544,62 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Keeps a meeting’s drafts written by the server from a transcript (ai, recap, status) when a signed-in person saves a copy of the meeting that does not carry them (a trigger)."
+    },
+    "claim_meeting": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Makes a meeting of the caller’s firm that has no counselor (made before meetings had one, or its counselor left) the caller’s own. A meeting already the caller’s answers as it is; one with another counselor is refused (PT409)."
+    },
+    "set_promise_status": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Marks a promise of the caller’s firm open, done or dropped (with an optional reason of at most 200 characters). Done is refused on a linked promise (its task is marked done instead); dropped unlinks it."
+    },
+    "link_promise": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Links a promise of the caller’s firm to a task of the same student: auto (a drafted task from the same moment, approved), confirmed (a suggestion accepted) or manual. A dropped promise is refused until reopened."
+    },
+    "unlink_promise": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Takes a promise of the caller’s firm off its task; the promise stays open."
+    },
+    "meeting_promises_written_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Keeps a promise’s firm, student, meeting, transcript and maker unchanged, checks its transcript is of the same meeting, keeps updated_at and done_at, and leaves a promise whose task was deleted open and unlinked (a trigger)."
+    },
+    "meeting_promise_is_decision_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Whether one agreement is a decision (its promise starts done) or a to-do (starts open); the same rule as isDecision in shared/meetingPromises.ts."
+    },
+    "meeting_promises_from_transcript_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Makes a ready transcript’s promises from its agreements: replaces the meeting’s promises nobody touched, keeps the ones a counselor handled. Called by save_transcript_drafts and the migration’s backfill."
     }
   },
   "routes": {

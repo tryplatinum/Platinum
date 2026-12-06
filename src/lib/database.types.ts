@@ -1829,6 +1829,121 @@ export type Database = {
           },
         ]
       }
+      meeting_promises: {
+        Row: {
+          agreement_index: number | null
+          at_seconds: number | null
+          created_at: string
+          created_by: string | null
+          done_at: string | null
+          dropped_reason: string | null
+          due: string | null
+          firm_id: string
+          id: string
+          link_kind: string | null
+          meeting_id: string
+          name: string | null
+          parent_id: string | null
+          status: string
+          student_id: string
+          task_id: string | null
+          touched_at: string | null
+          transcript_id: string | null
+          updated_at: string
+          what: string
+          who: string
+        }
+        Insert: {
+          agreement_index?: number | null
+          at_seconds?: number | null
+          created_at?: string
+          created_by?: string | null
+          done_at?: string | null
+          dropped_reason?: string | null
+          due?: string | null
+          firm_id: string
+          id?: string
+          link_kind?: string | null
+          meeting_id: string
+          name?: string | null
+          parent_id?: string | null
+          status?: string
+          student_id: string
+          task_id?: string | null
+          touched_at?: string | null
+          transcript_id?: string | null
+          updated_at?: string
+          what: string
+          who: string
+        }
+        Update: {
+          agreement_index?: number | null
+          at_seconds?: number | null
+          created_at?: string
+          created_by?: string | null
+          done_at?: string | null
+          dropped_reason?: string | null
+          due?: string | null
+          firm_id?: string
+          id?: string
+          link_kind?: string | null
+          meeting_id?: string
+          name?: string | null
+          parent_id?: string | null
+          status?: string
+          student_id?: string
+          task_id?: string | null
+          touched_at?: string | null
+          transcript_id?: string | null
+          updated_at?: string
+          what?: string
+          who?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meeting_promises_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meeting_promises_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_promises_firm_id_student_id_meeting_id_fkey"
+            columns: ["firm_id", "student_id", "meeting_id"]
+            isOneToOne: false
+            referencedRelation: "meetings"
+            referencedColumns: ["firm_id", "student_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_promises_firm_id_transcript_id_fkey"
+            columns: ["firm_id", "transcript_id"]
+            isOneToOne: false
+            referencedRelation: "meeting_transcripts"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_promises_firm_id_student_id_parent_id_fkey"
+            columns: ["firm_id", "student_id", "parent_id"]
+            isOneToOne: false
+            referencedRelation: "parents"
+            referencedColumns: ["firm_id", "student_id", "id"]
+          },
+          {
+            foreignKeyName: "meeting_promises_firm_id_student_id_task_id_fkey"
+            columns: ["firm_id", "student_id", "task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["firm_id", "student_id", "id"]
+          },
+        ]
+      }
       meeting_transcripts: {
         Row: {
           agreements: Json | null
@@ -3705,6 +3820,22 @@ export type Database = {
       add_transcript_ai_units: {
         Args: { p_transcript: string; p_units: number }
         Returns: number | null
+      }
+      claim_meeting: {
+        Args: { p_meeting: string }
+        Returns: Json
+      }
+      set_promise_status: {
+        Args: { p_promise: string; p_status: string; p_reason?: string | null }
+        Returns: Json
+      }
+      link_promise: {
+        Args: { p_promise: string; p_task: string; p_kind: string }
+        Returns: Json
+      }
+      unlink_promise: {
+        Args: { p_promise: string }
+        Returns: Json
       }
       transcript_ai_units_week: {
         Args: { p_firm: string }

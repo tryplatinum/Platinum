@@ -14,8 +14,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSeed } from '../src/data/seed.js'
 import { parseDelimited } from '../src/lib/csv'
-import { exportCsv, exportFileName, exportFiles, exportMoreFiles, exportedFileName, forStudent, parentsInOrder, safeCell, storedFilesForExport, STUDENT_HEADERS, TRANSCRIPT_HEADERS, AGREEMENT_HEADERS } from '../src/lib/exportData'
+import { exportCsv, exportFileName, exportFiles, exportMoreFiles, exportedFileName, forStudent, parentsInOrder, safeCell, storedFilesForExport, STUDENT_HEADERS, TRANSCRIPT_HEADERS, AGREEMENT_HEADERS, PROMISE_HEADERS } from '../src/lib/exportData'
 import { agreementsFromRows, type MeetingTranscript } from '../shared/transcripts'
+import { promisesFromRows } from '../shared/meetingPromises'
 import { buildRows, checkRows, matchHeaders, missingRequired, readSheet, toImportStudent } from '../src/lib/importStudents'
 import { crc32, zipFiles } from '../src/lib/zip'
 import type { AppData, Student } from '../src/types'
@@ -195,6 +196,31 @@ const seed: AppData = {
   check('agreements.csv is there when agreements were read, one row a line of this firm’s', agreementRows.length === 3 && same(agreementRows[0], AGREEMENT_HEADERS))
   check('…in time order, with who, what, due, decided or open, the time and the quote', same(agreementRows[1], [agreementRows[1][0], meeting.title, meeting.date, 'Student', '', 'Send the essay draft', '2026-12-11', 'Decided', '1:05', 'Send the draft Friday']) && same(agreementRows[2].slice(3), ['Parent', 'A parent', 'Book the campus visit', '', 'Still open', '1:02:05', 'We can book it next week']))
   check('…no agreements file when they could not be read, and no record id in it', !exportMoreFiles(seed, { transcripts }).some((f) => f.name === 'agreements.csv') && !/tr-1|tr-3/.test(withAgreements.find((f) => f.name === 'agreements.csv')!.text))
+
+  // Promises: one row each of this firm's, with what each is shown as on the day (a linked one follows its task).
+  const linkedTask = seed.tasks.find((t) => t.studentId === meeting.studentId && t.status !== 'done')!
+  const stamp = '2026-12-03T10:10:00Z'
+  const base = { student_id: meeting.studentId, meeting_id: meeting.id, transcript_id: 'tr-1', parent_id: null, name: null, due: null, status: 'open', dropped_reason: null, task_id: null, link_kind: null, at_seconds: 65, touched_at: null, created_at: stamp, updated_at: stamp, done_at: null }
+  const promises = promisesFromRows([
+    { ...base, id: 'pr-1', agreement_index: 0, who: 'student', what: 'Send the essay draft', due: '2026-12-01' },
+    { ...base, id: 'pr-2', agreement_index: 1, who: 'parent', name: 'A parent', what: 'Book the campus visit', status: 'dropped', dropped_reason: 'Visited already', touched_at: stamp },
+    { ...base, id: 'pr-3', agreement_index: 2, who: 'counselor', what: 'Ask for the counselor letter', task_id: linkedTask.id, link_kind: 'confirmed', due: '2099-01-01' },
+    { ...base, id: 'pr-4', agreement_index: 3, who: 'other', what: 'Decided on early action', status: 'done', done_at: stamp },
+    { ...base, id: 'pr-x', agreement_index: 0, student_id: 'another-firms-student', meeting_id: 'm-x', who: 'student', what: 'Not ours' },
+    { ...base, id: 'pr-bad', agreement_index: 5, who: 'teacher', what: 'Misshapen' },
+  ])
+  check('promises read from rows keep only well-shaped ones', promises.length === 5)
+  const withPromises = exportMoreFiles(seed, { promises: { list: promises, today: '2026-12-06' } })
+  const promiseRows = parseDelimited(withPromises.find((f) => f.name === 'promises.csv')?.text ?? '')
+  check('promises.csv is there when promises were read, one row each of this firm’s', promiseRows.length === 5 && same(promiseRows[0], PROMISE_HEADERS), String(promiseRows.length))
+  check('…an open promise past its date is shown overdue', same(promiseRows[1].slice(1, 8), [meeting.title, meeting.date, 'Student', '', 'Send the essay draft', '2026-12-01', 'Overdue']))
+  check('…a dropped one with its reason', same(promiseRows[2].slice(3, 9), ['Parent', 'A parent', 'Book the campus visit', '', 'Dropped', 'Visited already']))
+  check('…a linked one with its task and how it was linked, open while its task is not done (by its own date)', promiseRows[3][7] === 'Open' && promiseRows[3][9] === linkedTask.title && promiseRows[3][10] === 'Suggested, confirmed')
+  check('…a done one with when', promiseRows[4][7] === 'Done' && promiseRows[4][11] === stamp && promiseRows[4][3] === 'Someone else')
+  check('…no promises file when they could not be read, and no record id in it', !exportMoreFiles(seed, { transcripts }).some((f) => f.name === 'promises.csv') && !/pr-\d|tr-1/.test(withPromises.find((f) => f.name === 'promises.csv')!.text))
+  const done = { ...linkedTask, status: 'done' as const }
+  const followed = parseDelimited(exportMoreFiles({ ...seed, tasks: seed.tasks.map((t) => (t.id === done.id ? done : t)) }, { promises: { list: promises, today: '2026-12-06' } }).find((f) => f.name === 'promises.csv')!.text)
+  check('…and a linked promise whose task is done is shown done', followed[3][7] === 'Done')
 
   const one = seed.students[0]
   const scoped = forStudent(seed, one.id)

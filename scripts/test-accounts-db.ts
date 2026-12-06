@@ -540,6 +540,9 @@ const acceptStudent = (secretValue: string, who: string, age: string | null = 'a
   const checkIn = (await service(`insert into public.meetings (firm_id, student_id, title, date, time, status) values ($1, $2, 'Check-in', current_date, '16:00', 'scheduled') returning id`, [firm, student])).rows[0] as { id: string }
   // A transcript of the student's own meeting: a student session reads nothing of it either.
   await service(`insert into public.meeting_transcripts (firm_id, student_id, meeting_id, source, status, body, ready_at, created_by) values ($1, $2, $3, 'paste', 'ready', 'We talked about the essay.', now(), $4)`, [firm, student, checkIn.id, kai])
+  // A promise from that meeting, about the student themselves: a student session reads nothing of it either.
+  const promise = (await service(`insert into public.meeting_promises (firm_id, student_id, meeting_id, who, name, what) values ($1, $2, $3, 'student', 'Emily', 'Send the essay draft by Friday') returning id`, [firm, student, checkIn.id])).rows[0] as { id: string }
+  const promisedTask = (await service(`select id from public.tasks where firm_id = $1 and student_id = $2 limit 1`, [firm, student])).rows[0] as { id: string }
   await service(`insert into public.google_connections (user_id, firm_id, google_address, refresh_token_encrypted) values ($1, $2, 'kai@gmail.example', 'sealed')`, [kai, firm])
   // The student's own essay, a version, a comment and a message: still nothing a student session reads directly.
   const essay = (await service(`insert into public.documents (firm_id, student_id, name, kind, category, added_by, shared_with_student) values ($1, $2, 'Personal statement', 'essay', 'application', 'counselor', true) returning id`, [firm, student])).rows[0] as { id: string }
@@ -556,7 +559,7 @@ const acceptStudent = (secretValue: string, who: string, age: string | null = 'a
   const tables = (await db.query<{ tablename: string }>(`select tablename from pg_tables where schemaname = 'public' order by 1`)).rows.map((r) => r.tablename)
   const filled = new Set<string>()
   for (const t of tables) if ((await one<{ n: number }>(db, `select count(*)::int as n from public."${t}"`)).n > 0) filled.add(t)
-  check('the tables a student must not read hold rows in this run', ['students', 'parents', 'tasks', 'meetings', 'firms', 'firm_members', 'outbox', 'activity', 'invitations', 'student_account_consents', 'google_connections', 'phone_devices', 'document_types', 'essay_versions', 'essay_comments', 'student_messages', 'meeting_transcripts'].every((t) => filled.has(t)), [...filled].join(' '))
+  check('the tables a student must not read hold rows in this run', ['students', 'parents', 'tasks', 'meetings', 'firms', 'firm_members', 'outbox', 'activity', 'invitations', 'student_account_consents', 'google_connections', 'phone_devices', 'document_types', 'essay_versions', 'essay_comments', 'student_messages', 'meeting_transcripts', 'meeting_promises'].every((t) => filled.has(t)), [...filled].join(' '))
 
   const OPEN = ['college_directory', 'college_programs']
   const seen: string[] = []
@@ -606,6 +609,10 @@ const acceptStudent = (secretValue: string, who: string, age: string | null = 'a
     ['change a role', `select public.set_member_role($1, 'owner')`, [emily]],
     ['count owner-only files', `select public.owner_only_file_count($1)`, [firm]],
     ['rename themselves as a member', `select public.rename_self('Emily')`, []],
+    ['claim their own meeting', `select public.claim_meeting($1)`, [checkIn.id]],
+    ['mark a promise about themselves done', `select public.set_promise_status($1, 'done')`, [promise.id]],
+    ['link a promise to their own task', `select public.link_promise($1, $2, 'manual')`, [promise.id, promisedTask.id]],
+    ['unlink a promise', `select public.unlink_promise($1)`, [promise.id]],
   ] as const) {
     const result = await refused(emily, sql, [...params])
     check(`a student cannot ${name}`, result !== undefined && ['42501', '28000'].includes(result.code ?? ''), result ? `${result.code} ${result.message}` : 'it ran')

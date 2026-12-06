@@ -284,6 +284,10 @@ const draftFiles = files('server/transcriptDrafts')
 check('nothing in automatic drafting reaches a transport, the outbox, the dispatcher or a send', draftFiles.every((f) => !/transport|outbox|dispatch|queue_message|sendMessage/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))), draftFiles.filter((f) => /transport|outbox|dispatch|queue_message|sendMessage/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))))
 const studentSide = ['api/student.ts', 'server/studentLink.ts', ...files('server/student')]
 check('the student side (link page and student platform) does not read transcripts, audio or what was agreed', studentSide.every((f) => !TOUCH.test(readFileSync(f, 'utf8')) && !/agreement/i.test(readFileSync(f, 'utf8'))), studentSide.filter((f) => TOUCH.test(readFileSync(f, 'utf8')) || /agreement/i.test(readFileSync(f, 'utf8'))))
+// Meeting promises are counselors' records too (docs/meetings/PLAN.md section 9): the student side never names the
+// table or the module. The bare word "promise" is left alone; the student side may use it in its own sense.
+const PROMISE_TOUCH = /meeting_promises|meetingPromises|claim_meeting|set_promise_status|link_promise/
+check('…nor meeting promises', studentSide.every((f) => !PROMISE_TOUCH.test(readFileSync(f, 'utf8'))), studentSide.filter((f) => PROMISE_TOUCH.test(readFileSync(f, 'utf8'))))
 const transcribeFiles = files('server/transcribe')
 check('nothing in the transcription service reaches a transport, the outbox or the dispatcher', transcribeFiles.every((f) => !/transport|outbox|dispatch/i.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))))
 check('…and its only outside address is Groq’s', transcribeFiles.flatMap((f) => readFileSync(f, 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '').match(/https:\/\/[^\s'"`)]+/g) ?? []).every((u) => u === 'https://api.groq.com/openai/v1/audio/transcriptions'))

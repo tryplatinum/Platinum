@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting history, promises and the student timeline: phase 2, data (branch `feat/meeting-history`)
+
+Migration `20261215000025_meeting_promises.sql`, **not pushed** (remote and local both ended at …024 on Dec 6): the `meeting_promises` table (members read, nobody writes directly), new unique keys on `tasks` and `meetings`, `claim_meeting`, `set_promise_status`, `link_promise`, `unlink_promise`, promises made inside `save_transcript_drafts` (same six arguments, 022's body plus one call) and a backfill from every ready transcript's agreements (decided, undated lines starting with a decision word are made done; everything else open). `promises.csv` in Download my data. Access table, types, isolation sweep, student-account checks and a new PGlite suite `scripts/test-meeting-promises-db.ts` (in `test:notes`). Details and decisions D8–D14: `docs/meetings/PROGRESS.md`.
+
 ## Meeting history, promises and the student timeline: phase 1, plan (branch `feat/meeting-history`, from `main` at `9977cca`)
 
 `docs/meetings/PLAN.md` (no code): the `meeting_promises` table and its functions (`claim_meeting`, `set_promise_status`, `link_promise`, `unlink_promise`), promises made inside `save_transcript_drafts` and by a backfill, how a decision is told from a to-do, automatic and suggested links, status computed from the linked task, the History tab, promises on Today, the student tab, the meeting view and the brief, the student timeline with "between meetings" from existing data, export and deletion, risks and questions. Progress for the next agent: `docs/meetings/PROGRESS.md`. Nothing pushed.
