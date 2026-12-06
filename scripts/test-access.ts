@@ -190,6 +190,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // A member writes only as a counselor.
   student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
+  // A rate is by counselor or by service, never both.
+  billing_rates: () => ({ service_id: null }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
   if (fk.refSchema === 'auth') return { id: owner }
@@ -429,6 +431,50 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
   student_grade: (w) => q1(w, `select public.student_grade(2027, current_date) v`),
+  // Billing (20261215000022). Each call is set up so it does what it is for; a counselor's entry is their own.
+  sync_meeting_entries: (w) => q1(w, `select public.sync_meeting_entries() v`),
+  billing_overview: (w) => q1(w, `select public.billing_overview() v`),
+  confirm_time_entries: (w) => q1(w, `select public.confirm_time_entries($1::jsonb) v`, [JSON.stringify([{ id: seeded.time_entries.id, minutes: 30 }])], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'to_confirm' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
+  confirm_meeting_entry: (w) => q1(w, `select public.confirm_meeting_entry($1, 45) v`, [seeded.meetings.id]),
+  skip_time_entry: (w) => q1(w, `select public.skip_time_entry($1) v`, [seeded.time_entries.id], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'to_confirm' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
+  // A day that has come wherever the firm is.
+  log_time: (w) => q1(w, `select public.log_time($1::jsonb) v`, [JSON.stringify({ studentId: seeded.students.id, serviceId: seeded.billing_services.id, date: '2026-01-05', minutes: 30, note: 'Logged.' })]),
+  billing_template_payments_ok_: (w) => q1(w, `select public.billing_template_payments_ok_('[{"on": "start", "cents": 100}]'::jsonb) v`),
+  billing_plan_payments_ok_: (w) => q1(w, `select public.billing_plan_payments_ok_('[{"due": "2026-12-15", "cents": 100}]'::jsonb) v`),
+  save_student_plan: (w) => q1(w, `select public.save_student_plan($1::jsonb) v`, [JSON.stringify({ studentId: seeded.students.id, kind: 'fixed', name: 'A plan', periodStart: '2026-01-05', priceCents: 300000, payments: [{ due: '2026-02-01', cents: 300000 }] })]),
+  edit_time_entry: (w) => q1(w, `select public.edit_time_entry($1, '{"note": "Changed."}'::jsonb, '2999-01-01') v`, [seeded.time_entries.id], (tx) => tx.query(`update public.time_entries set counselor_id = coalesce($1::uuid, counselor_id), state = 'confirmed' where id = $2`, [w.user ?? null, seeded.time_entries.id])),
+  draft_invoice: (w) => q1(w, `select public.draft_invoice($1, 'hours:' || to_char(date_trunc('month', (now() at time zone 'America/Los_Angeles')) - interval '1 day', 'YYYY-MM')) v`, [seeded.student_plans.id], async (tx) => {
+    await tx.query(`delete from public.invoice_lines where time_entry_id = $1`, [seeded.time_entries.id])
+    await tx.query(`update public.student_plans set kind = 'hourly', active = true, period_start = '2000-01-01', student_id = $2 where id = $1`, [seeded.student_plans.id, seeded.time_entries.student_id])
+    await tx.query(`update public.time_entries set state = 'confirmed', billable = true, date = date_trunc('month', (now() at time zone 'America/Los_Angeles'))::date - 1 where id = $1`, [seeded.time_entries.id])
+    await tx.query(`update public.time_entry_amounts set rate_cents = 18000 where entry_id = $1`, [seeded.time_entries.id])
+  }),
+  save_invoice_draft: (w) => q1(w, `select public.save_invoice_draft($1, '[{"label": "A line", "cents": 100}]'::jsonb, null, '2999-01-01') v`, [seeded.invoices.id], async (tx) => {
+    // A draft with no payment on it.
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'draft' where id = $1`, [seeded.invoices.id])
+  }),
+  delete_invoice_draft: (w) => q1(w, `select public.delete_invoice_draft($1) v`, [seeded.invoices.id], async (tx) => {
+    // A draft with no payment on it.
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'draft' where id = $1`, [seeded.invoices.id])
+  }),
+  approve_invoice: (w) => q1(w, `select public.approve_invoice($1, $2, $3::jsonb, '2999-01-01') v`, [seeded.invoices.id, hex64(), JSON.stringify({ toName: 'A parent', channel: 'email', language: 'en', body: 'Invoice {number}.' })], async (tx) => {
+    await tx.query(`update public.invoices set status = 'draft', payer_parent_id = $2 where id = $1`, [seeded.invoices.id, seeded.parents.id])
+    // An invoice goes by email only, so the payer has an address.
+    await tx.query(`update public.parents set email = 'payer-a@family.example' where id = $1`, [seeded.parents.id])
+  }),
+  void_invoice: (w) => q1(w, `select public.void_invoice($1) v`, [seeded.invoices.id], async (tx) => {
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'approved', number = 'INV-0001' where id = $1`, [seeded.invoices.id])
+  }),
+  record_payment: (w) => q1(w, `select public.record_payment($1, $2::jsonb) v`, [seeded.invoices.id, JSON.stringify({ cents: 1, paidOn: today, method: 'zelle' })], async (tx) => {
+    await tx.query(`delete from public.payments where invoice_id = $1`, [seeded.invoices.id])
+    await tx.query(`update public.invoices set status = 'approved', number = 'INV-0001' where id = $1`, [seeded.invoices.id])
+    // Its email has gone.
+    await tx.query(`update public.outbox set status = 'sent' where id = $1`, [seeded.invoices.outbox_id])
+  }),
+  revoke_invoice_link: (w) => q1(w, `select public.revoke_invoice_link($1) v`, [seeded.invoices.id]),
 }
 /** "refused" also covers a call that runs and changes nothing (answers false, or no row). */
 const nothing = (o: Outcome<unknown>) => !o.ok || o.value === undefined || o.value === null || (typeof o.value === 'object' && Object.values(o.value as object).every((v) => v === false || v === null || v === 0))

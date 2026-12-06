@@ -136,6 +136,8 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   stored_files_to_remove: (f) => ({ path: `${f.id}/_/${randomUUID()}/left-behind.pdf` }),
   student_account_consents: () => ({ wording_version: 'guardian-v1' }),
   contact_consents: () => ({ contact_kind: 'student', parent_id: null, agreed_by: 'self' }),
+  // A rate is by counselor or by service, never both.
+  billing_rates: () => ({ service_id: null }),
 }
 
 /** The row a foreign key points at, for this firm (or the shared row). */
@@ -328,7 +330,7 @@ const PERSONAL: Record<string, true> = {
 const SHARED_WITH_A_USER_COLUMN = new Set([
   'firm_members', 'student_accounts', 'invitations', 'documents', 'document_events', 'activity', 'outbox', 'templates',
   'student_links', 'student_drive_folders', 'reminder_skips', 'agent_proposals', 'college_list_drafts', 'inbound_messages',
-  'student_account_consents',
+  'student_account_consents', 'time_entries', 'billing_rates', 'meeting_counselors',
 ])
 {
   const userish = tables.filter((t) => columns[t].some((c) => /^(user_id|counselor_id|owner_user|created_by|approved_by|decided_by|linked_by|skipped_by|actor_user|uploaded_by_user|accepted_by|disabled_by|by_user)$/.test(c.name)))
@@ -420,6 +422,8 @@ const NO_ROW_FUNCTIONS: Record<string, string> = {
   path_uuid: 'reads a segment of a text path; touches no row',
   student_grade: 'arithmetic on a year and a date; touches no row',
   document_is_owner_only: 'a test on the values it is given; touches no row',
+  billing_template_payments_ok_: 'a test on the payment list it is given; touches no row',
+  billing_plan_payments_ok_: 'a test on the payment list it is given; touches no row',
 }
 
 const CALLS: Record<string, Call> = {
@@ -510,6 +514,44 @@ const CALLS: Record<string, Call> = {
   },
   set_member_role: async ({ other }) => [fails('set_member_role refuses another firm’s member', await one(asOwner(A), `select public.set_member_role($1, 'owner')`, [other.counselor]))],
   set_student_account_disabled: async ({ other }) => [fails('set_student_account_disabled refuses another firm’s student', await one(asOwner(A), `select public.set_student_account_disabled($1, true)`, [other.rows.students.id]))],
+  // Billing (20261215000022).
+  sync_meeting_entries: async ({ other }) => {
+    const count = `select count(*)::int n from public.time_entries where firm_id = $1`
+    const before = (await rows<{ n: number }>(count, [other.id]))[0].n
+    const after = await as(asOwner(A), async (tx) => {
+      await tx.query(`select public.sync_meeting_entries()`)
+      await tx.exec('reset role')
+      return (await tx.query<{ n: number }>(count, [other.id])).rows[0].n
+    })
+    return [{ name: 'sync_meeting_entries makes no entry for another firm’s meetings', pass: after.ok && after.value === before, detail: after.ok ? `${before} → ${after.value}` : after.message }]
+  },
+  billing_overview: async ({ other }) => {
+    const r = await one<{ v: unknown }>(asOwner(A), `select public.billing_overview() v`)
+    const text = r.ok ? JSON.stringify(r.value) : ''
+    const leaked = [other.rows.time_entries.id, other.rows.student_plans.id, other.rows.invoices.id, other.rows.billing_services.id].filter((x) => text.includes(String(x)))
+    return [{ name: 'billing_overview answers nothing of another firm’s', pass: r.ok && leaked.length === 0, detail: r.ok ? leaked.join(', ') : r.message }]
+  },
+  confirm_time_entries: async ({ other }) => [fails('confirm_time_entries refuses another firm’s entry', await one(asOwner(A), `select public.confirm_time_entries($1::jsonb)`, [JSON.stringify([{ id: other.rows.time_entries.id, minutes: 30 }])]))],
+  confirm_meeting_entry: async ({ other }) => [fails('confirm_meeting_entry refuses another firm’s meeting', await one(asOwner(A), `select public.confirm_meeting_entry($1, 30)`, [other.rows.meetings.id]))],
+  skip_time_entry: async ({ other }) => [fails('skip_time_entry refuses another firm’s entry', await one(asOwner(A), `select public.skip_time_entry($1)`, [other.rows.time_entries.id]))],
+  log_time: async ({ me, other }) => [
+    fails('log_time refuses another firm’s student', await one(asOwner(A), `select public.log_time($1::jsonb)`, [JSON.stringify({ studentId: other.rows.students.id, serviceId: me.rows.billing_services.id, date: '2026-12-01', minutes: 30, note: '' })])),
+    fails('…and another firm’s service for the caller’s own student', await one(asOwner(A), `select public.log_time($1::jsonb)`, [JSON.stringify({ studentId: me.rows.students.id, serviceId: other.rows.billing_services.id, date: '2026-12-01', minutes: 30, note: '' })])),
+  ],
+  save_student_plan: async ({ me, other }) => [
+    fails('save_student_plan refuses another firm’s student', await one(asOwner(A), `select public.save_student_plan($1::jsonb)`, [JSON.stringify({ studentId: other.rows.students.id, kind: 'hourly', name: 'Hourly', periodStart: '2026-01-05' })])),
+    fails('…and another firm’s plan under the caller’s own student', await one(asOwner(A), `select public.save_student_plan($1::jsonb, '2999-01-01')`, [JSON.stringify({ id: other.rows.student_plans.id, studentId: me.rows.students.id, kind: 'hourly', name: 'Hourly', periodStart: '2026-01-05' })])),
+    fails('…and another firm’s parent as the payer', await one(asOwner(A), `select public.save_student_plan($1::jsonb)`, [JSON.stringify({ studentId: me.rows.students.id, kind: 'hourly', name: 'Hourly', periodStart: '2026-01-05', payerParentId: other.rows.parents.id })])),
+    fails('…and another firm’s template', await one(asOwner(A), `select public.save_student_plan($1::jsonb)`, [JSON.stringify({ studentId: me.rows.students.id, kind: 'hourly', name: 'Hourly', periodStart: '2026-01-05', templateId: other.rows.plan_templates.id })])),
+  ],
+  edit_time_entry: async ({ other }) => [fails('edit_time_entry refuses another firm’s entry', await one(asOwner(A), `select public.edit_time_entry($1, '{"note": "x"}'::jsonb, '2999-01-01')`, [other.rows.time_entries.id]))],
+  draft_invoice: async ({ other }) => [fails('draft_invoice refuses another firm’s plan', await one(asOwner(A), `select public.draft_invoice($1, 'package')`, [other.rows.student_plans.id]))],
+  save_invoice_draft: async ({ other }) => [fails('save_invoice_draft refuses another firm’s invoice', await one(asOwner(A), `select public.save_invoice_draft($1, '[]'::jsonb, null, '2999-01-01')`, [other.rows.invoices.id]))],
+  delete_invoice_draft: async ({ other }) => [fails('delete_invoice_draft refuses another firm’s invoice', await one(asOwner(A), `select public.delete_invoice_draft($1)`, [other.rows.invoices.id]))],
+  approve_invoice: async ({ other }) => [fails('approve_invoice refuses another firm’s invoice', await one(asOwner(A), `select public.approve_invoice($1, $2, '{"toName": "P", "channel": "email", "language": "en", "body": "Hi."}'::jsonb, '2999-01-01')`, [other.rows.invoices.id, hex64()]))],
+  void_invoice: async ({ other }) => [fails('void_invoice refuses another firm’s invoice', await one(asOwner(A), `select public.void_invoice($1)`, [other.rows.invoices.id]))],
+  record_payment: async ({ other }) => [fails('record_payment refuses another firm’s invoice', await one(asOwner(A), `select public.record_payment($1, '{"cents": 1, "paidOn": "2026-12-01", "method": "cash"}'::jsonb)`, [other.rows.invoices.id]))],
+  revoke_invoice_link: async ({ other }) => [fails('revoke_invoice_link refuses another firm’s invoice', await one(asOwner(A), `select public.revoke_invoice_link($1)`, [other.rows.invoices.id]))],
 }
 
 {
