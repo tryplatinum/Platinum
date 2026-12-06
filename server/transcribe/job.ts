@@ -24,7 +24,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { RECORDINGS_BUCKET, TRANSCRIPT_PARTS_MAX, recordingAllowed, transcriptSegment, type TranscriptSegment, type TranscriptStatus } from '../../shared/transcripts.js'
+import { RECORDINGS_BUCKET, TRANSCRIPT_PARTS_MAX, TRANSCRIPT_SECONDS_MAX, recordingAllowed, transcriptSegment, type TranscriptSegment, type TranscriptStatus } from '../../shared/transcripts.js'
 import type { Database, Json } from '../../src/lib/database.types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
@@ -35,7 +35,9 @@ import { whisperPrompt, type Language, type PromptVocabulary } from './prompt.js
 
 type Db = SupabaseClient<Database>
 
-export const partEntry = z.strictObject({ seconds: z.number().min(0).max(900), chunks: z.number().int().min(0).max(30), done: z.boolean() })
+// A part is at most 10 minutes from the recorder or an upload (they cap it at 900 themselves); a
+// Zoom cloud recording is one part of the whole meeting (at most 24 MB), so the schema allows up to 4 hours.
+export const partEntry = z.strictObject({ seconds: z.number().min(0).max(TRANSCRIPT_SECONDS_MAX), chunks: z.number().int().min(0).max(30), done: z.boolean() })
 export type PartEntry = z.infer<typeof partEntry>
 const partsList = z.array(partEntry).max(TRANSCRIPT_PARTS_MAX)
 
@@ -168,7 +170,7 @@ export async function transcribeNextPart(db: Db, firmId: string, transcriptId: s
       try {
         const answer = await transcribe({ bytes, mime, seconds: part.seconds || null }, { ...options, prompt }, offset)
         heard = answer.segments
-        if (part.seconds <= 0) part.seconds = Math.min(900, answer.partSeconds[0] ?? 0)
+        if (part.seconds <= 0) part.seconds = Math.min(row.source === 'zoom_cloud' ? TRANSCRIPT_SECONDS_MAX : 900, answer.partSeconds[0] ?? 0)
         language ??= answer.language
       } catch (error) {
         if (error instanceof TranscribeError) {

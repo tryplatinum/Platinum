@@ -1,11 +1,14 @@
 // /api/zoom: a counselor's own Zoom connection.
 //
-//   POST { action }   status, connect, disconnect. Each goes through identify().
+//   POST { action }   status, connect, disconnect, meeting_put, meeting_remove,
+//                     recordings_off, recordings_check. Each goes through identify().
 //   GET  ?code=&state=  where Zoom sends the person back after consent. It is a
 //                       plain page load, trusted only for its signed state and
 //                       only in the browser that started it.
 //
-// Every action is refused with one fixed error while ZOOM_LINKS is not on.
+// Every action is refused with one fixed error while ZOOM_LINKS is not on. The
+// recordings actions (and connect asking for recordings) are refused with
+// another fixed error while ZOOM_RECORDINGS or RECORDING is not on.
 // No token, code or address is logged or returned.
 
 import { z } from 'zod'
@@ -13,8 +16,10 @@ import { HttpError, failure, member, ok, route, type Ctx, type Member } from '..
 import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
 import { env } from '../server/env.js'
-import { ZOOM_OFF, ZoomError, clearStateCookie, connectionStatus, disconnect, finishConnect, startConnect } from '../server/zoom/connection.js'
+import { ZOOM_OFF, ZoomError, clearStateCookie, connectionStatus, disconnect, finishConnect, recordingsOff, startConnect } from '../server/zoom/connection.js'
 import { putZoomMeeting, removeZoomMeeting } from '../server/zoom/meetings.js'
+import { CHECKS_PER_PERSON, checkRecordings, requireRecordingsOn } from '../server/zoom/recordings.js'
+import { serviceClient, serviceConfigured } from '../server/supabase.js'
 
 export const config = { maxDuration: 60 }
 
@@ -32,6 +37,7 @@ const checked = <T,>(ctx: Ctx, shape: z.ZodType<T>): T => ctx.body(shape, { also
 const NOTHING = z.object({})
 const MEETING = z.object({ meetingId: z.string().uuid() })
 const MEETING_PUT = MEETING.extend({ create: z.literal(true).optional() })
+const CONNECT = z.object({ recordings: z.literal(true).optional() })
 
 const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   /** Whether Zoom is on, and this person's connection. Never a token. */
@@ -41,8 +47,8 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   },
   /** Zoom's consent screen, and the cookie that ties the answer to this browser. */
   connect: async (caller, ctx) => {
-    checked(ctx, NOTHING)
-    const { url, setCookie } = startConnect(caller, ctx.request)
+    const input = checked(ctx, CONNECT)
+    const { url, setCookie } = startConnect(caller, ctx.request, { recordings: input.recordings === true })
     return { data: { url }, headers: { 'set-cookie': setCookie } }
   },
   /** Revokes the grant at Zoom, then deletes the row. */
@@ -54,6 +60,26 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
   meeting_put: async (caller, ctx) => {
     const input = checked(ctx, MEETING_PUT)
     return { data: await putZoomMeeting(caller, input.meetingId, input.create === true) }
+  },
+  /** "Fetch my Zoom cloud recordings" off: the recordings scope is dropped from the stored connection. */
+  recordings_off: async (caller, ctx) => {
+    checked(ctx, NOTHING)
+    requireRecordingsOn()
+    return { data: await recordingsOff(caller) }
+  },
+  /**
+   * Looks for the caller's cloud recordings of the firm's Zoom meetings that
+   * ended in the last 48 hours (each at most every 10 minutes), fetches at most
+   * one, and says where each stands. Only GET is sent to Zoom. Past 20 checks in
+   * 10 minutes, the answer comes from Platinum's own rows and Zoom is not asked.
+   */
+  recordings_check: async (caller, ctx) => {
+    const started = Date.now()
+    checked(ctx, NOTHING)
+    requireRecordingsOn()
+    if (!serviceConfigured()) throw new ZoomError('not_available', 'Zoom is not set up on this server.', 503)
+    const ask = !(await limited(`zoomrec-user:${caller.userId}`, CHECKS_PER_PERSON, 600))
+    return { data: await checkRecordings(serviceClient(), { userId: caller.userId, firmId: caller.firmId }, { started, ask }) }
   },
   /** Deletes the Zoom meeting Platinum made. A meeting that is not one of ours is refused. */
   meeting_remove: async (caller, ctx) => {

@@ -44,6 +44,7 @@ import { StudentColumn } from './StudentColumn'
 import { IconButton, cx, textSelectClass, usePageTitle, useToast } from './ui'
 import { RecorderBar } from './meeting/Recorder'
 import { startArming } from '../services/recorder'
+import { useZoomRecordingsCheck } from '../services/zoom'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -111,6 +112,8 @@ export function CounselorLayout() {
   const aiOff = useAiOff()
   // Any open Platinum page can start a meeting's recording; one tab records at a time.
   useEffect(() => startArming(), [])
+  // Zoom cloud recordings of meetings that ended (ZOOM_RECORDINGS; nothing unless the counselor turned it on).
+  useZoomRecordingsCheck()
   const { appearance } = useAppearance()
   const rail = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ kind: 'new' | 'more' | 'account'; at: ReturnType<typeof under> | ReturnType<typeof above> }>()

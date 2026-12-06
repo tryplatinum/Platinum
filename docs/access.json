@@ -3186,7 +3186,23 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes."
+      "note": "Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes, plus cloud_recording:read:list_recording_files when the caller turns on “Fetch my Zoom cloud recordings” (refused while ZOOM_RECORDINGS or RECORDING is not on)."
+    },
+    "POST /api/zoom recordings_off": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "The caller’s own “Fetch my Zoom cloud recordings” off: the recordings scope is dropped from their stored connection. Refused while ZOOM_LINKS, ZOOM_RECORDINGS or RECORDING is not on."
+    },
+    "POST /api/zoom recordings_check": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "With the caller’s own Zoom token, GET only: the recordings of the firm’s Zoom meetings that ended in the last 48 hours, each at most every 10 minutes, at most 3 asked and 1 downloaded per call. An audio-only M4A of at most 24 MB is stored in the private recordings bucket as a zoom_cloud transcript (service role, firm checked) and deleted once transcribed. No consent on record: nothing downloaded. Nothing in Zoom is changed. Refused while ZOOM_LINKS, ZOOM_RECORDINGS or RECORDING is not on."
     },
     "POST /api/zoom meeting_put": {
       "owner": "allowed",

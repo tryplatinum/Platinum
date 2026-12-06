@@ -44,6 +44,7 @@ import { useGoogleStatus } from '../../services/google'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData } from '../../store/store'
 import type { ID } from '../../types'
+import { useZoomRecordingsCheck } from '../../services/zoom'
 
 /** Enough to clear a few before the first meeting, and no more than a screen. */
 const SHOWN = 3
@@ -65,6 +66,7 @@ export default function Today() {
   // The tile counts what the list under it shows: students waiting on someone, and how many of those are late.
   const lateRows = chase.filter((row) => row.daysLate > 0).length
   usePageTitle('Today')
+  useZoomRecordingsCheck()
   // J and K in the peek move through the students in the order Follow-ups lists them.
   usePeekList(chase.map((row) => row.student.id))
 

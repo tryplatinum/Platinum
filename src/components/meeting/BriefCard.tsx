@@ -21,6 +21,7 @@ import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
 import { RecordingFact, useRecordingStatus } from './Recorder'
 import { AddTranscriptButton } from './AddTranscript'
+import { ZoomRecordingFact, useZoomRecordingShown } from './ZoomRecording'
 import { AddLinks, RemoveLink } from './MeetingLinkActions'
 import { meetingAhead } from '../../lib/meetingVideo'
 import { Menu, opensMenu, under, type MenuItem } from '../files/browser/Menu'
@@ -61,6 +62,7 @@ export function BriefCard({
   const data = useData()
   const actions = linkActions && meetingAhead(meeting)
   const recording = useRecordingStatus()
+  const zoomRecording = useZoomRecordingShown(meeting)
   const { busy, error, run } = useAi()
   const [modal, setModal] = useState<'reschedule' | 'log' | 'cancel'>()
   const firmId = useStore((s) => (s.account.status === 'ready' ? s.account.firmId : undefined))
@@ -155,6 +157,7 @@ export function BriefCard({
           },
           { label: 'Recording', value: <RecordingFact meeting={meeting} student={student} />, hide: !recording?.on || meeting.status !== 'scheduled' },
           { label: 'Transcript', value: <AddTranscriptButton meeting={meeting} />, hide: !recording?.on },
+          { label: 'Zoom recording', value: <ZoomRecordingFact meeting={meeting} />, hide: !recording?.on || !zoomRecording },
           { label: 'Late', value: late, hide: !late },
           { label: 'Due next', value: stack(due), hide: due.length === 0 },
           { label: 'Waiting on you', value: `${facts.waitingOnCounselor.length} ${facts.waitingOnCounselor.length === 1 ? 'approval' : 'approvals'}`, hide: facts.waitingOnCounselor.length === 0 },

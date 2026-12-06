@@ -27,6 +27,7 @@ import { fullName, meetingBuckets, pendingInMeeting, summarizeAll, type StudentS
 import { reminderQueue } from '../../lib/reminders'
 import { useData } from '../../store/store'
 import type { ID, Meeting } from '../../types'
+import { useZoomRecordingsCheck } from '../../services/zoom'
 
 const VIEWS: TabItem<'students' | 'calendar'>[] = [
   { key: 'students', label: 'By student' },
@@ -41,6 +42,7 @@ const when = (m: Meeting) => `${dayShort(m.date)} · ${formatTime(m.time)}`
 export default function Meetings() {
   const data = useData()
   usePageTitle('Meetings')
+  useZoomRecordingsCheck()
   const [params, setParams] = useSearchParams()
   // The older address, `?view=calendar`, still opens the Calendar: it is rewritten as `?tab=calendar`.
   const old = params.get('view')
