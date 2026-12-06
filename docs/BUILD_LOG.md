@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting transcripts, part 1: phase 1, research and plan (branch `feat/transcripts`, from `main` at `29dfc14`)
+
+No code. `docs/transcripts/PLAN.md`: Groq, browser capture, Zoom and Meet facts with sources (unconfirmed ones marked unverified), then the data model, actions, recorder states, chunk sizes and how each source becomes the standard transcript. Key findings: `vercel.json` blocks the microphone and display capture today (`microphone=()`, `display-capture=()`), so phase 4 must open both to `self` and update `scripts/check-headers.ts`; a Meet recording is video of likely hundreds of MB and cannot reach Groq without ffmpeg, so the Meet path is guidance plus uploading the MP4, which the browser turns into 10-minute 16 kHz WAV parts; Groq's developer base plan allows 8 hours of audio a day for the whole key. Progress and the next phases: `docs/transcripts/PROGRESS.md`.
+
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 
 One commit each, on top of brief D (8bbe11e). Migrations 19 and 20 are still not on the database and were edited in place. No db:push, nothing with ALLOW_LINKED_WRITES, no test:ai or test:agent, no push.
