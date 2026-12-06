@@ -21,6 +21,7 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
+import { INVOICE_ACTION } from '../shared/billing.js'
 import { asService, chain, type Db } from './pgliteChain'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 import { renderAccess, type Access as Written } from './access-doc.js'
@@ -723,7 +724,8 @@ function actionsOf(file: string): string[] {
     } else if ((file === 'colleges' || file === 'documents') && method === 'POST') out.push(...block('BODIES').map((a) => `POST /api/${file} ${a}`))
     else if (file === 'google' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/google ${a}`))
     else if (file === 'zoom' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/zoom ${a}`))
-    else if (file === 'student' && method === 'POST') out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`))
+    else if (file === 'student' && method === 'POST')
+      out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`), ...(src.includes('z.literal(INVOICE_ACTION)') ? [`POST /api/student ${INVOICE_ACTION}`] : []))
     else if (file === 'phone' && method === 'POST') out.push(...block('COUNSELOR').map((a) => `POST /api/phone ${a}`), ...['pair', 'claim', 'report'].filter((a) => src.includes(`'${a}'`)).map((a) => `POST /api/phone ${a}`))
     else {
       out.push(`${method} /api/${file}`)
@@ -789,7 +791,8 @@ async function sendAs(route: string, role: Role, extraBody?: Record<string, unkn
   if (process.env.SHOW_ROUTE === route) process.stdout.write(`${role} ${response.status} ${said}\n`)
   return response.status
 }
-const refusedStatus = (route: string, status: number) => status === 401 || status === 403 || (route.includes('/api/student') && status === 404)
+// A student link's 404 is its refusal. The parent's invoice page answers 404 for a link that opens nothing, whoever asks: not a refusal of the caller.
+const refusedStatus = (route: string, status: number) => status === 401 || status === 403 || (route.includes('/api/student') && !route.endsWith(` ${INVOICE_ACTION}`) && status === 404)
 const routeStatus: Record<string, Partial<Record<Role, number>>> = {}
 for (const [route, cells] of Object.entries(access.routes)) {
   routeStatus[route] = {}

@@ -8,11 +8,13 @@
 //      Activity line. A reply to an invoice email is read only by
 //      someone who may read the email, and a skipped billing note is an
 //      owner's alone.
-//   2. The route (api/invoice.ts) with the database call stubbed: the body's
-//      schema and the front door's refusals, the hash (never the secret) sent
-//      to the database, the answer cut to ParentInvoicePage, every link that
-//      opens nothing (a malformed secret too) the same 404, counted as a miss,
-//      and no secret, hash, name or amount in a log line.
+//   2. The route (POST /api/student, action invoice_page) with the database
+//      call stubbed: the body's schema and the front door's refusals, the hash
+//      (never the secret) sent to the database, the answer cut to
+//      ParentInvoicePage, every link that opens nothing (a malformed secret
+//      too) the same 404, counted as a miss, its limits and misses kept apart
+//      from a student link's, no student token read, and no secret, hash, name
+//      or amount in a log line.
 //
 //   node --import tsx scripts/test-billing-link.ts      (part of npm run test:notes)
 
@@ -331,15 +333,18 @@ const logged: string[] = []
 for (const method of ['log', 'info', 'warn', 'error'] as const) console[method] = ((...args: unknown[]) => logged.push(args.map(String).join(' '))) as never
 const say = (line: string) => process.stdout.write(`${line}\n`)
 
-const { POST } = await import('../api/invoice.js')
-const api = (await import('../api/invoice.js')) as Record<string, unknown>
+// The parent's page is an action of the student link's function: a deployment holds only twelve functions.
+const { GET, POST } = await import('../api/student.js')
+const ACTION = 'invoice_page'
+/** A POST to the parent's page: `body` with the action added, unless `raw` is the whole body. */
+const invoiceRequest = (body: Row, address: string, extra: Record<string, string> = {}) =>
+  new Request('http://localhost/api/student', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': address, ...extra }, body: JSON.stringify({ action: ACTION, ...body }) })
 let n = 0
-async function send(body: unknown, options: { method?: string; type?: string; raw?: string } = {}): Promise<{ status: number; body: Row; cache: string | null }> {
-  const method = options.method ?? 'POST'
-  const request = new Request('http://localhost/api/invoice', {
-    method,
-    headers: { 'content-type': options.type ?? 'application/json', 'x-forwarded-for': `10.9.${Math.floor(n / 250)}.${n++ % 250}` },
-    body: method === 'GET' ? null : (options.raw ?? JSON.stringify(body)),
+async function send(body: Row | undefined, options: { type?: string; raw?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; body: Row; cache: string | null }> {
+  const request = new Request('http://localhost/api/student', {
+    method: 'POST',
+    headers: { 'content-type': options.type ?? 'application/json', 'x-forwarded-for': `10.9.${Math.floor(n / 250)}.${n++ % 250}`, ...options.headers },
+    body: options.raw ?? JSON.stringify({ action: ACTION, ...body }),
   })
   const response = await POST(request)
   return { status: response.status, body: (await response.json()) as Row, cache: response.headers.get('cache-control') }
@@ -354,7 +359,12 @@ const opened = await send({ secret: first.secret })
 check('a good secret answers 200 { ok: true, data } with the page', opened.status === 200 && opened.body.ok === true && same(opened.body.data, ParentInvoicePage.parse(good)))
 check('…and the database was asked with the SHA-256 of the secret, never the secret', same(asked.at(-1), { p_secret_hash: first.hash }) && !JSON.stringify(asked).includes(first.secret))
 check('…and the answer is not cached', opened.cache === 'no-store')
-check('only POST is exported', Object.keys(api).filter((k) => /^[A-Z]+$/.test(k)).join() === 'POST')
+{
+  // GET is the student's page: it opens no invoice, whatever it is sent.
+  const got = await GET(new Request(`http://localhost/api/student?secret=${first.secret}`, { headers: { 'x-forwarded-for': '10.9.255.1' } }))
+  const said = await got.text()
+  check('a GET opens no invoice', got.status !== 200 && !said.includes('INV') && asked.length === 1, { status: got.status })
+}
 
 // Whatever the database adds is cut to the contract.
 const extra = { ...ParentInvoicePage.parse(good), note: NOTE, rates: { byCounselor: { x: 18500 } }, invoice: { ...ParentInvoicePage.parse(good).invoice, payments: [{ cents: 1 }], studentId: wren.student }, hours: { ...(good!.hours as Row), rateCents: 20000 }, recent: (good!.recent as Row[]).map((r) => ({ ...r, note: NOTE })) }
@@ -380,7 +390,7 @@ stub = (hash) => answers.get(hash) ?? null
 const wrong = await send({ secret: newSecret() })
 refusals.push({ status: wrong.status, ...withoutId(wrong.body) })
 // A secret that is not well formed is a link that opens nothing too, as a malformed student token is (api/student.ts).
-for (const malformed of [{ secret: 'short' }, { secret: `${newSecret().slice(0, 42)}+` }, {}, { secret: 42 }]) {
+for (const malformed of [{ secret: 'short' }, { secret: `${newSecret().slice(0, 42)}+` }, {}, { secret: 42 } as Row]) {
   const r = await send(malformed)
   refusals.push({ status: r.status, ...withoutId(r.body) })
 }
@@ -388,16 +398,16 @@ check('a draft, a replaced link, a void invoice, a revoked link, an expired link
 check('…and the refusal says nothing about the invoice', !JSON.stringify(refusals[0]).includes('INV') && !JSON.stringify(refusals[0]).includes('Wren'))
 
 // ── The front door ─────────────────────────────────────────────────────────
-const shapes: [string, Promise<{ status: number; body: Row; cache: string | null }>, number, string][] = [
-  ['a key the request does not take', send({ secret: newSecret(), invoiceId: wrenInvoice }), 400, 'bad_request'],
+const shapes: [string, Promise<{ status: number; body: Row; cache: string | null }>, number, string, string?][] = [
+  ['a key the request does not take', send({ secret: newSecret(), invoiceId: wrenInvoice }), 400, 'bad_request', 'The request was not understood.'],
+  ['a student token in the body', send({ secret: newSecret(), token: 'a'.repeat(43) }), 400, 'bad_request', 'The request was not understood.'],
   ['a body that is not JSON', send(undefined, { raw: '{secret' }), 400, 'bad_request'],
-  ['a body not sent as JSON', send(undefined, { type: 'text/plain', raw: JSON.stringify({ secret: newSecret() }) }), 415, 'bad_request'],
-  ['a body over 1 KB', send({ secret: newSecret(), pad: 'x'.repeat(2_000) }), 413, 'too_large'],
-  ['a GET', send(undefined, { method: 'GET' }), 405, 'method_not_allowed'],
+  ['a body not sent as JSON', send(undefined, { type: 'text/plain', raw: JSON.stringify({ action: ACTION, secret: newSecret() }) }), 415, 'bad_request'],
+  ['a body over 1 KB', send({ secret: newSecret(), pad: 'x'.repeat(2_000) }), 413, 'too_large', 'That request is too large.'],
 ]
-for (const [what, pending, status, code] of shapes) {
+for (const [what, pending, status, code, words] of shapes) {
   const r = await pending
-  check(`${what}: ${status} ${code}, with a request id`, r.status === status && r.body.ok === false && r.body.code === code && typeof r.body.requestId === 'string', { status: r.status, code: r.body.code })
+  check(`${what}: ${status} ${code}, with a request id`, r.status === status && r.body.ok === false && r.body.code === code && typeof r.body.requestId === 'string' && (words === undefined || r.body.message === words), { status: r.status, code: r.body.code, message: r.body.message })
 }
 const before = asked.length
 await send({ secret: 'short' })
@@ -407,23 +417,54 @@ check('a malformed secret never reaches the database', asked.length === before)
 {
   let last = 0
   for (let i = 0; i < 25; i++) {
-    const request = new Request('http://localhost/api/invoice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.99.0.1' }, body: JSON.stringify({ secret: newSecret() }) })
-    last = (await POST(request)).status
+    last = (await POST(invoiceRequest({ secret: newSecret() }, '10.99.0.1'))).status
   }
   check('more than 20 links that open nothing from one address answer 429', last === 429)
   let malformed = 0
   for (let i = 0; i < 25; i++) {
-    const request = new Request('http://localhost/api/invoice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.99.0.2' }, body: JSON.stringify({ secret: `bad-${i}` }) })
-    malformed = (await POST(request)).status
+    malformed = (await POST(invoiceRequest({ secret: `bad-${i}` }, '10.99.0.2'))).status
   }
   check('…and more than 20 malformed secrets from one address answer 429 too: each is counted as a miss', malformed === 429)
   const secret = newSecret()
   let again = 0
   for (let i = 0; i < 35; i++) {
-    const request = new Request('http://localhost/api/invoice', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.98.0.${i}` }, body: JSON.stringify({ secret }) })
-    again = (await POST(request)).status
+    again = (await POST(invoiceRequest({ secret }, `10.98.0.${i}`))).status
   }
   check('one secret asked for more than 30 times, from any address, answers 429', again === 429)
+  // Every secret opens a page here, so no miss is counted: only the limit per address can answer 429.
+  stub = () => good
+  const statuses: number[] = []
+  for (let i = 0; i < 61; i++) statuses.push((await POST(invoiceRequest({ secret: newSecret() }, '10.97.0.1'))).status)
+  stub = (hash) => answers.get(hash) ?? null
+  check('more than 60 requests from one address answer 429', statuses.slice(0, 60).every((s) => s === 200) && statuses[60] === 429, statuses.slice(58))
+}
+
+// ── Kept apart from a student link ─────────────────────────────────────────
+{
+  // A student link that opens nothing: a token that is not well formed, which never reaches the database.
+  const studentMiss = async (address: string, method: 'GET' | 'POST') =>
+    method === 'GET'
+      ? GET(new Request('http://localhost/api/student', { headers: { 'x-forwarded-for': address, 'x-student-token': 'not-a-token' } }))
+      : POST(new Request('http://localhost/api/student', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': address, 'x-student-token': 'not-a-token' }, body: JSON.stringify({ action: 'complete_task', taskId: randomUUID() }) }))
+  // 10.99.0.1 is past its invoice misses (above).
+  const afterInvoiceMisses = [(await studentMiss('10.99.0.1', 'GET')).status, (await studentMiss('10.99.0.1', 'POST')).status]
+  check('an address past its invoice misses still gets a student link’s own answer (404, not 429)', afterInvoiceMisses.every((s) => s === 404), afterInvoiceMisses)
+  let studentLast = 0
+  for (let i = 0; i < 25; i++) studentLast = (await studentMiss('10.96.0.1', 'GET')).status
+  check('…and an address past its student-link misses (429) still opens an invoice', studentLast === 429 && (await POST(invoiceRequest({ secret: first.secret }, '10.96.0.1'))).status === 200)
+  const stillMissing = await POST(invoiceRequest({ secret: newSecret() }, '10.96.0.1'))
+  check('…and an invoice link that opens nothing there is the invoice’s 404, not the student link’s 429', stillMissing.status === 404)
+  const notFoundWords = (await stillMissing.json()) as Row
+  check('…in the invoice’s own words', notFoundWords.message === 'This link does not work. Ask the firm for a new one.')
+}
+
+// ── No student token or sign-in is read ────────────────────────────────────
+{
+  const withToken = await send({ secret: first.secret }, { headers: { 'x-student-token': 'a'.repeat(43) } })
+  const withSignIn = await send({ secret: first.secret }, { headers: { authorization: 'Bearer some-token' } })
+  check('a student token or a sign-in sent along changes nothing: the page opens as without one', withToken.status === 200 && withSignIn.status === 200 && same(withToken.body.data, opened.body.data) && same(withSignIn.body.data, opened.body.data))
+  const noSecret = await send({}, { headers: { 'x-student-token': 'a'.repeat(43) } })
+  check('…and a student token is no way in without a secret: the same 404', noSecret.status === 404 && noSecret.body.message === 'This link does not work. Ask the firm for a new one.')
 }
 
 // ── What is logged ─────────────────────────────────────────────────────────
@@ -438,7 +479,7 @@ const hashes = [first.hash, second.hash, third.hash]
 check('no log line holds a secret', secrets.every((s) => !all.includes(s)))
 check('…or a hash of one', hashes.every((h) => !all.includes(h)))
 check('…or a name, a note or an amount from a page', !/Wren|Tessa|Juniper|scholarship|1,950|195000/.test(all))
-check('…and the requests were logged, one line each, by route', logged.filter((l) => l.includes('"route":"invoice"') && l.includes('"event":"request"')).length >= 10)
+check('…and the requests were logged, one line each, by route and action', logged.filter((l) => l.includes('"route":"student"') && l.includes('"action":"invoice_page"') && l.includes('"event":"request"')).length >= 10)
 
 await db.close()
 say(failed === 0 ? `\nAll ${count} invoice link checks passed.` : `\n${failed} of ${count} invoice link checks FAILED.`)

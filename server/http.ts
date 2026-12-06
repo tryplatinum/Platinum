@@ -112,7 +112,8 @@ export interface Messages {
   server?: [code: string, message: string]
 }
 
-const DEFAULTS: Required<Messages> = {
+/** The front door's own words, for a route that sets none. */
+export const DEFAULTS: Required<Messages> = {
   tooLarge: ['too_large', 'That request is too large.'],
   badJson: ['bad_request', 'The request was not valid JSON.'],
   badType: ['bad_request', 'The request must be sent as JSON.'],
@@ -191,7 +192,8 @@ export function unknownKeys(raw: unknown, parsed: unknown, also: string[] = []):
   return Object.keys(raw).filter((key) => !known.has(key) && !also.includes(key))
 }
 
-function missingFor(needs: RouteSpec['needs'] = []): string[] {
+/** The settings `needs` names that this server lacks. route() checks them for a whole route; a handler may check them for one action. */
+export function missingFor(needs: RouteSpec['needs'] = []): string[] {
   const missing: string[] = []
   if (needs.includes('auth') && !authConfigured()) missing.push('SUPABASE_URL', 'SUPABASE_ANON_KEY')
   if (needs.includes('service') && !serviceConfigured()) missing.push(...(authConfigured() ? [] : ['SUPABASE_URL']), 'SUPABASE_SERVICE_ROLE_KEY')

@@ -1,6 +1,6 @@
 // What a parent opens from the invoice email: `/invoice#<secret>`, on their own
-// phone, with no account and no sign-in. The page shows only what /api/invoice
-// answers for that secret: the firm, the student's first name, the hours left,
+// phone, with no account and no sign-in. The page shows only what /api/student
+// (action invoice_page) answers for that secret: the firm, the student's first name, the hours left,
 // the recent time when the firm shows it, the invoice, how to pay, and the
 // counselor's name.
 //

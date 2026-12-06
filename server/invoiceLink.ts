@@ -1,7 +1,8 @@
-// What a parent's private invoice link opens. A parent has no sign-in: the
-// secret in `/invoice#<secret>` is the whole credential, as a student link's
-// token is (server/studentLink.ts). That makes this file the boundary for
-// parents:
+// What a parent's private invoice link opens, for POST /api/student with the
+// action invoice_page (api/student.ts). A parent has no sign-in: the secret in
+// `/invoice#<secret>` is the whole credential, as a student link's token is
+// (server/studentLink.ts), though the two share no limit and no lookup. That
+// makes this file the boundary for parents:
 //
 //   * the secret is never stored or logged: only its SHA-256 is sent to the
 //     database, as the argument of invoice_page(), which only the service

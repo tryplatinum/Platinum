@@ -62,10 +62,11 @@ answer = () => json(200, { ok: true, data: PAGE })
 const good = await readInvoicePage(SECRET)
 const call = calls[0]
 check('one request for a good secret', calls.length === 1)
-check('it is a POST to /api/invoice', call?.url === INVOICE_ENDPOINT && call.init.method === 'POST')
+check('it is a POST to /api/student, the student link’s function (a deployment holds only twelve)', INVOICE_ENDPOINT === '/api/student' && call?.url === INVOICE_ENDPOINT && call.init.method === 'POST')
 check('the secret is not in the address', !!call && !call.url.includes(SECRET) && !call.url.includes('?') && !call.url.includes('#'))
-check('the secret is only in the body, as the contract’s request', typeof call?.init.body === 'string' && JSON.stringify(JSON.parse(call.init.body)) === JSON.stringify({ secret: SECRET }))
+check('the secret is only in the body, as the contract’s request', typeof call?.init.body === 'string' && JSON.stringify(JSON.parse(call.init.body)) === JSON.stringify({ action: 'invoice_page', secret: SECRET }))
 check('the secret is in no header', !JSON.stringify(call?.init.headers ?? {}).includes(SECRET))
+check('no student token and no sign-in is sent', !!call && Object.keys(call.init.headers ?? {}).every((k) => !['x-student-token', 'authorization'].includes(k.toLowerCase())))
 check('no cookie, no referrer, no cache', call?.init.credentials === 'omit' && call.init.referrerPolicy === 'no-referrer' && call.init.cache === 'no-store')
 check('a good answer is the page', good.ok && JSON.stringify(good.page) === JSON.stringify(PAGE))
 

@@ -8,7 +8,7 @@
 // one-project narrowing) stop doing their job.
 
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { headersFor } from './serve-dist'
 import { connectOnlyTo } from '../vite.config'
 
@@ -114,6 +114,17 @@ check('…and in the preview', /^import '\.\/src\/lib\/zodConfig'$/m.test(read('
 check('…through the setting Zod still reads', read('node_modules/zod/v4/core/core.js').includes('__zod_globalConfig') && read('src/lib/zodConfig.ts').includes('__zod_globalConfig'))
 check('a build that knows its project narrows connections to it', connectOnlyTo('https://abcdefghij.supabase.co') === "connect-src 'self' blob: https://abcdefghij.supabase.co wss://abcdefghij.supabase.co")
 check('…and adds nothing for a missing, plain-http or malformed address', [undefined, '', 'http://abc.supabase.co', 'not a url', 'https://a b.co'].every((u) => connectOnlyTo(u) === undefined))
+
+// ── How many server functions ──────────────────────────────────────────────
+// Vercel's plan deploys at most twelve functions, and every file in api/ is one, so a thirteenth fails the whole deployment.
+const MAX_FUNCTIONS = 12
+/** Every file Vercel would make a function of: anything in api/ but a name, or a folder, that starts with "_" or ".", and type declarations. */
+const functionFiles = (dir: string): string[] =>
+  readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
+    .filter((e) => !e.name.startsWith('_') && !e.name.startsWith('.'))
+    .flatMap((e) => (e.isDirectory() ? functionFiles(`${dir}/${e.name}`) : /\.(ts|tsx|js|mjs|cjs)$/.test(e.name) && !e.name.endsWith('.d.ts') ? [`${dir}/${e.name}`] : []))
+const functions = functionFiles('api')
+check(`api/ holds at most ${MAX_FUNCTIONS} function files`, functions.length > 0 && functions.length <= MAX_FUNCTIONS, `${functions.length}: ${functions.join(', ')}`)
 
 console.log(failed === 0 ? `\nAll ${count} header checks passed.` : `\n${failed} of ${count} header checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)

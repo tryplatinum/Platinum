@@ -200,6 +200,26 @@ Everything a student types (essay text, comments, messages) is plain text. Show 
 
 A counselor's reply appears in `messages_list` at once; there is no push.
 
+## 4c. A parent's invoice page (no student at all)
+
+`/api/student` also answers one thing that is not a student's: the page a parent opens from the private link in an invoice email, `https://<app>/invoice#<secret>`. It lives here only because a deployment holds at most twelve functions. A student app never sends it.
+
+```
+POST /api/student
+content-type: application/json
+
+{ "action": "invoice_page", "secret": "<43 characters>" }
+```
+
+Answers `{ "ok": true, "data": … }` with exactly `ParentInvoicePage` (`shared/billing.ts`): the firm, the student's first name, the counselor's name, the hours left, the recent time when the firm shows it, the invoice and how to pay. Never a note, a rate or anything of another family.
+
+- The secret is after `#` in the link, so a browser never sends it to a server; the page sends it only in this body, never in an address or a header. Only a hash of it is stored. It is 32 random bytes, base64url.
+- No sign-in, and no student token or sign-in is read: an `x-student-token` or `authorization` header sent along changes nothing. The body takes no other key (400, "The request was not understood.").
+- The body is held to 1,024 bytes (413, "That request is too large.").
+- A secret that is not well formed, an unknown, revoked or expired link (90 days after the send), a draft or void invoice and an archived student all get the same 404, word for word: "This link does not work. Ask the firm for a new one."
+- Requests are limited to 60 per address, 30 per secret and 30 per secret's first characters in five minutes. Links that open nothing are counted per address: after 20 in 15 minutes, that address is answered 429. These counts are the invoice page's own: a student link that opens nothing never counts against it, and an invoice link never counts against a student link.
+- The answer is never cached (`cache-control: no-store`), and no log line holds the secret, its hash, a name or an amount.
+
 ## 5. Deleting the sign-in
 
 ```

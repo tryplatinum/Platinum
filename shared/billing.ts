@@ -337,7 +337,7 @@ export type BillingResult<T = undefined> = { ok: true; value: T } | { ok: false;
 // The parent's page ──────────────────────────────────────────────────────────
 
 /**
- * Everything `POST /api/invoice` answers for a valid, unrevoked secret, and
+ * Everything `POST /api/student` (action `invoice_page`) answers for a valid, unrevoked secret, and
  * nothing else. Never a note, a rate table, or anything of another family.
  */
 export const ParentInvoicePage = z.object({
@@ -365,7 +365,9 @@ export type ParentInvoicePage = z.infer<typeof ParentInvoicePage>
 
 /** The secret in `/invoice#<secret>`: 32 random bytes, base64url. Stored only as its SHA-256. */
 export const INVOICE_SECRET = /^[A-Za-z0-9_-]{43}$/
-export const InvoiceRequest = z.object({ secret: z.string().regex(INVOICE_SECRET) })
+/** The action of POST /api/student that reads a parent's invoice page. */
+export const INVOICE_ACTION = 'invoice_page'
+export const InvoiceRequest = z.object({ action: z.literal(INVOICE_ACTION), secret: z.string().regex(INVOICE_SECRET) })
 
 // Billing notes ──────────────────────────────────────────────────────────────
 

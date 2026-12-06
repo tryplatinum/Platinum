@@ -784,7 +784,7 @@ export function previewBillingBackend(options: PreviewBillingOptions): PreviewBi
   return backend
 }
 
-/** What `/api/invoice` would answer in the preview: Aarav's paid package invoice (or the sample invoice `number`) for any well-formed secret, until its link is turned off. */
+/** What POST `/api/student` (action `invoice_page`) would answer in the preview: Aarav's paid package invoice (or the sample invoice `number`) for any well-formed secret, until its link is turned off. */
 export function previewInvoicePage(secret: string, number?: string): ParentInvoicePage | undefined {
   if (!INVOICE_SECRET.test(secret)) return undefined
   return current?.page(number)

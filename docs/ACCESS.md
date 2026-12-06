@@ -106,7 +106,6 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
 | `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row. |
-| `POST /api/invoice` | yes | yes | yes | yes | yes | No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss. Decided by `functions.invoice_page`. |
 | `POST /api/phone status` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone connect` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone number` | yes | yes | — | — | — | The caller’s own phone only. |
@@ -131,6 +130,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/student messages_list` | — | — | yes | yes | — | The student’s conversation with the firm inside Platinum, counselors by name. |
 | `POST /api/student message_send` | — | — | yes | yes | — | A plain-text message to the firm, 1 to 4,000 characters, 20 an hour and 100 a day. Nothing leaves Platinum. Activity says who, never what. |
 | `POST /api/student messages_read` | — | — | yes | yes | — | Marks the counselors’ messages to this student as read by the student. |
+| `POST /api/student invoice_page` | yes | yes | yes | yes | yes | No sign-in, and no student token or sign-in read: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss. Its limits and misses are its own, apart from a student link’s. Decided by `functions.invoice_page`. |
 | `POST /api/zoom status` | yes | yes | — | — | — | The caller’s own Zoom connection. Refused entirely while ZOOM_LINKS is not on. |
 | `POST /api/zoom connect` | yes | yes | — | — | — | Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes. |
 | `POST /api/zoom meeting_put` | yes | yes | — | — | — | Creates or updates the caller's own Zoom meeting for one of their meetings. Refused while ZOOM_LINKS is not on. The join link is the only Zoom URL returned. |
@@ -246,7 +246,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `record_payment` | yes | — | — | — | — | Owner only, on a sent invoice (or one whose send failed), not while its email is on its way; never more than is owed. Safe to repeat with the same id. |
 | `revoke_invoice_link` | yes | — | — | — | — | Owner only. |
 | `invoice_link_for_send` | server | server | server | server | — | The dispatcher only, as it sends an invoice’s email: keeps the hash of the new link’s secret and revokes the invoice’s earlier links, only for an approved invoice whose message row is the one being sent. |
-| `invoice_page` | server | server | server | server | — | The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry, a draft or void invoice, or an archived student. |
+| `invoice_page` | server | server | server | server | — | The server, for POST /api/student invoice_page: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry, a draft or void invoice, or an archived student. |
 | `student_hours_left` | server | server | server | server | — | The server, for GET /api/student: a student’s minutes left and whether they are this month’s, only while the firm has “Students see hours left” on and the student has an active package or retainer. Nothing else about money. |
 | `billing_ensure_` | database | database | database | database | — | Makes a firm’s billing settings and default services when missing (inside the billing functions). |
 | `billing_today_` | database | database | database | database | — | The firm’s own day, in its time zone (inside the billing functions). |

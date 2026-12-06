@@ -12,7 +12,7 @@ Six phases in one run. Status is kept current here so another person can carry o
 - `shared/billing.ts`: Part 1 is the contract (Zod shapes); Part 2 is the sums, pure functions used by the browser, the preview backend and the tests. The database functions give the same answers.
 - `src/services/billingBackend.ts` (the swappable backend and the database one), `src/services/billing.ts` (the billing store, a Zustand store of its own), `preview.billing.ts` (the in-memory backend, seeded with the approved prototype's firm, dated from today).
 - `src/screens/counselor/Billing.tsx` and `src/screens/counselor/billing/` (one file per tab, `parts.tsx`, `LogTime.tsx`, `PlanModals.tsx`); `src/screens/counselor/student/BillingTab.tsx`.
-- The parent's page: `api/invoice.ts`, `server/invoiceLink.ts`, `src/screens/InvoicePage.tsx`; the link is made in `server/dispatch.ts` as the email is sent. See `docs/billing/README.md`.
+- The parent's page: the action `invoice_page` of `POST /api/student`, `server/invoiceLink.ts`, `src/screens/InvoicePage.tsx`; the link is made in `server/dispatch.ts` as the email is sent. See `docs/billing/README.md`.
 - Billing notes (low hours, overdue): `src/lib/billingNotes.ts`, drafted into the reminder queue for an owner. Calendar suggestions: `server/billingCalendar.ts`, `shared/calendarSuggest.ts`, the `billing_suggestions` action of `/api/google`.
 - Signing out: `src/services/idle.ts`, `src/services/idleClock.ts`, `src/components/IdleWarning.tsx`, `src/screens/counselor/firm/SigningOut.tsx`.
 
@@ -701,6 +701,8 @@ No page scrolled sideways and no element extended past the viewport on any scree
 
 **The reviews.** Three rounds, each with one fresh fidelity reviewer on every screen and one fresh rules reviewer on the whole diff from `main`. What the first two rounds found was fixed by workers and is in the commits "Fixes from the click-through and the first whole-branch reviews." and "Fixes from the second whole-branch reviews."; what was not fixed is in Deviations or in Known and accepted. The last reports are below, unedited. The rules reviewer was asked to keep anything that would be a way to read, change, bill or send what should not be out of this file, as `AGENTS.md` requires of a public repository; it reported none at must-fix or should-fix, and its notes went to William directly.
 
+**After the pull request was opened.** Its first Vercel deployment failed: `api/invoice.ts` was a thirteenth function and a deployment holds twelve. The parent's page is now the action `invoice_page` of `POST /api/student`, with the same limits, counters and answers under its own keys, and `scripts/check-headers.ts` fails if `api/` ever holds a thirteenth file. The reports below were written before this and name `api/invoice.ts`. A body that is not JSON now gets the student route's words for it, and a GET is the student's page.
+
 **After the last reports.** Their findings were fixed by a worker and are covered by checks, but no fresh reviewer has read these last changes (the three rounds were used): the two should-fix items of the rules review (Deviations 46 and 47), its notes 4 and 5 (Deviation 48) and 7 (the README), and the fidelity review's items 1, 5 and 6 (a fixed plan's numeral no longer breaks; "By rate"; a void paper ends "Void"). Its other items are in Deviations 4, 32, 36, 37 and in Known and accepted.
 
 ### Not verified
@@ -1094,7 +1096,7 @@ From Phases 4 and 5:
 - `shared/dispatch.ts`, `server/dispatch.ts`: the `{{invoice_link}}` placeholder, filled as the email is sent.
 - `shared/studentApi.ts`, `server/studentLink.ts`, `api/student.ts`, `src/services/studentHome.ts`, `src/screens/student/StudentView.tsx`, `preview.student.ts`: `hoursLeft`, only when "Students see hours left" is on.
 - `api/google.ts`: the action `billing_suggestions`. `server/timeouts.ts`: its limit.
-- `vercel.json`, `public/_headers`, `vite.config.ts`, `scripts/check-headers.ts`: `/invoice` and `/api/invoice`, with the student link's headers.
+- `vercel.json`, `public/_headers`, `scripts/check-headers.ts`: `/invoice`, with the student link's headers. `api/student.ts`: the action `invoice_page`, before anything of a student's is read. `server/http.ts`: `DEFAULTS` and `missingFor` are exported.
 - `src/data/repo.ts`: a queued or cancelled billing message comes back with no activity line. `server/phoneGateway/jobs.ts`: no activity line for a billing note sent by phone. `preview.backend.ts`: the same in the preview.
 - For the essay editor: `keepSignedInWhile` in `src/services/idle.ts` takes a function that says a save is on its way, so the idle sign-out waits for it. The essay autosave does not call it yet: its save goes straight to the database and its in-flight flag is private to each editor, so the one call has to be made in `src/screens/counselor/essay/EssayEditor.tsx`, in the effect that sets the autosave timer: `const release = keepSignedInWhile({ pending: () => session.dirty || session.snapshot.save === 'saving', settle: () => session.leave() })`, with `release()` in that effect's cleanup.
 

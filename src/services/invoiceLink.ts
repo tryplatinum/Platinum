@@ -1,7 +1,7 @@
-// What a parent's invoice page reads: the page /api/invoice answers for the
-// secret in their link, `/invoice#<secret>`. No sign-in: the secret is the only
+// What a parent's invoice page reads: the page POST /api/student answers, as
+// its action `invoice_page`, for the secret in their link, `/invoice#<secret>`. No sign-in: the secret is the only
 // credential, so it goes in the body of one POST and nowhere else, never in an
-// address, a log, storage or an error.
+// address, a log, storage or an error. No student token or sign-in is sent.
 //
 // The answer is checked against the contract before the page draws it, and
 // anything past the contract is dropped. A refusal is either "this link opens
@@ -9,7 +9,7 @@
 //
 // The preview has no server: it sets its own backend with setInvoiceLinkBackend.
 
-import { INVOICE_SECRET, InvoiceRequest, ParentInvoicePage } from '../../shared/billing'
+import { INVOICE_ACTION, INVOICE_SECRET, InvoiceRequest, ParentInvoicePage } from '../../shared/billing'
 import { bodyOf, checkReply } from '../lib/reply'
 
 export type InvoiceLinkRead = { ok: true; page: ParentInvoicePage } | { ok: false; reason: 'not_found' | 'failed' }
@@ -18,7 +18,8 @@ export interface InvoiceLinkBackend {
   read(secret: string): Promise<InvoiceLinkRead>
 }
 
-export const INVOICE_ENDPOINT = '/api/invoice'
+/** The student link's function serves the parent's page too: a deployment holds only twelve functions. */
+export const INVOICE_ENDPOINT = '/api/student'
 
 /** The secret in a link's fragment ("#abc…" or "abc…"), or undefined when it is not one. */
 export function invoiceSecretOf(hash: string): string | undefined {
@@ -31,7 +32,7 @@ const NOT_FOUND_CODES = new Set(['not_found', 'revoked', 'invalid', 'bad_request
 
 export const httpInvoiceLinkBackend: InvoiceLinkBackend = {
   async read(secret) {
-    const body = InvoiceRequest.safeParse({ secret })
+    const body = InvoiceRequest.safeParse({ action: INVOICE_ACTION, secret })
     if (!body.success) return { ok: false, reason: 'not_found' }
     let res: Response
     try {

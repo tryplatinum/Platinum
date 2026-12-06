@@ -2873,7 +2873,7 @@
       "student_account": "server",
       "student_link": "server",
       "anonymous": "refused",
-      "note": "The server, for POST /api/invoice: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry, a draft or void invoice, or an archived student."
+      "note": "The server, for POST /api/student invoice_page: what a parent’s link shows, by the hash of its secret, with the student’s first name only. Null for a link revoked or past its expiry, a draft or void invoice, or an archived student."
     },
     "student_hours_left": {
       "owner": "server",
@@ -3489,15 +3489,6 @@
       "anonymous": "allowed",
       "note": "No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row."
     },
-    "POST /api/invoice": {
-      "owner": "allowed",
-      "counselor": "allowed",
-      "student_account": "allowed",
-      "student_link": "allowed",
-      "anonymous": "allowed",
-      "note": "No sign-in: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss.",
-      "then": "functions.invoice_page"
-    },
     "POST /api/phone status": {
       "owner": "allowed",
       "counselor": "allowed",
@@ -3689,6 +3680,15 @@
       "student_link": "allowed",
       "anonymous": "refused",
       "note": "Marks the counselors’ messages to this student as read by the student."
+    },
+    "POST /api/student invoice_page": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "allowed",
+      "note": "No sign-in, and no student token or sign-in read: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss. Its limits and misses are its own, apart from a student link’s.",
+      "then": "functions.invoice_page"
     },
     "POST /api/zoom status": {
       "owner": "allowed",

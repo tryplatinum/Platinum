@@ -14,6 +14,8 @@
 //         behind them is server/student/*. A file is listed or opened only
 //         when the student added it or a counselor shared it, and never from a
 //         folder closed to some members.
+//         Or invoice_page: a parent's invoice page, which is not a student's
+//         at all (see "A parent's invoice link" below).
 //
 // A student has no login. The token (32 random bytes) is the whole credential.
 // Only its SHA-256 hash is stored. An unknown token and a revoked one get the
@@ -30,13 +32,30 @@
 //
 // The front door (server/http.ts) caps the body, checks it is JSON and has no
 // key the write does not take, and shapes every refusal.
+//
+// A parent's invoice link: POST { "action": "invoice_page", "secret": "…" }.
+// It lives here, and not in a function of its own, because a deployment may
+// hold only twelve functions; it shares nothing with the student's page but
+// the front door. The secret comes from `/invoice#<secret>` in the invoice
+// email: 32 random bytes, base64url. It travels only in this request's body,
+// never in a path, a query string or a log, and only its SHA-256 is stored.
+// What it opens is server/invoiceLink.ts: one invoice of one family, cut to
+// the contract (ParentInvoicePage). An unknown secret, a revoked or expired
+// link, an invoice that is a draft or void, and an archived student all get
+// the same 404, and so does a secret that is not well formed. No student token
+// or sign-in is read for it. Its limits (by address, by the secret, by its
+// first characters) and its count of links that open nothing are its own,
+// under keys a student link never uses, so neither can lock the other out.
 
 import { z } from 'zod'
+import { INVOICE_ACTION, InvoiceRequest } from '../shared/billing.js'
 import { STUDENT_TOKEN_HEADER } from '../shared/constants.js'
 import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } from '../shared/student.js'
 import { STUDENT_BODY_MAX_BYTES, STUDENT_ESSAY_BODY_MAX_BYTES, STUDENT_PLATFORM, STUDENT_PLATFORM_ACTIONS, type StudentPlatformAction } from '../shared/studentApi.js'
 import { inBackground } from '../server/documentSorting.js'
-import { HttpError, failure, limit, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
+import { DEFAULTS, HttpError, failure, limit, missingFor, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
+import { MissingSetting } from '../server/env.js'
+import { hashSecret, invoicePage } from '../server/invoiceLink.js'
 import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentHoursLeft, studentPage, studentWrite, type Link } from '../server/studentLink.js'
 import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
@@ -98,6 +117,41 @@ async function miss(ctx: Ctx): Promise<HttpError> {
   return notFound()
 }
 
+// ── A parent's invoice link ─────────────────────────────────────────────────
+
+const INVOICE_MAX_BYTES = 1_024
+const INVOICE_MAX_PER_ADDRESS = 60
+const INVOICE_MAX_PER_SECRET = 30
+// A secret is 32 random bytes, so a guess cannot succeed by chance; these stop anyone from trying at volume.
+const INVOICE_MAX_MISSES_PER_ADDRESS = 20
+const INVOICE_MISS_WINDOW_SECONDS = 15 * 60
+const INVOICE_PREFIX_LENGTH = 8
+/** The one key besides the action. Any value passes here; one that is not a secret is a miss. */
+const INVOICE_OPEN = z.object({ action: z.literal(INVOICE_ACTION), secret: z.unknown().optional() })
+
+/** An invoice link that opens nothing. Counted per address, apart from student links; past the limit the answer is "too many", whatever the link. */
+async function invoiceMiss(ctx: Ctx): Promise<HttpError> {
+  if (await limited(`invoice-miss:${ctx.address}`, INVOICE_MAX_MISSES_PER_ADDRESS, INVOICE_MISS_WINDOW_SECONDS)) return new HttpError(429, ...ctx.messages.rateLimited)
+  return new HttpError(404, 'not_found', 'This link does not work. Ask the firm for a new one.')
+}
+
+/** A parent's invoice page. A refusal has the front door's own words, as when this had a function of its own. */
+async function openInvoice(ctx: Ctx): Promise<Response> {
+  const missing = missingFor(['service'])
+  if (missing.length) throw new MissingSetting(missing)
+  await limit(ctx, `invoice-addr:${ctx.address}`, INVOICE_MAX_PER_ADDRESS)
+  if (Buffer.byteLength(ctx.text) > INVOICE_MAX_BYTES) throw new HttpError(413, ...DEFAULTS.tooLarge)
+  const sent = ctx.body(INVOICE_OPEN, { invalid: DEFAULTS.invalid })
+  const parsed = InvoiceRequest.safeParse(sent)
+  if (!parsed.success) throw await invoiceMiss(ctx)
+  const { secret } = parsed.data
+  await limit(ctx, `invoice-secret:${hashSecret(secret)}`, INVOICE_MAX_PER_SECRET)
+  await limit(ctx, `invoice-prefix:${secret.slice(0, INVOICE_PREFIX_LENGTH)}`, INVOICE_MAX_PER_SECRET)
+  const page = await invoicePage(secret)
+  if (!page) throw await invoiceMiss(ctx)
+  return ok({ ok: true, data: page })
+}
+
 const MESSAGES: Messages = {
   tooLarge: ['too_large', 'That is too long. Shorten it and try again.'],
   badJson: ['bad_request', 'The request was not valid.'],
@@ -153,6 +207,8 @@ export const GET = route({ ...SPEC, method: 'GET', query: z.object({}) }, async 
 
 export const POST = route({ ...SPEC, method: 'POST' }, async (ctx) => {
   const action = ACTION.safeParse(ctx.raw).data?.action
+  // A parent's invoice link, before anything of a student's is read.
+  if (action === INVOICE_ACTION) return openInvoice(ctx)
   // The older cap for every body but an essay's text, before anything is looked up.
   if (action !== 'essay_save' && Buffer.byteLength(ctx.text) > STUDENT_BODY_MAX_BYTES) throw new HttpError(413, ...ctx.messages.tooLarge)
   const link = await open(ctx)
