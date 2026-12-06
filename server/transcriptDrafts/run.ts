@@ -45,7 +45,7 @@ import type { ISODate } from '../../src/lib/dates.js'
 import type { MeetingAI, Recap, Student } from '../../src/types.js'
 import { takeAi, type AiWho } from '../aiBudget.js'
 import { AiError, runFeature } from '../claude.js'
-import { env } from '../env.js'
+import { MissingSetting, env } from '../env.js'
 import { firmToday } from '../firmTime.js'
 import { log } from '../log.js'
 import { profileBlock, profileFor } from '../profilePrompt.js'
@@ -135,6 +135,8 @@ interface MeetingRow {
 function needOn(): void {
   if (!env.recording()) throw new HttpError(409, 'recording_off', 'Recording is off on this server.')
   if (!serviceConfigured()) throw new HttpError(503, 'not_configured', 'The server cannot draft from transcripts right now.')
+  // No day from which to draft (DRAFTS_SINCE unset or not a real date): nothing is drafted. Names the setting, never a value.
+  if (!env.draftsSince()) throw new MissingSetting(['DRAFTS_SINCE'])
 }
 
 const segmentsOf = (value: unknown): TranscriptSegment[] => (Array.isArray(value) ? value.flatMap((s) => (transcriptSegment.safeParse(s).success ? [s as TranscriptSegment] : [])) : [])

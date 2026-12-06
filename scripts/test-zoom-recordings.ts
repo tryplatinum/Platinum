@@ -162,6 +162,7 @@ const v2Calls = () => zoomCalls.filter((c) => c.path.startsWith('/v2/') || c.pat
 // ── The switches off ────────────────────────────────────────────────────────
 
 process.env.RECORDING = 'on'
+process.env.DRAFTS_SINCE = '2026-12-01'
 {
   const before = zoomCalls.length
   const answers = await Promise.all([post('recordings_check'), post('recordings_off'), post('connect', { recordings: true })])

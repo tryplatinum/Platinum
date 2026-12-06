@@ -142,11 +142,11 @@ Never pass `--yes` or any flag that skips the confirmation.
 `GET /api/health` needs no sign-in. It answers:
 
 ```json
-{ "ok": true, "database": true, "settings": { "database": true, "ai": true, "google": true, "email": true, "text": false }, "commit": "abc1234" }
+{ "ok": true, "database": true, "settings": { "database": true, "ai": true, "google": true, "email": true, "text": false, "transcriptDrafts": false }, "commit": "abc1234" }
 ```
 
 - `database` is whether the server reached the database just now, read with the public key under row level security, so it sees no row. Two seconds at most.
-- `settings` says, by group, whether each part is configured. It never names a setting and never shows a value.
+- `settings` says, by group, whether each part is configured. It never names a setting and never shows a value. `transcriptDrafts` is true only when `RECORDING=on` and `DRAFTS_SINCE` is a real `YYYY-MM-DD` day; false means no transcript is drafted from automatically.
 - `commit` is the deployed commit's first seven characters, or `null`.
 - The status is 200 when the database answered and 503 when it did not. One address may ask 60 times in five minutes.
 

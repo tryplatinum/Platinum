@@ -23,7 +23,8 @@ import { PROMPTS } from '../server/prompts.js'
 import type { FeatureOutput, StudentFacts } from '../shared/contract.js'
 import { AiError } from '../server/claude.js'
 import { draftDeps, transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun } from '../server/transcriptDrafts/run.js'
-import { queueDrafting } from '../server/transcriptDrafts/queue.js'
+import { queueDrafting, queueMissed } from '../server/transcriptDrafts/queue.js'
+import { draftsSinceOf } from '../server/env.js'
 import { oldMeeting, placeholderDate, secondsOf } from '../server/transcriptDrafts/shape.js'
 import { fingerprint } from '../server/transcriptDrafts/merge.js'
 import { QUOTE_MIN, keepAgreements, readAgreements } from '../server/transcriptDrafts/agreements.js'
@@ -316,6 +317,7 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
   process.env.VITE_SUPABASE_ANON_KEY = 'anon'
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service'
   process.env.RECORDING = 'on'
+  process.env.DRAFTS_SINCE = '2026-12-07'
   process.env.PLATINUM_DEV_SERVER = '1'
   process.env.ANTHROPIC_API_KEY = 'test-key-not-real'
   for (const name of ['VERCEL', 'VERCEL_ENV', 'NODE_ENV']) delete process.env[name]
@@ -503,6 +505,36 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
     tRow(notReady).status = 'cancelled'
   }
 
+  // ── DRAFTS_SINCE: the day automatic drafting starts from (server/env.ts) ──
+  {
+    check('DRAFTS_SINCE: a real YYYY-MM-DD day is the start of that day in UTC', draftsSinceOf('2026-12-07') === '2026-12-07T00:00:00Z' && draftsSinceOf('2028-02-29') === '2028-02-29T00:00:00Z')
+    check('…anything else is not set: empty, "2026-13-40", "yesterday", 30 February, a time, no dashes', ['', '2026-13-40', 'yesterday', '2026-02-30', '2027-02-29', '2026-12-07T00:00:00Z', '20261207', ' 2026-12-07x'].every((v) => draftsSinceOf(v) === ''))
+    const queueSrc = readFileSync(new URL('../server/transcriptDrafts/queue.ts', import.meta.url), 'utf8')
+    check('…queue.ts has no day of its own and reads no setting but through env', !/export const DRAFTS_SINCE|\d{4}-\d{2}-\d{2}T/.test(queueSrc) && !/process\.env/.test(queueSrc) && /env\.draftsSince\(\)/.test(queueSrc))
+
+    const m = meeting('2026-12-04')
+    const after = transcript(m, { draft_status: null, ready_at: '2026-12-05T10:00:00.000Z' })
+    const before = transcript(m, { draft_status: null, ready_at: '2026-12-04T10:00:00.000Z' })
+    for (const value of [undefined, '2026-13-40', 'yesterday']) {
+      if (value === undefined) delete process.env.DRAFTS_SINCE
+      else process.env.DRAFTS_SINCE = value
+      const said = value === undefined ? 'unset' : `"${value}"`
+      const one = await queueDrafting(serviceClient(), F.firm, after)
+      const swept = await queueMissed(serviceClient(), F.firm)
+      check(`…${said}: a ready transcript is not queued, and the sweep queues nothing`, !one && swept === 0 && tRow(after).draft_status === null && tRow(before).draft_status === null)
+    }
+    process.env.DRAFTS_SINCE = '2026-12-05'
+    const swept = await queueMissed(serviceClient(), F.firm)
+    check('…set: the sweep queues what became ready after the start of that day, not before', swept >= 1 && tRow(after).draft_status === 'queued' && tRow(before).draft_status === null)
+    tRow(before).draft_status = null
+    check('…set: a transcript that just became ready is queued', await queueDrafting(serviceClient(), F.firm, before))
+    process.env.DRAFTS_SINCE = '2026-12-07'
+    for (const id of [after, before]) {
+      tRow(id).status = 'cancelled'
+      tRow(id).draft_status = null
+    }
+  }
+
   // ── One run, end to end ──
   fresh()
   const M1 = meeting('2026-12-04')
@@ -679,6 +711,26 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
     const off = await post({ feature: 'transcriptDraftRun', input: {} }, 'counselor-token')
     check('…refused while RECORDING is off', off.status === 409 && off.json.code === 'recording_off', off)
     process.env.RECORDING = 'on'
+    const Mq = meeting('2026-12-04')
+    const Tq = transcript(Mq)
+    for (const value of [undefined, '2026-13-40', 'yesterday']) {
+      if (value === undefined) delete process.env.DRAFTS_SINCE
+      else process.env.DRAFTS_SINCE = value
+      const said = value === undefined ? 'unset' : `"${value}"`
+      const answers = [
+        await post({ feature: 'transcriptDraftRun', input: {} }, 'counselor-token'),
+        await post({ feature: 'transcriptDraftRun', input: { transcriptId: Tq } }, 'counselor-token'),
+        await post({ feature: 'transcriptDraftRetry', input: { transcriptId: Tq } }, 'counselor-token'),
+        await post({ feature: 'transcriptDraftFamily', input: { meetingId: Mq } }, 'counselor-token'),
+      ]
+      const shown = JSON.stringify(answers)
+      check(`…DRAFTS_SINCE ${said}: run, try again and draft messages too answer 503 not_configured, naming the setting only`, answers.every((a) => a.status === 503 && a.json.code === 'not_configured') && shown.includes('DRAFTS_SINCE') && (value === undefined || !shown.includes(value)), answers)
+      check(`…and nothing was claimed or drafted`, tRow(Tq).draft_status === 'queued' && tRow(Tq).drafted_at === null && !mRow(Mq).ai)
+    }
+    process.env.DRAFTS_SINCE = '2026-12-07'
+    fresh()
+    const back = await post({ feature: 'transcriptDraftRun', input: { transcriptId: Tq } }, 'counselor-token')
+    check('…set again: the same transcript is drafted', back.status === 200 && back.json.draft?.state === 'ready' && Boolean(mRow(Mq).ai), back)
   }
 
   // ── Phase 5: what was agreed ──

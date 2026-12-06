@@ -26,6 +26,8 @@ process.env.VITE_SUPABASE_ANON_KEY = 'anon'
 for (const [name, value] of Object.entries(SECRETS)) process.env[name] = value
 process.env.TRANSPORT_EMAIL = 'gmail'
 delete process.env.TRANSPORT_TEXT
+delete process.env.RECORDING
+delete process.env.DRAFTS_SINCE
 process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef0123456789abcdef0123456789abcdef01'
 delete process.env.SUPABASE_URL
 delete process.env.SUPABASE_ANON_KEY
@@ -59,7 +61,7 @@ async function get(init: { method?: string; from?: string; token?: string } = {}
 {
   const up = await get()
   check('with no sign-in, a reachable database answers 200', up.status === 200 && up.body.ok === true && up.body.database === true, up.text)
-  check('the settings are true or false by group, and nothing else', JSON.stringify(up.body.settings) === JSON.stringify({ database: true, ai: true, google: true, email: true, text: false }), up.body.settings)
+  check('the settings are true or false by group, and nothing else', JSON.stringify(up.body.settings) === JSON.stringify({ database: true, ai: true, google: true, email: true, text: false, transcriptDrafts: false }), up.body.settings)
   check('the answer has only ok, database, settings and commit', JSON.stringify(Object.keys(up.body).sort()) === JSON.stringify(['commit', 'database', 'ok', 'settings']), Object.keys(up.body))
   check('the commit is seven characters', up.body.commit === 'abcdef0', up.body.commit)
   check('no setting value is in the answer', Object.values(SECRETS).every((value) => !up.text.includes(value)))
@@ -67,6 +69,29 @@ async function get(init: { method?: string; from?: string; token?: string } = {}
   check('cache-control is no-store and a request id is set', up.headers.get('cache-control') === 'no-store' && Boolean(up.headers.get('x-request-id')))
   const read = asked.find((line) => line.includes('/rest/v1/firms'))
   check('the database is read with the public key only, never the service role', Boolean(read) && !read!.includes(SECRETS.SUPABASE_SERVICE_ROLE_KEY), asked)
+}
+
+{
+  // Drafting from transcripts: RECORDING on and DRAFTS_SINCE a real YYYY-MM-DD day. The day is never shown.
+  const drafts = async () => {
+    const answer = await get()
+    return { on: (answer.body.settings as Record<string, unknown>).transcriptDrafts, text: answer.text }
+  }
+  process.env.RECORDING = 'on'
+  delete process.env.DRAFTS_SINCE
+  check('with RECORDING on and DRAFTS_SINCE unset, transcript drafting shows as not set', (await drafts()).on === false)
+  for (const odd of ['2026-13-40', 'yesterday', '2026-02-30', '2026-12-07T00:00:00Z', '20261207']) {
+    process.env.DRAFTS_SINCE = odd
+    const answer = await drafts()
+    check(`…and with DRAFTS_SINCE "${odd}" (not a real day) as not set, the value never repeated`, answer.on === false && !answer.text.includes(odd))
+  }
+  process.env.DRAFTS_SINCE = '2026-12-07'
+  const set = await drafts()
+  check('with a real day it shows as set, true and nothing more, the day never shown', set.on === true && !set.text.includes('2026-12-07') && !set.text.includes('DRAFTS_SINCE'))
+  process.env.RECORDING = 'off'
+  check('…and with RECORDING off it shows false whatever the day', (await drafts()).on === false)
+  delete process.env.RECORDING
+  delete process.env.DRAFTS_SINCE
 }
 
 {

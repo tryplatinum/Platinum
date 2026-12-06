@@ -112,7 +112,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/google replies_check` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
-| `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row. |
+| `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, six yes-or-no settings, and the commit; no name, value or row. |
 | `POST /api/phone status` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone connect` | yes | yes | — | — | — | The caller’s own phone only. |
 | `POST /api/phone number` | yes | yes | — | — | — | The caller’s own phone only. |
