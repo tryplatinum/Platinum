@@ -1,5 +1,9 @@
 # Build log
 
+## Meeting transcripts, part 2: phase 1, plan (branch `feat/transcript-drafts`, from `feat/transcripts` at `ba0aaa4`)
+
+No code. `docs/transcripts/PLAN-2.md`: how drafts are made, stored and approved today (with files); the three places a transcript becomes ready (`job.ts`, `uploadFinish`, `transcriptPaste`), where drafting is queued (same request, idempotent by transcript id) and run (one step per call on `/api/ai`, 120 s, driven by the page that got "ready", the 15-second transcript poll and app load; no cron, so nothing runs with every tab closed until someone opens Platinum); the size plan (direct under 23,500 characters, else 18,000-character parts at segment boundaries, resumable through `condensed`); the data model (the brief's five columns plus two recommended: a server-only `save_transcript_drafts` for an all-at-once save, and a trigger so a stale browser save cannot erase server drafts); the merge rule for replaced transcripts (fingerprints in `meetings.ai.auto`); the 14-day rule; the actions (`transcriptDraftRun`, `transcriptDraftRetry`, `transcriptDraftFamily`); twelve risks and ten questions with recommended answers. Progress in `docs/transcripts/PROGRESS-2.md`.
+
 ## Meeting transcripts, part 1: three changes before review (branch `feat/transcripts`)
 
 Three commits, each with its checks; migration `20261215000021_meeting_transcripts` (still **not pushed**) was edited in place.
