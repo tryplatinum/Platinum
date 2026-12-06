@@ -109,6 +109,31 @@ check('parts summary: seconds rounded and capped, empty parts left out', JSON.st
 check('parts from a closed tab’s slices: counted to the first gap', JSON.stringify(R.partsFromNames(['chunk-000-000', 'chunk-000-001', 'chunk-000-003', 'chunk-001-000', 'notes.txt'])) === '[{"seconds":0,"chunks":2,"done":false},{"seconds":0,"chunks":1,"done":false}]')
 check('parts from slices: a part with no first slice ends the list', R.partsFromNames(['chunk-000-001']).length === 0)
 
+// ── The call's audio ────────────────────────────────────────────────────────
+
+{
+  const fn = () => undefined
+  const media = (supported: Record<string, boolean>, share = true): import('../shared/recorder.js').DisplayMediaLike => ({ ...(share ? { getDisplayMedia: fn } : {}), getSupportedConstraints: () => supported })
+  const chrome = media({ suppressLocalAudioPlayback: true, systemAudio: true, deviceId: true })
+  check('options: video and audio, system audio included, this tab left out of the picker', JSON.stringify(R.callAudioOptions(chrome)) === '{"video":true,"audio":true,"systemAudio":"include","selfBrowserSurface":"exclude"}')
+  check('options: windowAudio "system" only where the browser reports it', R.callAudioOptions(media({ systemAudio: true, windowAudio: true })).windowAudio === 'system' && !('windowAudio' in R.callAudioOptions(chrome)) && !('windowAudio' in R.callAudioOptions(media({ windowAudio: false }))) && !('windowAudio' in R.callAudioOptions(undefined)))
+  check('gate: getDisplayMedia and systemAudio or suppressLocalAudioPlayback (Chrome, Edge, Brave)', R.callAudioPossible(chrome) && R.callAudioPossible(media({ systemAudio: true })) && R.callAudioPossible(media({ suppressLocalAudioPlayback: true })))
+  check('gate: neither key reported (Safari, Firefox) is hidden', !R.callAudioPossible(media({ deviceId: true, displaySurface: true })) && !R.callAudioPossible(media({ systemAudio: false, suppressLocalAudioPlayback: false })))
+  check('gate: no getDisplayMedia (a phone), no getSupportedConstraints or no mediaDevices is hidden', !R.callAudioPossible(media({ systemAudio: true }, false)) && !R.callAudioPossible({ getDisplayMedia: fn }) && !R.callAudioPossible(undefined))
+  check('gate: getSupportedConstraints throwing is hidden', !R.callAudioPossible({ getDisplayMedia: fn, getSupportedConstraints: () => { throw new Error('no') } }))
+  const outcome = (input: Parameters<typeof R.callAudioShared>[0]) => { const o = R.callAudioShared(input); return `${o}|${R.CALL_AUDIO_INDICATOR[o]}|${R.captureForCallAudio(o)}` }
+  check('outcome: no audio track is none: "Mic", stored mic', outcome({ audioTracks: 0, displaySurface: 'monitor' }) === 'none|Mic|mic' && outcome({ audioTracks: 0, displaySurface: 'browser' }) === 'none|Mic|mic')
+  check('outcome: a tab (displaySurface browser) is "Mic + tab audio", stored mic_and_tab', outcome({ audioTracks: 1, displaySurface: 'browser', audioLabel: 'System Audio' }) === 'tab|Mic + tab audio|mic_and_tab')
+  check('outcome: the entire screen or a window is "Mic + computer audio", stored mic_and_tab', outcome({ audioTracks: 1, displaySurface: 'monitor' }) === 'system|Mic + computer audio|mic_and_tab' && outcome({ audioTracks: 1, displaySurface: 'window' }) === 'system|Mic + computer audio|mic_and_tab')
+  check('outcome: without a surface, the audio label decides (system, else tab)', outcome({ audioTracks: 1, audioLabel: 'System Audio' }) === 'system|Mic + computer audio|mic_and_tab' && outcome({ audioTracks: 1, audioLabel: 'Tab audio' }) === 'tab|Mic + tab audio|mic_and_tab' && outcome({ audioTracks: 1 }) === 'tab|Mic + tab audio|mic_and_tab')
+  check('the banner and the unsupported line say what to share and where', R.CALL_AUDIO_HELP === 'Share the call’s tab, or your entire screen with system audio (needed for the Zoom app)' && R.CALL_AUDIO_UNSUPPORTED === 'Use Chrome or Edge to record the call’s audio')
+  const { readFileSync } = await import('node:fs')
+  const engine = readFileSync(new URL('../src/services/recorder.ts', import.meta.url), 'utf8')
+  check('the browser engine asks getDisplayMedia with these options and sniffs no browser name', engine.includes('getDisplayMedia(callAudioOptions(navigator.mediaDevices))') && engine.includes('callAudioPossible(navigator.mediaDevices)') && !/userAgent/.test(engine))
+  const V = await import('../shared/transcriptView.js')
+  check('the transcript says "Microphone and the call’s audio" for mic_and_tab', V.CAPTURE_LABEL.mic_and_tab === 'Microphone and the call’s audio')
+}
+
 // ── Stopping by itself ──────────────────────────────────────────────────────
 
 const end = start + 45 * 60_000
