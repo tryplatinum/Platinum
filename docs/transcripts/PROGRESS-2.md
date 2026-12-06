@@ -30,7 +30,7 @@ Brief: private prompt "transcripts part 2" (from transcript to drafts, automatic
 **Left.** Phases 2 to 7. Questions Q1–Q10 in PLAN-2 section 14.
 
 
-## Phase 2: data (done, commit see the next line)
+## Phase 2: data (done, commit f46df83)
 
 **Done.** Migration `supabase/migrations/20261215000022_transcript_drafts.sql`, add only, **not pushed**. `npx supabase migration list --remote` (read only; this worktree is not linked, so it was run with `--workdir` pointing at the main checkout, which is): remote ends at `20261215000020` (19 and 20 are now on the database), local at `21` (part 1, not pushed), so this is `22`.
 - `meeting_transcripts` gains `condensed` (≤ 40,000), `agreements` (jsonb, shape checked by `transcript_agreements_valid`: an array of ≤ 40 objects with exactly `who`, `name`, `what`, `due`, `decided`, `at_seconds`, `quote`; a nullable key may be left out), `draft_status` (`queued`, `drafting`, `ready`, `failed`, `skipped_budget`), `drafted_at`, `draft_error`. Row checks: drafting state only on a `ready` or `replaced` transcript; `drafting`/`ready` carry `drafted_at`; `draft_error` only with `failed`. Partial index on queued/drafting rows. Members keep their read (existing policy); no member write.
