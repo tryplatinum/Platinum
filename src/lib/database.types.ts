@@ -903,6 +903,7 @@ export type Database = {
           college_id: string | null
           content_hash: string | null
           created_at: string
+          current_version_id: string | null
           drafts: Json | null
           drive_file_id: string | null
           drive_modified_at: string | null
@@ -922,6 +923,7 @@ export type Database = {
           original_filename: string | null
           school_year: string | null
           seq: number
+          shared_with_student: boolean
           size_bytes: number | null
           sorted_by: string | null
           source: string | null
@@ -948,6 +950,7 @@ export type Database = {
           college_id?: string | null
           content_hash?: string | null
           created_at?: string
+          current_version_id?: string | null
           drafts?: Json | null
           drive_file_id?: string | null
           drive_modified_at?: string | null
@@ -967,6 +970,7 @@ export type Database = {
           original_filename?: string | null
           school_year?: string | null
           seq?: number
+          shared_with_student?: boolean
           size_bytes?: number | null
           sorted_by?: string | null
           source?: string | null
@@ -993,6 +997,7 @@ export type Database = {
           college_id?: string | null
           content_hash?: string | null
           created_at?: string
+          current_version_id?: string | null
           drafts?: Json | null
           drive_file_id?: string | null
           drive_modified_at?: string | null
@@ -1012,6 +1017,7 @@ export type Database = {
           original_filename?: string | null
           school_year?: string | null
           seq?: number
+          shared_with_student?: boolean
           size_bytes?: number | null
           sorted_by?: string | null
           source?: string | null
@@ -1071,6 +1077,186 @@ export type Database = {
             columns: ["firm_id", "type_id"]
             isOneToOne: false
             referencedRelation: "document_types"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      essay_comments: {
+        Row: {
+          author_student_id: string | null
+          author_user: string | null
+          body: string
+          counselor_only: boolean
+          created_at: string
+          document_id: string
+          end_offset: number
+          firm_id: string
+          id: string
+          kind: string
+          quote: string
+          resolved_at: string | null
+          start_offset: number
+          student_id: string
+          version_id: string
+        }
+        Insert: {
+          author_student_id?: string | null
+          author_user?: string | null
+          body: string
+          counselor_only?: boolean
+          created_at?: string
+          document_id: string
+          end_offset: number
+          firm_id: string
+          id?: string
+          kind: string
+          quote: string
+          resolved_at?: string | null
+          start_offset: number
+          student_id: string
+          version_id: string
+        }
+        Update: {
+          author_student_id?: string | null
+          author_user?: string | null
+          body?: string
+          counselor_only?: boolean
+          created_at?: string
+          document_id?: string
+          end_offset?: number
+          firm_id?: string
+          id?: string
+          kind?: string
+          quote?: string
+          resolved_at?: string | null
+          start_offset?: number
+          student_id?: string
+          version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "essay_comments_firm_id_document_id_fkey"
+            columns: ["firm_id", "document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "essay_comments_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "essay_comments_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "essay_comments_firm_id_version_id_fkey"
+            columns: ["firm_id", "version_id"]
+            isOneToOne: false
+            referencedRelation: "essay_versions"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
+      essay_views: {
+        Row: {
+          document_id: string
+          firm_id: string
+          id: string
+          last_seen_at: string
+          last_seen_version_id: string | null
+          student_id: string
+          viewer_kind: string
+          viewer_student_id: string | null
+          viewer_user: string | null
+        }
+        Insert: {
+          document_id: string
+          firm_id: string
+          id?: string
+          last_seen_at?: string
+          last_seen_version_id?: string | null
+          student_id: string
+          viewer_kind: string
+          viewer_student_id?: string | null
+          viewer_user?: string | null
+        }
+        Update: {
+          document_id?: string
+          firm_id?: string
+          id?: string
+          last_seen_at?: string
+          last_seen_version_id?: string | null
+          student_id?: string
+          viewer_kind?: string
+          viewer_student_id?: string | null
+          viewer_user?: string | null
+        }
+        Relationships: []
+      }
+      essay_versions: {
+        Row: {
+          author_student_id: string | null
+          author_user: string | null
+          body: string
+          created_at: string
+          document_id: string
+          firm_id: string
+          id: string
+          source: string
+          student_id: string
+          word_count: number
+        }
+        Insert: {
+          author_student_id?: string | null
+          author_user?: string | null
+          body: string
+          created_at?: string
+          document_id: string
+          firm_id: string
+          id?: string
+          source: string
+          student_id: string
+          word_count: number
+        }
+        Update: {
+          author_student_id?: string | null
+          author_user?: string | null
+          body?: string
+          created_at?: string
+          document_id?: string
+          firm_id?: string
+          id?: string
+          source?: string
+          student_id?: string
+          word_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "essay_versions_firm_id_document_id_fkey"
+            columns: ["firm_id", "document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "essay_versions_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "essay_versions_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
             referencedColumns: ["firm_id", "id"]
           },
         ]
@@ -2467,6 +2653,60 @@ export type Database = {
           },
         ]
       }
+      student_messages: {
+        Row: {
+          author_kind: string
+          author_user: string | null
+          body: string
+          created_at: string
+          firm_id: string
+          id: string
+          proposal_id: string | null
+          read_by_firm_at: string | null
+          read_by_student_at: string | null
+          student_id: string
+        }
+        Insert: {
+          author_kind: string
+          author_user?: string | null
+          body: string
+          created_at?: string
+          firm_id: string
+          id?: string
+          proposal_id?: string | null
+          read_by_firm_at?: string | null
+          read_by_student_at?: string | null
+          student_id: string
+        }
+        Update: {
+          author_kind?: string
+          author_user?: string | null
+          body?: string
+          created_at?: string
+          firm_id?: string
+          id?: string
+          proposal_id?: string | null
+          read_by_firm_at?: string | null
+          read_by_student_at?: string | null
+          student_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "student_messages_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "student_messages_firm_id_student_id_fkey"
+            columns: ["firm_id", "student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["firm_id", "id"]
+          },
+        ]
+      }
       students: {
         Row: {
           activities: Json
@@ -2843,6 +3083,10 @@ export type Database = {
         Args: { age_version: string; hash: string; person: string }
         Returns: Json
       }
+      add_essay_version: {
+        Args: { p_body: string; p_document: string; p_expected: string | null; p_id: string | null; p_source: string; p_word_count: number }
+        Returns: Json
+      }
       add_draft_to_college_list: { Args: { draft: string }; Returns: number }
       apply_changes: {
         Args: { changes: Json; firm: string }
@@ -2911,6 +3155,10 @@ export type Database = {
       is_firm_owner: { Args: { firm: string }; Returns: boolean }
       log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }
       mark_reply_seen: { Args: { reply: string }; Returns: undefined }
+      mark_student_messages_read: { Args: { p_student: string }; Returns: number }
+      mark_essay_seen: { Args: { p_document: string; p_version: string | null }; Returns: string }
+      set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
+      set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }
       owner_only_file_count: {
         Args: { firm: string; students?: string[] }
         Returns: number

@@ -261,7 +261,7 @@ const kevin = seed.students.find((s) => s.firstName === 'Kevin')!
 
 {
   const { db, applied } = await chain()
-  check('the language migration is the last one applied', applied.at(-1) === '20261215000018_student_language.sql', applied.at(-1))
+  check('the language migration is applied in the chain', applied.includes('20261215000018_student_language.sql'), applied.at(-1))
   const column = await asService(db, (tx) => tx.query<{ column_default: string; is_nullable: string }>(`select column_default, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'students' and column_name = 'language'`))
   check('students.language is not null and defaults to en', column.rows[0]?.is_nullable === 'NO' && column.rows[0]?.column_default?.includes('en') === true, JSON.stringify(column.rows[0]))
   const firm = await asService(db, (tx) => tx.query<{ id: string }>(`insert into public.firms (name) values ('Language firm') returning id`))

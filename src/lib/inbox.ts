@@ -193,11 +193,13 @@ export function replyRows(data: AppData, c: Pick<InboxContents, 'replies'>, now 
 
 // ── Tabs, search and sort ───────────────────────────────────────────────────
 
-export type InboxTab = 'all' | 'replies' | 'send' | 'meetings' | 'files' | 'lists'
+/** `students`: what is new from students (unread messages in Platinum, essay threads that moved). Its rows are not drafts: the page counts and shows them itself (lib/studentActivity.ts). */
+export type InboxTab = 'all' | 'replies' | 'send' | 'meetings' | 'files' | 'lists' | 'students'
 
 export const INBOX_TABS: { key: InboxTab; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'replies', label: 'Replies' },
+  { key: 'students', label: 'Students' },
   { key: 'send', label: 'To send' },
   { key: 'meetings', label: 'From meetings' },
   { key: 'files', label: 'Files' },
@@ -226,13 +228,14 @@ export function inTab(c: InboxContents, tab: InboxTab): InboxContents {
   if (tab === 'files') return { ...NONE, toFile: c.toFile, toCheck: c.toCheck }
   if (tab === 'lists') return { ...NONE, listDrafts: c.listDrafts }
   if (tab === 'replies') return { ...NONE, replies: c.replies }
+  if (tab === 'students') return NONE
   return { ...NONE, approvals: c.approvals.filter((i) => tabOfApproval(i) === tab) }
 }
 
 /** How many each tab holds, of what is given: pass what is left after the student filter and the search. */
 export function tabCounts(c: InboxContents): Record<InboxTab, number> {
   const send = c.approvals.filter((i) => tabOfApproval(i) === 'send').length
-  return { all: inboxSize(c), replies: c.replies.length, send, meetings: c.approvals.length - send, files: c.toFile.length + c.toCheck.length, lists: c.listDrafts.length }
+  return { all: inboxSize(c), replies: c.replies.length, send, meetings: c.approvals.length - send, files: c.toFile.length + c.toCheck.length, lists: c.listDrafts.length, students: 0 }
 }
 
 /**

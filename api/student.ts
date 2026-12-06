@@ -7,8 +7,13 @@
 //   POST  one of three writes: mark a task done or not done, leave a progress
 //         note, attach a link to a task. Returns the page again.
 //         Or one of the two steps of adding a file (start_upload, finish_upload),
-//         which return only what the upload needs. The link can add files; it can
-//         never list, open or download one.
+//         which return only what the upload needs.
+//         Or one of the student platform's actions (shared/studentApi.ts):
+//         essays, files and the conversation with the firm, each answering
+//         { ok: true, data } with only what that action returns. The code
+//         behind them is server/student/*. A file is listed or opened only
+//         when the student added it or a counselor shared it, and never from a
+//         folder closed to some members.
 //
 // A student has no login. The token (32 random bytes) is the whole credential.
 // Only its SHA-256 hash is stored. An unknown token and a revoked one get the
@@ -29,10 +34,17 @@
 import { z } from 'zod'
 import { STUDENT_TOKEN_HEADER } from '../shared/constants.js'
 import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } from '../shared/student.js'
+import { STUDENT_BODY_MAX_BYTES, STUDENT_ESSAY_BODY_MAX_BYTES, STUDENT_PLATFORM, STUDENT_PLATFORM_ACTIONS, type StudentPlatformAction } from '../shared/studentApi.js'
 import { inBackground } from '../server/documentSorting.js'
 import { HttpError, failure, limit, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
 import { StudentLinkError, findLink, findStudentAccount, finishStudentUpload, hashToken, startStudentUpload, studentPage, studentWrite, type Link } from '../server/studentLink.js'
 import { limited } from '../server/rateLimit.js'
+import { log } from '../server/log.js'
+import { commentEssay, getEssay, listEssays, replyEssay, seeEssay, saveEssay } from '../server/student/essays.js'
+import { listFiles, openFile } from '../server/student/files.js'
+import { homeCounts } from '../server/student/home.js'
+import { listMessages, markRead, postStudentMessage } from '../server/student/messages.js'
+import { StudentActionError } from '../server/student/scope.js'
 import { authConfigured, serviceConfigured, signedIn } from '../server/supabase.js'
 
 // Long enough for the sorting that carries on after finish_upload has answered.
@@ -47,7 +59,6 @@ const MAX_PER_TOKEN = 60
 const MAX_MISSES_PER_ADDRESS = 20
 const MISS_WINDOW_SECONDS = 15 * 60
 const PREFIX_LENGTH = 8
-const MAX_BODY_BYTES = 8_000
 
 const notFound = () => new HttpError(404, 'not_found', 'This link does not work. Ask your counselor for a new one.')
 const refused = (message: string, status: number, code: StudentErrorCode) => new HttpError(status, code, message)
@@ -96,21 +107,58 @@ const MESSAGES: Messages = {
 
 const SPEC: Omit<RouteSpec, 'method'> = {
   name: 'student',
-  maxBytes: MAX_BODY_BYTES,
+  // essay_save carries an essay's text. Every other body is held to STUDENT_BODY_MAX_BYTES below.
+  maxBytes: STUDENT_ESSAY_BODY_MAX_BYTES,
+  plainMaxBytes: STUDENT_BODY_MAX_BYTES,
   messages: MESSAGES,
-  errors: (error) => (error instanceof StudentLinkError ? failure(error.status, 'refused', error.message) : undefined),
+  errors: (error) =>
+    error instanceof StudentLinkError ? failure(error.status, 'refused', error.message) : error instanceof StudentActionError ? failure(error.status, error.code, error.message, error.extra) : undefined,
 }
+
+type Action<A extends StudentPlatformAction['action']> = Extract<StudentPlatformAction, { action: A }>
+type Handlers = { [A in StudentPlatformAction['action']]: (link: Link, body: Action<A>) => Promise<unknown> }
+
+/** The student platform's actions. Firm and student come from `link`; the body names only the student's own essays, comments and files. */
+const PLATFORM: Handlers = {
+  essays_list: (link) => listEssays(link),
+  essay_get: (link, b) => getEssay(link, b.essayId),
+  essay_save: (link, b) => saveEssay(link, b),
+  essay_comment: (link, b) => commentEssay(link, b),
+  essay_reply: (link, b) => replyEssay(link, b),
+  essay_seen: (link, b) => seeEssay(link, b),
+  files_list: (link) => listFiles(link),
+  file_open: (link, b) => openFile(link, b.documentId),
+  messages_list: (link) => listMessages(link),
+  message_send: (link, b) => postStudentMessage(link, b.body),
+  messages_read: (link) => markRead(link),
+}
+const isPlatform = (action: unknown): action is StudentPlatformAction['action'] => (STUDENT_PLATFORM_ACTIONS as readonly unknown[]).includes(action)
 
 const ACTION = z.object({ action: z.string().max(40) })
 
 export const GET = route({ ...SPEC, method: 'GET', query: z.object({}) }, async (ctx) => {
   const link = await open(ctx)
-  return ok({ ok: true, data: await studentPage(link) })
+  const [data, home] = await Promise.all([
+    studentPage(link),
+    // Counts for the Home tab. The page opens without them (before the essay tables exist, say).
+    homeCounts(link).catch((error: unknown) => {
+      log.error('student home counts failed', {}, error)
+      return undefined
+    }),
+  ])
+  return ok({ ok: true, data, ...(home ? { home } : {}) })
 })
 
 export const POST = route({ ...SPEC, method: 'POST' }, async (ctx) => {
-  const link = await open(ctx)
   const action = ACTION.safeParse(ctx.raw).data?.action
+  // The older cap for every body but an essay's text, before anything is looked up.
+  if (action !== 'essay_save' && Buffer.byteLength(ctx.text) > STUDENT_BODY_MAX_BYTES) throw new HttpError(413, ...ctx.messages.tooLarge)
+  const link = await open(ctx)
+  if (isPlatform(action)) {
+    const body = ctx.body(STUDENT_PLATFORM)
+    const run = PLATFORM[body.action] as (link: Link, body: StudentPlatformAction) => Promise<unknown>
+    return ok({ ok: true, data: await run(link, body) })
+  }
   // Adding a file: two actions that answer with their own small result, never the page.
   if (action === 'start_upload' || action === 'finish_upload') {
     const upload = ctx.body(STUDENT_UPLOAD)

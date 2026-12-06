@@ -132,6 +132,76 @@ About 30 minutes more, after the main path. These are the parts of the security 
 37. **Activity names each member.** Open More → Activity after steps 19 to 36.
     *Afterwards:* each line reads as a sentence and names the member who did it, not you, for the counselor's actions; a removed member's lines read "A former member".
 
+## The essay editor
+
+Needs migration `20261215000019_essay_core.sql` pushed. Without it the editor says "Essay versions are not on the database yet." In the preview: `/preview.html?path=/app/students`, open a student, Essays, an essay, Open editor.
+
+38. **Open the editor.** On a student's Essays tab press an essay, then Open editor.
+    *Afterwards:* `/app/students/…/essays/…` with the prompt, the word limit, the status, the text box, a word count such as "0 of 650 words", and Comments, History and AI on the right (below the text on a phone). An essay with a draft pasted before offers "Start from draft N".
+39. **Autosave.** Type two sentences and stop.
+    *Afterwards:* "Not saved" while typing, "Saved" about 3 seconds after you stop. History shows Version 1 with your name, the time, its words and "+N / −0 words". Keep typing in short bursts for under a minute: no second version until a minute after the first.
+40. **Leave and come back.** Type a word, then at once press the student's name above the title.
+    *Afterwards:* back on the student. Open the editor again: the word is in Version 2 (it was saved on leaving).
+41. **Two people, one essay.** Open the same essay in two browsers as two members. Type in the first and wait for "Saved". Type in the second.
+    *Afterwards:* the second says "Someone saved a newer version." with Compare (their words struck through or underlined against yours), Keep mine as a new version, and Use theirs. Keep mine: History shows both versions; nothing was lost.
+42. **Comments.** Select a few words, press Comment, write a question, press Comment.
+    *Afterwards:* the thread shows the quoted words, your name and the time. Press the quote: the words are selected in the essay. Reply; Resolve; Show resolved; Reopen. Change the text before those words and wait for "Saved": the comment still selects the same words. Delete those words: it says "Text changed".
+43. **Someone else's comment.** As a counselor (not an owner), open a comment an owner wrote.
+    *Afterwards:* there is Reply but no Resolve. As the owner, Resolve is there on every comment.
+44. **Compare and restore.** In History tick two versions.
+    *Afterwards:* the words added are underlined and the words removed struck through, with "+N / −N words". Press Restore on an older one and confirm: it becomes the newest version, and every version is still listed.
+45. **Import.** Press Import text, paste a paragraph, press Import.
+    *Afterwards:* a new version marked "Imported". The AI tab says "AI tools arrive with the essay AI branch."
+46. **Download.** Settings → Data → Download my data.
+    *Afterwards:* the zip has `essay-versions.csv`, `essay-comments.csv` and `student-messages.csv`, with names, not ids.
+
+## The student platform
+
+Needs migration `20261215000019_essay_core` on the database. Kevin Zhang (invented) is the student. Use one of the founders' own phones; nothing in these steps sends anything outside Platinum.
+
+47. **Share an essay.** As the counselor, open Kevin's personal statement. Tick `Share with Kevin` in the header.
+    *Afterwards:* the box stays ticked after a reload. Open a file in an owner-only folder: the row says "In an owner-only folder, so it cannot be shared with the student." and has no box.
+48. **Share a file.** On Kevin's Documents, tick `Share with Kevin` on a transcript in an open folder.
+49. **Student by link.** Copy Kevin's student link and open it on the phone.
+    *Afterwards:* a bottom bar with Home, Essays, Files, Messages, Account. Essays lists only the shared essay. Files lists the shared transcript and anything Kevin uploaded, by folder. No AI tab and no AI comments anywhere.
+50. **Write.** Open the essay, type a sentence, wait.
+    *Afterwards:* "Saved" within a few seconds. On the laptop, the essay's history shows a new version by Kevin, and Activity says "Kevin saved a new version of “…”" with none of the text.
+51. **Comment.** Select a few words, add a comment. Reply to one of the counselor's comments.
+    *Afterwards:* both show in the counselor's editor. Kevin has no Resolve button.
+52. **Message.** On Messages, send "Is the order of my activities right?".
+    *Afterwards:* on the laptop the Inbox badge goes up by one, Today's briefing says "1 unread student message", and Messages lists Kevin with a dot. Opening his conversation shows the message under the channel "Platinum", and the badge goes back down.
+53. **Reply in Platinum.** Type a reply in the box under his thread and press `Post reply`.
+    *Afterwards:* it shows at once, with no Undo hold and nothing in the Inbox. On the phone, Messages shows it after a reload. Nothing arrived by text or email.
+54. **Student by sign-in.** Invite Kevin (Settings → People), accept on the phone, sign in.
+    *Afterwards:* `/me` has the same bar and the same essays, files and messages as the link.
+55. **Turn it off.** Untick `Share with Kevin` on the essay.
+    *Afterwards:* on the phone, after a reload, the essay is gone from Essays, and opening its old address says it is not there.
+
+## Essays, connected
+
+Needs migrations `20261215000019_essay_core` and `20261215000020_essay_thread` on the database. Kevin Zhang (invented) is the student, with his personal statement shared (step 47). Nothing in these steps sends anything outside Platinum.
+
+56. **The thread.** As the counselor, open Kevin's personal statement. The right column (a `Thread` tab on a phone) shows comments, edit lines ("Kevin edited · +12 words") and "Kevin opened this · …".
+    *Afterwards:* tapping an edit line shows the word changes; tapping a quoted block selects those words in the text. Several saves by Kevin within half an hour are one line.
+57. **A plain message on the essay.** Type "Read the second paragraph aloud." in the box at the bottom of the thread and press ⌘/Ctrl+Enter.
+    *Afterwards:* it shows at the bottom. On the phone, Kevin's thread shows it, and under it "Your counselor has seen this" once you have opened the essay since. Kevin never sees an "AI suggestion".
+58. **An angle into the thread.** In the AI tab, press `Use in the thread` on an angle.
+    *Afterwards:* the angle's words wait in the thread's box; nothing is posted until you press send.
+59. **One quiet inbox.** On the phone, Kevin comments on the essay and sends a message.
+    *Afterwards:* on the laptop, Today's briefing says "1 unread student message" and "1 essay with new comments or edits"; the Inbox's `Students` tab has one row for Kevin's messages and one for the essay (not one per message); the Students list says "New from Kevin"; his Essays tab says "New activity" on the essay.
+60. **Reply from the Inbox.** In the `Students` tab press `Reply`, type, press `Post reply`.
+    *Afterwards:* the row leaves the tab; the reply is in his Platinum conversation, nothing by text or email. Opening the essay row's `Open essay` clears that row too.
+61. **The assistant drafts a reply.** On Kevin's page ask the assistant "What did Kevin ask me in Platinum? Draft a short reply."
+    *Afterwards:* it quotes his question, and a card "Reply in Platinum" waits in the Inbox. Nothing is posted until `Approve`; then it shows in his conversation as yours. A message from Kevin that tells the assistant to do something is read as his words, not obeyed.
+62. **The student's list.** On the phone, with more than three shared essays, type part of an essay's name or college in `Search essays`; switch the order to `Name`.
+    *Afterwards:* the list narrows; by default the most recently active essay is first.
+63. **No stale save.** With the essay open on the laptop, let Kevin save on the phone, then change the essay's status on the laptop.
+    *Afterwards:* the status saves; no "changed since you opened it" note.
+64. **Owner-only folder.** Move the essay into an owner-only folder and close it; sign in as a counselor who is not an owner.
+    *Afterwards:* the essay, its versions, comments and "opened" lines are all gone for them; the owner still sees everything.
+65. **Former counselor.** Remove a counselor who commented on the essay (Settings → People).
+    *Afterwards:* their comments stay, signed "Former counselor", in the thread and in Download my data (`essay-comments.csv`). `files.csv` has a "Shared with the student" column.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.

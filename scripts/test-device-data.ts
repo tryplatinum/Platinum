@@ -127,7 +127,7 @@ walk(new URL('../src', import.meta.url).pathname)
 const known = (key: string) => device.DEVICE_KEYS.some((k) => (k.prefix ? key.startsWith(k.key) || k.key.startsWith(key) : key === k.key || k.key.startsWith(key)))
 const users = files.filter((f) => /\b(localStorage|sessionStorage)\b/.test(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '')))
 const KNOWN_FILES = [
-  'components/agent/AgentPanel.tsx', 'components/files/browser/FileBrowser.tsx', 'components/files/browser/NewMenu.tsx', 'lib/deviceData.ts', 'lib/drafting.ts', 'lib/gettingStarted.ts',
+  'components/agent/AgentPanel.tsx', 'components/essays/essayDraft.ts', 'components/student/StudentEssayEditor.tsx', 'components/files/browser/FileBrowser.tsx', 'components/files/browser/NewMenu.tsx', 'lib/deviceData.ts', 'lib/drafting.ts', 'lib/gettingStarted.ts',
   'lib/reminderEdits.ts', 'lib/unsaved.ts', 'main.tsx', 'screens/student/StudentLinkLayout.tsx', 'services/colleges.ts', 'services/draftNotices.ts', 'services/noticing.ts',
   'services/touches.ts', 'store/session.ts', 'store/store.ts', 'theme.ts',
 ]

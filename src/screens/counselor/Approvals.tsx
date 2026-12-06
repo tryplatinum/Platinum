@@ -24,6 +24,8 @@ import { FileRow } from '../../components/files/FileRow'
 import { FilingRow } from '../../components/files/FilingRow'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { InboxLine } from '../../components/InboxLine'
+import { StudentsActivity } from '../../components/inbox/StudentsActivity'
+import { useStudentActivity } from '../../services/essayActivity'
 import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
 import { MotionList, Reveal, focusPage, reducedMotion, useLeaving, useRoomFor } from '../../components/motion'
@@ -133,7 +135,9 @@ export default function Inbox() {
     query,
   )
   const counts = tabCounts(narrowed)
-  const everyTab = INBOX_TABS.map((t) => ({ ...t, count: counts[t.key] }))
+  // New from students: counted here, one row a student or an essay, never one a message.
+  const activity = useStudentActivity().filter((r) => !studentId || r.studentId === studentId)
+  const everyTab = INBOX_TABS.map((t) => ({ ...t, count: t.key === 'students' ? activity.length : counts[t.key] }))
   const tab = useTab(everyTab)
   // A tab with nothing in it is not shown, unless it is the one chosen.
   const tabs = visibleTabs(everyTab, tab)
@@ -493,6 +497,18 @@ export default function Inbox() {
 
   const help = <PageHelp page="inbox" />
   const tabRow = <Tabs tabs={tabs} label="What to review" counts="always" />
+
+  // ── Students: what is new from them, in a list of its own ──
+  if (tab === 'students') {
+    return (
+      <div ref={frame} className="flex min-w-0 flex-col gap-4">
+        <PageHeader title="Inbox" above={student ? `Filtered to ${fullName(student)}` : undefined} below={tabRow} rule help={help} />
+        <div className="motion-page max-w-3xl">
+          <StudentsActivity rows={activity} />
+        </div>
+      </div>
+    )
+  }
 
   // ── One column, a row open: the draft in place of the list ──
   if (alone && selected) {

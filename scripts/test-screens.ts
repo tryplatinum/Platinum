@@ -21,6 +21,7 @@ import type { ApprovalItem } from '../src/lib/derive.js'
 import { assistantReady, caseload, classYears, daySentence, followUpCounts, followUps, greeting, isLogged, latenessOf, meetingsForToday, seasonLine, shareText, tickStops, todaySchedule } from '../src/lib/today.js'
 import { addDays, weekOf, weekStart } from '../src/lib/dates.js'
 import { meetingList } from '../src/lib/meetingList.js'
+import { BRIEFING_LINES, briefing, type BriefingInput } from '../src/lib/briefing.js'
 import { NEEDS_A_STUDENT, gettingStarted, gettingStartedView } from '../src/lib/gettingStarted.js'
 import { APPROVE_RULE } from '../src/lib/approveRule.js'
 import { CALENDAR_NO_GUESTS, SORTING_OFF, SORTING_SENT, SORTING_SHORT } from '../src/lib/sortingFacts.js'
@@ -31,6 +32,9 @@ import { HELP_PAGES, pageHelp } from '../src/lib/pageHelp.js'
 import { summarizeAll } from '../src/lib/derive.js'
 import type { AppData, CollegeApp, DocumentType, Meeting, MessageDraft, OutboxMessage, Reply, StudentDocument, Task } from '../src/types.js'
 import type { Conversation } from '../src/lib/conversations.js'
+import type { InAppMessage } from '../src/lib/conversations.js'
+import { OWNER_ONLY_REASON, shareState } from '../src/lib/sharing.js'
+import { essayLine, filesByFolderName, homeLines, studentEssayStatus, studentTabs, threadDays } from '../src/lib/studentApp.js'
 
 let failed = 0
 let count = 0
@@ -245,7 +249,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const withKevin = list.find((c) => c.id === `student:${kevin.id}`)!
   const withParent = list.find((c) => c.id === `parent:${emily.id}:${parent.id}`)!
   check('a reply sits in the thread of the email it answers', withKevin.replies.map((r) => r.id).join() === 'r1,r2' && withParent.replies.map((r) => r.id).join() === 'r3')
-  check('sent bubbles and reply bubbles are in the order they happened', timeline(withKevin).map((e) => (e.type === 'sent' ? e.message.id : e.reply.id)).join() === 's1,r1,s2,r2,s3')
+  check('sent bubbles and reply bubbles are in the order they happened', timeline(withKevin).map((e) => (e.type === 'sent' ? e.message.id : e.type === 'reply' ? e.reply.id : e.inApp.id)).join() === 's1,r1,s2,r2,s3')
   check('a reply whose email is not loaded is in no thread', list.every((c) => c.replies.every((r) => r.id !== 'lost')))
   check('a conversation counts the replies nobody has opened', withKevin.counts.unseen === 0 && withParent.counts.unseen === 1)
   check('…shows the unread reply’s first line, on one line', newestLine(withParent) === '老師您好， 報告收到了。' && newestLine({ ...withKevin, waiting: [] }) === 'Sent s3')
@@ -668,6 +672,122 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('…and Cancel this meeting, through the same cancel step as Reschedule: it asks first, nobody ticked, and a held message still holds it', peek.includes('Cancel this meeting') && peek.includes('<CancelMeetingModal') && peek.includes("refusedWhileHeld({ meeting: meeting.id }, 'this meeting')") && read('components/forms.tsx').includes('export function CancelMeetingModal('))
   const card = read('components/meeting/BriefCard.tsx')
   check('the meeting card shows Cancel this meeting beside More (By student and the student’s Meetings tab), through the same step, but not in the Calendar’s dialog, which has its own button', !card.includes("label: 'Cancel this meeting'") && /\{cancel && \(\s*<button/.test(card) && card.indexOf('Cancel this meeting') < card.indexOf('aria-label="More for this meeting"') && card.includes("setModal('cancel')") && card.includes("modal === 'cancel' && <CancelMeetingModal") && card.includes("refusedWhileHeld({ meeting: meeting.id }, 'this meeting')") && peek.includes('cancel={false}'))
+}
+
+// ── Today's briefing ────────────────────────────────────────────────────────
+{
+  const today = '2026-12-05'
+  const student = (id: string, extra: Record<string, unknown> = {}) => ({ id, firstName: id, lastName: 'Test', archived: false, ...extra }) as unknown as AppData['students'][number]
+  const essay = (id: string, studentId: string, extra: Partial<StudentDocument> = {}): StudentDocument => ({ id, studentId, name: id, kind: 'essay', status: 'drafting', ...extra }) as StudentDocument
+  const college = (id: string, studentId: string, deadline: string): CollegeApp => ({ id, studentId, name: id, deadline, status: 'considering', fit: 'Target' }) as CollegeApp
+  const base: BriefingInput = {
+    data: {
+      students: [student('ana'), student('ben'), student('gone', { archived: true })],
+      documents: [essay('e-ana', 'ana'), essay('e-ben', 'ben', { collegeId: 'c-ben-far' }), essay('e-ben-2', 'ben', { status: 'final' }), essay('e-gone', 'gone')],
+      colleges: [college('c-ana', 'ana', '2026-12-20'), college('c-ben-far', 'ben', '2027-02-01'), college('c-ben-near', 'ben', '2026-12-15'), college('c-gone', 'gone', '2026-12-10')],
+    },
+    today,
+    meetingsToday: [],
+    draftsWaiting: 0,
+    essayChanges: [],
+    attention: 0,
+    followUps: [],
+  }
+  check('an empty day says nothing', briefing({ ...base, data: { ...base.data, documents: [] } }).length === 0)
+  const lines = briefing({
+    ...base,
+    meetingsToday: [{ meeting: { id: 'm1', brief: { headline: 'x' } as never }, student: { id: 'ana' } }, { meeting: { id: 'm2' }, student: { id: 'ben' } }],
+    draftsWaiting: 3,
+    essayChanges: [
+      { documentId: 'e-ben', studentId: 'ben', source: 'student', createdAt: '2026-12-04T22:00:00Z' },
+      { documentId: 'e-ben', studentId: 'ben', source: 'counselor', createdAt: '2026-12-05T09:00:00Z' },
+      { documentId: 'e-gone', studentId: 'gone', source: 'student', createdAt: '2026-12-05T09:00:00Z' },
+    ],
+    attention: 2,
+    followUps: [{ daysLate: 2, lateness: 'late' }, { daysLate: 0, lateness: 'soon' }, { daysLate: 0, lateness: 'later' }],
+  })
+  const by = Object.fromEntries(lines.map((l) => [l.key, l]))
+  check('meetings today, and how many are prepped', by.meetings?.text === '2 meetings today, 1 prepped' && by.meetings.to === '/app/meetings', by.meetings?.text)
+  check('drafts waiting, to the Inbox', by.drafts?.text === '3 drafts waiting for you' && by.drafts.to === '/app')
+  check('essays changed since yesterday, by the student, to that essay; an archived student’s left out', by.essays_changed?.text === '1 essay changed since yesterday, 1 by the student' && by.essays_changed.to === '/app/students/ben/essays/e-ben', by.essays_changed?.text)
+  check('an essay quiet 7+ days with a deadline within 30 (the student’s next), to that essay', by.essays_quiet?.text === '1 essay unchanged for 7+ days with a deadline within 30' && by.essays_quiet.to === '/app/students/ana/essays/e-ana', by.essays_quiet?.text)
+  check('students needing attention, to that view', by.attention?.text === '2 students needing attention' && by.attention.to === '/app/students?view=attention')
+  check('follow-ups due: late or within 3 days, with how many are late', by.follow_ups?.text === '2 follow-ups due, 1 late')
+  check('at most six lines, in order', lines.length === BRIEFING_LINES && lines.map((l) => l.key).join() === 'meetings,drafts,essays_changed,essays_quiet,attention,follow_ups', lines.map((l) => l.key).join())
+  const linked = briefing({ ...base, essayChanges: [{ documentId: 'e-ana', studentId: 'ana', source: 'counselor', createdAt: '2026-12-01T10:00:00Z' }] })
+  check('an essay linked to a college uses that college’s deadline (Feb: not within 30), and one changed this week is not quiet', !linked.some((l) => l.key === 'essays_quiet'))
+  const slot = briefing({ ...base, unreadStudentMessages: 2 })
+  check('the slot for unread student messages, when it is filled', slot[0]?.key === 'messages' && slot[0].text === '2 unread student messages')
+  const legacy = briefing({ ...base, essayChanges: undefined, data: { ...base.data, documents: [essay('e-ana', 'ana', { drafts: [{ n: 1, text: 'x', savedOn: '2026-12-04' }] })] } })
+  check('without version dates, the old drafts’ dates are used', legacy.some((l) => l.key === 'essays_changed') && !legacy.some((l) => l.key === 'essays_quiet'))
+  const todaySource = readFileSync(new URL('../src/screens/counselor/Today.tsx', import.meta.url), 'utf8')
+  const briefSource = readFileSync(new URL('../src/components/today/Briefing.tsx', import.meta.url), 'utf8')
+  check('Today shows the briefing, but not on an empty firm or while Getting started shows', todaySource.includes('{!none && !starting && <Briefing unreadStudentMessages={unreadStudentMessages} />}'))
+  check('"Brief me" opens the assistant’s general thread with "Brief me on today"', briefSource.includes("export const BRIEF_ME = 'Brief me on today'") && briefSource.includes('openAssistant(BRIEF_ME)'))
+  check('the briefing makes no AI call and reads no essay text', !/callAi|callEssayAi|services\/ai/.test(briefSource) && /\.changes\?\.\(/.test(briefSource))
+}
+
+// ── The student platform (brief C) ──────────────────────────────────────────
+{
+  const seed = buildSeed()
+  const kevin = seed.students[0]
+  const other = seed.students[1]
+  const msg = (id: string, studentId: string, authorKind: 'student' | 'counselor', createdAt: string, read = false): InAppMessage => ({ id, studentId, authorKind, body: `Words ${id}`, createdAt, readByFirmAt: read ? createdAt : undefined })
+  const inApp = [msg('m1', kevin.id, 'student', '2026-12-04T10:00:00Z', true), msg('m2', kevin.id, 'counselor', '2026-12-04T11:00:00Z'), msg('m3', kevin.id, 'student', '2026-12-05T09:00:00Z'), msg('gone', 'no-such-student', 'student', '2026-12-05T09:00:00Z')]
+  const list = conversations(seed, '2026-12-05T12:00:00Z', inApp)
+  const c = list.find((x) => x.id === `student:${kevin.id}`)!
+  check('in-app messages sit in the student’s own conversation, oldest first', c.inApp?.map((m) => m.id).join() === 'm1,m2,m3', c.inApp?.map((m) => m.id).join())
+  check('…a student the firm does not have has no conversation', list.every((x) => !x.inApp?.some((m) => m.id === 'gone')))
+  check('…unread counts only the student’s own messages nobody in the firm has read', c.counts.inAppUnread === 1)
+  check('…an unread in-app message is the conversation’s line', newestLine({ ...c, replies: [] }) === 'Words m3')
+  check('…and puts the conversation first', list[0].counts.attention > 0 || list[0].counts.drafts > 0 || list[0].counts.unseen > 0 || (list[0].counts.inAppUnread ?? 0) > 0)
+  check('…the timeline holds them as in-app entries', timeline(c).filter((e) => e.type === 'inapp').length === 3)
+  check('…search finds their words', matchesSearch(c, 'words m2'))
+  check('without in-app messages, nothing changes', conversations(seed).every((x) => !x.inApp))
+  check('no other student gets them', !list.find((x) => x.id === `student:${other.id}`)?.inApp)
+
+  const folders = [{ id: 'open', sensitivity: 'standard' as const }, { id: 'closed', sensitivity: 'restricted' as const }]
+  const doc = { kind: 'other' as 'other' | 'essay', studentId: kevin.id, storagePath: 'x/y.pdf', uploadedByKind: undefined, fileStatus: undefined, typeId: 'open', sharedWithStudent: undefined }
+  check('a counselor’s stored file in an open folder can be shared', JSON.stringify(shareState(doc, folders)) === '{"kind":"toggle","on":false}')
+  check('…and shows as shared once it is', JSON.stringify(shareState({ ...doc, sharedWithStudent: true }, folders)) === '{"kind":"toggle","on":true}')
+  check('an owner-only folder refuses, with the reason', JSON.stringify(shareState({ ...doc, typeId: 'closed' }, folders)) === JSON.stringify({ kind: 'refused', reason: OWNER_ONLY_REASON }))
+  check('a folder the member cannot see counts as closed', shareState({ ...doc, typeId: 'unknown' }, folders).kind === 'refused')
+  check('the student’s own upload, one still arriving, a link, or one with no student: nothing to share', ['student_link', 'uploading', 'nopath', 'nostudent'].every((k) => shareState({ ...doc, ...(k === 'student_link' ? { uploadedByKind: 'student_link' as const } : k === 'uploading' ? { fileStatus: 'uploading' as const } : k === 'nopath' ? { storagePath: undefined } : { studentId: undefined as unknown as string }) }, folders).kind === 'none'))
+  check('an essay can be shared without a stored file', shareState({ ...doc, kind: 'essay' as const, storagePath: undefined }, folders).kind === 'toggle')
+
+  const tabs = studentTabs('/s', { essaysWithNewComments: 2, unreadMessages: 0, filesRequested: 1 })
+  check('the student’s five tabs, under the link', tabs.map((t) => t.to).join() === '/s,/s/essays,/s/files,/s/messages,/s/account')
+  check('…counts only where there is something', tabs[1].count === 2 && tabs[3].count === undefined)
+  check('…and the same under the sign-in', studentTabs('/me').every((t) => t.to.startsWith('/me')))
+  const lines = homeLines('/me', { essaysWithNewComments: 1, unreadMessages: 3, filesRequested: 0 })
+  check('Home says what is new, each line to its place', lines.map((l) => `${l.text}>${l.to}`).join('|') === '1 essay has new comments>/me/essays|3 new messages>/me/messages', lines.map((l) => l.text).join('|'))
+  check('…and nothing without counts', homeLines('/s', undefined).length === 0)
+  const grouped = filesByFolderName([
+    { id: 'a', name: 'a', folder: 'Not filed yet', addedOn: '2026-12-01', mine: true, opensInPage: true },
+    { id: 'b', name: 'b', folder: 'Transcripts', addedOn: '2026-11-01', mine: false, opensInPage: true },
+    { id: 'c', name: 'c', folder: 'Transcripts', addedOn: '2026-12-02', mine: false, opensInPage: false },
+    { id: 'd', name: 'd', folder: 'Awards', addedOn: '2026-12-02', mine: true, opensInPage: true },
+  ])
+  check('files by folder name, "Not filed yet" last, newest first', grouped.map((g) => `${g.folder}:${g.files.map((f) => f.id).join('')}`).join() === 'Awards:d,Transcripts:cb,Not filed yet:a')
+  check('essay status in the student’s words', studentEssayStatus('waiting_on_student') === 'Your turn' && studentEssayStatus('odd') === 'Drafting' && essayLine({ status: 'drafting', wordCount: 420, wordLimit: 650 }) === 'Drafting · 420 of 650 words')
+  const days = threadDays(
+    [
+      { id: '1', from: 'student', body: 'x', createdAt: '2026-12-04T10:00:00Z', seen: true },
+      { id: '2', from: 'counselor', body: 'y', createdAt: '2026-12-04T11:00:00Z', seen: true },
+      { id: '3', from: 'student', body: 'z', createdAt: '2026-12-05T10:00:00Z', seen: false },
+    ],
+    (iso) => iso.slice(0, 10),
+  )
+  check('the student’s thread has a day heading where the day changes', days.map((d) => `${d.day}:${d.messages.length}`).join() === '2026-12-04:2,2026-12-05:1')
+
+  // Source checks: the student side has no AI and puts nobody's words in as HTML; the counselor's reply stays inside Platinum.
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+  const studentSide = ['src/screens/student/StudentTabsScreens.tsx', 'src/components/student/StudentEssayEditor.tsx', 'src/components/student/StudentTabs.tsx', 'src/services/studentPlatform.ts', 'src/lib/studentApp.ts', 'src/screens/student/StudentView.tsx'].map((p) => [p, read(p)] as const)
+  for (const [p, src] of studentSide) check(`${p}: no AI and no HTML from text`, !/aiClient|callAi|callEssayAi|services\/ai|EssayAi|dangerouslySetInnerHTML|innerHTML/.test(src))
+  const code = (src: string) => src.split('\n').filter((l) => !/^\s*(\/\/|\/\*\*|\*)/.test(l)).join('\n')
+  const inAppSrc = code(read('src/services/inAppMessages.ts') + read('src/components/messages/InApp.tsx'))
+  check('the counselor’s in-app reply writes student_messages only: no outbox, no transport, no AI', inAppSrc.includes("from('student_messages')") && !/outbox|queue_message|transport|dispatch|aiClient|callAi|dangerouslySetInnerHTML/.test(inAppSrc))
+  check('the share toggle goes through set_document_shared only', read('src/services/sharing.ts').includes("rpc('set_document_shared'") && !/\.update\(/.test(read('src/services/sharing.ts')))
 }
 
 console.log(failed === 0 ? `\nAll ${count} screen checks passed.` : `\n${failed} of ${count} screen checks FAILED.`)

@@ -1,5 +1,85 @@
 # Build log
 
+## Essays: four fixes before review (branch `feat/essays-integration`)
+
+One commit each, on top of brief D (8bbe11e). Migrations 19 and 20 are still not on the database and were edited in place. No db:push, nothing with ALLOW_LINKED_WRITES, no test:ai or test:agent, no push.
+
+- **f9838ca — the essay-text check fails closed.** `propose_message`, `propose_parent_update` and `propose_student_reply` refuse with "Couldn’t check this draft against the student’s essays. Try again." (`ESSAY_CHECK_FAILED`, `shared/essayGuard.ts`) when the essays or their versions cannot be read. `studentEssayTexts` now throws when the versions read fails (before, it went on with only the old drafts). Checks: test-assistant (all three tools, both reads failing, nothing made).
+- **097c6df — the assistant's own reply is checked after get_essay.** `removeEssayEcho` (`shared/essayGuard.ts`) replaces each 8+ word run with "[essay text removed]"; `runAgent` (`server/agent/run.ts`) applies it to every model reply of a turn once `get_essay` has run, before the reply is saved, and adds one sentence (`ESSAY_ECHO_NOTE`). A short quoted location is kept. Checks: test-essay-ai (the function), test-agent-adversarial (a scripted turn: returned and saved text, location kept, no change without get_essay). Scope: the turn in which get_essay ran; a later turn that echoes from history without calling get_essay again is not checked.
+- **4367097 — "Save for me" in the essay AI tab.** Things to remember feed weekly texts and reminders and cannot be marked counselor-only without a migration change to an old table, so the angle is saved as an unanchored counselor comment with the new `essay_comments.counselor_only` (migration 19, edited in place; only a counselor's comment can be one). The student's actions leave these out of `essays_list`, `essay_get` and `essay_reply` (query and code); replies on one stay firm-only; the thread says "Only your firm sees this". Checks: test-student-platform (never sent by link or sign-in, not activity, no reply; fail with the filters removed), test-essays-integration (PGlite column rules; only the essay service, the essay AI's dismiss and the student actions read essay comments, so no weekly text, reminder, recap, parent update or assistant draft can).
+- **f6f11e2 — an approved reply card posts at most once.** `student_messages.proposal_id` (migration 20, edited in place) with a unique index where set and a trigger (`student_message_proposal_`: a counselor's message, a `student_reply` card of the same firm and student). `applyProposal` → `postInApp` → `replyInApp` pass the card id; `src/lib/inAppReply.ts` `postReply` takes the unique refusal as already sent. Checks (PGlite with the real `applyProposal` and `postReply`): approving twice with the first decision save failing posts exactly once. The isolation and access sweeps seed `student_messages` without a card id.
+- **8a8b971 — a time-of-day bug in test-assistant** (B's essay-line check compared a firm-zone date with UTC times and failed after 4 PM Pacific). Test only.
+
+All six checks pass: typecheck, lint, test:notes, test:outbox, build, check:bundle.
+
+**Next.** As before: push 19 and 20 together (one person), then CLICK_THROUGH 47–65 on the database. Add "Save for me" to the click-through (step 58) when it is next edited.
+
+## Essays integration (branch `feat/essays-integration`, from `b10b24f`)
+
+Brief D, the last of four (A essay core → B essay AI → C student platform → D integration). Progress, decisions and hand-off: `docs/essays/PROGRESS.md` (section D). origin/main had not moved (2573ddb), so there was no merge phase. Nothing was pushed; no real model, Google, Zoom or database call was made.
+
+**Migration `20261215000020_essay_thread.sql` (not pushed; remote ends at 18, 19 is not pushed either).** Essay versions and comments follow the essay's folder (`document_is_readable`) in their policies and in `add_essay_version` / `set_essay_comment_resolved`. `essay_views` with `mark_essay_seen`. Trigger `version_move_keeps_updated_at`: moving only `current_version_id` keeps `documents.updated_at`, so a student's save no longer makes a counselor's open essay stale. access.json/ACCESS.md, the isolation sweep and test-access cover all of it; `database.types.ts` edited by hand.
+
+**Thread.** `src/components/essays/thread.ts` (pure) + `EssayThread.tsx`, one component for both sides: comments, plain messages, edit lines, "opened" and "Seen by"; AI suggestions for counselors only. The AI panel's "Use in the thread" fills the box and posts nothing; "Save as thing to remember" is gone. `/api/student essay_seen`; `essay_get` capped at 30 versions and 300,000 characters.
+
+**Connect.** Assistant tools `list_student_messages` (data-wrapped) and `propose_student_reply` (pending card `student_reply`, ≤ 200 words; approving posts inside Platinum only). Inbox `Students` tab, briefing lines, "New from …" in the Students list, "New activity" on the Essays tab (`src/lib/studentActivity.ts`, `src/services/essayActivity.ts`). The student's essay list is searchable and sorted by last activity. Download my data: "Shared with the student", "Former counselor" (only when the member list was read). The Essays tab panel no longer takes pasted drafts.
+
+**Checks.** `scripts/test-essays-integration.ts` (59, in `test:notes`), test-agent-adversarial (an injected student message makes no proposal), test-part-d golden updated for the reworded essay line, test-student-platform, test-access, test-screens. CLICK_THROUGH steps 56–65. Screens: `docs/student-platform/screens/d-*.png`.
+
+**Next.** Push migrations 19 and 20 together (one person), then run CLICK_THROUGH 47–65 against the database. Open questions are in PROGRESS.md.
+
+## Student platform (branch `feat/student-platform`, from `620b8bb`)
+
+Brief C of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No migration: everything uses A's tables (`20261215000019_essay_core.sql`, still not pushed). No AI on the student side. Nothing sends outside Platinum. No real model, Google, Zoom or database call was made.
+
+**Server.** Ten `/api/student` POST actions (no new route file): `essays_list`, `essay_get`, `essay_save`, `essay_comment`, `essay_reply`, `files_list`, `file_open`, `messages_list`, `message_send`, `messages_read`; GET also answers `home` counts. `shared/studentApi.ts` (schemas, limits, answer types), `server/student/*`. Service role only, scoped by the link or sign-in; only essays and files a member shared, in open folders; never `ai` comments; member ids replaced by `p1`… keys. Save conflicts are a conditional move of `current_version_id` and a 409 `essay_conflict`. Limits are counted from the tables. Activity lines carry no text.
+
+**Student screens.** A bottom bar under `/s` and `/me`: Home ("New for you"), Essays, Files, Messages, Account. The editor is A's core (`EssaySession`, comments, history, compare) with `viewer: 'student'` and `studentEssayBackend`: no AI tab, no Resolve.
+
+**Counselor side.** "Share with <first name>" on file rows and in the essay editor (`set_document_shared`; refused with the reason in an owner-only folder). Messages shows the student's in-app conversation with channel "Platinum"; a typed reply is inserted into `student_messages` at once (no outbox, no transport); opening the thread marks it read; unread student messages count in the Inbox badge and the briefing (`src/services/inAppMessages.ts`).
+
+**Checks.** `scripts/test-student-platform.ts` (73, in `test:notes`), `test-screens.ts` (+31: in-app conversations, sharing, student helpers, no AI or HTML on the student side), `test-accounts.ts` (every counselor route and every essay AI feature refuses a student sign-in and a student link), `test-access.ts` (the new actions), `check-contrast` (+5). `docs/access.json`/ACCESS.md, `docs/student-api.md` §4b, OVERVIEW §5, 8, 9, 11, CLICK_THROUGH steps 47–55.
+
+**Local types for agent D to replace:** none. C used `shared/essays.ts`, `shared/studentApi.ts` and A's real tables directly.
+
+**Not run:** the linked database, the model, `test:ai`, `test:agent`, `test:isolation`. The new flows have run only in the preview and in offline checks.
+
+## Essay AI (branch `feat/essay-ai`, from `feat/essay-core` at `619093d`)
+
+Brief B of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No migration. Nothing sends anything. No real model, Google, Zoom or database call was made.
+
+**The guard.** `shared/essayGuard.ts`: `essayEcho(output, essays)` finds a run of 8 or more words in a row that some output shares with any essay, comparing without case, punctuation, white space or in-word apostrophes; a quotation of 12 words or fewer in "…", “…”, 「…」 or 『…』 is a location and does not count. A Chinese character is half a word (`draftWords`' rule), so 8 words is 16 characters. `refuseEssayText(body, essays)` refuses a message with such a run, quoted or not.
+
+**The essay AI tab.** `src/components/essays/EssayAiPanel.tsx` replaces A's stub. Four `/api/ai` features (`shared/essayAi.ts`, `server/essays/ai.ts`), inside the daily AI allowance, one unit a request: `essayAngles` (angles: title ≤ 12 words, why ≤ 40, source chips from activities, things to remember and approved recaps; save as a comment with no place or as a thing to remember), `essayGuide` (margin notes on the current version: observation and question ≤ 40 words each, placed by a quote ≤ 12 words, saved as `essay_comments` of kind `ai` with the service role in the asking counselor's name; resolve or delete), `essayChanges` (the diff and its counts are `wordDiff`'s; the model writes ≤ 80 words), `essayDismiss` (deletes one AI comment: its counselor or an owner; no model). The server reads every essay as the counselor; the browser never sends essay text. Each answer is checked for the caps and against every essay of the student; a failure is asked once more, then refused with "The AI couldn't give feedback without rewriting. Try again." Only the rule and the try are logged. No new route file (Vercel's function count), so `docs/access.json` keeps `POST /api/ai` (notes updated). `server/claude.ts` gained `runStructured`.
+
+**The old feedback.** The Essays tab's "Get feedback" now reads the editor's current version (`currentVersionText`), and the pasted draft when there is none.
+
+**The assistant.** `server/agent/essayTools.ts`: `get_essay` (text of the current or a chosen version, ≤ 12,000 characters, for context), `essay_history` (no text), `essay_activity` (general thread; no text). One line each in `propose_message` and `propose_parent_update` refuses a draft with essay text. `prepare_meeting_brief` adds one line on essay versions since the last meeting. The assistant prompt has an appended "Reading essays." section.
+
+**Today's briefing.** `src/lib/briefing.ts`, `src/components/today/Briefing.tsx`: up to six lines with links (meetings today and prepped, drafts waiting, essays changed since yesterday, essays quiet 7+ days with a deadline within 30, students needing attention, follow-ups due), a slot for unread student messages (`unreadStudentMessages`), and "Brief me". No AI call; the essays' version dates come from the new optional `EssayBackend.changes`. Hidden on an empty firm and while Getting started shows.
+
+**Checks.** `scripts/test-essay-ai.ts` (new, in `test:notes`): the guard, the schemas (no text field), caps, retry, refusal, placement, the firm lock, dismiss rules, and no essay words in the log. `test-assistant.ts` (+20), `test-screens.ts` (+14), `test-agent-adversarial.ts` (tool-name rule), `test-part-d.ts` (the assistant prompt may also differ from the golden by the essay section, once). typecheck, lint, test:notes, test:outbox, build and check:bundle pass. `test-agent.ts` cases 12–15 for the new tools are written and **not run** (they need migration 19 on the linked project, and say SKIP without it).
+
+**Local types for agent D to replace:** none. B used `shared/essays.ts` and the real tables from A's migration directly.
+
+**Not run:** the model, the linked database, `test:ai`, `test:agent`.
+
+## Essay core (branch `feat/essay-core`, from `main` at `2573ddb`)
+
+Brief A of four run in sequence (A essay core → B essay AI → C student platform → D integration). Progress and hand-off notes: `docs/essays/PROGRESS.md`. No AI in this branch; nothing sends anything.
+
+**Migration `20261215000019_essay_core.sql`, written and NOT pushed.** Remote and local both ended at `20261215000018` on Dec 5. Tables `essay_versions`, `essay_comments`, `student_messages`; `documents.current_version_id`, `documents.shared_with_student`, `unique (firm_id, id)` on documents; functions `add_essay_version` (save + conflict check, PT409), `set_document_shared`, `set_essay_comment_resolved`, `mark_student_messages_read`; `agent_proposals.kind` accepts `student_reply`. RLS on every new table: members select and insert in their own name; no update or delete (only by cascade); a student session reaches no row. A trigger keeps `current_version_id` and `shared_with_student` as they are when a signed-in person saves a documents row, so the store's whole-row saves never undo them (`repo.ts` no longer sends them). Sharing is refused for any file in a folder that is not `standard`; a folder that becomes owner-only unshares.
+
+**Editor.** `/app/students/:studentId/essays/:essayId`, opened by "Open editor" in an essay's panel. `src/components/essays/session.ts` holds the rules (no React): autosave after 3 s idle, at most one version a minute, and on leaving; refuse-and-offer on conflict; device copy; restore and import as new versions; comments on saved text (unsaved text is saved first), replies (same anchor), resolve by author or owner, re-anchoring by quote. `src/services/essays.ts` is the database backend; `src/services/essayMemory.ts` the in-memory one (preview and checks). Preview: versions come from the sample's drafts; `&essays=off` is a database without the tables.
+
+**Export.** "Download my data" adds `essay-versions.csv`, `essay-comments.csv`, `student-messages.csv`. Deleting a student removes all three by cascade.
+
+**Checks.** `scripts/test-essay-core.ts` (in `test:notes`, 72 checks): diff, anchors, autosave timing on a fake clock, the session end to end, export columns, and in PGlite the conflict refusal, authorship, resolve rules, sharing and deletion. The isolation sweep, `test-access` (new rule `comment_resolved_by_author_or_owner`) and `test-accounts-db` cover the new tables. `scripts/seedAll.ts` gained `LATER_REFS`. `test-student-language` now checks its migration is in the chain, not last.
+
+**Not done here:** reading an uploaded .txt or .docx into the editor (paste only: `server/fileText.ts` keeps 4,000 characters for sorting and no route returns text); the old panel's feedback still reads `documents.drafts`.
+
+**Not run:** the linked database, `db:push`.
+
 ## Zoom meetings (branch `feat/zoom-meetings`, from `main` at `0be6e67`)
 
 When `ZOOM_LINKS` is `on`, the firm meets on Zoom, and this counselor is connected, scheduling a meeting creates one on that counselor's own Zoom account and saves the join link. A reschedule updates the same meeting. A cancel deletes it. The meeting in Platinum is saved either way. No migration: `video_provider` already accepts `zoom`.

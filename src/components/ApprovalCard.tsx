@@ -40,7 +40,7 @@ const rowsFor = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.length
 
 
 /** Words written to someone: these are read, and edited, on Paper. Everything else is a change to the record. */
-const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']>(['notes', 'parent_update', 'recap', 'report', 'essay', 'weekly_text', 'weekly_parent', 'reminder', 'agent_message', 'agent_parent_update', 'template_message'])
+const ON_PAPER: ReadonlySet<ApprovalItem['kind']> = new Set<ApprovalItem['kind']>(['notes', 'parent_update', 'recap', 'report', 'essay', 'weekly_text', 'weekly_parent', 'reminder', 'agent_message', 'agent_parent_update', 'agent_student_reply', 'template_message'])
 
 /** True for a draft that is read on Paper. The Inbox stamps these when they are approved. */
 export const isPaperItem = (item: Pick<ApprovalItem, 'kind'>): boolean => ON_PAPER.has(item.kind)
@@ -1035,6 +1035,15 @@ function EditPanel({ item, onClose }: { item: ApprovalItem; onClose: () => void 
     if (!proposal) return null
     const payload = proposal.payload
     const save = (next: Record<string, unknown>) => store.updateAgentProposal(proposal.id, next)
+    if (item.kind === 'agent_student_reply') {
+      return (
+        <EditBox onClose={onClose}>
+          <Field label="Reply, as it will show in Platinum">
+            <TypedTextarea className={paperEditClass} rows={rowsFor(String(payload.body ?? ''))} maxLength={4000} value={String(payload.body ?? '')} onChange={(e) => save({ ...payload, body: e.target.value })} />
+          </Field>
+        </EditBox>
+      )
+    }
     if (item.kind === 'agent_message' || item.kind === 'agent_parent_update') {
       return (
         <EditBox onClose={onClose}>
@@ -1277,6 +1286,7 @@ export function approveItem(item: ApprovalItem): void | Promise<void> {
     case 'agent_apply_template':
     case 'agent_task_change':
     case 'agent_add_college':
+    case 'agent_student_reply':
       if (item.proposalId) return approveProposal(item.proposalId)
       break
   }
@@ -1333,6 +1343,7 @@ export function discardItem(item: ApprovalItem): void | Promise<void> {
     case 'agent_apply_template':
     case 'agent_task_change':
     case 'agent_add_college':
+    case 'agent_student_reply':
       if (item.proposalId) {
         const id = item.proposalId
         return deciding(id, () => s.discardAgentProposal(id))

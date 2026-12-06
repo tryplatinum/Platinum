@@ -30,6 +30,7 @@ const APPROVAL_ICON: Record<ApprovalKind, Kind> = {
   agent_apply_template: 'template',
   agent_task_change: 'task',
   agent_add_college: 'college',
+  agent_student_reply: 'reply',
   template_message: 'weekly',
 }
 

@@ -9,7 +9,10 @@
 // gives every refusal the same shape; this file limits by person.
 //
 // Nothing is stored here. The request carries the facts, the response carries
-// the draft, and neither is logged. This function never writes to the database.
+// the draft, and neither is logged. This function never writes to the database,
+// except for the essay features (shared/essayAi.ts, server/essays/ai.ts): those
+// read the essay as the caller, and "essayGuide" saves its margin notes as
+// essay comments of kind 'ai'; "essayDismiss" deletes one.
 
 import { z } from 'zod'
 import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
@@ -19,6 +22,8 @@ import { PROFILE_FEATURE, profileBlock, profileContextOf, profileFor } from '../
 import { keepQuotes } from '../server/promisePrompt.js'
 import { spendAi } from '../server/aiBudget.js'
 import { authConfigured } from '../server/supabase.js'
+import { isEssayAiFeature } from '../shared/essayAi.js'
+import { runEssayAi } from '../server/essays/ai.js'
 
 /** Vercel: allow time for a long draft. */
 export const config = { maxDuration: 120 }
@@ -63,6 +68,11 @@ export const POST = route(
     if (!hasAnthropicKey()) return failure(503, 'no_key', 'Drafting with AI is not working on this server right now. Please try again later.')
 
     const body = ctx.body(ENVELOPE, { invalid: ['bad_request', 'Unknown AI feature.'] })
+    // The essay tab: read and checked on the server, inside the same allowance (spent there, once a request).
+    if (isEssayAiFeature(body.feature)) {
+      const draft = await runEssayAi(caller, body.feature, body.input)
+      return ok({ ok: true, feature: body.feature, draft, model: modelName() })
+    }
     if (!FEATURES.includes(body.feature as Feature) || SERVER_ONLY_FEATURES.includes(body.feature as Feature)) throw new HttpError(400, 'bad_request', 'Unknown AI feature.')
     const feature = body.feature as Feature
     const input = INPUTS[feature].safeParse(body.input)

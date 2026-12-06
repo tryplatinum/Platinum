@@ -20,6 +20,7 @@ import {
   Empty,
   Field,
   FilterChips,
+  LinkButton,
   Pill,
   Facts,
   PlaceholderNote,
@@ -37,6 +38,8 @@ import {
 import { formatDate } from '../../../lib/dates'
 import { ESSAY_STATUS, currentDraft, essayApproval, essayGroups, wordCount, type EssayGroup } from '../../../lib/derive'
 import { essayFeedback } from '../../../services/ai'
+import { useStudentActivity } from '../../../services/essayActivity'
+import { currentVersionText } from '../../../services/essays'
 import { useData, useStore } from '../../../store/store'
 import { notifyUndo } from '../../../lib/notify'
 import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
@@ -52,7 +55,8 @@ function draftLine(doc: StudentDocument): { top: string; bottom: string } {
   const limit = doc.wordLimit ? ` of ${doc.wordLimit}` : ''
   if (draft) return { top: `Draft ${draft.n} · ${formatDate(draft.savedOn)}`, bottom: `${wordCount(draft.text)}${limit} words` }
   if (doc.url) return { top: 'Draft in linked document', bottom: doc.wordLimit ? `Limit ${doc.wordLimit} words` : 'Text not pasted here' }
-  return { top: 'No draft yet', bottom: doc.wordLimit ? `0 of ${doc.wordLimit} words` : '' }
+  // Written in the editor: its versions are read when it opens, not here.
+  return { top: doc.wordLimit ? `Limit ${doc.wordLimit} words` : '', bottom: '' }
 }
 
 export default function EssaysTab({ student }: { student: Student }) {
@@ -75,6 +79,8 @@ export default function EssaysTab({ student }: { student: Student }) {
     else next.delete('essay')
     setParams(next, { replace: true })
   }
+  // Essays whose thread moved since I last opened them (the Inbox's Students tab counts the same).
+  const moved = new Set(useStudentActivity().flatMap((r) => (r.kind === 'essay' ? [r.documentId] : [])))
   const keep = (e: StudentDocument) => filter !== 'feedback' || e.status === 'needs_feedback' || e.feedback?.review === 'pending'
   const visible = (groups: EssayGroup[]) => groups.map((g) => ({ ...g, essays: g.essays.filter(keep) })).filter((g) => g.essays.length > 0)
   const collegeGroups = filter === 'summer' ? [] : visible(college)
@@ -99,6 +105,7 @@ export default function EssaysTab({ student }: { student: Student }) {
                   <span className="text-row block">{e.name}</span>
                   <span className="text-caption block text-muted">{[e.topic, line.top, line.bottom].filter(Boolean).slice(0, 2).join(' · ')}</span>
                 </span>
+                {moved.has(e.id) && <span className="text-caption whitespace-nowrap text-accent">New activity</span>}
                 <Pill tone={ESSAY_STATUS[status].tone}>{statusLabel(status, student)}</Pill>
                 {e.feedback?.review === 'pending' && <Spark size={12} title="Feedback to approve" />}
               </button>
@@ -230,19 +237,18 @@ function AddEssayForm({ student, onDone }: { student: Student; onDone: (id?: str
   )
 }
 
+const firmIdOf = (account: { status: string; firmId?: string }) => (account.status === 'ready' ? account.firmId : undefined)
+
 // ── The selected essay ──────────────────────────────────────────────────────
 
 function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; student: Student; /** Opened by a press just now, not by the address. */ pressed: boolean; onClose: () => void }) {
-  const { saveEssayDraft, updateDocument, removeDocument, setEssayFeedback } = useStore.getState()
+  const { updateDocument, removeDocument, setEssayFeedback } = useStore.getState()
   const data = useData()
   const confirm = useConfirm()
   const { busy, error, run } = useAi()
+  // An essay is written in the editor (essay_versions). A draft pasted here before the editor existed is kept, read only.
   const draft = currentDraft(doc)
-  const [text, setText] = useState(draft?.text ?? '')
-  const [showDraft, setShowDraft] = useState(!draft)
   const [showHistory, setShowHistory] = useState(false)
-  // Keep the editor in step when the saved draft changes underneath it.
-  useEffect(() => setText(draft?.text ?? ''), [draft?.n, draft?.text])
 
   // On a phone the panel opens under the list, out of sight: go to it. Not when the page opened with it.
   const panel = useRef<HTMLElement>(null)
@@ -254,10 +260,10 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
 
   const feedback = doc.feedback
   const pending = feedback?.review === 'pending'
-  const dirty = text !== (draft?.text ?? '')
   const status = doc.status ?? 'not_started'
   const stale = feedback && draft && feedback.draftN !== undefined && feedback.draftN !== draft.n
-  const getFeedback = () => run(async () => setEssayFeedback(doc.id, await essayFeedback(doc, student)))
+  // Feedback reads the editor's current version when the essay has one, and the pasted draft otherwise.
+  const getFeedback = () => run(async () => setEssayFeedback(doc.id, await essayFeedback(doc, student, await currentVersionText(firmIdOf(useStore.getState().account), doc.id))))
 
   return (
     <aside ref={panel} tabIndex={-1} aria-label="Selected essay" className="motion-rise flex min-w-0 flex-col gap-4 focus:outline-none xl:sticky xl:top-6">
@@ -265,7 +271,7 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
         <div className="min-w-0">
           <h2 className="text-section">{doc.name}</h2>
           <p className="text-caption text-muted">
-            {doc.target} · {draft ? `Draft ${draft.n} · ${wordCount(draft.text)}${doc.wordLimit ? ` of ${doc.wordLimit}` : ''} words · saved ${formatDate(draft.savedOn)}` : 'no draft pasted yet'}
+            {doc.target} · {doc.wordLimit ? `limit ${doc.wordLimit} words` : 'no word limit'}
           </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close essay panel" title="Close" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
@@ -304,48 +310,18 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
       />
 
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setShowDraft(!showDraft)} aria-expanded={showDraft}>
-          {showDraft ? 'Hide draft' : draft ? 'Open draft' : 'Paste a draft'}
-        </Button>
-        {(doc.drafts?.length ?? 0) > 1 && (
+        <LinkButton variant="primary" to={`/app/students/${student.id}/essays/${doc.id}`}>
+          Open editor
+        </LinkButton>
+        {(doc.drafts?.length ?? 0) > 0 && (
           <Button onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory}>
-            Draft history
+            Pasted drafts
           </Button>
         )}
       </div>
 
-      {showDraft && (
-        <div className="flex flex-col gap-2">
-          <textarea
-            className={textareaClass}
-            rows={14}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            aria-label={`${student.firstName}’s draft`}
-            placeholder="Draft"
-          />
-          {/* The count is always there; the two ways to save appear once the text changed. */}
-          <SectionFooter
-            className="mt-0"
-            note={
-              <>
-                {wordCount(text)}
-                {doc.wordLimit ? ` of ${doc.wordLimit}` : ''} words
-              </>
-            }
-          >
-            {dirty && draft && <Button onClick={() => saveEssayDraft(doc.id, text, false)}>Save over draft {draft.n}</Button>}
-            {dirty && text.trim() && (
-              <Button variant="primary" onClick={() => saveEssayDraft(doc.id, text, true)}>
-                Save as draft {(draft?.n ?? 0) + 1}
-              </Button>
-            )}
-          </SectionFooter>
-        </div>
-      )}
-
       {showHistory && (
-        <ul className="flex flex-col gap-2">
+        <ul aria-label="Drafts pasted before the editor" className="flex flex-col gap-2">
           {[...(doc.drafts ?? [])].reverse().map((d) => (
             <li key={d.n}>
               <Disclosure label={`Draft ${d.n} · ${formatDate(d.savedOn)} · ${wordCount(d.text)} words`}>
@@ -364,7 +340,7 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
         <AiErrorNote message={error} />
         {busy && <Thinking inline label="Reading the draft…" />}
 
-        {!feedback && !busy && <p className="text-body -mt-3 flex min-h-12 items-center border-b border-line text-muted">{draft ? 'No feedback yet.' : 'Paste a draft first.'}</p>}
+        {!feedback && !busy && <p className="text-body -mt-3 flex min-h-12 items-center border-b border-line text-muted">No feedback yet. It reads the editor’s current version.</p>}
 
         {feedback && !busy && (
           <>
@@ -383,7 +359,7 @@ function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; 
 
         <div className="flex flex-wrap gap-2">
           {!busy && (!feedback || !pending || stale) && (
-            <Button onClick={getFeedback} disabled={!draft?.text.trim()}>
+            <Button onClick={getFeedback}>
               {feedback ? 'Refresh feedback' : 'Get feedback'}
             </Button>
           )}

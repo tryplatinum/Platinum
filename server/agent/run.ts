@@ -16,6 +16,7 @@ import { profileBlock, profileFor } from '../profilePrompt.js'
 import { buildStudentHeader } from './summary.js'
 import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { formatAnswer } from './format.js'
+import { ESSAY_ECHO_NOTE, removeEssayEcho } from '../../shared/essayGuard.js'
 import { joinAssistantText } from './text.js'
 import { AGENT_TOOLS, runTool } from './tools.js'
 import type { AgentContext, CreatedProposal, Db } from './types.js'
@@ -217,6 +218,31 @@ function textFrom(content: Anthropic.ContentBlock[]): string {
   return joinAssistantText(content.filter((block): block is Anthropic.TextBlock => block.type === 'text').map((block) => block.text))
 }
 
+/** The essay text a get_essay call gave the model, from its result; none when it failed or gave no text. */
+export function essayTextOf(name: string, result: { ok: boolean; data?: unknown }): string | undefined {
+  if (name !== 'get_essay' || !result.ok) return undefined
+  const text = (result.data as { text?: unknown } | undefined)?.text
+  return typeof text === 'string' && text.trim() ? text : undefined
+}
+
+/**
+ * The model's text blocks with every run of essay text taken out
+ * (removeEssayEcho), once get_essay has run this turn. Other blocks are kept
+ * as they are. `removed` says whether anything was taken out.
+ */
+export function withoutEssayEcho(content: Anthropic.ContentBlock[], essays: readonly string[]): { content: Anthropic.ContentBlock[]; removed: boolean } {
+  if (!essays.length) return { content, removed: false }
+  let removed = false
+  const next = content.map((block) => {
+    if (block.type !== 'text') return block
+    const clean = removeEssayEcho(block.text, essays)
+    if (!clean.removed) return block
+    removed = true
+    return { ...block, text: clean.text }
+  })
+  return { content: next, removed }
+}
+
 export interface AgentRunResult {
   threadId: string
   reply: string
@@ -340,6 +366,9 @@ export async function runAgent(args: {
   const turnSources: AgentTurnSource[] = []
   let toolCalls = 0
   const timing: AgentTiming = { rounds: 0, models: [], tools: [] }
+  // The essay text get_essay gave the model this turn. Once there is any, every reply is checked against it before it is saved or returned.
+  const essaysRead: string[] = []
+  let essayRemoved = false
 
   try {
   for (let round = 0; round < rounds; round++) {
@@ -391,6 +420,13 @@ export async function runAgent(args: {
       outputTokens: response.usage.output_tokens,
     })
     log.debug('agent model round', { round: round + 1, ms: modelMs, tokensIn: response.usage.input_tokens, tokensOut: response.usage.output_tokens })
+
+    // After a round in which get_essay ran, the reply may not repeat the essay. Taken out before it is saved, so the thread never shows it either.
+    const checked = withoutEssayEcho(response.content, essaysRead)
+    if (checked.removed) {
+      essayRemoved = true
+      response = { ...response, content: checked.content }
+    }
 
     // Thinking is never saved: a later turn could not send it back (see withoutThinking).
     await saveMessage(args.service, {
@@ -444,6 +480,8 @@ export async function runAgent(args: {
       timing.tools.push({ name: use.name, ms })
       log.debug('agent tool', { tool: use.name, ms, outcome: result.ok ? 'ok' : 'failed' })
       if (result.ok) turnSources.push(...sourcesFromTool(use.name, result.data))
+      const essayText = essayTextOf(use.name, result)
+      if (essayText) essaysRead.push(essayText)
       const body = result.ok ? result.data : { error: result.error }
       toolResults.push({
         type: 'tool_result',
@@ -464,7 +502,10 @@ export async function runAgent(args: {
 
     // A brief, a brainstorm or a drafted message's confirmation is the reply. Skip the model call that would restate it.
     if (settled.length === 1 && settled[0].result.ok) {
-      const formatted = formatAnswer(settled[0].use.name, settled[0].result.data)
+      const answer = formatAnswer(settled[0].use.name, settled[0].result.data)
+      const cleaned = answer && essaysRead.length ? removeEssayEcho(answer, essaysRead) : undefined
+      if (cleaned?.removed) essayRemoved = true
+      const formatted = cleaned ? cleaned.text : answer
       if (formatted) {
         reply = formatted
         await saveMessage(args.service, {
@@ -506,6 +547,11 @@ export async function runAgent(args: {
       role: 'assistant',
       content: [{ type: 'text', text: note }],
     })
+  }
+
+  if (essayRemoved) {
+    reply = reply.trim() ? `${reply}\n\n${ESSAY_ECHO_NOTE}` : ESSAY_ECHO_NOTE
+    await saveMessage(args.service, { threadId, firmId: args.firmId, role: 'assistant', content: [{ type: 'text', text: ESSAY_ECHO_NOTE }] })
   }
 
   if (!reply) reply = 'I have nothing further to add. Check the Inbox if I drafted anything.'

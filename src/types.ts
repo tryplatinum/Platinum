@@ -358,6 +358,12 @@ export interface StudentDocument {
   aiSuggestion?: FileSuggestion
   /** When a counselor first opened it. Absent shows as "New". */
   openedAt?: ISODateTime
+  /**
+   * A counselor shared it with the student (their page's Essays or Files). Read
+   * only here: it changes through set_document_shared (services/sharing.ts), and
+   * the store never writes it back.
+   */
+  sharedWithStudent?: boolean
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────
@@ -892,7 +898,7 @@ export interface ReminderSkip {
 }
 
 /** A draft from the server assistant waiting in the Inbox. */
-export type AgentProposalKind = 'message' | 'parent_update' | 'task' | 'profile_change' | 'meeting_times' | 'schedule_meeting' | 'apply_template' | 'task_change' | 'add_college'
+export type AgentProposalKind = 'message' | 'parent_update' | 'task' | 'profile_change' | 'meeting_times' | 'schedule_meeting' | 'apply_template' | 'task_change' | 'add_college' | 'student_reply'
 export type AgentProposalStatus = 'pending' | 'approved' | 'discarded'
 
 export interface AgentProposalSource {

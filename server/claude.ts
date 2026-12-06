@@ -91,6 +91,32 @@ export async function runFeature<F extends Feature>(
   }
 }
 
+/**
+ * One structured call with its own system prompt and output schema, for a
+ * feature outside PROMPTS (the essay tab, server/essays/ai.ts). The same
+ * checks as runFeature: a refusal, a cut-off answer or the wrong shape is an
+ * AiError, and nothing of the request is logged.
+ */
+export async function runStructured<T>(request: { system: string; user: string; schema: import('zod').ZodType<T>; maxTokens: number; effort: 'low' | 'medium' | 'high'; model?: string }): Promise<{ output: T; model: string }> {
+  const client = anthropicClient()
+  const model = request.model?.trim() || modelName()
+  try {
+    const response = await client.messages.parse({
+      model,
+      max_tokens: request.maxTokens,
+      system: request.system,
+      messages: [{ role: 'user', content: request.user }],
+      output_config: { effort: request.effort, format: zodOutputFormat(request.schema as never) },
+    })
+    if (response.stop_reason === 'refusal') throw new AiError('refusal', 'Claude declined this request. Nothing was produced.', 422)
+    if (response.stop_reason === 'max_tokens') throw new AiError('max_tokens', 'The answer was cut off before it was finished, so it was discarded. Try again.', 422)
+    if (!response.parsed_output) throw new AiError('upstream', 'Claude returned an answer that did not match the expected shape. Please try again.')
+    return { output: response.parsed_output as T, model: response.model }
+  } catch (error) {
+    throw toAiError(error, 'ANTHROPIC_MODEL')
+  }
+}
+
 /** What a counselor reads when the server's own AI settings are wrong. */
 const NOT_WORKING = 'Drafting with AI is not working on this server right now. Please try again later.'
 

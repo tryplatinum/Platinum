@@ -19,7 +19,7 @@ import type { Feature, FeatureInput } from '../shared/contract.js'
 import { MENTION_TOOL_NAME, noticedFor, onlyMentions, recordMention } from '../server/observations.js'
 import { emptyServerProfile, readProfile, type ServerProfile } from '../server/profile.js'
 import { PROFILE_FEATURE, profileBlock, profileContextOf } from '../server/profilePrompt.js'
-import { LOADED_RECORD_TAG, PROMPTS, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
+import { ESSAY_LINE, ESSAY_READING, LOADED_RECORD_TAG, PROMPTS, STUDENT_THREAD, agentSystemPrompt, noticedRule, withProfile } from '../server/prompts.js'
 import { RECORD_DATA_RULE } from '../server/dataText.js'
 import { runAgent } from '../server/agent/run.js'
 import type { Db as ServerDb } from '../server/agent/types.js'
@@ -72,14 +72,18 @@ const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url
   // Student language (C41): one rule that was not in the prompt before.
   const NEW_LANGUAGE =
     "\n- A message to a student is in the student's language from the record (Messages: en, zh-Hans or zh-Hant). Omit language on propose_message unless the counselor names a different language. A message to a parent stays in that parent's language. In Chinese, write the way a native speaker would, not as a word-for-word translation, and keep task titles as they are written. Address a student with 你 and a parent with 您."
+  // Brief D: the essay line names the reading tools (it said "brainstorm only"), and the student-thread section is appended once.
+  const OLD_ESSAY_LINE =
+    "- Essays: brainstorm only. Use essay_brainstorm. The record's activities are real; never say there are none when the header or the tool lists them. Never write essay text, paragraphs, openings, or lines a student could paste. If asked to write the essay or a paragraph, decline and offer brainstorming instead."
   for (const [name, input] of Object.entries(inputs.agent)) {
     for (const [who, profile] of empties) {
       const now = agentSystemPrompt({ ...input, profile: profileBlock(profile, 'assistant', {}), observations: '' })
       const once = (text: string, part: string) => text.split(part).length === 2
       // And one change made on purpose since (3.5): the loaded record sits inside a tag it cannot close.
       const tagged = input.student?.header ? once(now, `<${LOADED_RECORD_TAG}>\n`) && once(now, `\n</${LOADED_RECORD_TAG}>`) : !now.includes(`<${LOADED_RECORD_TAG}>`)
-      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(NEW_LANGUAGE, '').replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '')
-      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules, the student-language rule and the loaded record's tag, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && once(now, NEW_LANGUAGE.trim()) && tagged && back === golden.agent[name] && now !== golden.agent[name])
+      const back = now.replace(NEW_BRIEF, OLD_BRIEF).replace(NEW_ROUNDS, OLD_ROUNDS).replace(NEW_LANGUAGE, '').replace(`<${LOADED_RECORD_TAG}>\n`, '').replace(`\n</${LOADED_RECORD_TAG}>`, '').replace(`${ESSAY_READING}\n\n`, '').replace(`${STUDENT_THREAD}\n\n`, '').replace(ESSAY_LINE, OLD_ESSAY_LINE)
+      // And the essay section (brief B), appended once.
+      check(`the assistant (${name} thread), ${who}: it differs from before PR 55 by the two loosened rules, the student-language rule, the loaded record's tag, the essay section and line, and the student-thread section, and nothing else`, once(now, NEW_BRIEF) && once(now, NEW_ROUNDS) && once(now, NEW_LANGUAGE.trim()) && once(now, ESSAY_READING) && once(now, STUDENT_THREAD) && once(now, ESSAY_LINE) && tagged && back === golden.agent[name] && now !== golden.agent[name])
     }
   }
 }

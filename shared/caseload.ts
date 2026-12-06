@@ -206,6 +206,8 @@ export const documentFrom = (r: Row<'documents'>): StudentDocument => ({
   needsCheck: r.needs_check || undefined,
   aiSuggestion: from<StudentDocument['aiSuggestion']>(r.ai_suggestion),
   openedAt: r.opened_at ? stamp(r.opened_at) : undefined,
+  // Absent before migration 20261215000019, and false: both read as not shared.
+  sharedWithStudent: (r as { shared_with_student?: boolean | null }).shared_with_student || undefined,
 })
 
 export const documentTypeFrom = (r: Row<'document_types'>): DocumentType => ({

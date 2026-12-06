@@ -187,6 +187,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   // The path must begin with the row's own firm.
   // A consent to a parent's texts names that parent, and a parent agrees for themselves.
   contact_consents: () => ({ contact_kind: 'parent', agreed_by: 'self' }),
+  // A member writes only as a counselor.
+  student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   stored_files_to_remove: () => ({ path: `${firm}/_/${randomUUID()}/file.pdf` }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
@@ -265,6 +267,20 @@ const closedEvent = await (async () => {
   return (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
 })()
 
+// An essay in that folder, with a version, a comment and a view: read as the essay may be read (20261215000020).
+const closedEssayRows: Record<string, Record<string, unknown>> = {}
+{
+  const version = { ...copyOf('essay_versions', seeded.essay_versions), document_id: closedFile.id }
+  const v = insertSql('essay_versions', version)
+  closedEssayRows.essay_versions = (await service(v.sql, v.params)).rows[0] as Record<string, unknown>
+  for (const t of ['essay_comments', 'essay_views'] as const) {
+    if (!seeded[t]) continue
+    const row = { ...copyOf(t, seeded[t]), document_id: closedFile.id, ...(t === 'essay_comments' ? { version_id: closedEssayRows.essay_versions.id, start_offset: 0, end_offset: 0, quote: '' } : { last_seen_version_id: closedEssayRows.essay_versions.id, viewer_user: owner }) }
+    const ins = insertSql(t, row)
+    closedEssayRows[t] = (await service(ins.sql, ins.params)).rows[0] as Record<string, unknown>
+  }
+}
+
 const ident = (t: string, row: Record<string, unknown>) => ({ where: pk[t].map((c, i) => `"${c}" = $${i + 1}`).join(' and '), params: pk[t].map((c) => row[c]) })
 const firstCol = (t: string) => columns[t].find((c) => !pk[t].includes(c.name) && !['seq', 'created_at', 'updated_at'].includes(c.name))!.name
 
@@ -335,7 +351,7 @@ for (const t of tables) {
       } else if (want === 'firm-open') {
         const o = await tryCell(t, cmd, who, row)
         check(label, went(o), why(o))
-        const closed = t === 'documents' ? closedFile : t === 'document_events' ? closedEvent : undefined
+        const closed = t === 'documents' ? closedFile : t === 'document_events' ? closedEvent : closedEssayRows[t]
         if (closed && cmd !== 'insert') {
           const o2 = await tryCell(t, cmd, who, closed)
           check(`${label}, and not in a folder only the owner may open`, !went(o2), why(o2))
@@ -372,6 +388,7 @@ const q1 = <T>(who: Who, sql: string, params: unknown[] = [], prep?: (tx: Db) =>
 
 /** A call that does what the function is for, on the firm's own rows, as `who`. */
 const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
+  add_essay_version: (w) => q1(w, `select public.add_essay_version(null, $1, 'A new text.', 3, 'counselor', $2) v`, [seeded.documents.id, seeded.documents.current_version_id ?? null]),
   add_draft_to_college_list: (w) => q1(w, `select public.add_draft_to_college_list($1)`, [seeded.college_list_drafts.id]),
   apply_changes: (w) => q1(w, `select public.apply_changes($1, '{}'::jsonb)`, [firm]),
   cancel_message: (w) => q1(w, `select public.cancel_message($1)`, [seeded.outbox.id]),
@@ -404,6 +421,10 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   rename_self: (w) => q1(w, `select public.rename_self('A new name')`),
   revoke_invitation: (w) => q1(w, `select public.revoke_invitation($1)`, [seeded.invitations.id]),
   save_changes: (w) => q1(w, `select public.save_changes($1, '{}'::jsonb, '[]'::jsonb) v`, [firm]),
+  mark_essay_seen: (w) => q1(w, `select public.mark_essay_seen($1, null) v`, [seeded.documents.id]),
+  mark_student_messages_read: (w) => q1(w, `select public.mark_student_messages_read($1) v`, [seeded.students.id]),
+  set_document_shared: (w) => q1(w, `select public.set_document_shared($1, true) v`, [seeded.documents.id]),
+  set_essay_comment_resolved: (w) => q1(w, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id]),
   set_member_role: (w) => q1(w, `select public.set_member_role($1, 'owner')`, [counselor]),
   set_student_account_disabled: (w) => q1(w, `select public.set_student_account_disabled($1, true)`, [seeded.students.id]),
   stored_file_is_readable: (w) => q1(w, `select public.stored_file_is_readable($1, $2) v`, [firm, seeded.documents.id]),
@@ -458,6 +479,17 @@ const RULES: Record<string, () => Promise<{ name: string; pass: boolean; detail?
     return [
       { name: 'leave_firm: the only owner cannot leave', pass: !alone.ok },
       { name: 'leave_firm: an owner may leave while another owner remains', pass: withAnother.ok, detail: withAnother.ok ? '' : withAnother.message },
+    ]
+  },
+  comment_resolved_by_author_or_owner: async () => {
+    // The seeded comment is the owner's.
+    const others = await q1(W.counselor, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id])
+    const own = await q1(W.counselor, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id], (tx) => tx.query(`update public.essay_comments set author_user = $1 where id = $2`, [counselor, seeded.essay_comments.id]))
+    const students = await q1(W.counselor, `select public.set_essay_comment_resolved($1, true) v`, [seeded.essay_comments.id], (tx) => tx.query(`update public.essay_comments set author_user = null, kind = 'student', author_student_id = student_id where id = $1`, [seeded.essay_comments.id]))
+    return [
+      { name: 'set_essay_comment_resolved: a counselor may not resolve another member’s comment', pass: !others.ok },
+      { name: 'set_essay_comment_resolved: a counselor may resolve their own', pass: own.ok, detail: own.ok ? '' : own.message },
+      { name: 'set_essay_comment_resolved: a counselor may resolve a student’s', pass: students.ok, detail: students.ok ? '' : students.message },
     ]
   },
   counselor_revokes_student_invitations_only: async () => {
@@ -596,6 +628,16 @@ const seedRows: [string, Record<string, unknown>][] = [
   ['student_links', { id: 'cccccccc-0000-4000-8000-0000000000b1', firm_id: F.firm, student_id: F.student, token_hash: createHash('sha256').update(linkToken).digest('hex'), revoked_at: null, expires_at: '2099-01-01T00:00:00.000Z' }],
   ['invitations', { id: F.invitation, firm_id: F.firm, kind: 'student', email: 'tessa.wren@family.example', student_id: F.student, token_hash: 'x'.repeat(64), created_at: '2026-11-01T00:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z', accepted_at: null, revoked_at: null }],
 ]
+// The student platform's rows: an essay shared with the student, with a version and a counselor's comment, and a shared file.
+const P = { version: 'cccccccc-0000-4000-8000-0000000000c1', comment: 'cccccccc-0000-4000-8000-0000000000c2', file: 'cccccccc-0000-4000-8000-0000000000c3' }
+const sharedPath = `${F.firm}/${F.student}/${P.file}/plan.pdf`
+fake.objects.set(`documents/${sharedPath}`, new Uint8Array([37, 80, 68, 70]))
+seedRows.push(
+  ['documents', { id: F.doc, firm_id: F.firm, student_id: F.student, kind: 'essay', name: 'Personal statement', category: 'essay', added_by: 'counselor', added_on: '2026-11-01', type_id: null, current_version_id: P.version, shared_with_student: true, storage_path: null }],
+  ['essay_versions', { id: P.version, firm_id: F.firm, student_id: F.student, document_id: F.doc, body: 'The first line.', word_count: 3, source: 'counselor', author_user: F.owner, author_student_id: null }],
+  ['essay_comments', { id: P.comment, firm_id: F.firm, student_id: F.student, document_id: F.doc, version_id: P.version, start_offset: 0, end_offset: 3, quote: 'The', body: 'Why this?', kind: 'counselor', author_user: F.counselor, author_student_id: null, resolved_at: null }],
+  ['documents', { id: P.file, firm_id: F.firm, student_id: F.student, kind: 'file', name: 'plan.pdf', title: 'Plan', original_filename: 'plan.pdf', category: 'application', added_by: 'counselor', added_on: '2026-11-01', type_id: null, storage_path: sharedPath, mime_type: 'application/pdf', file_status: 'filed', uploaded_by_kind: 'counselor', shared_with_student: true }],
+)
 for (const [table, row] of seedRows) fake.table(table).push({ seq: 1, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-01T00:00:00.000Z', ...row })
 /** The three sign-ins, put back before every request: a request that is let through may change them (a student deleting their own sign-in). */
 function reseat(): void {
@@ -633,6 +675,7 @@ function actionsOf(file: string): string[] {
     } else if ((file === 'colleges' || file === 'documents') && method === 'POST') out.push(...block('BODIES').map((a) => `POST /api/${file} ${a}`))
     else if (file === 'google' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/google ${a}`))
     else if (file === 'zoom' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/zoom ${a}`))
+    else if (file === 'student' && method === 'POST') out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`))
     else if (file === 'phone' && method === 'POST') out.push(...block('COUNSELOR').map((a) => `POST /api/phone ${a}`), ...['pair', 'claim', 'report'].filter((a) => src.includes(`'${a}'`)).map((a) => `POST /api/phone ${a}`))
     else {
       out.push(`${method} /api/${file}`)
@@ -672,6 +715,14 @@ const BODY: Record<string, Record<string, unknown>> = {
   // A name that does not match, so nothing is deleted: the cell is only whether the route lets the caller that far.
   'POST /api/account delete_account': { action: 'delete_account', confirm: 'Not my name' },
   'POST /api/account delete_firm': { action: 'delete_firm', confirm: 'Not the firm' },
+  'POST /api/student essay_get': { action: 'essay_get', essayId: F.doc },
+  // The first role through saves; the next is told a newer version was saved (409), which is past the route's check too.
+  'POST /api/student essay_save': { action: 'essay_save', essayId: F.doc, body: 'The first line, again.', baseVersionId: P.version },
+  'POST /api/student essay_comment': { action: 'essay_comment', essayId: F.doc, versionId: P.version, start: 0, end: 3, quote: 'The', body: 'Because.' },
+  'POST /api/student essay_reply': { action: 'essay_reply', essayId: F.doc, commentId: P.comment, body: 'Because.' },
+  'POST /api/student essay_seen': { action: 'essay_seen', essayId: F.doc, versionId: null },
+  'POST /api/student file_open': { action: 'file_open', documentId: P.file },
+  'POST /api/student message_send': { action: 'message_send', body: 'Hello.' },
 }
 async function sendAs(route: string, role: Role, extraBody?: Record<string, unknown>): Promise<number> {
   reseat()

@@ -66,7 +66,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `GET /api/agent progress` | yes | yes | — | — | — | The caller’s own request only. |
 | `POST /api/agent` | yes | yes | — | — | — | Proposes only; nothing is written to a record or sent. |
 | `GET /api/ai` | yes | yes | — | — | — | Whether AI drafting is on. |
-| `POST /api/ai` | yes | yes | — | — | — | Drafts for the caller’s firm. |
+| `POST /api/ai` | yes | yes | — | — | — | Drafts for the caller’s firm. The essay features read the essay as the caller, save AI comments in the caller’s name (essayGuide) and delete one AI comment of the caller’s, or any as an owner (essayDismiss). |
 | `POST /api/colleges search` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
 | `POST /api/colleges get` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
 | `POST /api/colleges band` | yes | yes | — | — | — | College directory and lists, for the caller’s firm. |
@@ -110,8 +110,19 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/phone pair` | yes | yes | yes | yes | yes | Anyone holding a setup code (single use, 10 minutes, rate limited). |
 | `POST /api/phone claim` | — | — | — | — | — | A paired phone, by its device key; no person’s sign-in is accepted. |
 | `POST /api/phone report` | — | — | — | — | — | As claim. |
-| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only. |
+| `GET /api/student` | — | — | yes | yes | — | A student link or a student’s own sign-in; their own page only, with counts for Home (essays with new comments, unread messages, files requested). |
 | `POST /api/student` | — | — | yes | yes | — | As GET: the student’s own tasks, links and uploads. |
+| `POST /api/student essays_list` | — | — | yes | yes | — | The student’s own essays that a counselor shared, outside any restricted or owner-only folder. Prompt, limit, status, word count, last edited. |
+| `POST /api/student essay_get` | — | — | yes | yes | — | One of those essays: its text, versions and comments of kind counselor and student. Never an AI comment or a member’s id. Anything else is the same 404. |
+| `POST /api/student essay_save` | — | — | yes | yes | — | A new version, source student, made current only over the version it was typed on (else 409 naming the newer one). 30,000 characters; one save per essay every 20 seconds; 200 a day. |
+| `POST /api/student essay_comment` | — | — | yes | yes | — | A comment of kind student on a stretch of one version of a shared essay; the quote must match. 100 comments and replies a day. |
+| `POST /api/student essay_reply` | — | — | yes | yes | — | A reply of kind student in a thread whose first comment is a counselor’s or the student’s. An AI comment is not found. |
+| `POST /api/student essay_seen` | — | — | yes | yes | — | The student opened one of those essays, at a version of it: one row per student and essay in essay_views, written at most every 30 seconds. Counselors see “opened this” and “Seen by”. |
+| `POST /api/student files_list` | — | — | yes | yes | — | The student’s own uploads and files a counselor shared, by folder. Never a file in a restricted or owner-only folder, never one still uploading. |
+| `POST /api/student file_open` | — | — | yes | yes | — | A 60-second signed link to one file from that list; recorded as the student’s. |
+| `POST /api/student messages_list` | — | — | yes | yes | — | The student’s conversation with the firm inside Platinum, counselors by name. |
+| `POST /api/student message_send` | — | — | yes | yes | — | A plain-text message to the firm, 1 to 4,000 characters, 20 an hour and 100 a day. Nothing leaves Platinum. Activity says who, never what. |
+| `POST /api/student messages_read` | — | — | yes | yes | — | Marks the counselors’ messages to this student as read by the student. |
 | `POST /api/zoom status` | yes | yes | — | — | — | The caller’s own Zoom connection. Refused entirely while ZOOM_LINKS is not on. |
 | `POST /api/zoom connect` | yes | yes | — | — | — | Starts Zoom’s consent screen for the caller. Asks only for the three meeting scopes. |
 | `POST /api/zoom meeting_put` | yes | yes | — | — | — | Creates or updates the caller's own Zoom meeting for one of their meetings. Refused while ZOOM_LINKS is not on. The join link is the only Zoom URL returned. |
@@ -197,6 +208,20 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `pin_list_draft_approver_` | database | database | database | database | — | Records who approved a draft list as the person signed in (a trigger). |
 | `pin_skipper_` | database | database | database | database | — | Records who skipped a reminder as the person signed in (a trigger). |
 | `student_upload_limits_` | database | database | database | database | — | Holds a student’s daily file count and total room under a lock on the student, for uploads through a student link (a trigger). |
+| `add_essay_version` | yes | yes | — | — | — | Saves a new version of an essay of the caller’s firm and makes it current, unless someone saved one since the caller read it. |
+| `set_document_shared` | yes | yes | — | — | — | Shares a document of the caller’s firm with its student, or stops. Never a file in an owner-only folder. |
+| `set_essay_comment_resolved` | yes | see note | — | — | — | Resolves or reopens a comment. A member’s comment only by its author or an owner; a student’s by any member. |
+| `mark_student_messages_read` | yes | yes | — | — | — | Marks a student’s messages to the caller’s firm as read by the firm. |
+| `essay_version_written_` | database | database | database | database | — | Checks a version belongs to an essay of the same student, and names the signed-in member as its author (a trigger). |
+| `essay_comment_written_` | database | database | database | database | — | Checks a comment lies inside a version of the same essay, and names the signed-in member as its author (a trigger). |
+| `student_message_written_` | database | database | database | database | — | Names the signed-in member as the author of their message, made now and unread (a trigger). |
+| `documents_keep_essay_columns_` | database | database | database | database | — | Keeps an essay’s current version and its sharing as they are when a signed-in person saves the row (a trigger). |
+| `documents_share_not_owner_only_` | database | database | database | database | — | Refuses sharing a document in an owner-only folder with the student (a trigger). |
+| `document_type_unshares_` | database | database | database | database | — | Stops sharing the documents of a folder that becomes owner-only (a trigger). |
+| `mark_essay_seen` | yes | yes | — | — | — | Marks that the caller has seen an essay, at a version. Writes only the caller's own row, and only for an essay they can read. |
+| `essay_view_written_` | database | database | database | database | — | Checks a view belongs to an essay of the same student and names one of its versions (a trigger). |
+| `version_move_keeps_updated_at_` | database | database | database | database | — | Keeps an essay's updated_at when only its current version moves, so a counselor's open page is not refused as out of date by a student's save (a trigger). |
+| `student_message_proposal_` | database | database | database | database | — | A student message that names a card (proposal_id) must be a counselor's reply from a student_reply card of the same firm and student. With the unique index on proposal_id, an approved reply card posts at most once (a trigger). |
 
 ## Tables
 
@@ -252,3 +277,7 @@ Each cell is select / insert / update / delete.
 | `templates` | firm / firm / firm / — | firm / firm / firm / — | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `weekly_texts` | firm / firm / firm / firm | firm / firm / firm / firm | — / — / — / — | — / — / — / — | — / — / — / — | Firm data: any member of the firm. |
 | `ai_usage` | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The server only. How many AI requests a firm and each member made today, kept so one daily allowance holds across server instances. |
+| `essay_versions` | firm / firm / — / — | firm, open folders / firm, open folders / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Every saved text of an essay. Never changed; goes only with its essay, student or firm. A member’s version is always in their own name, typed or imported; a student’s comes through the server. Read and written as the essay itself may be read: not an essay that only the owner may open (migration 20261215000020). |
+| `essay_comments` | firm / firm / — / — | firm, open folders / firm, open folders / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Remarks on a stretch of one essay version. A member’s comment is always a counselor comment in their own name. Only resolved_at changes, through set_essay_comment_resolved. AI comments are written by the server (POST /api/ai essayGuide) in the asking counselor’s name; only an AI comment is ever deleted, by the server (essayDismiss), for that counselor or an owner. Read and written as the essay itself may be read (migration 20261215000020). |
+| `student_messages` | firm / firm / — / — | firm / firm / — / — | — / — / — / — | — / — / — / — | — / — / — / — | The conversation between a student and the firm inside Platinum. A member writes only as a counselor, in their own name. Read marks only through mark_student_messages_read (members) and the server (the student). A reply from an approved card names it (proposal_id, unique), so approving again never posts twice. |
+| `essay_views` | firm / — / — / — | firm, open folders / — / — / — | — / — / — / — | — / — / — / — | — / — / — / — | Who has looked at an essay and the version they saw last, for the essay thread's “seen” lines. A member's own row only through mark_essay_seen; a student's only by the server (POST /api/student essay_seen). Read as the essay itself may be read. |

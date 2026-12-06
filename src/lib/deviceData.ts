@@ -23,7 +23,7 @@ export interface DeviceKey {
 }
 
 export const DEVICE_KEYS: readonly DeviceKey[] = [
-  { key: 'platinum.unsaved.', prefix: true, storage: 'local', holds: 'Notes typed into Log meeting and not yet saved', personal: true },
+  { key: 'platinum.unsaved.', prefix: true, storage: 'local', holds: 'Notes typed into Log meeting, and essay text typed in the essay editor, not yet saved', personal: true },
   { key: 'platinum.drafting.', prefix: true, storage: 'local', holds: 'Whether a meeting’s drafts are being written or failed, and the reason', personal: true },
   { key: 'platinum.getting-started.', prefix: true, storage: 'local', holds: 'Getting started hidden, seen and finished', personal: true },
   { key: 'platinum.reminder-edits.', prefix: true, storage: 'local', holds: 'Reworded reminders, only while the database cannot keep them', personal: true },
@@ -45,6 +45,8 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   { key: 'platinum.agentPanel', prefix: false, storage: 'session', holds: 'Whether the assistant is open in this tab', personal: false },
   // The student link's own credential, for this tab only. The link page removes it; it is never in localStorage.
   { key: 'student-link', prefix: false, storage: 'session', holds: 'A student link’s token, this tab only', personal: false },
+  // The student's essay editor under a link: the same drafts as the essay editor's, kept for this tab only.
+  { key: 'platinum.unsaved.', prefix: true, storage: 'session', holds: 'Essay text a student typed under their link, not yet saved, this tab only', personal: true },
 ]
 
 // ── Who is signed in ────────────────────────────────────────────────────────

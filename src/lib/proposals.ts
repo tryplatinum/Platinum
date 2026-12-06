@@ -9,7 +9,7 @@
 // the same two actions the Templates windows call. Nothing here talks to a
 // server, and nothing is trusted from the payload without being checked again.
 
-import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, TaskChangePayload } from '../../shared/agent'
+import { AddCollegePayload, ApplyTemplatePayload, ScheduleMeetingPayload, StudentReplyPayload, TaskChangePayload } from '../../shared/agent'
 import type { OutgoingMessage } from '../services/outbox'
 import type { NewMeeting, NewTask } from '../store/store'
 import type { NewMessageDraft, TemplateTask } from '../store/templates'
@@ -31,6 +31,9 @@ export interface ProposalActions {
   updateTask: (id: ID, patch: Partial<Pick<Task, 'title' | 'owner' | 'ownerParentId' | 'dueDate'>>) => void
   markTaskDone: (id: ID) => void
   addCollege: (college: Omit<CollegeApp, 'id'>) => void
+  /** A counselor's message in the student's conversation inside Platinum (student_messages). Nothing leaves Platinum. */
+  /** Posts inside Platinum; `proposalId` makes a second post of the same card a no-op (already sent). */
+  postInApp: (studentId: ID, body: string, proposalId: ID) => Promise<void>
 }
 
 /** Thrown with a sentence for the counselor when a proposal can no longer be carried out as it stands. */
@@ -41,7 +44,7 @@ export class ProposalStale extends Error {}
  * if it queued one. Throws ProposalStale, having done nothing, when what the
  * proposal is about has changed underneath it.
  */
-export function applyProposal(proposal: AgentProposal, data: AppData, act: ProposalActions): { messageId?: ID } {
+export function applyProposal(proposal: AgentProposal, data: AppData, act: ProposalActions): { messageId?: ID; posted?: Promise<void> } {
   const payload = proposal.payload
   const student = data.students.find((s) => s.id === proposal.studentId)
 
@@ -135,6 +138,14 @@ export function applyProposal(proposal: AgentProposal, data: AppData, act: Propo
       // As "Add college" on the college list adds one from the directory.
       act.addCollege({ studentId: proposal.studentId, name: college.data.name, plan: college.data.plan, deadline: college.data.deadline, status: 'considering', fit: 'Target', directoryUnitid: college.data.unitid })
       return {}
+    }
+    case 'student_reply': {
+      const reply = StudentReplyPayload.safeParse(payload)
+      if (!reply.success || !reply.data.body.trim() || !student) throw new ProposalStale('This reply could not be read. Discard it and ask again.')
+      if (student.archived) throw new ProposalStale(`${student.firstName} is archived. Nothing was posted.`)
+      // Posted inside Platinum as the counselor approving, the way Messages' reply box posts. No outbox: nothing leaves Platinum.
+      // Names the card, so approving again after a failed decision save never posts twice.
+      return { posted: act.postInApp(proposal.studentId, reply.data.body, proposal.id) }
     }
   }
 }

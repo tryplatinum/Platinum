@@ -1,6 +1,8 @@
 // The student's own page, opened from their secret link on their own phone.
 // No login: the token is exchanged with /api/student for the small slice of
-// data a student may see, and the usual phone view renders it.
+// data a student may see, and the usual phone view renders it. The tab bar
+// (Home, Essays, Files, Messages, Account) leads to /s/essays, /s/files and so
+// on; the secret is never in any of those addresses.
 //
 // The address is /s#<secret>. The secret is in the fragment, which a browser
 // never sends to a server, so it reaches no server log and no Referer. It is
@@ -18,6 +20,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { STUDENT_TOKEN } from '../../../shared/student'
 import { PageBoundary } from '../../components/ErrorBoundary'
 import { StudentColumn } from '../../components/StudentColumn'
+import { StudentTabs } from '../../components/student/StudentTabs'
 import { Skeleton, SkeletonRows } from '../../components/ui'
 import { StudentPageError } from '../../services/studentLink'
 import { openStudentLink } from '../../store/session'
@@ -108,7 +111,7 @@ export function StudentLinkLayout() {
   }, [token])
 
   return (
-    <StudentColumn>
+    <StudentColumn tabs={!error && ready && student ? <StudentTabs /> : undefined}>
       {error ? (
         <div>
           <h1 className="text-title">This page is not available</h1>

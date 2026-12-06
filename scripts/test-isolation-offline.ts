@@ -122,7 +122,9 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   // The outbox's parent_id is filled from the firm's parent row, so the message is to that parent.
   outbox: () => ({ to_kind: 'parent' }),
   invitations: () => ({ kind: 'student' }),
-  documents: () => ({ kind: 'essay', storage_path: null }),
+  documents: () => ({ kind: 'essay', storage_path: null, current_version_id: null }),
+  // proposal_id names a student_reply card only (checked in test-essays-integration); the seeded card is another kind.
+  student_messages: () => ({ author_kind: 'counselor', proposal_id: null }),
   student_accounts: (f) => ({ user_id: f.studentUser }),
   agent_threads: (f) => ({ counselor_id: f.owner }),
   phone_devices: (f) => ({ counselor_id: f.owner }),
@@ -497,6 +499,14 @@ const CALLS: Record<string, Call> = {
       fails('…and a row for another firm’s student under the caller’s own firm', await one(o, `select public.save_changes($1, $2::jsonb, '[]'::jsonb)`, [me.id, JSON.stringify({ upsert: { tasks: [{ ...copyOf('tasks', me.rows.tasks), student_id: other.rows.students.id }] } })])),
       fails('…and a message to another firm’s student', await one(o, `select public.save_changes($1, '{}'::jsonb, $2::jsonb)`, [me.id, JSON.stringify([{ ...base, studentId: other.rows.students.id }])])),
     ]
+  },
+  add_essay_version: async ({ other }) => [fails('add_essay_version refuses another firm’s essay', await one(asOwner(A), `select public.add_essay_version(null, $1, 'Text', 1, 'counselor', $2)`, [other.rows.documents.id, other.rows.documents.current_version_id ?? null]))],
+  set_document_shared: async ({ other }) => [fails('set_document_shared refuses another firm’s document', await one(asOwner(A), `select public.set_document_shared($1, true)`, [other.rows.documents.id]))],
+  set_essay_comment_resolved: async ({ other }) => [fails('set_essay_comment_resolved refuses another firm’s comment', await one(asOwner(A), `select public.set_essay_comment_resolved($1, true)`, [other.rows.essay_comments.id]))],
+  mark_essay_seen: async ({ other }) => [fails('mark_essay_seen refuses another firm’s essay', await one(asOwner(A), `select public.mark_essay_seen($1, null)`, [other.rows.documents.id]))],
+  mark_student_messages_read: async ({ other }) => {
+    const r = await one<{ v: number }>(asOwner(A), `select public.mark_student_messages_read($1) v`, [other.rows.students.id])
+    return [{ name: 'mark_student_messages_read marks nothing of another firm’s', pass: !r.ok || r.value?.v === 0 }]
   },
   set_member_role: async ({ other }) => [fails('set_member_role refuses another firm’s member', await one(asOwner(A), `select public.set_member_role($1, 'owner')`, [other.counselor]))],
   set_student_account_disabled: async ({ other }) => [fails('set_student_account_disabled refuses another firm’s student', await one(asOwner(A), `select public.set_student_account_disabled($1, true)`, [other.rows.students.id]))],

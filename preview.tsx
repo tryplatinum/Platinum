@@ -25,6 +25,7 @@
 //   zoom=on|reconnect|off|fail                      Zoom under Settings → Connectors (hidden unless on, reconnect or fail; fail saves the meeting with no link)
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
+//   essays=off                                      the essay editor finds no versions table (the migration not pushed)
 //   Start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive a Drive import through the stand-in Picker.
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
@@ -55,6 +56,10 @@ import { notify } from './src/lib/notify'
 import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
 import { setConsentBackend, type ConsentState } from './src/services/consent'
+import { setEssayBackend } from './src/services/essays'
+import { memoryEssays } from './src/services/essayMemory'
+import { previewStudentApi } from './preview.student'
+import { wordCount } from './shared/essays'
 import { setTimeZoneBackend } from './src/services/firmTimeZone'
 import { setFirmVideoBackend } from './src/services/firmVideo'
 import type { FirmVideoDefault } from './shared/meetingLinks'
@@ -349,6 +354,34 @@ if (profileMode !== 'off') {
       },
     })
   }
+  // Essay versions and comments, kept in the page. An essay's drafts from the sample become its first versions,
+  // and the latest gets a comment from a colleague and one from the student. `&essays=off` is a server without the tables.
+  if (params.get('essays') !== 'off') {
+    const essays = memoryEssays({ ownerIds: ['u', 'u2'] })
+    const seeded = new Set<string>()
+    setEssayBackend({
+      ...essays,
+      load: async (firm, documentId) => {
+        const doc = useStore.getState().data.documents.find((d) => d.id === documentId)
+        if (doc && !seeded.has(documentId)) {
+          seeded.add(documentId)
+          for (const [i, d] of (doc.drafts ?? []).entries()) {
+            const id = `${documentId}-v${d.n}`
+            essays.versions.push({ id, studentId: doc.studentId, documentId, body: d.text, wordCount: wordCount(d.text), source: i === 0 ? 'import' : 'counselor', authorUser: i === 0 ? undefined : 'u3', createdAt: `${d.savedOn}T16:00:00.000Z` })
+            essays.current.set(documentId, id)
+          }
+          const last = essays.versions.filter((v) => v.documentId === documentId).at(-1)
+          const words = last?.body.match(/\S+(\s+\S+){2}/)
+          if (last && words?.index !== undefined) {
+            const at = { versionId: last.id, startOffset: words.index, endOffset: words.index + words[0].length, quote: words[0].slice(0, 200), documentId, studentId: doc!.studentId }
+            essays.comments.push({ ...at, id: `${last.id}-c1`, body: 'Is this the moment the essay is about?', kind: 'counselor', authorUser: 'u3', createdAt: last.createdAt })
+            essays.comments.push({ ...at, id: `${last.id}-c2`, body: 'I wasn’t sure whether to start here or with the bus ride.', kind: 'student', authorStudentId: doc!.studentId, createdAt: last.createdAt })
+          }
+        }
+        return essays.load(firm, documentId)
+      },
+    })
+  }
   // With no `profile` named, the two small notifications count as already said today, so they do not
   // show on every page of every preview. `&profile=sample` shows them.
   if (!params.get('profile')) {
@@ -374,12 +407,15 @@ if (profileMode !== 'off') {
 // For a script driving the preview: `__notify('Saved.')` shows a notification.
 ;(window as unknown as { __notify: typeof notify }).__notify = notify
 
+const studentApi = previewStudentApi(studentPageNow, { empty: studentPage !== fullStudentPage })
 const real = window.fetch.bind(window)
 window.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   if (net.offline && (url.includes('/api/') || url.includes('/rest/v1/') || url.includes('/storage/v1/') || url.includes('/functions/v1/'))) throw new TypeError('Failed to fetch')
   if (net.expired && url.includes('/rest/v1/')) return new Response(JSON.stringify({ code: 'PGRST301', message: 'JWT expired', details: null, hint: null }), { status: 401, headers: { 'content-type': 'application/json' } })
-  if (url.includes('/api/student')) return new Response(JSON.stringify({ ok: true, data: studentPageNow() }), { headers: { 'content-type': 'application/json' } })
+  // The page, and the student platform's essays, files and messages, kept in this page (preview.student.ts).
+  const studentAnswer = studentApi(url, init)
+  if (studentAnswer) return studentAnswer
   // Opening the assistant: an empty thread, so its starting screen can be seen. Asking it anything is still refused (no backend here).
   if (url.includes('/api/agent') && (init?.method ?? 'GET').toUpperCase() === 'GET') return new Response(JSON.stringify({ ok: true, threadId: null, messages: [] }), { headers: { 'content-type': 'application/json' } })
   if (url.includes('/api/account')) return accountApi(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)

@@ -1,0 +1,132 @@
+// "Today's briefing": up to six lines, each a count of something to act on
+// and where to act on it. Worked out on load from data already in the page
+// and the essays' version dates (no text, no AI call). Pure, so the checks
+// read it (scripts/test-screens.ts).
+//
+// The lines, in order, each only when there is something to say:
+//   meetings today, and how many are prepped (a brief saved);
+//   drafts waiting in the Inbox;
+//   unread student messages, and essays whose thread moved since you last
+//   opened them (one count per essay, not per message): both to the Inbox's
+//   Students tab;
+//   essays changed since yesterday, by the counselor or the student;
+//   essays with no change in 7 days and a deadline within 30;
+//   students needing attention;
+//   follow-ups due (late or due within 3 days).
+
+import { addDays, daysBetween } from './dates'
+import type { AppData, ID, Meeting, Student } from '../types'
+
+type ISODate = string
+
+/** The most lines the briefing shows. */
+export const BRIEFING_LINES = 6
+/** An essay is quiet after this many days without a new version… */
+export const QUIET_DAYS = 7
+/** …and worth a line when its deadline is this close. */
+export const DEADLINE_DAYS = 30
+
+/** When an essay was saved and by whom: a version's date, never its text. */
+export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student'; createdAt: string }
+
+export type BriefingKey = 'meetings' | 'drafts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
+export interface BriefingLine {
+  key: BriefingKey
+  text: string
+  /** Where to act on it. */
+  to: string
+}
+
+export interface BriefingInput {
+  data: Pick<AppData, 'documents' | 'colleges' | 'students'>
+  today: ISODate
+  /** Today's meetings that are still to be held or logged. */
+  meetingsToday: { meeting: Pick<Meeting, 'id' | 'brief'>; student: Pick<Student, 'id'> }[]
+  draftsWaiting: number
+  /** Unread messages from students in Platinum. */
+  unreadStudentMessages?: number
+  /** Essays whose thread moved since the signed-in member last opened them (lib/studentActivity.ts). */
+  essaysWithActivity?: number
+  /** Versions saved in the last QUIET_DAYS days or more. Undefined when they could not be read: the essay lines then use the old drafts' dates. */
+  essayChanges?: readonly EssayChange[]
+  attention: number
+  followUps: { daysLate: number; lateness: 'late' | 'soon' | 'later' }[]
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const DONE = new Set(['final', 'submitted'])
+
+export function briefing(input: BriefingInput): BriefingLine[] {
+  const lines: BriefingLine[] = []
+  const { data, today } = input
+
+  const meetings = input.meetingsToday.length
+  if (meetings) {
+    const prepped = input.meetingsToday.filter((m) => m.meeting.brief).length
+    lines.push({ key: 'meetings', text: `${plural(meetings, 'meeting')} today, ${prepped === meetings ? (meetings === 1 ? 'prepped' : 'all prepped') : prepped === 0 ? 'none prepped' : `${prepped} prepped`}`, to: '/app/meetings' })
+  }
+  if (input.draftsWaiting) lines.push({ key: 'drafts', text: `${plural(input.draftsWaiting, 'draft')} waiting for you`, to: '/app' })
+  // What is new from students: both lead to the Inbox's Students tab.
+  if (input.unreadStudentMessages) lines.push({ key: 'messages', text: `${plural(input.unreadStudentMessages, 'unread student message')}`, to: '/app?tab=students' })
+  if (input.essaysWithActivity) lines.push({ key: 'essay_activity', text: `${plural(input.essaysWithActivity, 'essay')} with new comments or edits`, to: '/app?tab=students' })
+
+  const students = new Map(data.students.filter((s) => !s.archived).map((s) => [s.id, s]))
+  const essays = data.documents.filter((d) => d.kind === 'essay' && d.studentId && students.has(d.studentId))
+  const essayTo = (d: { id: ID; studentId?: ID }) => `/app/students/${d.studentId}/essays/${d.id}`
+
+  // When each essay last changed: its newest version, or its newest old draft when versions could not be read.
+  const last = new Map<ID, string>()
+  const changedSinceYesterday: { documentId: ID; byStudent: boolean }[] = []
+  const yesterday = addDays(today, -1)
+  if (input.essayChanges) {
+    for (const c of input.essayChanges) {
+      const was = last.get(c.documentId)
+      if (!was || c.createdAt > was) last.set(c.documentId, c.createdAt)
+    }
+    const seen = new Map<ID, boolean>()
+    for (const c of input.essayChanges) {
+      if (c.createdAt.slice(0, 10) < yesterday || !essays.some((d) => d.id === c.documentId)) continue
+      seen.set(c.documentId, (seen.get(c.documentId) ?? false) || c.source === 'student')
+    }
+    for (const [documentId, byStudent] of seen) changedSinceYesterday.push({ documentId, byStudent })
+  } else {
+    for (const d of essays) {
+      const newest = (d.drafts ?? []).map((x) => x.savedOn).sort().at(-1)
+      if (newest) last.set(d.id, newest)
+      if (newest && newest >= yesterday) changedSinceYesterday.push({ documentId: d.id, byStudent: false })
+    }
+  }
+  if (changedSinceYesterday.length) {
+    const byStudent = changedSinceYesterday.filter((c) => c.byStudent).length
+    const one = essays.find((d) => d.id === changedSinceYesterday[0].documentId)!
+    lines.push({
+      key: 'essays_changed',
+      text: `${plural(changedSinceYesterday.length, 'essay')} changed since yesterday${byStudent ? `, ${byStudent} by ${byStudent === 1 ? 'the student' : 'students'}` : ''}`,
+      to: changedSinceYesterday.length === 1 ? essayTo(one) : `/app/students/${one.studentId}?tab=essays`,
+    })
+  }
+
+  // Quiet essays with a deadline close: the linked college's when there is one, else the student's next.
+  const quiet = essays.flatMap((d) => {
+    if (DONE.has(d.status ?? '')) return []
+    const changed = last.get(d.id)
+    if (changed && daysBetween(changed.slice(0, 10), today) < QUIET_DAYS) return []
+    const own = d.collegeId ? data.colleges.find((c) => c.id === d.collegeId) : undefined
+    const next = data.colleges.filter((c) => c.studentId === d.studentId && c.deadline && c.deadline >= today).sort((a, b) => (a.deadline ?? '').localeCompare(b.deadline ?? ''))[0]
+    const deadline = own?.deadline ? (own.deadline >= today ? own.deadline : undefined) : next?.deadline
+    if (!deadline || daysBetween(today, deadline) > DEADLINE_DAYS) return []
+    return [{ doc: d, deadline }]
+  })
+  if (quiet.length) {
+    quiet.sort((a, b) => a.deadline.localeCompare(b.deadline))
+    lines.push({ key: 'essays_quiet', text: `${plural(quiet.length, 'essay')} unchanged for ${QUIET_DAYS}+ days with a deadline within ${DEADLINE_DAYS}`, to: essayTo(quiet[0].doc) })
+  }
+
+  if (input.attention) lines.push({ key: 'attention', text: `${plural(input.attention, 'student')} needing attention`, to: '/app/students?view=attention' })
+  const due = input.followUps.filter((f) => f.lateness !== 'later')
+  if (due.length) {
+    const late = due.filter((f) => f.daysLate > 0).length
+    lines.push({ key: 'follow_ups', text: `${plural(due.length, 'follow-up')} due${late ? `, ${late} late` : ''}`, to: '/app/students?sort=waiting' })
+  }
+  return lines.slice(0, BRIEFING_LINES)
+}

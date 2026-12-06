@@ -827,6 +827,11 @@ let batchBefore: AppData | undefined
  * It imports this store, so the store cannot import it back. Approving must not
  * fetch it: a tab left open across a deploy would ask for a file that is gone.
  */
+// services/inAppMessages reads the store, so it hands its reply over as it loads (Layout loads it).
+let replyFromInApp: ((studentId: ID, body: string, proposalId?: ID) => Promise<void>) | undefined
+export const provideInAppReply = (reply: NonNullable<typeof replyFromInApp>): void => {
+  replyFromInApp = reply
+}
 let scheduleFromMeetings: ((meeting: NewMeeting, options?: { calendar?: boolean }) => ID) | undefined
 export const provideScheduleMeeting = (schedule: NonNullable<typeof scheduleFromMeetings>): void => {
   scheduleFromMeetings = schedule
@@ -1651,11 +1656,12 @@ export const useStore = create<State & Actions>()((set, get) => {
       // The meeting path keeps the calendar in step. The app registers it as it loads.
       // A page that never did is older than the deploy: say so before anything is approved, so the draft stays pending.
       if (proposal.kind === 'schedule_meeting' && !scheduleFromMeetings) throw new AppUpdated()
+      if (proposal.kind === 'student_reply' && !replyFromInApp) throw new AppUpdated()
       const scheduleMeeting = scheduleFromMeetings ?? (() => {
         throw new AppUpdated()
       })
       // Every kind is carried out in one place (src/lib/proposals.ts), by the actions the screens already use.
-      const { messageId } = applyProposal(proposal, data, {
+      const { messageId, posted } = applyProposal(proposal, data, {
         sendMessage: (message) => get().sendMessage(message),
         addTask: (task) => get().addTask(task),
         changeProfile: (studentId, patch, field) =>
@@ -1667,8 +1673,11 @@ export const useStore = create<State & Actions>()((set, get) => {
         updateTask: (taskId, patch) => get().updateTask(taskId, patch),
         markTaskDone: (taskId) => get().updateTaskProgress(taskId, { status: 'done' }, 'counselor'),
         addCollege: (college) => get().addCollege(college),
+        postInApp: (studentId, body, proposalId) => (replyFromInApp ?? (() => Promise.reject(new AppUpdated())))(studentId, body, proposalId),
       })
 
+      // A reply in Platinum: posted first, so one that did not post stays pending.
+      if (posted) await posted
       if (messageId) {
         // A draft that sends is recorded as approved once its 10 seconds are over, so Undo can give it back.
         const queued = get().data.outbox.find((m) => m.id === messageId)

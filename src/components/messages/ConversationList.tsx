@@ -149,19 +149,19 @@ export function ConversationList({
                       <span className="flex items-baseline justify-between gap-2">
                         <span className="flex min-w-0 items-baseline gap-2">
                           {/* A reply nobody has opened yet. The words are for a screen reader; the dot is not colour alone, the line under it is the reply. */}
-                          {c.counts.unseen > 0 && (
+                          {c.counts.unseen + (c.counts.inAppUnread ?? 0) > 0 && (
                             <span data-unseen className="inline-flex shrink-0 items-center self-center">
                               <span aria-hidden className="h-2 w-2 rounded-full bg-accent" />
-                              <span className="sr-only">{c.counts.unseen === 1 ? 'New reply.' : `${c.counts.unseen} new replies.`}</span>
+                              <span className="sr-only">{newWords(c.counts.unseen, c.counts.inAppUnread ?? 0)}</span>
                             </span>
                           )}
                           <span className="text-row min-w-0 truncate">{c.name}</span>
                           <span className="text-caption shrink-0 text-muted">{whoLine(c)}</span>
                         </span>
-                        <span className="nums text-caption shrink-0 text-muted">{c.sent.length + c.replies.length > 0 ? whenShort(timeline(c).at(-1)!.at, new Date(now)) : ''}</span>
+                        <span className="nums text-caption shrink-0 text-muted">{c.sent.length + c.replies.length + (c.inApp?.length ?? 0) > 0 ? whenShort(timeline(c).at(-1)!.at, new Date(now)) : ''}</span>
                       </span>
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className={cx('text-caption min-w-0 flex-1 truncate', c.counts.unseen > 0 ? 'text-heading' : 'text-muted')}>{clip(newestLine(c))}</span>
+                        <span className={cx('text-caption min-w-0 flex-1 truncate', c.counts.unseen + (c.counts.inAppUnread ?? 0) > 0 ? 'text-heading' : 'text-muted')}>{clip(newestLine(c))}</span>
                         {(badge || notSent) && (
                           <span data-row-status className="nums flex shrink-0 items-baseline gap-2">
                             {badge && <StateDot tone={badge.tone}>{badge.label}</StateDot>}
@@ -221,3 +221,8 @@ function ListEmpty({ total, filter, narrowed, onClearAll }: { total: number; fil
   )
 }
 
+/** What the dot says to a screen reader: email replies and messages in Platinum nobody has read. */
+function newWords(replies: number, inApp: number): string {
+  const parts = [replies === 1 ? 'New reply.' : replies > 1 ? `${replies} new replies.` : '', inApp === 1 ? 'New message in Platinum.' : inApp > 1 ? `${inApp} new messages in Platinum.` : '']
+  return parts.filter(Boolean).join(' ')
+}

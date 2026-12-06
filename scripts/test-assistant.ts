@@ -56,10 +56,14 @@ delete process.env.GOOGLE_FAKE
 const db = fakeSupabase()
 /** Every request made to the stand-in, so a check can say which client asked for what. */
 const asked: { as: 'user' | 'service'; url: URL }[] = []
+/** When set, a read of a matching table fails, as a database error would. */
+let failReads: RegExp | undefined
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input))
   const key = new Headers(input instanceof Request ? input.headers : init?.headers).get('apikey')
   if (url.origin === FAKE_SUPABASE_URL) asked.push({ as: key === 'service' ? 'service' : 'user', url })
+  const method = (input instanceof Request ? input.method : init?.method) ?? 'GET'
+  if (url.origin === FAKE_SUPABASE_URL && method === 'GET' && failReads?.test(url.pathname)) return new Response(JSON.stringify({ code: 'XX000', message: 'stand-in read failure' }), { status: 500, headers: { 'content-type': 'application/json' } })
   const answer = await db.fetch(input, init)
   if (answer) return answer
   throw new Error(`An offline test tried to reach ${url.origin}`)
@@ -148,7 +152,7 @@ const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
   const proposals = ['propose_schedule_meeting', 'propose_apply_template', 'propose_task_change', 'propose_add_college']
   check('the nine new read tools and four new proposal tools are offered to the model', [...reads, ...proposals].every((n) => names.includes(n)), [...reads, ...proposals].filter((n) => !names.includes(n)).join())
   check('meeting_times is no longer offered or created', !names.includes('propose_meeting_times') && (await error(general(), 'propose_meeting_times', { studentId: EMILY, slots: [{ when: 'Tue', reason: 'r' }, { when: 'Wed', reason: 'r' }], rationale: 'r' }))?.includes('Unknown tool') === true)
-  check('every tool that writes is a propose_ tool', names.filter((n) => !n.startsWith('propose_')).every((n) => /^(get_|list_|search_|find_|prepare_meeting_brief$|essay_brainstorm$)/.test(n)))
+  check('every tool that writes is a propose_ tool', names.filter((n) => !n.startsWith('propose_')).every((n) => /^(get_|list_|search_|find_|prepare_meeting_brief$|essay_brainstorm$|essay_history$|essay_activity$)/.test(n)))
   const linked = 'Open https://app.example/s#sekret and https://app.example/s/older now'
   const hidden = withoutStudentLinks(linked)
   check('a message preview drops a student link before the model can see it', hidden.includes('[student link]') && !hidden.includes('sekret') && !hidden.includes('older'))
@@ -597,6 +601,107 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   const signed = signMessage(two, 'Ana Reyes', 'North Star')
   check('the signed message keeps the space and gets its signature', signed === `${two}\n\nAna Reyes\nNorth Star`, JSON.stringify(signed))
   check('no sentence in a signed message runs into the next', !/[a-z][.!?][A-Z]/.test(signMessage(paragraphs, 'Ana Reyes', 'North Star')))
+}
+
+// ── Essays: reading them, and never putting them in a message ───────────────
+{
+  const { ESSAY_TEXT_REFUSAL } = await import('../shared/essayGuard.js')
+  const { essayChangesSince } = await import('../server/agent/essayTools.js')
+  const BODY_1 = 'When the robot stopped in the regional final I knelt beside it with a screwdriver while the whole gym went quiet around me.'
+  const BODY_2 = `${BODY_1} Later my coach asked what I had learned, and I told him the quiet had taught me more than the noise ever did.`
+  const V1 = randomUUID()
+  const V2 = randomUUID()
+  const KEVIN_ESSAY = randomUUID()
+  const KEVIN_COLLEGE = randomUUID()
+  const OTHER_FIRM_ESSAY = randomUUID()
+  const version = (id: string, doc: string, studentId: string, body: string, source: string, when: string, firm = FIRM) => ({ id, firm_id: firm, student_id: studentId, document_id: doc, body, word_count: body.split(/\s+/).length, source, author_user: source === 'student' ? null : COUNSELOR, author_student_id: source === 'student' ? studentId : null, created_at: when })
+  const essayDoc = db.table('documents').find((d) => d.id === ESSAY)!
+  essayDoc.current_version_id = V2
+  db.table('colleges').push({ id: KEVIN_COLLEGE, firm_id: FIRM, student_id: KEVIN, seq: 2, name: 'Alder University', plan: 'EA', deadline: day(20), status: 'applying', fit: 'Reach', note: null, directory_unitid: 100300, fit_reason: null, fit_set_by: null })
+  db.table('documents').push(
+    doc(KEVIN_ESSAY, KEVIN, 'Why Alder', { kind: 'essay', category: 'application', essay_prompt: 'Why us?', status: 'drafting', college_id: KEVIN_COLLEGE }),
+    doc(OTHER_FIRM_ESSAY, randomUUID(), 'Elsewhere', { kind: 'essay', firm_id: randomUUID() }),
+  )
+  db.table('essay_versions').push(
+    version(V1, ESSAY, EMILY, BODY_1, 'counselor', at(-12)),
+    version(V2, ESSAY, EMILY, BODY_2, 'student', at(-2)),
+    version(randomUUID(), KEVIN_ESSAY, KEVIN, 'An older Kevin draft about the library and the archive he catalogued all summer long.', 'counselor', at(-20)),
+  )
+  const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
+  check('get_essay, essay_history and essay_activity are offered', ['get_essay', 'essay_history', 'essay_activity'].every((n) => names.includes(n)))
+
+  const got = await data(emily(), 'get_essay', { essayId: ESSAY })
+  check('get_essay: prompt, limit, status and the current version’s text', text(got).includes('Describe a challenge.') && text(got).includes('650') && text(got).includes('the quiet had taught me') && text(got).includes('student'), text(got))
+  const older = await data(emily(), 'get_essay', { essayId: ESSAY, versionId: V1 })
+  check('get_essay: a chosen version', !text(older).includes('the quiet had taught me') && text(older).includes('knelt beside it'))
+  check('get_essay: locked to the thread’s student', /another student/.test((await error(emily(), 'get_essay', { essayId: KEVIN_ESSAY })) ?? ''))
+  check('get_essay: another firm’s essay is not found', /not found/i.test((await error(general(), 'get_essay', { essayId: OTHER_FIRM_ESSAY })) ?? ''))
+  check('get_essay: a version of another essay is refused', /not found/i.test((await error(general(), 'get_essay', { essayId: KEVIN_ESSAY, versionId: V1 })) ?? ''))
+  asked.length = 0
+  await runTool(emily(), 'get_essay', { essayId: ESSAY })
+  check('get_essay reads as the counselor', asked.length > 0 && asked.every((a) => a.as === 'user'))
+
+  const history = await data(emily(), 'essay_history', { essayId: ESSAY })
+  const rows = (history?.versions ?? []) as { author: string; words: number; added: number; cut: number; current?: boolean }[]
+  check('essay_history: versions with author, words and change size', rows.length === 2 && rows[0].author === 'counselor' && rows[1].author === 'student' && rows[1].added === BODY_2.split(/\s+/).length - BODY_1.split(/\s+/).length && rows[1].cut === 0 && rows[1].current === true, text(history))
+  check('essay_history: no text', !text(history).includes('knelt') && !text(history).includes('quiet'))
+  check('essay_history: locked to the thread’s student', /another student/.test((await error(emily(), 'essay_history', { essayId: KEVIN_ESSAY })) ?? ''))
+
+  check('essay_activity: general thread only', /general thread/.test((await error(emily(), 'essay_activity', { days: 7 })) ?? ''))
+  const activity = await data(general(), 'essay_activity', { days: 7 })
+  const changed = (activity?.changed ?? []) as { studentId: string; essays: { by: string[] }[] }[]
+  const quiet = (activity?.notChangedWithDeadlineSoon ?? []) as { essayId: string; deadline: string; college: string }[]
+  check('essay_activity: Emily’s essay changed this week, by the student', changed.length === 1 && changed[0].studentId === EMILY && text(changed[0].essays[0].by) === text(['student']), text(activity))
+  check('essay_activity: Kevin’s essay has not moved with its linked college’s deadline in 20 days', quiet.length === 1 && quiet[0].essayId === KEVIN_ESSAY && quiet[0].deadline === day(20) && quiet[0].college === 'Alder University', text(quiet))
+  check('essay_activity: no text', !text(activity).includes('knelt') && !text(activity).includes('library') && !text(activity).includes('quiet had'))
+  const wider = await data(general(), 'essay_activity', { days: 30 })
+  check('essay_activity: a 30-day window counts both of Emily’s versions and Kevin’s', ((wider?.changed ?? []) as unknown[]).length === 2 && ((wider?.notChangedWithDeadlineSoon ?? []) as unknown[]).length === 0)
+
+  // Email may go through the log transport for these three, so the essay check is what decides.
+  const before = { allow: process.env.ALLOW_LOG_TRANSPORT, email: process.env.TRANSPORT_EMAIL }
+  process.env.ALLOW_LOG_TRANSPORT = 'true'
+  delete process.env.TRANSPORT_EMAIL
+  const n = proposals().length
+  const quoting = await error(emily(), 'propose_message', { recipient: { kind: 'student' }, language: 'en', body: 'Loved this line: I knelt beside it with a screwdriver while the whole gym went quiet.', rationale: 'r' })
+  check('propose_message: a draft carrying essay text is refused, nothing made', quoting === ESSAY_TEXT_REFUSAL && proposals().length === n, quoting ?? 'it was drafted')
+  const parent = await error(emily(), 'propose_parent_update', { parentId: DAD, body: 'Emily wrote: later my coach asked what I had learned, and I told him the quiet had taught me more.', rationale: 'r' })
+  check('propose_parent_update: a draft carrying essay text is refused, nothing made', parent === ESSAY_TEXT_REFUSAL && proposals().length === n, parent ?? 'it was drafted')
+  const plain = await error(emily(), 'propose_parent_update', { parentId: DAD, body: 'Emily saved a new version of her personal statement this week. I will send notes on Friday.', rationale: 'r' })
+  check('propose_parent_update: a draft about the essay, without its words, is made', plain === undefined && proposals().length === n + 1, plain)
+  // Fail closed: when the student's essays cannot be read, every drafting tool refuses, and nothing is made.
+  const { ESSAY_CHECK_FAILED } = await import('../shared/essayGuard.js')
+  const harmless = 'Emily saved a new version of her personal statement this week. I will send notes on Friday.'
+  for (const [what, pattern] of [['the essays', /\/rest\/v1\/documents$/], ['the essay versions', /\/rest\/v1\/essay_versions$/]] as const) {
+    failReads = pattern
+    const m = proposals().length
+    const asMessage = await error(emily(), 'propose_message', { recipient: { kind: 'student' }, language: 'en', body: harmless, rationale: 'r' })
+    const asParent = await error(emily(), 'propose_parent_update', { parentId: DAD, body: harmless, rationale: 'r' })
+    const asReply = await error(emily(), 'propose_student_reply', { body: harmless, reason: 'r' })
+    failReads = undefined
+    check(`fail closed (${what} unreadable): propose_message refuses with the try-again sentence`, asMessage === ESSAY_CHECK_FAILED, asMessage ?? 'it was drafted')
+    check(`fail closed (${what} unreadable): propose_parent_update refuses with the try-again sentence`, asParent === ESSAY_CHECK_FAILED, asParent ?? 'it was drafted')
+    check(`fail closed (${what} unreadable): propose_student_reply refuses with the try-again sentence`, asReply === ESSAY_CHECK_FAILED, asReply ?? 'it was drafted')
+    check(`fail closed (${what} unreadable): no proposal was made`, proposals().length === m)
+  }
+  check('the try-again sentence is the one asked for', ESSAY_CHECK_FAILED === 'Couldn’t check this draft against the student’s essays. Try again.')
+  const replyMade = await error(emily(), 'propose_student_reply', { body: harmless, reason: 'r' })
+  check('…and once the essays read again, the same reply is drafted', replyMade === undefined, replyMade)
+  const studentThread = readFileSync(new URL('../server/agent/studentThread.ts', import.meta.url), 'utf8')
+  check('propose_student_reply makes the same essay check', /await essayTextRefusal\(ctx, studentId, parsed\.data\.body\)/.test(studentThread))
+  check('the essay check has no fallback that passes a draft', !/studentEssayTexts\([^)]*\)\.catch/.test(readFileSync(new URL('../server/agent/essayTools.ts', import.meta.url), 'utf8')))
+  for (const [name, value] of [['ALLOW_LOG_TRANSPORT', before.allow], ['TRANSPORT_EMAIL', before.email]] as const) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+  const tools = readFileSync(new URL('../server/agent/tools.ts', import.meta.url), 'utf8')
+  check('propose_message and propose_parent_update each make the one essay check', (tools.match(/await essayTextRefusal\(ctx, studentId, String\(input\.body \?\? ''\)\)/g) ?? []).length === 2)
+
+  const line = await essayChangesSince(emily(), EMILY, day(-9))
+  check('the brief’s essay line: changes since the last meeting, by whom, no text', line.length === 1 && line[0] === 'Essays changed since the last meeting: Personal statement (1 new version, by the student)', text(line))
+  check('…and none when nothing changed', (await essayChangesSince(emily(), EMILY, at(-1))).length === 0)
+  check('prepare_meeting_brief adds the line to its changes', /changes\.push\(\.\.\.\(await essayChangesSince\(ctx, studentId, since\)\)\)/.test(readFileSync(new URL('../server/agent/brief.ts', import.meta.url), 'utf8')))
+  const prompt = agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: null })
+  check('the system prompt: read for context, never quote beyond a location, never write essay text, never in a message', /Reading essays\./.test(prompt) && /short location/.test(prompt) && /Never write, rewrite, continue or complete essay text/.test(prompt) && /Never put essay text in a message/.test(prompt))
 }
 
 console.log(failed === 0 ? `\nAll ${count} assistant checks passed.` : `\n${failed} of ${count} assistant checks FAILED.`)
