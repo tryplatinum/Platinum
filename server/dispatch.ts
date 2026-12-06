@@ -17,6 +17,7 @@ import { QUEUE_CHANNELS, type QueueChannel, type QueueLanguage } from '../shared
 import { HAND_SENT_NOTE } from '../shared/phoneGateway.js'
 import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
+import { sweepRecordings } from './transcribe/audio.js'
 import { hashToken } from './studentLink.js'
 import { serviceClient } from './supabase.js'
 import { getTransport } from './transport/index.js'
@@ -365,6 +366,12 @@ export async function dispatchFirm(firmId: string, options: { now?: Date } = {})
     swept += await settleStaleSends(firmId)
   } catch (error) {
     log.error('[dispatch] stale sends', {}, error)
+  }
+  // Meeting audio no longer needed (a saved, cancelled or long-failed transcript, or a deleted row) is removed. It sends nothing.
+  try {
+    await sweepRecordings(serviceClient(), firmId)
+  } catch (error) {
+    log.error('[dispatch] recordings sweep', {}, error)
   }
   const allowlist = parseAllowlist(env.sendAllowlist())
   // Read only when the server requires consent. Otherwise every send below is exactly as before.

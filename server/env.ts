@@ -62,6 +62,9 @@ export const SETTINGS = {
   ZOOM_REDIRECT_URI: { secret: false, about: 'The redirect address registered with Zoom.' },
   ZOOM_FAKE: { secret: false, about: 'Local work only: 1 swaps Zoom for an invented account.' },
   ZOOM_FAKE_STATE: { secret: false, about: 'Local work only: refused, expired or 500, to change the invented Zoom.' },
+  RECORDING: { secret: false, about: 'on lets meetings be recorded and transcribed. Off by default.' },
+  GROQ_API_KEY: { secret: true, about: 'Groq key for transcribing meeting audio (Whisper).' },
+  GROQ_FAKE: { secret: false, about: 'Local work only: 1 swaps Groq for an invented transcriber.' },
 } as const
 
 export type SettingName = keyof typeof SETTINGS
@@ -212,4 +215,9 @@ export const env = {
   zoomFake: () => setting('ZOOM_FAKE') === '1',
   /** `refused`, `expired` or `500`. Empty means the invented Zoom accepts the exchange and rotates on refresh. */
   zoomFakeState: () => setting('ZOOM_FAKE_STATE'),
+
+  /** Exactly on. Off by default, and then nothing is recorded, uploaded or transcribed. */
+  recording: () => setting('RECORDING') === 'on',
+  groqKey: () => setting('GROQ_API_KEY'),
+  groqFake: () => setting('GROQ_FAKE') === '1',
 }
