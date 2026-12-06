@@ -8,14 +8,16 @@
 //   rec_cancel         the row cancelled and its audio removed
 //   transcribe         the next part transcribed (job.ts), any member of the firm
 //   transcript_retry   a failed row back to transcribing while its audio is kept
+//   transcript_delete  a transcript and any audio removed: owner or maker
 //   transcripts_sweep  recordings whose tab closed (no slice for 15 minutes)
 //                      finished as transcribing, uploads left half-way
 //                      cancelled; returns what is still waiting
 //
 // The upload actions ("Add a recording or transcript") are in upload.ts.
 //
-// Every action but rec_status and transcripts_sweep is refused while RECORDING
-// is not exactly 'on'; those two answer "off" and do nothing. The caller's firm
+// Every action but rec_status, transcripts_sweep and transcript_delete is
+// refused while RECORDING is not exactly 'on'; the first two answer "off" and
+// do nothing, and a transcript can always be deleted. The caller's firm
 // comes from the verified token; every row read and written is filtered by it.
 // Writes use the service role (members have no write grant on transcripts).
 // Audio never passes through here: the browser sends each slice straight to the
@@ -28,7 +30,7 @@ import type { Database, Json } from '../../src/lib/database.types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
 import { serviceClient, serviceConfigured, type Caller } from '../supabase.js'
-import { transcriptPrefix } from './audio.js'
+import { removeRecordingsLeftBehind, removeTranscriptAudio, transcriptPrefix } from './audio.js'
 import { cancelTranscript, transcribeNextPart, type JobResult } from './job.js'
 
 type Db = SupabaseClient<Database>
@@ -210,6 +212,25 @@ export async function transcriptRetry(caller: Member, input: { transcriptId: str
   const { error } = await d.from('meeting_transcripts').update({ status: 'transcribing', failed_at: null, error_code: null }).eq('id', row.id).eq('firm_id', caller.firmId).eq('status', 'failed')
   if (error) throw new Error(`retrying the transcript failed: ${error.message}`)
   return { status: 'transcribing' }
+}
+
+/**
+ * Deletes a transcript of the caller's firm, and any audio it still has: the
+ * firm's owner or the person who made it. Allowed with RECORDING off too, so a
+ * firm that turned recording off can still remove what it kept. The database
+ * notes the audio prefix when the row goes (recordings_to_remove); the audio is
+ * removed here at once and the note drained.
+ */
+export async function transcriptDelete(caller: Member, input: { transcriptId: string }): Promise<{ deleted: true }> {
+  const d = db()
+  const row = await rowOf(d, caller, input.transcriptId)
+  if (caller.role !== 'owner' && row.created_by !== caller.userId) throw new RecorderError('Only the firm’s owner or the person who made it can delete this transcript.', 403, 'forbidden')
+  const { error } = await d.from('meeting_transcripts').delete().eq('id', row.id).eq('firm_id', caller.firmId)
+  if (error) throw new Error(`deleting the transcript failed: ${error.message}`)
+  log.info('transcript deleted', { kind: row.source })
+  await removeTranscriptAudio(d, row).catch((e: unknown) => log.error('recordings not removed', {}, e))
+  await removeRecordingsLeftBehind(d, caller.firmId).catch((e: unknown) => log.error('recordings not removed', {}, e))
+  return { deleted: true }
 }
 
 // ── A closed tab ────────────────────────────────────────────────────────────

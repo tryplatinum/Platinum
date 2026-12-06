@@ -1,10 +1,21 @@
 // Meeting transcripts, read as the signed-in member (row level security: the
-// firm's own only). Nothing here writes a transcript: every write to one is
-// the server's. Recording consent is saved here, through the database's own
-// function. Audio is never read here.
+// firm's own only). Nothing here writes a transcript but "Delete transcript",
+// which asks the server (owner or maker). Recording consent is saved here,
+// through the database's own function. Audio is never read here.
+//
+// `useTranscripts` holds, for each meeting, the one transcript its card shows
+// (shared/transcriptView.ts), without its text: the text is read only when the
+// transcript is opened or drafted from. It is read on app load, on focus, and
+// every 15 seconds while one is under way. Transcripts put aside in the Inbox
+// are remembered on this device, per firm and person.
 
+import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
-import { TRANSCRIPT_COLUMNS, transcriptsFromRows, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod } from '../../shared/transcripts'
+import { onDeviceCleared, scopedKey } from '../lib/deviceData'
+import { useStore } from '../store/store'
+import { TRANSCRIPT_COLUMNS, meetingTranscriptRow, meetingTranscriptFrom, transcriptsFromRows, type MeetingTranscript, type RecordingConsent, type RecordingConsentMethod } from '../../shared/transcripts'
+import { byMeeting, type TranscriptSummary } from '../../shared/transcriptView'
+import { callDocuments } from './files'
 
 /** The most transcripts one download holds. */
 const EXPORT_ROWS = 5_000
@@ -59,4 +70,134 @@ export async function saveRecordingConsent(studentId: string, input: { method?: 
   const row = (data ?? {}) as { recording_consent_at?: string | null; recording_consent_by?: string | null; recording_consent_method?: string | null; recording_opt_out?: boolean }
   if (!row.recording_consent_at && !row.recording_opt_out) return undefined
   return { at: row.recording_consent_at ?? undefined, by: row.recording_consent_by ?? undefined, method: (row.recording_consent_method ?? undefined) as RecordingConsentMethod | undefined, optOut: Boolean(row.recording_opt_out) }
+}
+
+// ── What each meeting's card shows ──────────────────────────────────────────
+
+/** The columns of the list: everything but the text and the segments. */
+const SUMMARY_COLUMNS = TRANSCRIPT_COLUMNS.replace(', body, segments', '')
+/** Rows one read takes: the newest. */
+const LIST_ROWS = 500
+const LIVE_POLL_MS = 15_000
+
+interface TranscriptsState {
+  /** False until the first read answered (or failed). */
+  loaded: boolean
+  /** The read failed: the cards say nothing rather than something wrong. */
+  failed: boolean
+  byMeeting: Record<string, TranscriptSummary>
+  /** Put aside in the Inbox on this device. */
+  dismissed: ReadonlySet<string>
+}
+
+export const useTranscripts = create<TranscriptsState>(() => ({ loaded: false, failed: false, byMeeting: {}, dismissed: new Set() }))
+
+// Signing out (or another person on this browser): nothing of the last one stays in memory.
+onDeviceCleared(() => useTranscripts.setState({ loaded: false, failed: false, byMeeting: {}, dismissed: new Set() }))
+
+const summaryFrom = (rows: readonly unknown[]): TranscriptSummary[] =>
+  rows.flatMap((row) => {
+    const parsed = meetingTranscriptRow.safeParse({ ...(row as object), body: null, segments: null })
+    if (!parsed.success) return []
+    const { body: _body, segments: _segments, ...summary } = meetingTranscriptFrom(parsed.data)
+    return [summary]
+  })
+
+let reading: Promise<void> | undefined
+
+/** Reads the firm's transcripts again. Quiet: a failure keeps what was there and marks it. */
+export function refreshTranscripts(): Promise<void> {
+  const account = useStore.getState().account
+  if (account.status !== 'ready') return Promise.resolve()
+  const firmId = account.firmId
+  reading ??= (async () => {
+    try {
+      const { data, error, status } = await supabase.from('meeting_transcripts').select(SUMMARY_COLUMNS).eq('firm_id', firmId).not('status', 'in', '(cancelled,replaced)').order('created_at', { ascending: false }).limit(LIST_ROWS)
+      if (error) {
+        useTranscripts.setState(tableMissing(error, status) ? { loaded: true, failed: false, byMeeting: {} } : { loaded: true, failed: true })
+        return
+      }
+      useTranscripts.setState({ loaded: true, failed: false, byMeeting: byMeeting(summaryFrom(data ?? [])) })
+    } catch {
+      useTranscripts.setState({ loaded: true, failed: true })
+    }
+  })().finally(() => {
+    reading = undefined
+  })
+  return reading
+}
+
+/** One meeting's shown transcript (undefined when none). */
+export const useMeetingTranscript = (meetingId: string | undefined): TranscriptSummary | undefined => useTranscripts((s) => (meetingId ? s.byMeeting[meetingId] : undefined))
+
+const dismissedKey = () => scopedKey('platinum.transcripts.dismissed.')
+
+function readDismissed(): Set<string> {
+  const key = dismissedKey()
+  if (!key) return new Set()
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+/** "Not now" on a transcript in the Inbox: it leaves the Inbox on this device. Its meeting still shows it. */
+export function dismissTranscript(id: string): void {
+  const next = [...useTranscripts.getState().dismissed, id].slice(-200)
+  try {
+    const key = dismissedKey()
+    if (key) localStorage.setItem(key, JSON.stringify(next))
+  } catch {
+    // Storage is full or off: this tab still remembers.
+  }
+  useTranscripts.setState({ dismissed: new Set(next) })
+}
+
+/** Reads on load, on focus, and every 15 seconds while a transcript is under way. Returns the stop. For Layout. */
+export function watchTranscripts(): () => void {
+  useTranscripts.setState({ dismissed: readDismissed() })
+  void refreshTranscripts()
+  const look = () => {
+    if (document.visibilityState === 'visible') void refreshTranscripts()
+  }
+  const timer = setInterval(() => {
+    const live = Object.values(useTranscripts.getState().byMeeting).some((t) => t.status === 'recording' || t.status === 'uploading' || t.status === 'transcribing')
+    if (live) look()
+  }, LIVE_POLL_MS)
+  addEventListener('focus', look)
+  return () => {
+    clearInterval(timer)
+    removeEventListener('focus', look)
+  }
+}
+
+// ── One transcript, opened ──────────────────────────────────────────────────
+
+/** The whole transcript, text and segments. Throws a sentence fit to show. */
+export async function readTranscript(id: string): Promise<MeetingTranscript> {
+  const account = useStore.getState().account
+  if (account.status !== 'ready') throw new Error('Sign in again to read this transcript.')
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('You are offline. The transcript opens once the connection is back.')
+  const { data, error } = await supabase.from('meeting_transcripts').select(TRANSCRIPT_COLUMNS).eq('firm_id', account.firmId).eq('id', id).maybeSingle()
+  if (error) throw new Error('The transcript could not be read. Check your connection and try again.')
+  const [t] = transcriptsFromRows(data ? [data] : [])
+  if (!t) throw new Error('This transcript is no longer here.')
+  return t
+}
+
+/** A meeting's ready transcript, whole, or undefined when it has none. */
+export async function readyTranscriptOf(meetingId: string): Promise<MeetingTranscript | undefined> {
+  if (!useTranscripts.getState().loaded) await refreshTranscripts()
+  const shown = useTranscripts.getState().byMeeting[meetingId]
+  return shown?.status === 'ready' ? readTranscript(shown.id) : undefined
+}
+
+/** Deletes a transcript (the firm's owner or the person who made it; the server checks). Throws a sentence fit to show. */
+export async function deleteTranscript(id: string): Promise<void> {
+  await callDocuments('transcript_delete', { transcriptId: id })
+  const { byMeeting: shown } = useTranscripts.getState()
+  useTranscripts.setState({ byMeeting: Object.fromEntries(Object.entries(shown).filter(([, t]) => t.id !== id)) })
+  void refreshTranscripts()
 }

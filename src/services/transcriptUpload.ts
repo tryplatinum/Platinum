@@ -30,6 +30,7 @@ import {
 import { supabase } from '../lib/supabase'
 import { callDocuments, FileFailure } from './files'
 import { driveTranscription } from './recorder'
+import { refreshTranscripts } from './transcripts'
 
 /** A phone decodes only files up to this size: it has far less memory than a computer. */
 const PHONE_DECODE_BYTES = 300 * 1024 * 1024
@@ -151,12 +152,15 @@ export async function addRecordingOrTranscript(input: { file: File; meetingId: s
   const kind = await readKind(input.file)
   const parts = kind.kind === 'audio' ? await audioParts(input.file, kind, onStep) : undefined
   const { transcriptId } = await callDocuments<{ transcriptId: string }>('upload_start', { meetingId: input.meetingId, kind: kind.kind, ...(kind.kind === 'text' ? { consentTicked: input.consentTicked } : {}) })
+  // The meeting's card says "Uploading" while the file goes.
+  void refreshTranscripts()
   try {
     if (kind.kind === 'text') {
       onStep({ step: 'uploading', part: 1, parts: 1 })
       await send(transcriptId, 0, input.file, TRANSCRIPT_FILE_MIME[kind.file])
       onStep({ step: 'finishing' })
       await callDocuments('upload_finish', { transcriptId, filename: input.file.name.slice(-400) })
+      void refreshTranscripts()
       return 'ready'
     }
     const list = parts ?? []
@@ -169,8 +173,10 @@ export async function addRecordingOrTranscript(input: { file: File; meetingId: s
   } catch (error) {
     // Whatever arrived is removed; the row is cancelled. A refusal at finish has done this already.
     await callDocuments('rec_cancel', { transcriptId }).catch(() => undefined)
+    void refreshTranscripts()
     throw error
   }
+  void refreshTranscripts()
   void driveTranscription(transcriptId, input.studentName)
   return 'transcribing'
 }
@@ -182,5 +188,5 @@ export async function addRecordingOrTranscript(input: { file: File; meetingId: s
  */
 export async function keepPastedTranscript(meetingId: string, text: string): Promise<void> {
   if (!text.trim()) return
-  await callDocuments('transcript_paste', { meetingId, text }).catch(() => undefined)
+  await callDocuments('transcript_paste', { meetingId, text }).then(() => refreshTranscripts(), () => undefined)
 }

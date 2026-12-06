@@ -25,6 +25,7 @@ import { FilingRow } from '../../components/files/FilingRow'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { InboxLine } from '../../components/InboxLine'
 import { StudentsActivity } from '../../components/inbox/StudentsActivity'
+import { TranscriptsReady, useTranscriptsWaiting } from '../../components/inbox/TranscriptsReady'
 import { useStudentActivity } from '../../services/essayActivity'
 import { SPARK_PATH, Spark } from '../../components/Logo'
 import { OnTheirWay } from '../../components/OnTheirWay'
@@ -143,6 +144,9 @@ export default function Inbox() {
   const tabs = visibleTabs(everyTab, tab)
   const shown = inTab(narrowed, tab)
   const count = inboxSize(shown)
+  // Ready transcripts with no drafts yet: rows of their own above the list, on All only (no text of them is shown).
+  const transcripts = useTranscriptsWaiting(studentId)
+  const transcriptRows = tab === 'all' && !kind && !query.trim() ? <TranscriptsReady studentId={studentId} /> : null
   const filtered = Boolean(studentId || kind || query.trim() || tab !== 'all')
   const students = activeStudents(data)
   // By student: the groups. Any other sort: one flat list, each row naming its student.
@@ -537,6 +541,7 @@ export default function Inbox() {
         <div className="grid min-h-0 flex-1 grid-cols-[380px_minmax(0,1fr)]">
           <div className="flex min-h-0 flex-col gap-2 border-r border-line pr-6">
             <OnTheirWay />
+            {transcriptRows}
             {filters}
             <div className="-mx-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3">{list}</div>
           </div>
@@ -547,9 +552,10 @@ export default function Inbox() {
       ) : (
         <>
           <OnTheirWay />
+          {transcriptRows}
           {/* Stays in view while the list scrolls under it. */}
           <div className="sticky top-0 z-10 -my-2 bg-surface py-2">{filters}</div>
-          {count === 0 ? <div className="motion-page">{nothing}</div> : list}
+          {count === 0 ? transcriptRows && transcripts.length > 0 ? null : <div className="motion-page">{nothing}</div> : list}
         </>
       )}
     </div>

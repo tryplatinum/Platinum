@@ -129,7 +129,7 @@ const users = files.filter((f) => /\b(localStorage|sessionStorage)\b/.test(readF
 const KNOWN_FILES = [
   'components/agent/AgentPanel.tsx', 'components/essays/essayDraft.ts', 'components/student/StudentEssayEditor.tsx', 'components/files/browser/FileBrowser.tsx', 'components/files/browser/NewMenu.tsx', 'lib/deviceData.ts', 'lib/drafting.ts', 'lib/gettingStarted.ts',
   'lib/reminderEdits.ts', 'lib/unsaved.ts', 'main.tsx', 'screens/student/StudentLinkLayout.tsx', 'services/colleges.ts', 'services/draftNotices.ts', 'services/noticing.ts',
-  'services/touches.ts', 'services/recorder.ts', 'store/session.ts', 'store/store.ts', 'theme.ts',
+  'services/touches.ts', 'services/recorder.ts', 'services/transcripts.ts', 'store/session.ts', 'store/store.ts', 'theme.ts',
 ]
 const strays = users.map((f) => f.split('/src/')[1]).filter((f) => !KNOWN_FILES.includes(f))
 check('every file that keeps something in this browser is one whose keys are in the inventory', strays.length === 0, strays)

@@ -41,7 +41,7 @@ import { scopedKey } from '../lib/deviceData'
 import { useStore } from '../store/store'
 import type { Meeting, Student } from '../types'
 import { callDocuments, FileFailure } from './files'
-import { meetingsWithTranscript } from './transcripts'
+import { meetingsWithTranscript, refreshTranscripts } from './transcripts'
 
 // ── The server's switch and the counselor's own ─────────────────────────────
 
@@ -412,6 +412,7 @@ export async function startRecording(target: Target, auto = false): Promise<void
   try {
     const made = await callDocuments<{ transcriptId: string }>('rec_start', { meetingId: target.meeting.id, capture: 'mic' })
     transcriptId = made.transcriptId
+    void refreshTranscripts()
   } catch (error) {
     stopTracks()
     return resetToIdle({ phase: 'blocked', meetingId: target.meeting.id, message: error instanceof Error ? error.message : 'The recording could not start.' })
@@ -591,7 +592,20 @@ export async function driveTranscription(id: string, studentName?: string): Prom
     }
   } finally {
     driving.delete(id)
+    // The meeting's card, the Inbox and Today read the new state.
+    void refreshTranscripts()
   }
+}
+
+/**
+ * Retry on a failed transcript: back to transcribing on the server (the
+ * firm's owner or its maker, while the audio is kept), then driven from here.
+ * Throws a sentence fit to show.
+ */
+export async function retryTranscript(id: string, studentName?: string): Promise<void> {
+  const answer = await callDocuments<{ status: string }>('transcript_retry', { transcriptId: id })
+  await refreshTranscripts()
+  if (answer.status === 'transcribing') void driveTranscription(id, studentName)
 }
 
 // ── Arming, every 15 seconds in any Platinum page ───────────────────────────

@@ -18,6 +18,7 @@ import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
 import { Button, Section } from '../ui'
+import { useTranscriptsWaiting } from '../inbox/TranscriptsReady'
 
 export const BRIEF_ME = 'Brief me on today'
 
@@ -46,6 +47,7 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
   const unreadStudentMessages = given ?? inAppUnread
   const essayChanges = useEssayChanges()
   const essaysWithActivity = useStudentActivity().filter((r) => r.kind === 'essay').length
+  const transcriptsReady = useTranscriptsWaiting().length
   const lines = useMemo(() => {
     const all = summarizeAll(data)
     const today = todayISO()
@@ -54,13 +56,14 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       today,
       meetingsToday: meetingsForToday(data).list.filter((m) => m.when === 'today'),
       draftsWaiting: inboxSize(inboxContents(data)),
+      transcriptsReady,
       unreadStudentMessages,
       essaysWithActivity,
       essayChanges,
       attention: slippingStudents(all).length,
       followUps: followUps(data, all, today),
     })
-  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity])
+  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, transcriptsReady])
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>

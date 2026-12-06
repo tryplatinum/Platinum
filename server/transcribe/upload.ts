@@ -27,6 +27,7 @@ import { FIRM_RECORDINGS_BYTES, RECORDINGS_BUCKET, TRANSCRIPT_SECONDS_MAX, recor
 import type { Json } from '../../src/lib/database.types.js'
 import { log } from '../log.js'
 import type { Caller } from '../supabase.js'
+import { announceReady } from './announce.js'
 import { chunkPath, removeTranscriptAudio } from './audio.js'
 import { cancelTranscript } from './job.js'
 import { NormalizeError, fromPaste, fromTranscriptFile } from './normalize.js'
@@ -156,6 +157,7 @@ export async function uploadFinish(caller: Member, input: { transcriptId: string
   if (ready.error) throw new Error(`saving the transcript failed: ${ready.error.message}`)
   log.info('transcript ready', { kind: row.source, count: standard.segments.length })
   await removeTranscriptAudio(d, row).catch((error: unknown) => log.error('transcript file not removed', {}, error))
+  await announceReady(d, row)
   return { status: 'ready' }
 }
 

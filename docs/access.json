@@ -2788,6 +2788,14 @@
       "anonymous": "refused",
       "note": "A failed transcript back to transcribing while its audio is kept (24 hours): the firm's owner or the person who made it."
     },
+    "POST /api/documents transcript_delete": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Deletes a transcript of the caller's firm and any audio it still has: the firm's owner or the counselor who made it (a colleague is refused). Allowed with RECORDING off. 30 an hour."
+    },
     "POST /api/documents transcripts_sweep": {
       "owner": "allowed",
       "counselor": "allowed",

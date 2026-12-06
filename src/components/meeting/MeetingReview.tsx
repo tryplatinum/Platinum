@@ -25,12 +25,14 @@ import { CHANNEL_LABEL, LANGUAGE_NATIVE } from '../../lib/language'
 import { nextPressKeepsTheRest } from '../../lib/notify'
 import { recapNotice } from '../../lib/undoSend'
 import { draftMeetingNow, useDrafting } from '../../services/meetingDrafting'
+import { useMeetingTranscript } from '../../services/transcripts'
 import { useData, useStore } from '../../store/store'
 import type { Approval, DraftPersonalNote, DraftTask, Language, Meeting, ProfileChange, Review, Student } from '../../types'
 import { canDeliver, sentByHand } from '../../lib/delivery'
 import { ApprovalCard, approveItem, discardItem } from '../ApprovalCard'
 import { recipientLine } from '../Bilingual'
 import { Spark } from '../Logo'
+import { TranscriptLine } from './Transcript'
 import { MOD_KEY, reducedMotion } from '../motion'
 import { ApprovalStamp, Button, DecisionBar, Empty, Paper, ReviewTag, Section, SegmentedControl, SendLabel, Thinking, cx, useConfirm, useToast } from '../ui'
 
@@ -323,13 +325,13 @@ export function MeetingReview({ meeting, student, head }: { meeting: Meeting; st
  */
 export function NoDrafts({ meeting }: { meeting: Meeting }) {
   const drafting = useDrafting(meeting.id)
-  if (drafting?.status === 'drafting') return <Thinking label="Reading the notes…" />
+  if (drafting?.status === 'drafting') return <Thinking label={meeting.transcript ? 'Reading the notes…' : 'Reading the transcript…'} />
   if (drafting?.status === 'failed') {
     return (
       <div data-drafts-failed className="flex flex-col items-start gap-3">
         <div role="alert">
           <p className="text-body text-bad">The drafts could not be written.</p>
-          <p className="text-caption text-muted">{[drafting.reason, 'The meeting and your notes are saved.'].filter(Boolean).join(' ')}</p>
+          <p className="text-caption text-muted">{[drafting.reason, meeting.transcript ? 'The meeting and your notes are saved.' : 'The meeting and its transcript are saved.'].filter(Boolean).join(' ')}</p>
         </div>
         <Button onClick={() => void draftMeetingNow(meeting.id, drafting.mode)}>Try again</Button>
       </div>
@@ -337,7 +339,7 @@ export function NoDrafts({ meeting }: { meeting: Meeting }) {
   }
   return (
     <div className="flex flex-col items-start gap-3">
-      <p className="text-body text-muted">Notes saved. No drafts yet.</p>
+      <p className="text-body text-muted">{meeting.transcript ? 'Notes saved. No drafts yet.' : 'Transcript ready. No drafts yet.'}</p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void draftMeetingNow(meeting.id, 'full')}>Draft follow-ups</Button>
         <Button onClick={() => void draftMeetingNow(meeting.id, 'tasks')}>Tasks only</Button>
@@ -348,16 +350,21 @@ export function NoDrafts({ meeting }: { meeting: Meeting }) {
 
 /** "Last meeting" for a meeting whose notes are saved and not yet drafted from: the two ways to draft sit on the heading's row. */
 export function UndraftedMeeting({ meeting, title, count }: { meeting: Meeting; title: ReactNode; count?: ReactNode }) {
+  const student = useData().students.find((s) => s.id === meeting.studentId)
+  // No notes, but a ready transcript: the same two ways to draft, which read the transcript.
+  const transcript = useMeetingTranscript(meeting.id)
+  const fromTranscript = !meeting.transcript && transcript?.status === 'ready'
   return (
     <Section title={title} count={count}>
-      {meeting.transcript ? (
+      {meeting.transcript || fromTranscript ? (
         <div className="flex flex-col items-start gap-3">
           <NoDrafts meeting={meeting} />
-          <Paper>{meeting.transcript}</Paper>
+          {meeting.transcript && <Paper>{meeting.transcript}</Paper>}
         </div>
       ) : (
         <Empty title="Logged without notes." />
       )}
+      {student && <TranscriptLine meeting={meeting} student={student} />}
     </Section>
   )
 }

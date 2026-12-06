@@ -186,6 +186,77 @@ if (second) {
   check('cancel: cancelled and its audio removed', status(second.transcriptId) === 'cancelled' && ![...db.objects.keys()].some((k) => k.includes(second.transcriptId)))
 }
 
+// ── Phase 8: deleting a transcript, the Activity line, what the screens decide ──
+
+{
+  const del = 'dddddddd-0000-4000-8000-0000000000f1'
+  db.table('meeting_transcripts').push({ id: del, firm_id: F.firm, student_id: F.student, meeting_id: F.meeting, source: 'upload_audio', status: 'failed', parts: [], created_by: F.me, created_at: new Date().toISOString() })
+  db.objects.set(`recordings/${F.firm}/${F.meeting}/${del}/chunk-000-000`, new Uint8Array([1]))
+  check('delete: a colleague who did not make it is refused', await throwsLike(() => S.transcriptDelete(colleague, { transcriptId: del }), refused(403, 'forbidden')))
+  check('delete: another firm cannot find it', await throwsLike(() => S.transcriptDelete({ ...owner, firmId: F.other }, { transcriptId: del }), refused(404)))
+  process.env.RECORDING = 'off'
+  const gone = await S.transcriptDelete(me, { transcriptId: del }).catch(() => undefined)
+  process.env.RECORDING = 'on'
+  check('delete: the maker may, even with recording off; the row and its audio go', gone?.deleted === true && !db.table('meeting_transcripts').some((r) => r.id === del) && ![...db.objects.keys()].some((k) => k.includes(del)))
+  const byOwner = 'dddddddd-0000-4000-8000-0000000000f2'
+  db.table('meeting_transcripts').push({ id: byOwner, firm_id: F.firm, student_id: F.student, meeting_id: F.meeting, source: 'recorder', status: 'ready', parts: null, body: 'Kevin said the essay is nearly done.', created_by: F.colleague, created_at: new Date().toISOString() })
+  check('delete: the firm’s owner may delete a colleague’s', (await S.transcriptDelete(owner, { transcriptId: byOwner })).deleted === true && !db.table('meeting_transcripts').some((r) => r.id === byOwner))
+
+  const { announceReady } = await import('../server/transcribe/announce.js')
+  const before = db.table('activity').length
+  await announceReady(service, { firm_id: F.firm, student_id: F.student, source: 'recorder' })
+  const line = db.table('activity')[db.table('activity').length - 1] as { text?: string; actor?: string; firm_id?: string } | undefined
+  check('activity: “Transcript ready for Kevin’s meeting”, written by the system, no transcript text', db.table('activity').length === before + 1 && line?.text === 'Transcript ready for Kevin’s meeting' && line.actor === 'system' && line.firm_id === F.firm)
+  await announceReady(service, { firm_id: F.firm, student_id: F.student, source: 'paste' })
+  check('activity: pasted notes get no line (logging the meeting has its own)', db.table('activity').length === before + 1)
+  const { readFileSync } = await import('node:fs')
+  const job = readFileSync(new URL('../server/transcribe/job.ts', import.meta.url), 'utf8')
+  const upload = readFileSync(new URL('../server/transcribe/upload.ts', import.meta.url), 'utf8')
+  check('activity: written after the last part and after a transcript file, never with the body', /announceReady\(db, row\)/.test(job) && /announceReady\(d, row\)/.test(upload) && !/announceReady\([^)]*(body|standard|text)/.test(job + upload))
+}
+
+{
+  const V = await import('../shared/transcriptView.js')
+  const t = (over: Partial<import('../shared/transcriptView.js').TranscriptSummary>): import('../shared/transcriptView.js').TranscriptSummary => ({
+    id: 'x',
+    studentId: 's',
+    meetingId: 'm',
+    source: 'recorder',
+    status: 'ready',
+    consentTicked: false,
+    createdAt: '2026-12-05T10:00:00.000Z',
+    createdBy: 'maker',
+    ...over,
+  })
+  const now = Date.parse('2026-12-05T12:00:00.000Z')
+  check('shown: one under way before a ready one, a ready one before a failure', V.shownTranscript([t({ id: 'a' }), t({ id: 'b', status: 'transcribing' }), t({ id: 'c', status: 'failed' })])?.id === 'b' && V.shownTranscript([t({ id: 'a' }), t({ id: 'c', status: 'failed', createdAt: '2026-12-05T11:00:00.000Z' })])?.id === 'a')
+  check('shown: a Zoom recording not fetched for consent or size is left to the Zoom row', V.shownTranscript([t({ source: 'zoom_cloud', status: 'failed', errorCode: 'consent' })]) === undefined && V.shownTranscript([t({ source: 'zoom_cloud', status: 'failed', errorCode: 'too_large' })]) === undefined && V.shownTranscript([t({ source: 'zoom_cloud', status: 'failed', errorCode: 'groq_failed' })]) !== undefined)
+  check('shown: cancelled and replaced are never shown', V.shownTranscript([t({ status: 'cancelled' }), t({ status: 'replaced' })]) === undefined)
+  check('state words: Recording, Uploading, Transcribing, Ready, Failed', ['recording', 'uploading', 'transcribing', 'ready', 'failed'].map((s) => V.STATE_LABEL[V.transcriptState(t({ status: s as 'ready' })) as 'ready']).join() === 'Recording,Uploading,Transcribing,Ready,Failed')
+  check('“Counselor’s side only” for a microphone-only recording', V.sideOnly(t({ capture: 'mic' })) && !V.sideOnly(t({ capture: 'mic_and_tab' })) && !V.sideOnly(t({ source: 'upload_audio', capture: 'mic' })) && V.CAPTURE_LABEL.mic === 'Counselor’s side only')
+  const failed = t({ status: 'failed', errorCode: 'groq_failed', failedAt: '2026-12-05T11:00:00.000Z' })
+  check('retry: the maker or the owner, within 24 hours', V.canRetry(failed, { userId: 'maker', role: 'counselor' }, now) && V.canRetry(failed, { userId: 'o', role: 'owner' }, now) && !V.canRetry(failed, { userId: 'other', role: 'counselor' }, now) && !V.canRetry(failed, { userId: 'maker' }, now + V.RETRY_WINDOW_MS))
+  check('retry: never for consent, size, silence or a transcript file', ['consent', 'too_large', 'no_audio'].every((code) => !V.canRetry({ ...failed, errorCode: code as 'consent' }, { role: 'owner' }, now)) && !V.canRetry({ ...failed, source: 'upload_text' }, { role: 'owner' }, now))
+  check('delete: the owner or the maker only', V.canDelete(t({}), { role: 'owner' }) && V.canDelete(t({}), { userId: 'maker', role: 'counselor' }) && !V.canDelete(t({}), { userId: 'other', role: 'counselor' }) && !V.canDelete(t({ createdBy: undefined }), {}))
+  const shown = { m1: t({ id: 't1', meetingId: 'm1', readyAt: '2026-12-05T11:00:00.000Z' }), m2: t({ id: 't2', meetingId: 'm2', source: 'paste' }), m3: t({ id: 't3', meetingId: 'm3' }), m4: t({ id: 't4', meetingId: 'm4', readyAt: '2026-11-01T11:00:00.000Z' }), m5: t({ id: 't5', meetingId: 'm5' }), m6: t({ id: 't6', meetingId: 'gone' }), m7: t({ id: 't7', meetingId: 'm7', status: 'transcribing' }) }
+  const meetings = ['m1', 'm2', 'm3', 'm4', 'm5', 'm7'].map((id) => ({ id, studentId: 's', drafted: id === 'm3' }))
+  const waiting = V.transcriptsWaiting(shown, meetings, new Set(['t5']), now)
+  check('Inbox: a ready transcript with no drafts waits; pasted, drafted, old, put aside, gone and unfinished ones do not', waiting.map((w) => w.id).join() === 't1', waiting.map((w) => w.id))
+  check('Activity, Inbox and Today lines hold a first name or a count, never transcript text', V.readyLine('Kevin') === 'Transcript ready for Kevin’s meeting' && V.readyLine(undefined) === 'Transcript ready for a meeting' && V.readyCountLine(1) === '1 transcript ready for follow-ups' && V.readyCountLine(3) === '3 transcripts ready for follow-ups')
+  check('times read m:ss, then h:mm:ss; lengths in minutes', V.clockText(65.7) === '1:05' && V.clockText(3725) === '1:02:05' && V.lengthText(2520) === '42 min' && V.lengthText(3900) === '1 h 5 min' && V.lengthText(20) === 'under a minute' && V.lengthText(undefined) === undefined)
+  const segs = [
+    { start: 0, end: 4, speaker: 'Mara', text: 'Let us look at the Common essay draft.' },
+    { start: 4, end: 9, speaker: null, text: '我們下週再看申請文書。' },
+    { start: 9, end: 12, speaker: 'Kevin', text: 'The ESSAY is nearly done.' },
+  ]
+  check('search: every word, any order, case and width ignored, speaker counted', JSON.stringify(V.searchSegments(segs, 'essay')) === '[0,2]' && JSON.stringify(V.searchSegments(segs, 'done kevin')) === '[2]' && JSON.stringify(V.searchSegments(segs, '申請')) === '[1]' && JSON.stringify(V.searchSegments(segs, 'ＥＳＳＡＹ')) === '[0,2]' && V.searchSegments(segs, '').length === 3)
+  check('search: the matches are marked in place', JSON.stringify(V.markMatches('The ESSAY is an essay', 'essay').filter((p) => p.match).map((p) => p.text)) === '["ESSAY","essay"]' && V.markMatches('abc', '').length === 1)
+  const compact = V.compactTranscript({ segments: [...segs, { start: 12, end: 14, speaker: 'Kevin', text: 'Then the list.' }] })
+  check('compact: no times, a speaker’s run joined into one line', compact === 'Mara: Let us look at the Common essay draft.\n我們下週再看申請文書。\nKevin: The ESSAY is nearly done. Then the list.' && !/\d:\d\d/.test(compact))
+  const long = V.compactTranscript({ body: 'a'.repeat(30_000) + 'END', segments: [] })
+  check('compact: under the notes limit (24,000), the start and the end kept, the middle marked', long.length <= 24_000 && long.startsWith('aaa') && long.endsWith('END') && long.includes(V.SHORTENED_MARK.trim()))
+}
+
 // The switch off: nothing runs.
 process.env.RECORDING = 'off'
 check('off: start is refused', await throwsLike(() => S.recStart(me, { meetingId: F.meeting, capture: 'mic' }), refused(409, 'recording_off')))

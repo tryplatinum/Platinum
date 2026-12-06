@@ -33,7 +33,7 @@ import {
   type DeleteScope,
 } from '../server/documentSorting.js'
 import { HttpError, failure, limit, member, ok, route, type Member } from '../server/http.js'
-import { RecorderError, recAuto, recCancel, recChunk, recFinish, recStart, recStatus, transcribeOne, transcriptRetry, transcriptsSweep } from '../server/transcribe/recorder.js'
+import { RecorderError, recAuto, recCancel, recChunk, recFinish, recStart, recStatus, transcribeOne, transcriptDelete, transcriptRetry, transcriptsSweep } from '../server/transcribe/recorder.js'
 import { TranscriptJobError } from '../server/transcribe/job.js'
 import { transcriptPaste, uploadChunk, uploadFinish, uploadStart } from '../server/transcribe/upload.js'
 import { MAX_TEXT_CHARS } from '../shared/constants.js'
@@ -84,6 +84,8 @@ const BODIES = {
   /** The next part of a waiting transcript, through Groq. */
   transcribe: z.object({ action: z.literal('transcribe'), transcriptId: id }),
   transcript_retry: z.object({ action: z.literal('transcript_retry'), transcriptId: id }),
+  /** Deletes a transcript and any audio it has: the firm's owner or the person who made it. Allowed with RECORDING off. */
+  transcript_delete: z.object({ action: z.literal('transcript_delete'), transcriptId: id }),
   /** Finishes recordings whose tab closed; lists the transcripts still waiting. */
   transcripts_sweep: z.object({ action: z.literal('transcripts_sweep') }),
   // ── "Add a recording or transcript" (server/transcribe/upload.ts). Refused while RECORDING is not on. ──
@@ -115,6 +117,7 @@ const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) 
   rec_cancel: (caller, body) => recCancel(caller, body),
   transcribe: (caller, body) => transcribeOne(caller, body),
   transcript_retry: (caller, body) => transcriptRetry(caller, body),
+  transcript_delete: (caller, body) => transcriptDelete(caller, body),
   transcripts_sweep: (caller) => transcriptsSweep(caller),
   upload_start: (caller, body) => uploadStart(caller, body),
   upload_chunk: (caller, body) => uploadChunk(caller, body),
@@ -129,6 +132,7 @@ const ACTION_LIMITS: Partial<Record<Action, [number, number]>> = {
   rec_finish: [40, 3600],
   transcribe: [120, 3600],
   transcript_retry: [20, 3600],
+  transcript_delete: [30, 3600],
   transcripts_sweep: [30, 300],
   upload_start: [20, 3600],
   upload_chunk: [100, 3600],

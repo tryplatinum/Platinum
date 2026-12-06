@@ -20,7 +20,7 @@ import type { Meeting, Student } from '../../types'
 import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
 import { RecordingFact, useRecordingStatus } from './Recorder'
-import { AddTranscriptButton } from './AddTranscript'
+import { TranscriptFact } from './Transcript'
 import { ZoomRecordingFact, useZoomRecordingShown } from './ZoomRecording'
 import { MeetRecordingFact, useMeetRecordingShown } from './MeetRecording'
 import { AddLinks, RemoveLink } from './MeetingLinkActions'
@@ -158,7 +158,7 @@ export function BriefCard({
             hide: !meeting.videoLink && !actions && linkRow !== 'always',
           },
           { label: 'Recording', value: <RecordingFact meeting={meeting} student={student} />, hide: !recording?.on || meeting.status !== 'scheduled' },
-          { label: 'Transcript', value: <AddTranscriptButton meeting={meeting} />, hide: !recording?.on },
+          { label: 'Transcript', value: <TranscriptFact meeting={meeting} student={student} />, hide: !recording?.on },
           { label: 'Zoom recording', value: <ZoomRecordingFact meeting={meeting} />, hide: !recording?.on || !zoomRecording },
           { label: 'Meet recording', value: <MeetRecordingFact meeting={meeting} />, hide: !recording?.on || !meetRecording },
           { label: 'Late', value: late, hide: !late },

@@ -28,6 +28,7 @@ import { RECORDINGS_BUCKET, TRANSCRIPT_PARTS_MAX, TRANSCRIPT_SECONDS_MAX, record
 import type { Database, Json } from '../../src/lib/database.types.js'
 import { env } from '../env.js'
 import { log } from '../log.js'
+import { announceReady } from './announce.js'
 import { chunkPath, removeTranscriptAudio } from './audio.js'
 import { GROQ_REQUEST_BYTES, TranscribeError, sniffAudio, transcribe, type TranscribeOptions } from './groq.js'
 import { NORMALIZE_BY_SOURCE, fromAudio } from './normalize.js'
@@ -204,6 +205,7 @@ export async function transcribeNextPart(db: Db, firmId: string, transcriptId: s
   if (ready.error) throw new Error(`saving the transcript failed: ${ready.error.message}`)
   log.info('transcript ready', { kind: row.source, count: standard.segments.length })
   await removeTranscriptAudio(db, row).catch((error: unknown) => log.error('recordings not removed', {}, error))
+  await announceReady(db, row)
   return { status: 'ready', done: total, total }
 }
 

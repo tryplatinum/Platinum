@@ -45,6 +45,8 @@ import { IconButton, cx, textSelectClass, usePageTitle, useToast } from './ui'
 import { RecorderBar } from './meeting/Recorder'
 import { startArming } from '../services/recorder'
 import { useZoomRecordingsCheck } from '../services/zoom'
+import { watchTranscripts } from '../services/transcripts'
+import { useTranscriptsWaiting } from './inbox/TranscriptsReady'
 
 /** Navigation icons are 20px; icons in buttons and rows are 16px. Stroke 1.75. Always beside a word. */
 const NAV_ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const
@@ -140,11 +142,16 @@ export function CounselorLayout() {
   useEffect(() => watchNoticing(), [])
   // Past midnight every page draws again with the new date. Nothing is saved by it.
   useEffect(() => watchDayChange(), [])
+  // Each meeting's transcript state (no text): on load, on focus, and every 15 seconds while one is under way.
+  const firmReady = useStore((s) => (s.account.status === 'ready' && s.mode === 'firm' ? s.account.firmId : undefined))
+  useEffect(() => (firmReady ? watchTranscripts() : undefined), [firmReady])
 
   // The only count in the navigation, so nothing is counted twice.
   // Student messages in Platinum nobody has read count too: they leave once their thread is opened.
   const inAppUnread = useUnreadInApp()
-  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread
+  // Ready transcripts waiting for follow-ups count too: they leave once their meeting has drafts.
+  const transcriptsWaiting = useTranscriptsWaiting().length
+  const waiting = useMemo(() => inboxCount(data), [data]) + inAppUnread + transcriptsWaiting
   const places: Place[] = [
     { to: '/app/today', label: 'Today', icon: Sun },
     { to: '/app', label: 'Inbox', icon: Inbox, end: true, count: waiting },
