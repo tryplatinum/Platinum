@@ -1,5 +1,19 @@
 # Build log
 
+## Essays: four fixes before review (branch `feat/essays-integration`)
+
+One commit each, on top of brief D (8bbe11e). Migrations 19 and 20 are still not on the database and were edited in place. No db:push, nothing with ALLOW_LINKED_WRITES, no test:ai or test:agent, no push.
+
+- **f9838ca — the essay-text check fails closed.** `propose_message`, `propose_parent_update` and `propose_student_reply` refuse with "Couldn’t check this draft against the student’s essays. Try again." (`ESSAY_CHECK_FAILED`, `shared/essayGuard.ts`) when the essays or their versions cannot be read. `studentEssayTexts` now throws when the versions read fails (before, it went on with only the old drafts). Checks: test-assistant (all three tools, both reads failing, nothing made).
+- **097c6df — the assistant's own reply is checked after get_essay.** `removeEssayEcho` (`shared/essayGuard.ts`) replaces each 8+ word run with "[essay text removed]"; `runAgent` (`server/agent/run.ts`) applies it to every model reply of a turn once `get_essay` has run, before the reply is saved, and adds one sentence (`ESSAY_ECHO_NOTE`). A short quoted location is kept. Checks: test-essay-ai (the function), test-agent-adversarial (a scripted turn: returned and saved text, location kept, no change without get_essay). Scope: the turn in which get_essay ran; a later turn that echoes from history without calling get_essay again is not checked.
+- **4367097 — "Save for me" in the essay AI tab.** Things to remember feed weekly texts and reminders and cannot be marked counselor-only without a migration change to an old table, so the angle is saved as an unanchored counselor comment with the new `essay_comments.counselor_only` (migration 19, edited in place; only a counselor's comment can be one). The student's actions leave these out of `essays_list`, `essay_get` and `essay_reply` (query and code); replies on one stay firm-only; the thread says "Only your firm sees this". Checks: test-student-platform (never sent by link or sign-in, not activity, no reply; fail with the filters removed), test-essays-integration (PGlite column rules; only the essay service, the essay AI's dismiss and the student actions read essay comments, so no weekly text, reminder, recap, parent update or assistant draft can).
+- **f6f11e2 — an approved reply card posts at most once.** `student_messages.proposal_id` (migration 20, edited in place) with a unique index where set and a trigger (`student_message_proposal_`: a counselor's message, a `student_reply` card of the same firm and student). `applyProposal` → `postInApp` → `replyInApp` pass the card id; `src/lib/inAppReply.ts` `postReply` takes the unique refusal as already sent. Checks (PGlite with the real `applyProposal` and `postReply`): approving twice with the first decision save failing posts exactly once. The isolation and access sweeps seed `student_messages` without a card id.
+- **8a8b971 — a time-of-day bug in test-assistant** (B's essay-line check compared a firm-zone date with UTC times and failed after 4 PM Pacific). Test only.
+
+All six checks pass: typecheck, lint, test:notes, test:outbox, build, check:bundle.
+
+**Next.** As before: push 19 and 20 together (one person), then CLICK_THROUGH 47–65 on the database. Add "Save for me" to the click-through (step 58) when it is next edited.
+
 ## Essays integration (branch `feat/essays-integration`, from `b10b24f`)
 
 Brief D, the last of four (A essay core → B essay AI → C student platform → D integration). Progress, decisions and hand-off: `docs/essays/PROGRESS.md` (section D). origin/main had not moved (2573ddb), so there was no merge phase. Nothing was pushed; no real model, Google, Zoom or database call was made.

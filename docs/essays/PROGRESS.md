@@ -178,3 +178,15 @@ Branch from feat/student-platform (b10b24f). origin/main still at 2573ddb on Dec
   3. Remove `saveEssayDraft` and `documents.drafts`? After the migration is live and legacy drafts have been imported as versions; leave read-only until then.
   4. Should a counselor's own thread message count as news for teammates? Yes (as built): a teammate's comment or edit shows in your Students tab; your own never does.
   5. Should "Reply" in the Students tab also mark read? Yes (as built): replying marks the student's messages read.
+
+## Fixes before review (after D, same branch)
+
+Asked for after the four briefs; one commit each. Migrations 19 and 20 are not on the database and were edited in place.
+
+- f9838ca — Fail closed: the essay-text check on `propose_message`, `propose_parent_update`, `propose_student_reply` refuses ("Couldn’t check this draft against the student’s essays. Try again.") when the essays or versions cannot be read. Decision: `studentEssayTexts` throws on a failed versions read too, so a partial read is never a pass; the essay AI features already turn that into an error.
+- 097c6df — The assistant's reply is checked with `removeEssayEcho` once `get_essay` has run in the turn, before it is saved or returned: runs become "[essay text removed]" plus one sentence. Decision: the saved thread holds the cleaned text (a reload never shows the run). Left: a later turn that echoes from history without a new get_essay is not checked.
+- 4367097 — "Save for me" in the AI tab: a firm-only note (`essay_comments.counselor_only`, migration 19 in place), never sent to the student, never read by anything that drafts. Decision: things to remember were not used, because marking them counselor-only needs a change to an applied table.
+- f6f11e2 — `student_messages.proposal_id` (migration 20 in place), unique where set: an approved "Reply in Platinum" card posts once even when the decision save fails and the counselor approves again.
+- 8a8b971 — test-assistant's essay-line check no longer fails after 4 PM Pacific.
+- Checks: all six pass. Left: push 19 + 20 together, then CLICK_THROUGH 47–65 (add "Save for me" at step 58).
+
