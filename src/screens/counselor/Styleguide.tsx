@@ -3,9 +3,20 @@
 // navigation. Nothing here reads or writes the firm's data: every name is
 // invented and every button only shows itself.
 
-import { Bell, Plus, Search, Trash2 } from 'lucide-react'
+import { Bell, Calendar, FileText, Plus, Search, Trash2, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { ESSAY_STAGES, type LinkGroup, type RailTab } from '../../../shared/essayWorkspace'
 import { LOGO_SPARK } from '../../brand'
+import { CommentBox, CommentCard } from '../../components/essays/editor/CommentCard'
+import { PromptLine } from '../../components/essays/editor/PromptLine'
+import { SelectionBar } from '../../components/essays/editor/SelectionBar'
+import { SuggestionCard } from '../../components/essays/editor/SuggestionCard'
+import { EssayToolbar } from '../../components/essays/editor/Toolbar'
+import type { EditorHandle, EditorNow } from '../../components/essays/editor/types'
+import { WordTracker } from '../../components/essays/editor/WordTracker'
+import { EssayHeader, EssayRail } from '../../components/essays/workspace/EssayPage'
+import { LinkedList } from '../../components/essays/workspace/LinkedButton'
+import { StageDot } from '../../components/essays/workspace/stage'
 import { Menu, opensMenu, under, type MenuItem } from '../../components/files/browser/Menu'
 import { InventedLine } from '../../components/InventedLine'
 import { Dot, HorizontalLine, Line, type DotKind, type LineEntry } from '../../components/Line'
@@ -30,6 +41,7 @@ import {
   Help,
   IconButton,
   KIND,
+  LinkButton,
   KindIcon,
   Late,
   Modal,
@@ -910,7 +922,363 @@ export default function Styleguide() {
           </div>
           <Label>Only transform, opacity, stroke-dashoffset and clip-path move. Nothing loops but the spark while the assistant works. With reduced motion, nothing moves.</Label>
         </Section>
+
+        <EssayWorkspaceSizes />
       </div>
     </>
+  )
+}
+
+// ── The essay workspace's compact tier ───────────────────────────────────────
+// Every piece "Sizes" names, at its real size. The real components are drawn
+// from plain props; what has no component yet is a static sample, and its
+// caption says so. Nothing here mounts the editor or a sync.
+
+const noop = () => undefined
+/** The editor the controls would call: every command does nothing here. */
+const NO_EDITOR = new Proxy({} as EditorHandle, { get: () => noop })
+
+const EDITOR: EditorNow = {
+  mode: 'editing',
+  editable: true,
+  canFormat: true,
+  canUndo: true,
+  canRedo: false,
+  style: 'normal',
+  align: 'left',
+  lineSpacing: 1.5,
+  spaceAfter: false,
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  count: 412,
+  words: 412,
+  characters: 2318,
+  limit: { unit: 'words', max: 650 },
+  reading: 'off',
+  zoom: 'fit',
+}
+const editor = (over: Partial<EditorNow> = {}): EditorNow => ({ ...EDITOR, ...over })
+
+const ESSAY_LINKS: LinkGroup[] = [
+  { name: 'Uses', items: [{ kind: 'story', id: 'sg-story-1', title: 'Rebuilding the software team', note: 'In the draft' }, { kind: 'story', id: 'sg-story-2', title: 'The path-planning library' }] },
+  { name: 'Starting point for', items: [{ kind: 'essay', id: 'sg-essay-3', title: 'PIQ 3 · Greatest talent or skill', note: 'Drafting' }] },
+]
+
+const ESSAY_TABS: TabItem<'essays' | 'stories' | 'queue'>[] = [
+  { key: 'essays', label: 'Essays', count: 9 },
+  { key: 'stories', label: 'Stories', count: 4 },
+  { key: 'queue', label: 'To review', count: 2 },
+]
+
+const RAIL_TABS: { key: RailTab; label: string; count?: string }[] = [
+  { key: 'chat', label: 'Chat' },
+  { key: 'plan', label: 'Plan', count: '2/4' },
+  { key: 'assistant', label: 'Assistant' },
+]
+
+const WORKSPACE_TYPE: { role: string; weight?: string; spec: string; sample: string }[] = [
+  { role: 'text-letter', spec: 'Story text and the plan page · 17/28, 16/26 under 768px', sample: 'The robot stopped in the middle of the field, and nobody on the team knew why.' },
+  { role: 'text-section', spec: 'A document’s title on its page · 18/26', sample: 'Common App personal statement' },
+  { role: 'text-row', spec: 'A student-level view heading · 15/22 semibold', sample: 'Essays' },
+  { role: 'text-label', weight: 'font-normal', spec: 'Rows, chat, the rail’s content · 14/20, 400', sample: 'The ending is quieter now. Is that right?' },
+  { role: 'text-label', spec: 'Names in rows, a section name in the rail · 14/20, 500', sample: 'Kevin Zhang' },
+  { role: 'text-caption', spec: 'Everything secondary · 13/18, muted', sample: 'Due Tue · 412 of 650 words' },
+]
+
+const PROMPT = 'Some students have a background, identity, interest, or talent that is so meaningful they believe their application would be incomplete without it. If this sounds like you, then please share your story.'
+
+/** A sample's caption: the piece and its size. */
+const SizeLabel = ({ children }: { children: ReactNode }) => <p className="text-caption mb-2 text-muted">{children}</p>
+
+function EssayWorkspaceSizes() {
+  const [railOpen, setRailOpen] = useState(true)
+  const [commenting, setCommenting] = useState(false)
+  const [chip, setChip] = useState<'all' | 'mine' | 'late'>('all')
+  const [view, setView] = useState<'draft' | 'plan'>('draft')
+
+  return (
+    <Section title="Essay workspace" sub="The compact tier, used only on the essay and story pages, the student’s Essays tab and the queue. Each piece at its real size.">
+      <div className="flex flex-col gap-10">
+        {/* ── Type ── */}
+        <div>
+          <SizeLabel>Type · the roles that exist, nothing under 13px, no uppercase</SizeLabel>
+          <ul>
+            {WORKSPACE_TYPE.map((t) => (
+              <li key={`${t.role}${t.weight ?? ''}`} className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-b border-line py-3">
+                <span className="w-60 shrink-0">
+                  <code className="text-label block text-heading">
+                    {t.role}
+                    {t.weight && ` ${t.weight}`}
+                  </code>
+                  <span className="text-caption block text-muted">{t.spec}</span>
+                </span>
+                <span className={cx(t.role, t.weight, t.role === 'text-caption' && 'text-muted', 'min-w-0 flex-1')}>{t.sample}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* ── Controls ── */}
+        <div className="flex flex-col gap-4">
+          <div>
+            <SizeLabel>Button sm · 32px (44px under a finger), caption medium, 10px each side. One filled button to a screen</SizeLabel>
+            <Group className="gap-2">
+              <Button size="sm" variant="primary">
+                Send review
+              </Button>
+              <Button size="sm">Quiet</Button>
+              <Button size="sm" variant="text">
+                Text link
+              </Button>
+              <Button size="sm" variant="danger">
+                Remove
+              </Button>
+              <Button size="sm" disabled>
+                Disabled
+              </Button>
+              <LinkButton size="sm" to="/app/styleguide">
+                LinkButton
+              </LinkButton>
+              <IconButton size="sm" label="New essay">
+                <Plus size={16} strokeWidth={1.75} aria-hidden />
+              </IconButton>
+            </Group>
+          </div>
+          <div>
+            <SizeLabel>SegmentedControl sm · 32px, segments 28px · FilterChips sm · 32px</SizeLabel>
+            <Group>
+              <SegmentedControl
+                size="sm"
+                label="What fills the middle"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: 'draft', label: 'Draft' },
+                  { value: 'plan', label: 'Plan' },
+                ]}
+              />
+              <FilterChips
+                size="sm"
+                label="Sample essay filters"
+                value={chip}
+                onChange={setChip}
+                options={[
+                  { value: 'all', label: 'All', count: 9 },
+                  { value: 'mine', label: 'My turn', count: 2 },
+                  { value: 'late', label: 'Late', count: 1 },
+                ]}
+              />
+            </Group>
+          </div>
+          <div>
+            <SizeLabel>Tabs sm · 32px, caption medium</SizeLabel>
+            <Tabs size="sm" tabs={ESSAY_TABS} param="sgw" label="Sample essay tabs" counts="always" />
+          </div>
+        </div>
+
+        {/* ── The header ── */}
+        <div>
+          <SizeLabel>Page header · one row, 48px, padding 0 12px 0 16px. The turn pill is the one pill on the page; the save state a fixed 132px</SizeLabel>
+          <div className="border border-line">
+            <EssayHeader
+              side="counselor"
+              back={{ label: 'Back to Kevin Zhang, Essays', onBack: noop }}
+              name="Common App personal statement"
+              others={[
+                { id: 'sg-essay-1', name: 'Common App personal statement', stage: 'revising', current: true },
+                { id: 'sg-essay-3', name: 'PIQ 3 · Greatest talent or skill', stage: 'drafting' },
+                { id: 'sg-essay-5', name: 'Why NYU', stage: 'not_started' },
+              ]}
+              onOpenOther={noop}
+              student={{ name: 'Kevin Zhang', onOpen: noop }}
+              target="Common App"
+              stage="revising"
+              turn="Kevin’s turn · due Tue"
+              save="Saved to Google Docs"
+              links={ESSAY_LINKS}
+              onOpenLink={noop}
+              onAddLink={noop}
+              more={[{ label: 'Name this version' }, { label: 'Copy for the application' }]}
+              railOpen={railOpen}
+              onToggleRail={() => setRailOpen((was) => !was)}
+            />
+          </div>
+        </div>
+
+        {/* ── The toolbar ── */}
+        <div className="flex flex-col gap-4">
+          <div>
+            <SizeLabel>Toolbar · one row, 40px, buttons 28px squares, icons 16px at stroke 1.75. It folds groups into More by the room it has</SizeLabel>
+            <div className="border border-line">
+              <EssayToolbar now={editor()} handle={NO_EDITOR} groups="essay" railOpen={railOpen} onComment={noop} onLink={noop} side="counselor" />
+            </div>
+          </div>
+          <div>
+            <SizeLabel>Toolbar in Suggesting, with Check on · format controls off, the mode’s 8px dot in the accent</SizeLabel>
+            <div className="border border-line">
+              <EssayToolbar now={editor({ mode: 'suggesting', canFormat: false, check: { total: 7, repeat: 4, long: 1, sameStart: 0, crutch: 2 } })} handle={NO_EDITOR} groups="essay" railOpen={railOpen} onComment={noop} onLink={noop} side="counselor" />
+            </div>
+          </div>
+          <div>
+            <SizeLabel>Toolbar on the plan page and a story · 40px, groups 1, 4, 5 and 7</SizeLabel>
+            <div className="border border-line">
+              <EssayToolbar now={editor()} handle={NO_EDITOR} groups="page" railOpen={railOpen} onComment={noop} onLink={noop} side="counselor" />
+            </div>
+          </div>
+        </div>
+
+        {/* ── The word tracker ── */}
+        <div>
+          <SizeLabel>Word tracker · bar 44px wide, 4px high, 2px radius; caption with tabular figures</SizeLabel>
+          <Group className="gap-x-8">
+            <WordTracker now={editor()} />
+            <WordTracker now={editor({ count: 600 })} />
+            <WordTracker now={editor({ count: 662 })} />
+            <WordTracker now={editor({ selected: 38 })} />
+            <WordTracker now={editor({ limit: { unit: 'words' } })} />
+            <WordTracker now={editor({ count: 1204, limit: { unit: 'characters', max: 1500 } })} />
+          </Group>
+        </div>
+
+        {/* ── The selection bar ── */}
+        <div>
+          <SizeLabel>Selection bar · 36px, buttons 28px, on the float surface (one of the three things with a shadow). Editing, then Suggesting</SizeLabel>
+          <Group className="items-start gap-x-8">
+            {/* The bar is position: fixed over the selected words. A transformed box holds it here, so it is placed inside the box rather than the window. */}
+            <div className="relative h-13 w-72 transform-gpu">
+              <SelectionBar now={editor({ selection: { top: 52, left: 0, right: 268, bottom: 72 } })} handle={NO_EDITOR} onComment={noop} onLink={noop} />
+            </div>
+            <div className="relative h-13 w-32 transform-gpu">
+              <SelectionBar now={editor({ mode: 'suggesting', canFormat: false, selection: { top: 52, left: 0, right: 120, bottom: 72 } })} handle={NO_EDITOR} onComment={noop} onLink={noop} />
+            </div>
+          </Group>
+        </div>
+
+        {/* ── The writing column ── */}
+        <div>
+          <SizeLabel>Writing column · 680px, centred, 40px above the first line; the prompt line above it in caption. Static sample of the column; the prompt line is the real one</SizeLabel>
+          <div className="border border-line px-4 pb-8">
+            <div className="mx-auto max-w-170 pt-10">
+              <PromptLine prompt={PROMPT} />
+              <p className="text-letter text-ink">
+                The robot stopped in the middle of the field, and nobody on the team knew why. I had written the code that moved it, so I sat down on the gym floor with a laptop and started reading it again, one line at a time.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Cards ── */}
+        <div>
+          <SizeLabel>Comment and suggestion cards · 280px, hairline, 8px radius, 12px inside, no shadow</SizeLabel>
+          <div className="flex flex-wrap items-start gap-4">
+            <CommentCard who="Sarah" when="8:05 AM" text="Tell us what you do differently now." replies={[{ who: 'Kevin Zhang', when: '9:12 AM', text: 'I read every line before I run it.' }]} state="open" onReply={noop} onResolve={noop} onSaveComment={noop} onClose={noop} />
+            <CommentCard who="Sarah" when="8:07 AM" text="Which match was this?" replies={[]} state="held" onRemove={noop} onClose={noop} />
+            <CommentCard who="Sarah" when="Mon" text="A stronger first line." replies={[]} state="resolved" onClose={noop} />
+            <SuggestionCard who="Sarah" when="8:05 AM" removed="and I think that is very true" added="and then I found the missing line" state="open" onAccept={noop} onReject={noop} onClose={noop} />
+            <SuggestionCard who="Sarah" when="8:09 AM" removed="really" added="" state="held" onRemove={noop} onClose={noop} />
+          </div>
+          <Group className="mt-4 items-start">
+            {/* The box takes the focus when it opens, so it waits for a press here. */}
+            <Button size="sm" onClick={() => setCommenting((was) => !was)}>
+              {commenting ? 'Close the comment box' : 'Open the comment box'}
+            </Button>
+            {commenting && <CommentBox quote="I sat down on the gym floor with a laptop" saved={['Be specific: what did you actually do?', 'So what? Why does this matter to you?']} onPost={() => setCommenting(false)} onCancel={() => setCommenting(false)} onSaveComment={noop} />}
+          </Group>
+        </div>
+
+        {/* ── Linked ── */}
+        <div>
+          <SizeLabel>Linked list · 280px on the float surface, a muted caption a group, links 28px. It opens from Linked in the header</SizeLabel>
+          <LinkedList links={ESSAY_LINKS} onOpenLink={noop} onAddLink={noop} />
+        </div>
+
+        {/* ── Rail and the folded sidebar ── */}
+        <div>
+          <SizeLabel>The app sidebar folded (static sample) · 56px · then the rail · 320px, tabs 36px, 16px padding, 20px between sections, 8px inside one; folded, a 40px strip. The header’s panel button folds it</SizeLabel>
+          <div className="flex h-96 border border-line">
+            <div aria-hidden className="flex w-14 shrink-0 flex-col items-center gap-1 px-3 py-4">
+              {[Search, Users, FileText, Calendar].map((Icon, i) => (
+                <span key={i} className="flex h-8 w-8 items-center justify-center rounded-control text-muted">
+                  <Icon size={16} strokeWidth={1.75} />
+                </span>
+              ))}
+            </div>
+            <div className="min-w-0 flex-1 border-l border-line" />
+            <EssayRail side="counselor" open={railOpen} tabs={RAIL_TABS} current="chat" onSelect={noop} onOpen={() => setRailOpen(true)}>
+              {/* Static sample of the chat: no chat component is drawn at these sizes yet. */}
+              <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-4">
+                <div className="flex flex-col gap-2">
+                  <p className="text-label text-heading">Today</p>
+                  <div className="flex flex-col items-start">
+                    <span className="text-caption text-muted">Kevin · 9:16 PM</span>
+                    <p className="text-label mt-0.5 max-w-[85%] rounded-card bg-surface-2 px-3 py-2 font-normal text-ink">I added the part about the gym floor. Is the ending too quiet?</p>
+                  </div>
+                  <div className="flex flex-col items-end">
+                    <span className="text-caption text-muted">You · 9:21 PM</span>
+                    <p className="text-label mt-0.5 max-w-[85%] rounded-card bg-primary px-3 py-2 font-normal text-on-primary">That line works. Quiet is fine, but tell us what you do differently now.</p>
+                  </div>
+                </div>
+              </div>
+            </EssayRail>
+          </div>
+          <Label>Chat bubbles (static sample) · 14/20, 8px by 12px inside, 12px radius, at most 85% of the rail.</Label>
+        </div>
+
+        {/* ── Rows, group heads, bars, dots ── */}
+        <div className="grid gap-8 lg:grid-cols-2">
+          <div>
+            <SizeLabel>Rows (static sample) · 40px for one line, 52px for two; group heads 32px; hairlines, no card, no zebra</SizeLabel>
+            <div className="flex h-8 items-center gap-2 border-b border-line">
+              <span className="text-row text-heading">Kevin’s turn</span>
+              <span className="text-caption nums text-muted">2</span>
+            </div>
+            <div className="row flex min-h-10 items-center gap-2 border-b border-line">
+              <StageDot stage="drafting" />
+              <span className="text-label min-w-0 flex-1 truncate text-heading">PIQ 3 · Greatest talent or skill</span>
+              <span className="text-caption nums shrink-0 text-muted">Due Tue</span>
+            </div>
+            <div className="row flex min-h-13 items-center gap-2 border-b border-line">
+              <StageDot stage="revising" />
+              <span className="min-w-0 flex-1">
+                <span className="text-label block truncate text-heading">Common App personal statement</span>
+                <span className="text-caption block truncate text-muted">Common App · 412 of 650 words</span>
+              </span>
+              <span className="text-caption nums shrink-0 text-warn">2 days late</span>
+            </div>
+          </div>
+          <div className="flex flex-col gap-6">
+            <div>
+              <SizeLabel>Bars (static sample) · 4px high, 2px radius; the plan’s count and a list’s progress</SizeLabel>
+              <span aria-hidden className="block h-1 w-44 overflow-hidden rounded-xs bg-track">
+                <span className="block h-1 w-1/2 bg-accent" />
+              </span>
+              <span aria-hidden className="mt-3 block h-1 w-44 overflow-hidden rounded-xs bg-track">
+                <span className="block h-1 w-full bg-good-bar" />
+              </span>
+            </div>
+            <div>
+              <SizeLabel>State dots · 8px. A pill only for whose turn it is; every other state is a dot and plain text</SizeLabel>
+              <Group className="gap-x-6">
+                {ESSAY_STAGES.map((s) => (
+                  <StageDot key={s} stage={s} label />
+                ))}
+              </Group>
+            </div>
+            <div>
+              <SizeLabel>Spacing (static sample) · the 4px step: 4, 8, 12, 16, 20, 24, 32, 40</SizeLabel>
+              <div className="flex items-end gap-3">
+                {['w-1', 'w-2', 'w-3', 'w-4', 'w-5', 'w-6', 'w-8', 'w-10'].map((w) => (
+                  <span key={w} aria-hidden className={cx('block h-4 bg-line-strong', w)} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <Label>The page at 1440px: sidebar 56 + middle 1064 + rail 320; at 1280px: 56 + 904 + 320. Between 768px and 1100px the rail starts folded. Header 48 + toolbar 40: the whole top, two rows.</Label>
+      </div>
+    </Section>
   )
 }

@@ -122,8 +122,7 @@ export function essayThread(input: {
 /** "+42 words", "−1 word", "+42 −7 words", or "no change in words". */
 export function editWords(e: { added: number; removed: number }): string {
   if (!e.added && !e.removed) return 'no change in words'
-  const one = e.added + e.removed === 1
-  return [e.added ? `+${e.added}` : '', e.removed ? `−${e.removed}` : ''].filter(Boolean).join(' ') + (one ? ' word' : ' words')
+  return [e.added ? `${e.added} added` : '', e.removed ? `${e.removed} cut` : ''].filter(Boolean).join(', ')
 }
 
 const HOW: Record<Extract<ThreadItem, { kind: 'edit' }>['how'], string> = {
@@ -133,7 +132,7 @@ const HOW: Record<Extract<ThreadItem, { kind: 'edit' }>['how'], string> = {
   imported: 'imported text',
 }
 
-/** "Kevin edited · +42 words", "Ms. Chen restored an earlier version". */
+/** "Kevin edited · 42 added, 11 cut", "Ms. Chen restored an earlier version". */
 export function editLine(e: Extract<ThreadItem, { kind: 'edit' }>, who: string): string {
   const what = HOW[e.how]
   return e.how === 'restored' ? `${who} ${what}` : `${who} ${what} · ${editWords(e)}`

@@ -903,6 +903,7 @@ export type Database = {
           essay_limit_unit: string | null
           essay_prompt_kind: string | null
           google_doc_checked_at: string | null
+          google_doc_shared_with: string | null
           google_doc_owner: string | null
           google_doc_revision: string | null
           added_by: string
@@ -956,6 +957,7 @@ export type Database = {
           essay_limit_unit?: string | null
           essay_prompt_kind?: string | null
           google_doc_checked_at?: string | null
+          google_doc_shared_with?: string | null
           google_doc_owner?: string | null
           google_doc_revision?: string | null
           added_by: string
@@ -1009,6 +1011,7 @@ export type Database = {
           essay_limit_unit?: string | null
           essay_prompt_kind?: string | null
           google_doc_checked_at?: string | null
+          google_doc_shared_with?: string | null
           google_doc_owner?: string | null
           google_doc_revision?: string | null
           added_by?: string

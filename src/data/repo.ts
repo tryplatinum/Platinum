@@ -210,7 +210,7 @@ const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
 // them on every other save (migration 20261215000019).
 // The essay workspace's columns (the Google Doc's, the prompt kind, the limit's unit, the deadline) are never sent either:
 // the server sets them, and a database without migration 20261215000021 has none of them.
-const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student' | 'google_doc_owner' | 'google_doc_revision' | 'google_doc_checked_at' | 'essay_prompt_kind' | 'essay_limit_unit' | 'essay_deadline'> => ({
+const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student' | 'google_doc_owner' | 'google_doc_revision' | 'google_doc_shared_with' | 'google_doc_checked_at' | 'essay_prompt_kind' | 'essay_limit_unit' | 'essay_deadline'> => ({
   id: d.id,
   student_id: d.studentId || null,
   name: d.name,

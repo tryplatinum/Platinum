@@ -103,7 +103,8 @@ const posts = Object.entries(api).map(([name, mod]) => [name, (mod as { POST: Ha
   const streamed = () =>
     new ReadableStream<Uint8Array>({
       start(controller) {
-        for (let i = 0; i < 30; i++) controller.enqueue(new TextEncoder().encode('x'.repeat(1_000)))
+        // Past the largest cap of any route (documents takes an essay's write: 400,000 bytes).
+        for (let i = 0; i < 410; i++) controller.enqueue(new TextEncoder().encode('x'.repeat(1_000)))
         controller.close()
       },
     })

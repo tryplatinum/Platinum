@@ -643,7 +643,7 @@ const seedRows: [string, Record<string, unknown>][] = [
   ['invitations', { id: F.invitation, firm_id: F.firm, kind: 'student', email: 'tessa.wren@family.example', student_id: F.student, token_hash: 'x'.repeat(64), created_at: '2026-11-01T00:00:00.000Z', expires_at: '2099-01-01T00:00:00.000Z', accepted_at: null, revoked_at: null }],
 ]
 // The student platform's rows: an essay shared with the student, with a version and a counselor's comment, and a shared file.
-const P = { version: 'cccccccc-0000-4000-8000-0000000000c1', comment: 'cccccccc-0000-4000-8000-0000000000c2', file: 'cccccccc-0000-4000-8000-0000000000c3' }
+const P = { version: 'cccccccc-0000-4000-8000-0000000000c1', comment: 'cccccccc-0000-4000-8000-0000000000c2', file: 'cccccccc-0000-4000-8000-0000000000c3', story: 'cccccccc-0000-4000-8000-0000000000c4', ownStory: 'cccccccc-0000-4000-8000-0000000000c5' }
 const sharedPath = `${F.firm}/${F.student}/${P.file}/plan.pdf`
 fake.objects.set(`documents/${sharedPath}`, new Uint8Array([37, 80, 68, 70]))
 seedRows.push(
@@ -651,6 +651,10 @@ seedRows.push(
   ['essay_versions', { id: P.version, firm_id: F.firm, student_id: F.student, document_id: F.doc, body: 'The first line.', word_count: 3, source: 'counselor', author_user: F.owner, author_student_id: null }],
   ['essay_comments', { id: P.comment, firm_id: F.firm, student_id: F.student, document_id: F.doc, version_id: P.version, start_offset: 0, end_offset: 3, quote: 'The', body: 'Why this?', kind: 'counselor', author_user: F.counselor, author_student_id: null, resolved_at: null }],
   ['documents', { id: P.file, firm_id: F.firm, student_id: F.student, kind: 'file', name: 'plan.pdf', title: 'Plan', original_filename: 'plan.pdf', category: 'application', added_by: 'counselor', added_on: '2026-11-01', type_id: null, storage_path: sharedPath, mime_type: 'application/pdf', file_status: 'filed', uploaded_by_kind: 'counselor', shared_with_student: true }],
+)
+seedRows.push(
+  ['student_stories', { id: P.story, firm_id: F.firm, student_id: F.student, title: 'The repair stall', body: 'Saturdays, mostly sweeping.', body_rich: null, source: 'counselor', meeting_id: null, status: 'kept', student_can_see: true, author_user: F.counselor, author_student_id: null }],
+  ['student_stories', { id: P.ownStory, firm_id: F.firm, student_id: F.student, title: 'The first radio', body: 'It was not mine.', body_rich: null, source: 'student', meeting_id: null, status: 'kept', student_can_see: true, author_user: null, author_student_id: F.student }],
 )
 for (const [table, row] of seedRows) fake.table(table).push({ seq: 1, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-01T00:00:00.000Z', ...row })
 /** The three sign-ins, put back before every request: a request that is let through may change them (a student deleting their own sign-in). */
@@ -737,6 +741,39 @@ const BODY: Record<string, Record<string, unknown>> = {
   'POST /api/student essay_seen': { action: 'essay_seen', essayId: F.doc, versionId: null },
   'POST /api/student file_open': { action: 'file_open', documentId: P.file },
   'POST /api/student message_send': { action: 'message_send', body: 'Hello.' },
+  'POST /api/documents stories_list': { action: 'stories_list', studentId: F.student },
+  'POST /api/documents story_get': { action: 'story_get', storyId: P.story },
+  'POST /api/documents story_add': { action: 'story_add', studentId: F.student, title: 'A new story' },
+  'POST /api/documents story_edit': { action: 'story_edit', storyId: P.story, title: 'The repair stall' },
+  'POST /api/documents story_keep': { action: 'story_keep', storyId: P.story },
+  // A story that does not exist: dropping it removes nothing; the cell is only whether the route lets the caller that far.
+  'POST /api/documents story_drop': { action: 'story_drop', storyId: 'cccccccc-0000-4000-8000-0000000000cf' },
+  'POST /api/documents story_show': { action: 'story_show', storyId: P.story, studentCanSee: true },
+  'POST /api/documents plan_get': { action: 'plan_get', documentId: F.doc },
+  'POST /api/documents plan_save': { action: 'plan_save', documentId: F.doc, page: { blocks: [{ type: 'paragraph', id: 'a1', style: 'normal', align: 'left', lineSpacing: 1.5, spaceAfter: false, indentFirstLine: 0, indentStart: 0, runs: [{ text: 'What this essay is for.' }] }] } },
+  // An essay with no plan page and a point that does not exist: nothing is built or changed; the cell is only whether the route lets the caller that far.
+  'POST /api/documents plan_build': { action: 'plan_build', documentId: F.doc },
+  'POST /api/documents plan_refresh': { action: 'plan_refresh', documentId: F.doc },
+  'POST /api/documents point_add': { action: 'point_add', documentId: F.doc, text: 'The repair stall' },
+  'POST /api/documents point_edit': { action: 'point_edit', pointId: 'cccccccc-0000-4000-8000-0000000000cf', inDraft: true },
+  'POST /api/documents point_remove': { action: 'point_remove', pointId: 'cccccccc-0000-4000-8000-0000000000cf' },
+  'POST /api/documents point_order': { action: 'point_order', documentId: F.doc, ids: [] },
+  'POST /api/documents step_set': { action: 'step_set', documentId: F.doc, what: 'Draft the second paragraph', whose: 'student' },
+  'POST /api/documents step_done': { action: 'step_done', documentId: F.doc },
+  'POST /api/documents reviews_get': { action: 'reviews_get', documentId: F.doc },
+  // An essay with no text and an item that does not exist: nothing is sent or settled.
+  'POST /api/documents review_send': { action: 'review_send', documentId: F.doc, items: [{ kind: 'comment', quote: 'the stall', before: '', comment: 'Say more here.' }] },
+  'POST /api/documents review_settle': { action: 'review_settle', itemId: 'cccccccc-0000-4000-8000-0000000000cf', act: 'resolve' },
+  'POST /api/documents essay_facts': { action: 'essay_facts', studentId: F.student },
+  'POST /api/documents essay_details': { action: 'essay_details', documentId: F.doc, promptKind: 'personal_statement' },
+  'POST /api/student plan_get': { action: 'plan_get', essayId: F.doc },
+  'POST /api/student step_done': { action: 'step_done', essayId: F.doc },
+  'POST /api/student reviews_list': { action: 'reviews_list', essayId: F.doc },
+  // The first student role through saves; the next is told it saved a moment ago (429), which is past the route's check too.
+  'POST /api/student plan_save': { action: 'plan_save', essayId: F.doc, page: { blocks: [{ type: 'paragraph', id: 'a1', style: 'normal', align: 'left', lineSpacing: 1.5, spaceAfter: false, indentFirstLine: 0, indentStart: 0, runs: [{ text: 'What this essay is for.' }] }] } },
+  'POST /api/student story_add': { action: 'story_add', title: 'Something that happened' },
+  'POST /api/student story_edit': { action: 'story_edit', storyId: P.ownStory, title: 'The first radio' },
+  'POST /api/student links': { action: 'links', kind: 'essay', id: F.doc },
 }
 async function sendAs(route: string, role: Role, extraBody?: Record<string, unknown>): Promise<number> {
   reseat()

@@ -23,7 +23,7 @@ export interface DeviceKey {
 }
 
 export const DEVICE_KEYS: readonly DeviceKey[] = [
-  { key: 'platinum.unsaved.', prefix: true, storage: 'local', holds: 'Notes typed into Log meeting, and essay text typed in the essay editor, not yet saved', personal: true },
+  { key: 'platinum.unsaved.', prefix: true, storage: 'local', holds: 'Notes typed into Log meeting, and essay text, comments and suggested edits typed in the essay editor, not yet saved or sent', personal: true },
   { key: 'platinum.drafting.', prefix: true, storage: 'local', holds: 'Whether a meeting’s drafts are being written or failed, and the reason', personal: true },
   { key: 'platinum.getting-started.', prefix: true, storage: 'local', holds: 'Getting started hidden, seen and finished', personal: true },
   { key: 'platinum.reminder-edits.', prefix: true, storage: 'local', holds: 'Reworded reminders, only while the database cannot keep them', personal: true },

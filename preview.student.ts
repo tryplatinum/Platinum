@@ -7,13 +7,14 @@
 // Every person here is invented.
 
 import { wordCount, type EssayComment, type EssayVersion } from './shared/essays'
-import type { StudentEssay, StudentEssaySummary, StudentFile, StudentHomeCounts, StudentThreadMessage } from './shared/studentApi'
+import type { EssayDoc, Review } from './shared/essayWorkspace'
+import type { StudentEssay, StudentEssaySummary, StudentFile, StudentHomeCounts, StudentPlan, StudentStory, StudentThreadMessage } from './shared/studentApi'
 import type { AppData } from './src/types'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const now = () => new Date().toISOString()
 
-export function previewStudentApi(page: () => AppData, options: { empty?: boolean } = {}) {
+export function previewStudentApi(page: () => AppData, options: { empty?: boolean; /** The address of an essay's Google Doc, for an essay that is one. */ docOf?: (essayId: string) => string | undefined } = {}) {
   const versions: EssayVersion[] = []
   const comments: EssayComment[] = []
   const current = new Map<string, string>()
@@ -79,6 +80,40 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
     filesRequested: options.empty ? 0 : 1,
   })
   const shared = (id: unknown) => essays().some((e) => e.id === id)
+  const plans = new Map<string, StudentPlan>()
+  const stories: StudentStory[] = options.empty
+    ? []
+    : [
+        { id: '00000000-0000-4000-8000-0000000000a1', title: 'Rebuilding the software team', body: 'Half the programmers graduated at once. I wrote the onboarding notes and paired every new member with someone for their first month.', mine: false, createdAt: '2026-11-12T17:00:00.000Z' },
+        { id: '00000000-0000-4000-8000-0000000000a2', title: 'The match that froze', body: 'A null pointer in the autonomous routine stopped the robot in front of four hundred people. I found the line that night.', mine: true, createdAt: '2026-11-27T17:00:00.000Z' },
+      ]
+  // One sent review per essay with text, as the server would answer it: its card is a row of the chat with the review's id.
+  const reviewOf = (id: string): Review | undefined => {
+    seed(id)
+    const text = versions.find((x) => x.id === current.get(id))?.body ?? ''
+    const words = text.match(/\S+(\s+\S+){3}/g) ?? []
+    if (options.empty || words.length < 12) return undefined
+    const rid = `${id}-review`
+    const sentAt = '2026-12-04T17:20:00.000Z'
+    const item = (n: number, more: Partial<Review['items'][number]>): Review['items'][number] => ({ id: `${rid}-${n}`, essayId: id, reviewId: rid, where: 'doc', kind: 'comment', author: counselor(), authorKind: 'counselor', quote: words[n * 3], before: '', replies: [], state: 'open', createdAt: sentAt, ...more })
+    return {
+      id: rid,
+      essayId: id,
+      sentBy: counselor(),
+      line: 'Look these over before Thursday.',
+      sentAt,
+      items: [
+        item(0, { comment: 'Is this the moment the essay is about? Start closer to it.', state: 'resolved' }),
+        item(1, { comment: 'What did you see? Show this.' }),
+        item(2, { kind: 'suggestion', replacement: words[6].split(/\s+/).slice(0, 2).join(' ') }),
+        item(3, { comment: 'So what? Say why this mattered to you.', state: 'replied', replies: [{ authorKind: 'student', body: 'Because it was the first thing I fixed on my own.', at: '2026-12-05T02:10:00.000Z' }] }),
+      ],
+    }
+  }
+  const reviewCard = (id: string): EssayComment[] => {
+    const r = reviewOf(id)
+    return r ? [{ id: r.id, studentId: page().students[0].id, documentId: id, versionId: current.get(id) ?? '', startOffset: 0, endOffset: 0, quote: '', body: r.line ?? '', kind: 'counselor', authorUser: 'p1', createdAt: r.sentAt }] : []
+  }
   const notFound = () => json({ ok: false, code: 'not_found', message: 'That essay is not on your list. Refresh the page.' }, 404)
 
   return (url: string, init?: RequestInit): Response | undefined => {
@@ -91,12 +126,14 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
       case 'essay_get': {
         if (!shared(body.essayId)) return notFound()
         const id = String(body.essayId)
-        const data: StudentEssay = { ...summary(id), currentVersionId: current.get(id), versions: versions.filter((v) => v.documentId === id), olderVersions: 0, comments: comments.filter((c) => c.documentId === id), people: { p1: counselor() }, views: current.get(id) ? [{ viewerKind: 'counselor', viewerUser: 'p1', lastSeenVersionId: current.get(id), lastSeenAt: new Date(Date.now() - 1_800_000).toISOString() }] : [] }
-        return json({ ok: true, data })
+        const data: StudentEssay = { ...summary(id), currentVersionId: current.get(id), versions: versions.filter((v) => v.documentId === id), olderVersions: 0, comments: [...comments.filter((c) => c.documentId === id), ...reviewCard(id)].sort((x, y) => x.createdAt.localeCompare(y.createdAt)), people: { p1: counselor() }, views: current.get(id) ? [{ viewerKind: 'counselor', viewerUser: 'p1', lastSeenVersionId: current.get(id), lastSeenAt: new Date(Date.now() - 1_800_000).toISOString() }] : [] }
+        const docUrl = options.docOf?.(id)
+        return json({ ok: true, data: docUrl ? { ...data, doc: { url: docUrl } } : data })
       }
       case 'essay_save': {
         if (!shared(body.essayId)) return notFound()
         const id = String(body.essayId)
+        if (options.docOf?.(id)) return json({ ok: false, code: 'essay_in_google_doc', message: 'This essay is written in its Google Doc. Open it there.' }, 409)
         if ((current.get(id) ?? null) !== body.baseVersionId) return json({ ok: false, code: 'essay_conflict', message: 'A newer version was saved. Your text is not saved yet.', currentVersionId: current.get(id) ?? null }, 409)
         const text = String(body.body)
         const version: EssayVersion = { id: crypto.randomUUID(), studentId: page().students[0].id, documentId: id, body: text, wordCount: wordCount(text), source: 'student', createdAt: now() }
@@ -139,6 +176,47 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
         }
         return json({ ok: true, data: { marked } })
       }
+      // The plan page and the stories: what the server would answer, kept in the page.
+      case 'plan_get': {
+        if (!shared(body.essayId)) return notFound()
+        return json({ ok: true, data: plans.get(String(body.essayId)) ?? { essayId: String(body.essayId), page: { blocks: [] }, points: [] } })
+      }
+      case 'reviews_list': {
+        if (!shared(body.essayId)) return notFound()
+        const r = reviewOf(String(body.essayId))
+        return json({ ok: true, data: r ? [r] : [] })
+      }
+      case 'step_done': {
+        if (!shared(body.essayId)) return notFound()
+        const plan = plans.get(String(body.essayId)) ?? { essayId: String(body.essayId), page: { blocks: [] }, points: [] }
+        const { step: _done, ...rest } = plan
+        plans.set(rest.essayId, rest)
+        return json({ ok: true, data: rest })
+      }
+      case 'plan_save': {
+        if (!shared(body.essayId)) return notFound()
+        const saved = { essayId: String(body.essayId), page: body.page as EssayDoc, savedAt: new Date().toISOString(), savedByKind: 'student' as const, points: [] }
+        plans.set(saved.essayId, saved)
+        return json({ ok: true, data: saved })
+      }
+      case 'stories_list':
+        return json({ ok: true, data: stories })
+      case 'story_add': {
+        const made: StudentStory = { id: crypto.randomUUID(), title: String(body.title), body: String(body.body ?? ''), mine: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+        stories.push(made)
+        return json({ ok: true, data: made })
+      }
+      case 'story_edit': {
+        const story = stories.find((x) => x.id === body.storyId)
+        if (!story) return json({ ok: false, code: 'not_found', message: 'That story is not on your list. Refresh the page.' }, 404)
+        if (!story.mine) return json({ ok: false, code: 'refused', message: 'Your counselor wrote this story. Ask them to change it.' }, 403)
+        if (typeof body.title === 'string') story.title = body.title
+        if (typeof body.body === 'string') story.body = body.body
+        story.updatedAt = new Date().toISOString()
+        return json({ ok: true, data: story })
+      }
+      case 'links':
+        return json({ ok: true, data: [] })
       default:
         return json({ ok: true, data: page() })
     }

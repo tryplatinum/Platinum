@@ -54,6 +54,8 @@ export class EssaySession {
   private snap: EssaySnapshot = { load: 'loading', versions: [], comments: [], views: [], text: '', save: 'saved' }
   private clock: AutosaveClock = {}
   private listeners = new Set<() => void>()
+  /** The editor's document for the text now in the session, when Platinum's editor is what is typed in. Set by the page. */
+  rich?: () => unknown
   private inFlight?: Promise<SaveAnswer | undefined>
   private readonly now: () => number
   private readonly newId: () => string
@@ -156,7 +158,9 @@ export class EssaySession {
     const expected = options.over === undefined ? this.snap.base?.id : (options.over ?? undefined)
     const started = this.now()
     this.set({ save: 'saving' })
-    this.inFlight = this.o.backend.addVersion(this.o.writer, { id: this.newId(), studentId: this.o.studentId, documentId: this.o.documentId, body, wordCount: wordCount(body), source, expected })
+    // The editor's document goes beside the clean text only when it is the text being saved as typed.
+    const bodyRich = options.body === undefined ? this.rich?.() : undefined
+    this.inFlight = this.o.backend.addVersion(this.o.writer, { id: this.newId(), studentId: this.o.studentId, documentId: this.o.documentId, body, wordCount: wordCount(body), source, expected, ...(bodyRich ? { bodyRich } : {}) })
     let answer: SaveAnswer | undefined
     try {
       answer = await this.inFlight

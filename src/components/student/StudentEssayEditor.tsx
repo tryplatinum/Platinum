@@ -23,10 +23,12 @@ import { essayDraftKey } from '../essays/essayDraft'
 import { EssaySession, type SaveState } from '../essays/session'
 import { EssayThread } from '../essays/EssayThread'
 import { WordDiffView } from '../essays/WordDiffView'
+import { useReviews } from '../essays/workspace/useReviews'
 import { Button, Facts, Note, TabPanel, Tabs, cx, textareaClass, usePageTitle, useTab, useToast, type TabItem } from '../ui'
 import type { DraftStorage } from '../../lib/unsaved'
 import { studentEssayStatus } from '../../lib/studentApp'
-import { studentEssayBackend } from '../../services/studentPlatform'
+import { onEssayMovedToDoc, studentAction, studentEssayBackend } from '../../services/studentPlatform'
+import { StudentDocEssay } from './StudentDocEssay'
 
 type Side = 'thread' | 'history'
 
@@ -66,9 +68,14 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
     [backend, studentId, essayId, token],
   )
   const snap = useSyncExternalStore(session.subscribe, () => session.snapshot)
+  // A review of an essay kept in Platinum: its comments and suggested edits are read here, and answered in the thread.
+  const reviews = useReviews({ side: 'student', essayId, load: () => studentAction(token, { action: 'reviews_list', essayId }).catch(() => undefined), acts: () => [], elsewhere: 'Answer your counselor in the thread.', tick: snap.comments.length })
   const meta = snap.load === 'ready' ? backend.meta(essayId) : undefined
   usePageTitle(meta?.name ?? 'Essay')
   const box = useRef<HTMLTextAreaElement>(null)
+  // The counselor moved the essay to a Google Doc while it was open here: it cannot be saved here any more.
+  const [moved, setMoved] = useState(false)
+  useEffect(() => onEssayMovedToDoc((id) => id === essayId && setMoved(true)), [essayId])
   const [selection, setSelection] = useState<{ start: number; end: number }>()
   const [commenting, setCommenting] = useState<{ start: number; end: number; body: string }>()
   const [comparing, setComparing] = useState(false)
@@ -107,6 +114,9 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
     if (!el) return
     setSelection(el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : undefined)
   }
+
+  // A Google Doc essay is written in the doc, shown in a frame: none of the page below applies.
+  if (snap.load === 'ready' && meta?.doc) return <StudentDocEssay session={session} snap={snap} meta={meta} doc={meta.doc} firstName={firstName} token={token} back={back} />
 
   return (
     <>
@@ -171,6 +181,11 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
                 {comparing && <WordDiffView from={snap.conflict?.theirs?.body ?? ''} to={snap.text} fromLabel="the newer version" toLabel="yours" />}
               </div>
             )}
+            {moved && (
+              <Note tone="warn" role="alert">
+                Your counselor moved this essay to a Google Doc, so it is no longer saved here. Copy what you typed since your last save, then reload this page and paste it into the doc.
+              </Note>
+            )}
             {snap.restored && snap.save !== 'conflict' && <Note>Brought back what you typed on this device and had not saved.</Note>}
             <textarea
               ref={box}
@@ -228,7 +243,7 @@ export function StudentEssayEditor({ essayId, studentId, firstName, token, back 
           <section aria-label="Thread and history" className="flex min-w-0 flex-col gap-4">
             <Tabs tabs={tabs} param="side" label="Essay tools" />
             <TabPanel tab={side} label={tabs.find((t) => t.key === side)?.label ?? ''}>
-              {side === 'thread' && <EssayThread session={session} names={{ members: meta.people, studentFirstName: firstName }} me={{ userId: '', owner: false }} onPick={pick} viewer="student" audience="Your counselor reads this thread." />}
+              {side === 'thread' && (reviews.list ?? <EssayThread card={reviews.card} session={session} names={{ members: meta.people, studentFirstName: firstName }} me={{ userId: '', owner: false }} onPick={pick} viewer="student" audience="Your counselor reads this thread." />)}
               {side === 'history' && <EssayHistory session={session} members={meta.people} studentFirstName={firstName} viewer="student" />}
             </TabPanel>
           </section>

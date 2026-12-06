@@ -1,14 +1,15 @@
 // The command bar: one way to find anything and start anything, on ⌘K (Ctrl+K)
 // or "/" from any counselor page and from the sidebar's Search row. It searches
-// the data already loaded (lib/quickFind.ts: students, parents, tasks, meetings, files), goes to any page, runs the five New
+// the data already loaded (lib/quickFind.ts: students, parents, tasks, meetings, files), essays by name and the open student's stories, goes to any page, runs the five New
 // actions, and hands what was typed to the assistant without sending it. It is
 // an addition: every page keeps its own buttons.
 
-import { Activity, CalendarDays, CircleCheck, FolderOpen, Inbox, LayoutTemplate, Paperclip, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Activity, BookOpen, CalendarDays, CircleCheck, FolderOpen, Inbox, PenLine, LayoutTemplate, Paperclip, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { activeStudents, fullName } from '../lib/derive'
 import { quickFind } from '../lib/quickFind'
+import { readStories } from '../services/stories'
 import { useData } from '../store/store'
 import { NEW_ACTIONS, runNew } from './actions'
 import { openAssistant } from './agent/AgentPanel'
@@ -109,6 +110,17 @@ function Bar({ onClose }: { onClose: (keepFocus?: boolean) => void }) {
   const [at, setAt] = useState(0)
   const id = useId()
   const list = useRef<HTMLDivElement>(null)
+  // The student whose pages the bar was opened on: their essays come first, and their stories can be found.
+  const openStudent = /^\/app\/students\/([^/]+)/.exec(pathname)?.[1]
+  const [stories, setStories] = useState<{ id: string; title: string }[]>([])
+  useEffect(() => {
+    if (!openStudent) return
+    let live = true
+    void readStories(openStudent).then((all) => live && setStories(all.filter((s) => s.status === 'kept').map((s) => ({ id: s.id, title: s.title }))))
+    return () => {
+      live = false
+    }
+  }, [openStudent])
 
   const groups = useMemo<Group[]>(() => {
     const text = query.trim()
@@ -136,13 +148,25 @@ function Bar({ onClose }: { onClose: (keepFocus?: boolean) => void }) {
           }
         }),
       }))
+    // Essays by name, the open student's first; stories of the open student.
+    const essays: Row[] = data.documents
+      .filter((d) => d.kind === 'essay' && d.studentId && students.has(d.studentId) && d.name.toLowerCase().includes(lower))
+      .sort((x, y) => Number(y.studentId === openStudent) - Number(x.studentId === openStudent) || x.name.localeCompare(y.name))
+      .slice(0, 6)
+      .map((d) => ({ key: `essay:${d.id}`, title: d.name, caption: [fullName(students.get(d.studentId!)!), d.target].filter(Boolean).join(' · '), lead: icon(PenLine), run: () => go(`/app/students/${d.studentId}/essays/${d.id}`) }))
+    const told: Row[] = stories
+      .filter((x) => x.title.toLowerCase().includes(lower))
+      .slice(0, 6)
+      .map((x) => ({ key: `story:${x.id}`, title: x.title, caption: openStudent && students.get(openStudent) ? fullName(students.get(openStudent)!) : undefined, lead: icon(BookOpen), run: () => go(`/app/students/${openStudent}/stories/${x.id}`) }))
     const matching = [...actions, ...pages].filter((r) => r.title.toLowerCase().includes(lower))
     return [
       ...found,
+      ...(essays.length > 0 ? [{ name: 'Essays', rows: essays }] : []),
+      ...(told.length > 0 ? [{ name: 'Stories', rows: told }] : []),
       ...(matching.length > 0 ? [{ name: 'Actions', rows: matching }] : []),
       { name: 'Assistant', rows: [{ key: 'ask', title: `Ask the assistant: ${text}`, lead: <Spark size={16} />, shortcut: `${MOD_KEY}J`, run: () => openAssistant(text) }] },
     ]
-  }, [query, data, pathname]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, data, pathname, stories]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = groups.flatMap((g) => g.rows)
   const current = Math.min(at, rows.length - 1)

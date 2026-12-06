@@ -29,6 +29,9 @@ export const INDENT_STEP_PT = 36
 /** A new essay: Times New Roman 12, line spacing 1.5, left aligned. */
 export const ESSAY_DEFAULTS = { font: 'Times New Roman', size: 12, lineSpacing: 1.5, align: 'left' } as const
 
+/** How the id of a comment Platinum holds starts, so its anchor is told from one that is in the doc. */
+export const HELD_COMMENT = 'held-'
+
 export const suggestionMark = z.object({
   /** Google's suggestion id once it is in the doc; a local id while Platinum holds it. */
   id: z.string().min(1).max(200),
@@ -99,6 +102,12 @@ export const essayDoc = z.object({
   blocks: z.array(block).max(2000),
   /** Google's revision id at the read. Absent for an essay kept in Platinum. */
   revision: z.string().max(400).optional(),
+  /**
+   * What a run with no font or size of its own is drawn in: the doc's own
+   * normal text style. Absent for an essay kept in Platinum, which is drawn
+   * in ESSAY_DEFAULTS.
+   */
+  defaults: z.object({ font: z.string().max(80), size: z.number().min(1).max(400) }).optional(),
 })
 export type EssayDoc = z.infer<typeof essayDoc>
 
@@ -242,6 +251,8 @@ export type DocWrite =
   | { kind: 'create'; title: string; text: string }
   | { kind: 'share'; address: string; sendNotificationEmail: boolean }
   | { kind: 'unshare'; address: string }
+  /** A doc Platinum has just made and could not finish or point the essay at goes to the trash of the Drive it was made in. */
+  | { kind: 'discard' }
 
 export interface DocActor {
   /** Who is signed in and pressed the key. */
@@ -507,15 +518,20 @@ export type Review = z.infer<typeof review>
 export interface DocThread {
   googleId: string
   kind: 'comment' | 'suggestion'
-  /** The address Google names as the author, lower case. */
-  authorEmail?: string
+  /** Google names an author by a display name and an id, never an address. */
   authorName?: string
+  /** `users/{id}`. */
+  authorUser?: string
+  /** Google says the author is the person whose connection made the read. */
+  authorIsReader?: boolean
+  /** Kept for a caller that knows the address some other way. */
+  authorEmail?: string
   quote: string
   before: string
   comment?: string
   replacement?: string
   resolved: boolean
-  replies: { authorEmail?: string; authorName?: string; body: string; at: string }[]
+  replies: { authorEmail?: string; authorName?: string; authorUser?: string; authorIsReader?: boolean; body: string; at: string }[]
   createdAt?: string
 }
 
@@ -620,7 +636,8 @@ export const turnOf = (status: string | null | undefined): 'student' | 'counselo
 /**
  * The document as the Google Doc holds it: held marks taken off. A held
  * insertion is not in the doc, so its run goes; a held deletion's words are
- * still in the doc, so the run stays as plain text. Adjacent runs that end up
+ * still in the doc, so the run stays as plain text; a held comment's anchor
+ * goes and its words stay. Adjacent runs that end up
  * alike are joined. The difference (Worker A) and the merge (Worker B) both
  * compare this, never the held marks.
  */
@@ -632,8 +649,10 @@ export function withoutHeld(doc: EssayDoc): EssayDoc {
       const runs: Run[] = []
       for (const r of b.runs) {
         if (r.suggestion?.held && r.suggestion.kind === 'insert') continue
-        const { suggestion, ...rest } = r
-        const next: Run = suggestion && !suggestion.held ? r : rest
+        const { suggestion, comments, ...rest } = r
+        // A held comment's anchor is Platinum's own too: only the doc's comments stay.
+        const inDoc = comments?.filter((id) => !id.startsWith(HELD_COMMENT))
+        const next: Run = { ...rest, ...(inDoc?.length ? { comments: inDoc } : {}), ...(suggestion && !suggestion.held ? { suggestion } : {}) }
         const last = runs.at(-1)
         if (last && sameMarks(last, next)) runs[runs.length - 1] = { ...last, text: last.text + next.text }
         else if (next.text) runs.push(next)
@@ -707,6 +726,42 @@ export interface EssayFacts {
   shared: boolean
 }
 
+/**
+ * The part of an essay's facts only the server knows (server/essays/facts.ts).
+ * The browser adds what the store holds: the names, the college, the status,
+ * the limit's number, whether it is shared (src/lib/essayFacts.ts).
+ */
+export type EssayServerFacts = Pick<EssayFacts, 'id' | 'promptKind' | 'count' | 'hasPlan' | 'plan' | 'step' | 'versions' | 'planSavedAt' | 'startedFrom' | 'seenAt' | 'seenVersionId' | 'question' | 'reviewFinished' | 'stepFinishedAt'> & {
+  limitUnit: 'words' | 'characters'
+  /** YYYY-MM-DD: the essay's own deadline, when it has one. */
+  deadline?: string
+}
+
 /** Why an essay needs the counselor: the accent dot's tooltip. */
 export type NeedsYou = 'new_draft' | 'question' | 'review_finished' | 'step_finished'
 export const NEEDS_YOU_LABEL: Record<NeedsYou, string> = { new_draft: 'New draft', question: 'Question in chat', review_finished: 'Review finished', step_finished: 'Step finished' }
+
+// ── Where an essay is kept ───────────────────────────────────────────────────
+// The editor is the same wherever the essay is kept; this is what the page is
+// told about the place (server/essays/doc.ts answers it).
+
+export type Kept =
+  /** In Platinum, as dated versions. `canMove`: the switch is on and the caller's Google is connected. */
+  | { where: 'platinum'; canMove: boolean }
+  /** A Google Doc the caller's own connection writes. */
+  | { where: 'google'; url: string; write: true; /** The address the doc was last shared with through Platinum. */ sharedWith?: string }
+  /** A Google Doc the caller's connection cannot write: read from Platinum's last copy. */
+  | { where: 'google'; url: string; write: false; /** `gone`: Google answers that the doc is not there or not this person's to open (trashed, or its sharing changed). */ why: 'not_yours' | 'reconnect' | 'off' | 'gone' }
+
+export interface EssayDocAnswer {
+  kept: Kept
+  /** Absent when the caller's known version is still the doc's: nothing to show again. */
+  doc?: EssayDoc
+  threads?: DocThread[]
+  /** Drive's counter, to send back with the next watch. */
+  version?: string
+  /** Who Google says changed the doc last, when it was not the caller. */
+  changedBy?: string
+  /** The essay row after a copy was kept, so the page's other saves know the row moved. */
+  row?: { currentVersionId: string; updatedAt: string }
+}

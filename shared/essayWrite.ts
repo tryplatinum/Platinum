@@ -54,8 +54,8 @@ export function assertOwnWrite(actor: DocActor | undefined, write: DocWrite): vo
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(write.address)) throw new WriteRefused('A doc is shared with one address.')
     return
   }
-  if (write.kind === 'unshare' || write.kind === 'create') {
-    if (actor.person.kind !== 'member') throw new WriteRefused('Only a counselor makes or unshares a doc.')
+  if (write.kind === 'unshare' || write.kind === 'create' || write.kind === 'discard') {
+    if (actor.person.kind !== 'member') throw new WriteRefused('Only a counselor makes, unshares or discards a doc.')
     return
   }
 
@@ -75,7 +75,10 @@ export function assertOwnWrite(actor: DocActor | undefined, write: DocWrite): vo
 
 /** The address a share goes to, for the URL check: permissions.create with the silent flag and nothing else that notifies. */
 export function assertSilentShare(url: string): void {
-  const params = new URL(url).searchParams
+  const at = new URL(url)
+  // Only Drive v3's permissions.create: an older version spells the flag another way and would send the email.
+  if (at.protocol !== 'https:' || at.hostname !== 'www.googleapis.com' || !/^\/drive\/v3\/files\/[A-Za-z0-9_-]+\/permissions$/.test(at.pathname)) throw new WriteRefused('A doc is shared through Drive’s own permissions call and no other.')
+  const params = at.searchParams
   if (params.getAll('sendNotificationEmail').length !== 1 || params.get('sendNotificationEmail') !== 'false') throw new WriteRefused('Sharing a doc must pass sendNotificationEmail=false.')
   if (params.has('emailMessage') || params.has('transferOwnership') || params.has('moveToNewOwnersRoot')) throw new WriteRefused('A share carries no message and moves no ownership.')
 }

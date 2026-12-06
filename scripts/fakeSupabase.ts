@@ -39,6 +39,9 @@ const UNIQUE: Record<string, (row: Row) => string | undefined> = {
   // One job per outbox row; at most one phone in use per counselor.
   phone_send_jobs: (r) => (r.outbox_id ? String(r.outbox_id) : undefined),
   phone_devices: (r) => (r.revoked_at ? undefined : String(r.counselor_id)),
+  // One link between two documents for a relation; one plan per essay.
+  workspace_links: (r) => `${r.from_kind}|${r.from_id}|${r.to_kind}|${r.to_id}|${r.relation}`,
+  essay_plans: (r) => `${r.firm_id}|${r.document_id}`,
   // One row per Gmail message.
   inbound_messages: (r) => `${r.firm_id}|${r.gmail_message_id}`,
 }

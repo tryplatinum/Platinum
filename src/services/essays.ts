@@ -24,7 +24,7 @@ import {
 } from '../../shared/essays'
 
 export type EssayState = { versions: EssayVersion[]; comments: EssayComment[]; currentVersionId?: string; /** Who opened the essay last, and when (the thread's "seen" lines). Empty when they cannot be read. */ views?: EssayView[] }
-export type NewVersion = { id: string; studentId: string; documentId: string; body: string; wordCount: number; source: 'counselor' | 'import'; expected?: string }
+export type NewVersion = { id: string; studentId: string; documentId: string; body: string; wordCount: number; source: 'counselor' | 'import'; expected?: string; /** The editor's document with its marks, kept beside the clean text. */ bodyRich?: unknown }
 export type SaveAnswer = { kind: 'saved'; version: EssayVersion } | { kind: 'conflict'; currentId?: string } | { kind: 'failed' }
 export type NewComment = { id: string; studentId: string; documentId: string; versionId: string; startOffset: number; endOffset: number; quote: string; body: string; /** For the firm only: never shown to the student. */ counselorOnly?: boolean }
 export type EssayExport = { versions: EssayVersion[]; comments: EssayComment[]; messages: StudentMessage[] }
@@ -45,6 +45,8 @@ export interface EssayBackend {
   threadActivity?(firmId: string, userId: string, since: string): Promise<ThreadActivity | undefined>
   /** When the firm's essays were saved since `since`, and by whom: dates only, never text (Today's briefing). Undefined when it cannot be read. */
   changes?(firmId: string, since: string): Promise<EssayChange[] | undefined>
+  /** "Sent to Ms. Alvarez": a name on one version; empty takes it off. False when it was not saved. */
+  nameVersion?(versionId: string, name: string): Promise<boolean>
 }
 
 export type EssayChange = { documentId: string; studentId: string; source: 'counselor' | 'import' | 'student'; createdAt: string }
@@ -70,6 +72,14 @@ const tableMissing = (error: unknown, status?: number): boolean => {
 }
 
 export const databaseEssays: EssayBackend = {
+  async nameVersion(versionId, name) {
+    try {
+      const { error } = await supabase.rpc('name_essay_version', { p_version: versionId, p_name: name })
+      return !error
+    } catch {
+      return false
+    }
+  },
   async changes(firmId, since) {
     try {
       // No body: who and when only.
@@ -125,14 +135,10 @@ export const databaseEssays: EssayBackend = {
   },
   async addVersion(_who, v) {
     try {
-      const { data, error } = await supabase.rpc('add_essay_version', {
-        p_id: v.id,
-        p_document: v.documentId,
-        p_body: v.body,
-        p_word_count: v.wordCount,
-        p_source: v.source,
-        p_expected: v.expected ?? null,
-      })
+      const plain = { p_id: v.id, p_document: v.documentId, p_body: v.body, p_word_count: v.wordCount, p_source: v.source, p_expected: v.expected ?? null }
+      let { data, error } = v.bodyRich ? await supabase.rpc('add_essay_version_rich', { ...plain, p_body_rich: v.bodyRich as never }) : await supabase.rpc('add_essay_version', plain)
+      // Before the workspace migration there is no such function: the text is saved as it always was.
+      if (error && v.bodyRich && (error.code === 'PGRST202' || error.code === '42883')) ({ data, error } = await supabase.rpc('add_essay_version', plain))
       if (error) return error.code === 'PT409' ? { kind: 'conflict', currentId: (error.details as string | undefined) || undefined } : { kind: 'failed' }
       const answer = (data ?? {}) as { id?: string; created_at?: string; updated_at?: string }
       // The essay's row moved: the page's next save of it (its status, its limit) expects the new time.

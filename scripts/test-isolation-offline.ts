@@ -292,6 +292,9 @@ for (const who of [asOwner(A), asCounselor(A)]) {
 
 // ── Moving a row of firm A to firm B, or pointing it at firm B's rows ────────
 
+/** Columns a signed-in person's write never sets: a trigger keeps what was there. */
+const SERVER_SET = new Set(['tasks.essay_id', 'essay_comments.review_id'])
+
 for (const who of [asOwner(A), asCounselor(A)]) {
   for (const t of scoped) {
     const mine = A.rows[t]
@@ -304,6 +307,26 @@ for (const who of [asOwner(A), asCounselor(A)]) {
       const target = B.rows[ref.refTable] ?? (ref.refTable === 'firm_members' ? B.rows.firm_members : undefined)
       if (!target) continue
       const sets = ref.cols.map((c, i) => `"${c}" = $${id.params.length + i + 1}`).join(', ')
+      // A column only the server sets: a signed-in person's write goes in with the column kept as it was.
+      // What matters is that no row ends up naming firm B's row.
+      if (ref.cols.length === 1 && SERVER_SET.has(`${t}.${ref.cols[0]}`)) {
+        const col = ref.cols[0]
+        const value = target[ref.refCols[0]]
+        const crossedRow = copyOf(t, mine)
+        crossedRow[col] = value
+        const insert = insertSql(t, crossedRow)
+        const held = await as(who, async (tx) => {
+          await tx.query(`update public.${t} set ${sets} where ${id.where}`, [...id.params, value])
+          return tx.query(`select 1 from public.${t} where "${col}" = $1`, [value])
+        })
+        check(`${who.name} cannot point a ${t} row at firm B's ${ref.refTable} (${col})`, !held.ok || held.value.rows.length === 0, held.ok ? 'a row names it' : '')
+        const added = await as(who, async (tx) => {
+          await tx.query(insert.sql, insert.params)
+          return tx.query(`select 1 from public.${t} where "${col}" = $1`, [value])
+        })
+        check(`${who.name} cannot add a ${t} row that names firm B's ${ref.refTable} (${col})`, !added.ok || added.value.rows.length === 0, added.ok ? 'a row names it' : '')
+        continue
+      }
       const point = await as(who, (tx) => tx.query(`update public.${t} set ${sets} where ${id.where}`, [...id.params, ...ref.refCols.map((c) => target[c])]))
       check(`${who.name} cannot point a ${t} row at firm B's ${ref.refTable} (${ref.cols.join(', ')})`, refused(point), why(point))
 

@@ -58,7 +58,7 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   const edits = counselor.items.filter((i) => i.kind === 'edit')
   check('thread: one person’s edits within 30 minutes of each other are one line', edits[0].kind === 'edit' && edits[0].versions === 3 && edits[0].fromVersionId === undefined && edits[0].toVersionId === versions[2].id && edits[0].added === 6, JSON.stringify(edits[0]))
   check('thread: …a gap of more than 30 minutes starts a new line, and so does another person', edits.length === 3 && edits[1].kind === 'edit' && edits[1].versions === 1 && edits[2].kind === 'edit' && edits[2].author.source === 'counselor' && EDIT_GAP_MS === 1_800_000)
-  check('thread: an edit line says who and how many words', edits[1].kind === 'edit' && editLine(edits[1], 'Kevin') === 'Kevin edited · +1 word')
+  check('thread: an edit line says who and how many words', edits[1].kind === 'edit' && editLine(edits[1], 'Kevin') === 'Kevin edited · 1 added')
   const between = essayThread({ versions: [versions[0], versions[1]], comments: [c(5, 'Hm.')], views: [], viewer: 'counselor' })
   check('thread: a comment between two edits keeps them apart', between.items.filter((i) => i.kind === 'edit').length === 2)
   check('thread: the counselor sees the AI note, marked as AI', counselor.items.some((i) => i.kind === 'comment' && i.ai))
@@ -80,10 +80,11 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
 
   // At 390 px: no fixed width in the thread, and both editors put it in a tab under the text on a phone.
   const threadSource = readFileSync(new URL('../src/components/essays/EssayThread.tsx', import.meta.url), 'utf8')
-  const counselorEditor = readFileSync(new URL('../src/screens/counselor/essay/EssayEditor.tsx', import.meta.url), 'utf8')
+  const counselorEditor = readFileSync(new URL('../src/screens/counselor/essay/EssayWorkspace.tsx', import.meta.url), 'utf8')
   const studentEditor = readFileSync(new URL('../src/components/student/StudentEssayEditor.tsx', import.meta.url), 'utf8')
   check('thread at 390 px: no fixed pixel width in the thread', !/\b(min-)?w-\[\d+px\]/.test(threadSource))
-  check('thread at 390 px: one column on a phone, the thread beside the text from lg up', counselorEditor.includes("grid-cols-1") && counselorEditor.includes('lg:grid-cols-[minmax(0,1fr)_360px]') && counselorEditor.includes("key: 'thread', label: 'Thread'") && studentEditor.includes("key: 'thread', label: 'Thread'"))
+  // The counselor's page is the essay workspace: the thread is the rail's Chat tab (the rail is 320px, and is not drawn under 768px).
+  check('the thread is the Chat tab of the counselor’s rail, and a tab on the student’s page', counselorEditor.includes('<EssayPage') && counselorEditor.includes("{ key: 'chat', label: 'Chat' }") && counselorEditor.includes('<EssayThread') && studentEditor.includes("key: 'thread', label: 'Thread'"))
   check('thread: plain text only, no attachment, no HTML', !/dangerouslySetInnerHTML|innerHTML|type="file"/.test(threadSource))
   const aiPanel = readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')
   const aiNotes = aiPanel.match(/\bnote\([^\n]*/g) ?? []
@@ -343,12 +344,15 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
     return statSync(new URL(`../${path}`, import.meta.url)).isDirectory() ? walk(path) : /\.(ts|tsx)$/.test(name) ? [path] : []
   })
   const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
-  // The only code that reads essay comments: the counselor's essay service, the essay AI's dismiss, and the student's server actions.
+  // The only code that reads essay comments: the counselor's essay service, the essay AI's dismiss, the student's server actions,
+  // the lists' facts, which are read as the member and answered to the member only, and a sent review, which only adds its one
+  // card row to the chat and reads none.
   const readers = [...walk('server'), ...walk('api'), ...walk('shared'), ...walk('src')].filter((f) => !f.endsWith('database.types.ts') && /from\('essay_comments'\)/.test(source(f)))
-  check('firm-only notes: only the essay service, the essay AI and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/ai.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
+  check('firm-only notes: only the essay service, the essay AI and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/ai.ts', 'server/essays/facts.ts', 'server/essays/reviews.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
   const studentReads = (source('server/student/essays.ts').match(/from\('essay_comments'\)\.select\([^\n]*/g) ?? []).filter((r) => !/head: true/.test(r))
   check('firm-only notes: every read of comments the student is sent leaves them out', studentReads.length === 3 && studentReads.every((r) => r.includes(".not('counselor_only', 'is', true)")), studentReads)
   check('firm-only notes: the essay AI reads a comment only to delete an AI one', /from\('essay_comments'\)\.select\('id, kind, author_user'\)/.test(source('server/essays/ai.ts')))
+  check('firm-only notes: the lists’ facts read comments as the member, and only from the members’ route', /who\.client/.test(source('server/essays/facts.ts')) && !/serviceClient\(\)/.test(source('server/essays/facts.ts')) && [...walk('server'), ...walk('api')].filter((f) => /[./]facts\.js'/.test(source(f))).join() === 'server/essays/workspaceActions.ts')
   check('firm-only notes: no assistant tool reads essay comments', walk('server/agent').every((f) => !source(f).includes('essay_comments')))
 }
 

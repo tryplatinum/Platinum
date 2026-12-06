@@ -26,6 +26,8 @@ alter table public.documents
   add column google_doc_owner uuid references auth.users (id) on delete set null,
   add column google_doc_revision text check (google_doc_revision is null or char_length(google_doc_revision) <= 400),
   add column google_doc_checked_at timestamptz,
+  -- The address the doc was last shared with through Platinum, so that stopping takes that same address's access away.
+  add column google_doc_shared_with text check (google_doc_shared_with is null or char_length(google_doc_shared_with) <= 320),
   add column essay_prompt_kind text check (essay_prompt_kind is null or essay_prompt_kind in ('personal_statement', 'why_college', 'why_major', 'community', 'activity', 'challenge', 'intellectual_interest', 'background', 'short_answer', 'other')),
   add column essay_limit_unit text check (essay_limit_unit is null or essay_limit_unit in ('words', 'characters')),
   add column essay_deadline date;
@@ -47,10 +49,12 @@ begin
       new.google_doc_owner := null;
       new.google_doc_revision := null;
       new.google_doc_checked_at := null;
+      new.google_doc_shared_with := null;
     else
       new.google_doc_owner := old.google_doc_owner;
       new.google_doc_revision := old.google_doc_revision;
       new.google_doc_checked_at := old.google_doc_checked_at;
+      new.google_doc_shared_with := old.google_doc_shared_with;
       new.essay_prompt_kind := old.essay_prompt_kind;
       new.essay_limit_unit := old.essay_limit_unit;
       new.essay_deadline := old.essay_deadline;
@@ -518,13 +522,6 @@ security definer
 set search_path = ''
 as $$
 begin
-  if tg_table_name = 'essay_comments' and current_user in ('authenticated', 'anon') then
-    if tg_op = 'INSERT' then
-      new.review_id := null;
-    else
-      new.review_id := old.review_id;
-    end if;
-  end if;
   if new.review_id is not null and not exists (
     select 1 from public.essay_reviews r
     where r.id = new.review_id and r.firm_id = new.firm_id and r.document_id = new.document_id
@@ -537,6 +534,31 @@ $$;
 
 revoke all on function public.essay_review_of_same_essay_() from public, anon, authenticated;
 
+-- Which review a chat message is the card of is set on the server. This runs
+-- as the caller (the check above does not), so it can tell a signed-in person
+-- from the server; its trigger's name sorts before the check's, so the check
+-- sees what is kept.
+create function public.essay_comments_keep_review_()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    if tg_op = 'INSERT' then
+      new.review_id := null;
+    else
+      new.review_id := old.review_id;
+    end if;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.essay_comments_keep_review_() from public, anon, authenticated;
+
+create trigger essay_comment_keep_review before insert or update on public.essay_comments
+  for each row execute function public.essay_comments_keep_review_();
 create trigger essay_comment_review before insert or update on public.essay_comments
   for each row execute function public.essay_review_of_same_essay_();
 create trigger essay_review_item_review before insert or update on public.essay_review_items
@@ -568,7 +590,10 @@ create trigger essay_point_checked_version before insert or update of checked_ve
   for each row execute function public.essay_checked_version_();
 
 -- An essay moved to another student takes its plan, points and reviews with
--- it. Its links go: a link joins two documents of one student.
+-- it. Its links go: a link joins two documents of one student. What says "the
+-- student did this" named the student it came from, so it is cleared: the row
+-- stays, without that name. An essay taken off every student keeps its rows as
+-- they are until it is filed under a student again.
 create function public.essay_moved_student_()
 returns trigger
 language plpgsql
@@ -577,13 +602,19 @@ set search_path = ''
 as $$
 begin
   if new.kind = 'essay' and new.student_id is distinct from old.student_id then
+    -- The doc's own sharing is Google's, which the database cannot change: it is stopped first, from the essay.
+    if old.google_doc_shared_with is not null then
+      raise exception 'Stop sharing this essay''s Google Doc before filing it under another student.' using errcode = 'P0001';
+    end if;
     delete from public.workspace_links l
       where l.firm_id = new.firm_id and ((l.from_kind = 'essay' and l.from_id = new.id) or (l.to_kind = 'essay' and l.to_id = new.id));
+    -- A step stays with its student: it is no longer this essay's.
+    update public.tasks set essay_id = null where firm_id = new.firm_id and essay_id = new.id;
     if new.student_id is not null then
-      update public.essay_plans set student_id = new.student_id where firm_id = new.firm_id and document_id = new.id;
+      update public.essay_plans set student_id = new.student_id, saved_by_student_id = null where firm_id = new.firm_id and document_id = new.id;
       update public.essay_points set student_id = new.student_id, story_id = null where firm_id = new.firm_id and document_id = new.id;
       update public.essay_reviews set student_id = new.student_id where firm_id = new.firm_id and document_id = new.id;
-      update public.essay_review_items set student_id = new.student_id where firm_id = new.firm_id and document_id = new.id;
+      update public.essay_review_items set student_id = new.student_id, author_student_id = null, settled_by_student_id = null where firm_id = new.firm_id and document_id = new.id;
     end if;
   end if;
   return new;
@@ -621,8 +652,6 @@ $$;
 
 revoke all on function public.task_step_of_essay_() from public, anon, authenticated;
 
-create trigger task_step_of_essay before insert or update of essay_id, student_id on public.tasks
-  for each row execute function public.task_step_of_essay_();
 
 -- Which essay a task is the step of is set on the server. The store saves a
 -- task as a whole row and does not know the column, so a signed-in person's
@@ -646,8 +675,12 @@ $$;
 
 revoke all on function public.tasks_keep_essay_() from public, anon, authenticated;
 
-create trigger tasks_keep_essay before insert or update on public.tasks
+-- Triggers run in the order of their names: the keep first, then the check,
+-- so the check always sees the essay the row will really hold.
+create trigger task_keep_essay before insert or update on public.tasks
   for each row execute function public.tasks_keep_essay_();
+create trigger task_step_of_essay before insert or update on public.tasks
+  for each row execute function public.task_step_of_essay_();
 
 -- ── The assistant's proposals in essay mode ──────────────────────────────────
 

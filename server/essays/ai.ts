@@ -43,7 +43,7 @@ import {
 } from '../../shared/essayAi.js'
 import { essayEcho, guardWords } from '../../shared/essayGuard.js'
 import { COMMENT_BODY_MAX, diffCounts, quoteOf, wordCount, wordDiff } from '../../shared/essays.js'
-import { ANGLES_SYSTEM, CHANGES_SYSTEM, GUIDE_SYSTEM, RETRY_NOTE, anglesUser, changesUser, guideUser } from './prompts.js'
+import { ANGLES_SYSTEM, CHANGES_SYSTEM, GUIDE_SYSTEM, PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, RETRY_NOTE, anglesUser, changesUser, guideUser, planIdeasUser, planMissingUser } from './prompts.js'
 import { EssayReadError, readEssayDoc, readVersion, studentEssayTexts } from './read.js'
 
 type Db = SupabaseClient<Database>
@@ -92,6 +92,10 @@ export async function runEssayAi<F extends EssayAiFeature>(caller: EssayCaller, 
         return (await guide(caller, parsed.data as EssayAiInput<'essayGuide'>)) as EssayAiReply<F>
       case 'essayChanges':
         return (await changes(caller, parsed.data as EssayAiInput<'essayChanges'>)) as EssayAiReply<F>
+      case 'planIdeas':
+        return (await planIdeas(caller, parsed.data as EssayAiInput<'planIdeas'>)) as EssayAiReply<F>
+      case 'planMissing':
+        return (await planMissing(caller, parsed.data as EssayAiInput<'planMissing'>)) as EssayAiReply<F>
       default:
         return (await dismiss(caller, parsed.data as EssayAiInput<'essayDismiss'>)) as EssayAiReply<F>
     }
@@ -159,6 +163,65 @@ export function checkAngles(out: EssayModelOutput<'essayAngles'>, essays: readon
       })),
     },
   }
+}
+
+// ── The plan page's two buttons ─────────────────────────────────────────────
+// Both answer note blocks for the end of the counselor's plan page. Neither
+// saves anything: the page is the counselor's, and a note is theirs to keep,
+// change or delete before they save it. A student's session never reaches
+// /api/ai, so neither can be started by a student.
+
+const STORY_TEXT_SENT = 800
+const STORIES_SENT = 20
+
+/** "From the Nov 30 meeting and her activities list": the labels of what a note draws on, at most three. */
+export function fromLine(labels: readonly string[]): string {
+  const named = [...new Set(labels.map((l) => l.trim()).filter(Boolean))].slice(0, 3)
+  if (named.length === 0) return 'From the student’s record'
+  return `From ${named.length === 1 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`}`
+}
+
+async function planIdeas(caller: EssayCaller, input: EssayAiInput<'planIdeas'>): Promise<EssayAiReply<'planIdeas'>> {
+  const doc = await readEssayDoc(caller.client, caller.firmId, input.documentId)
+  const essays = await studentEssayTexts(caller.client, caller.firmId, doc.studentId)
+  // The student's kept stories, read as the caller. A story's text is a person's writing: it goes in as data.
+  const kept = await caller.client.from('student_stories').select('id, title, body').eq('firm_id', caller.firmId).eq('student_id', doc.studentId).eq('status', 'kept').order('created_at', { ascending: true }).limit(STORIES_SENT)
+  const stories = kept.error ? [] : ((kept.data ?? []) as { id: string; title: string; body: string }[])
+  const storyOf = new Map(stories.map((s, i) => [`t${i + 1}`, s]))
+  const sources = [...input.sources.map((s) => ({ id: s.id, kind: s.kind as string, label: s.label, text: s.text })), ...[...storyOf].map(([id, s]) => ({ id, kind: 'story', label: s.title, text: s.body.slice(0, STORY_TEXT_SENT) }))]
+  if (sources.length === 0) return { notes: [] }
+  const labels = new Map(sources.map((s) => [s.id, s.kind === 'story' ? `the story “${s.label}”` : s.label]))
+  await essayAiDeps.spend(caller.firmId, caller.userId)
+  return askChecked('planIdeas', PLAN_IDEAS_SYSTEM, planIdeasUser({ prompt: doc.prompt ?? '', studentFirstName: input.studentFirstName, sources }), 1200, (out) => checkPlanIdeas(out, essays, labels, new Map([...storyOf].map(([id, s]) => [id, s.id]))))
+}
+
+/** The ideas as note blocks, or the rule they broke. A note that names no given source is dropped. Exported for the checks. */
+export function checkPlanIdeas(out: EssayModelOutput<'planIdeas'>, essays: readonly string[], labels: ReadonlyMap<string, string>, storyIds: ReadonlyMap<string, string>): { problem?: Problem; value?: EssayAiReply<'planIdeas'> } {
+  const list = out.notes
+    .map((n) => ({ note: n.note.trim(), sources: [...new Set(n.sourceIds)].filter((id) => labels.has(id)) }))
+    .filter((n) => n.sources.length > 0)
+    .slice(0, ESSAY_AI_COUNTS.planIdeas)
+  if (!list.length) return {}
+  if (list.some((n) => !within(n.note, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
+  if (list.some((n) => echoes([n.note], essays))) return { problem: 'echo' }
+  return { value: { notes: list.map((n) => ({ text: n.note, from: fromLine(n.sources.map((id) => labels.get(id) ?? '')), storyIds: n.sources.flatMap((id) => (storyIds.has(id) ? [storyIds.get(id)!] : [])) })) } }
+}
+
+async function planMissing(caller: EssayCaller, input: EssayAiInput<'planMissing'>): Promise<EssayAiReply<'planMissing'>> {
+  const doc = await readEssayDoc(caller.client, caller.firmId, input.documentId)
+  const essays = await studentEssayTexts(caller.client, caller.firmId, doc.studentId)
+  const essay = doc.currentVersionId ? (await readVersion(caller.client, caller.firmId, doc, doc.currentVersionId)).body : ''
+  await essayAiDeps.spend(caller.firmId, caller.userId)
+  return askChecked('planMissing', PLAN_MISSING_SYSTEM, planMissingUser({ prompt: doc.prompt ?? '', page: input.page, essay }), 600, (out) => checkPlanMissing(out, essays))
+}
+
+/** One to three notes, or the rule they broke. Exported for the checks. */
+export function checkPlanMissing(out: EssayModelOutput<'planMissing'>, essays: readonly string[]): { problem?: Problem; value?: EssayAiReply<'planMissing'> } {
+  const list = out.notes.map((n) => n.trim()).filter(Boolean).slice(0, ESSAY_AI_COUNTS.planMissing)
+  if (!list.length) return {}
+  if (list.some((n) => !within(n, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
+  if (echoes(list, essays)) return { problem: 'echo' }
+  return { value: { notes: list.map((text) => ({ text, from: 'What the plan and the draft do not cover yet' })) } }
 }
 
 // ── Guide ───────────────────────────────────────────────────────────────────

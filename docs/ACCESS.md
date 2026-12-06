@@ -133,6 +133,41 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/documents links` | yes | yes | — | — | — | Everything linked to one essay or story of the caller’s firm, in both directions, in named groups. Read as the caller. |
 | `POST /api/documents link_add` | yes | yes | — | — | — | Links two documents of one student. Both ends are read as the caller first; a trigger keeps them in one student and firm. |
 | `POST /api/documents link_remove` | yes | yes | — | — | — | Removes a link of the caller’s firm. |
+| `POST /api/documents essay_doc_read` | yes | yes | — | — | — | Reads an essay the caller may read: from its Google Doc on the caller’s own Google connection when the caller made the doc, otherwise from Platinum’s last copy. |
+| `POST /api/documents essay_doc_write` | yes | yes | — | — | — | Writes the caller’s own change into the essay’s Google Doc on the caller’s own Google connection. Only the counselor whose Drive holds the doc; only the six edit requests. |
+| `POST /api/documents essay_doc_make` | yes | yes | — | — | — | Makes the essay’s Google Doc in the caller’s own Drive. |
+| `POST /api/documents essay_docs_check` | yes | yes | — | — | — | Looks at up to 20 of the caller’s own Google Doc essays on the caller’s own Google connection and keeps a dated copy of each whose text changed. |
+| `POST /api/documents essay_doc_share` | yes | yes | — | — | — | Shares or unshares the doc with one address, without a Google email, and remembers the address so that stopping takes that address’s access away. Only the counselor whose Drive holds the doc. |
+| `POST /api/documents stories_list` | yes | yes | — | — | — | A student’s stories, kept and suggested, read as the caller. |
+| `POST /api/documents story_get` | yes | yes | — | — | — | One story, read as the caller. |
+| `POST /api/documents story_add` | yes | yes | — | — | — | A story a counselor writes down for a student they can read. Kept at once; the student sees it only when the counselor says so. |
+| `POST /api/documents story_edit` | yes | yes | — | — | — | Changes a story’s title or text. A story changed since the caller read it is not laid over. |
+| `POST /api/documents story_keep` | yes | yes | — | — | — | Keeps a story the assistant suggested. |
+| `POST /api/documents story_drop` | yes | yes | — | — | — | Drops a suggested story or removes a counselor’s. A story the student wrote is theirs to remove. |
+| `POST /api/documents story_show` | yes | yes | — | — | — | Whether the student can see a story. One the student wrote is always theirs to see. |
+| `POST /api/documents plan_get` | yes | yes | — | — | — | An essay’s plan: the page and what was built from it, read as the caller. |
+| `POST /api/documents plan_save` | yes | yes | — | — | — | Saves the plan page of an essay the caller can read, by paragraph over whatever was saved since, and links the stories named on it. Calls no model. |
+| `POST /api/documents plan_build` | yes | yes | — | — | — | The build of the Plan tab from the saved plan page: `Save plan`, `Rebuild` and `Try again`. One model call inside the firm’s AI allowance; what comes back is kept only where the page says it. The page is never changed. |
+| `POST /api/documents plan_refresh` | yes | yes | — | — | — | Opening an essay: builds when the plan page changed since the last build, else checks the points against a new version of the draft (yes or no per point), else does nothing. Inside the firm’s AI allowance. |
+| `POST /api/documents point_add` | yes | yes | — | — | — | Adds a point to an essay’s plan. The line is the counselor’s: no build changes it. |
+| `POST /api/documents point_edit` | yes | yes | — | — | — | Renames a point, flips its mark or sets it aside. What a member changes is theirs from then on. |
+| `POST /api/documents point_remove` | yes | yes | — | — | — | Takes a point off an essay’s plan. A later build does not bring it back. |
+| `POST /api/documents point_order` | yes | yes | — | — | — | Puts an essay’s points in a new order. |
+| `POST /api/documents step_set` | yes | yes | — | — | — | Sets or changes an essay’s next step: a task that names the essay. |
+| `POST /api/documents step_done` | yes | yes | — | — | — | Marks an essay’s open step finished. |
+| `POST /api/documents reviews_get` | yes | yes | — | — | — | An essay’s reviews with their items, and the comments and suggested edits made directly in Google Docs, read as the caller. |
+| `POST /api/documents review_send` | yes | yes | — | — | — | `Send review`: the caller’s own held comments and suggested edits, checked against the doc as it is now and written in one request through the caller’s own Google connection (comments, and edits as suggestions); one review, one chat message. An item whose words changed is not written. |
+| `POST /api/documents review_settle` | yes | yes | — | — | — | Accept or Reject a suggested edit, Reply to or Resolve a comment, through the caller’s own Google connection for an item in a doc; or drop the caller’s own item that was never written. |
+| `POST /api/documents essay_facts` | yes | yes | — | — | — | What the lists say about a student’s essays (plan state, next step, dated changes, what the caller has seen), each read as the caller. Writes nothing. |
+| `POST /api/documents essay_details` | yes | yes | — | — | — | Sets an essay’s prompt kind, the unit of its limit and its own deadline, after reading the essay as the caller. |
+| `POST /api/student plan_get` | — | — | yes | yes | — | The plan page of one of the student’s shared essays. A story named on it that the student may not see is given as plain words. |
+| `POST /api/student plan_save` | — | — | yes | yes | — | The student saves the plan page of a shared essay, at most every 5 seconds. Stores the page and calls no model. |
+| `POST /api/student step_done` | — | — | yes | yes | — | `I finished this step`: marks the student’s own open step of a shared essay done. A counselor’s step is refused. Calls no model. |
+| `POST /api/student reviews_list` | — | — | yes | yes | — | The reviews sent to the student on one of their shared essays, with their comments and suggested edits. Nothing a counselor still holds, and nothing that was not written. |
+| `POST /api/student stories_list` | — | — | yes | yes | — | The student’s kept stories that they may see. |
+| `POST /api/student story_add` | — | — | yes | yes | — | A story the student writes: theirs, kept and visible to them at once. At most 30 a day. |
+| `POST /api/student story_edit` | — | — | yes | yes | — | Changes a story the student wrote. A counselor’s story is read only here. |
+| `POST /api/student links` | — | — | yes | yes | — | What is linked to one of the student’s shared essays or visible stories, without anything they may not see. |
 
 ## Database functions
 
@@ -232,7 +267,8 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `essay_point_written_` | database | database | database | database | — | Trigger: a point names a story of the same student. |
 | `essay_checked_version_` | database | database | database | database | — | Trigger: a plan or a point is checked against a version of the same essay. |
 | `essay_moved_student_` | database | database | database | database | — | Trigger: an essay moved to another student takes its plan, points and reviews with it and loses its links. |
-| `essay_review_of_same_essay_` | database | database | database | database | — | Trigger: a review’s card and items belong to the review’s own essay; only the server names the review a chat message is the card of. |
+| `essay_review_of_same_essay_` | database | database | database | database | — | Trigger: a review’s card and items belong to the review’s own essay. |
+| `essay_comments_keep_review_` | database | database | database | database | — | Trigger: only the server names the review a chat message is the card of; a signed-in person’s save keeps what was there. |
 | `tasks_keep_essay_` | database | database | database | database | — | Trigger: which essay a task is the step of is set on the server; a signed-in person’s save keeps it. |
 | `task_step_of_essay_` | database | database | database | database | — | Trigger: a task that is an essay’s next step names an essay of the same student. |
 | `workspace_link_written_` | database | database | database | database | — | Trigger: both ends of a link are documents of the same student in the same firm. |

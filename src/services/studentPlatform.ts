@@ -9,14 +9,15 @@
 // resolve (a student cannot). The Home counts are in studentHome.ts.
 
 import { STUDENT_ENDPOINT } from '../../shared/constants'
-import { ESSAY_CONFLICT_CODE, type StudentEssay, type StudentEssaySummary, type StudentFile, type StudentPlatformAction, type StudentPlatformReply, type StudentThreadMessage } from '../../shared/studentApi'
+import { ESSAY_CONFLICT_CODE, ESSAY_IN_DOC_CODE, type StudentEssay, type StudentEssaySummary, type StudentFile, type StudentPlatformAction, type StudentPlatformReply, type StudentThreadMessage } from '../../shared/studentApi'
 import type { EssayComment, EssayVersion } from '../../shared/essays'
 import { withRef } from '../lib/requestRef'
 import { bodyOf, checkReply } from '../lib/reply'
 import type { EssayBackend, SaveAnswer } from './essays'
 import { StudentPageError, studentHeaders } from './studentLink'
 
-type DataOf<A extends StudentPlatformAction['action']> = Extract<StudentPlatformReply, { action: A }>['data']
+// A reply that names two actions (`plan_get | plan_save`) answers either of them.
+type DataOf<A extends StudentPlatformAction['action']> = StudentPlatformReply extends infer R ? (R extends { action: infer X; data: infer D } ? (A extends X ? D : never) : never) : never
 
 /** A refusal from one action, with the code and any extra fields the server sent (essay_conflict's currentVersionId). */
 export class StudentActionFailure extends StudentPageError {
@@ -72,6 +73,13 @@ export interface StudentEssayBackend extends EssayBackend {
  * comment on the very stretch of a thread the student can see goes to that
  * thread (essay_reply), anything else is a new comment (essay_comment).
  */
+const movedListeners = new Set<(essayId: string) => void>()
+/** Told when a save is refused because the essay now lives in a Google Doc. Answers the way to stop listening. */
+export function onEssayMovedToDoc(told: (essayId: string) => void): () => void {
+  movedListeners.add(told)
+  return () => void movedListeners.delete(told)
+}
+
 export function studentEssayBackend(token: string | undefined, call: typeof studentAction = studentAction): StudentEssayBackend {
   const metas = new Map<string, StudentEssayMeta>()
   const seen = new Map<string, EssayComment[]>()
@@ -98,6 +106,8 @@ export function studentEssayBackend(token: string | undefined, call: typeof stud
           const current = e.extra.currentVersionId
           return { kind: 'conflict', currentId: typeof current === 'string' ? current : undefined }
         }
+        // The counselor moved the essay to a Google Doc while it was open here: the page says so (it cannot be saved here any more).
+        if (e instanceof StudentActionFailure && e.action === ESSAY_IN_DOC_CODE) movedListeners.forEach((told) => told(v.documentId))
         return { kind: 'failed' }
       }
     },

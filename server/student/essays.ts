@@ -23,7 +23,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { essayCommentFrom, essayCommentRow, essayVersionFrom, essayVersionRow, fittingRows, quoteOf, wordCount, type EssayComment, type EssayVersion } from '../../shared/essays.js'
-import { ESSAY_COMMENTS_PER_DAY, ESSAY_CONFLICT_CODE, ESSAY_SAVE_GAP_SECONDS, ESSAY_SAVES_PER_DAY, ESSAY_SEEN_GAP_SECONDS, ESSAY_VERSION_CHARS_SENT, ESSAY_VERSIONS_SENT, type StudentEssay, type StudentEssaySummary } from '../../shared/studentApi.js'
+import { ESSAY_COMMENTS_PER_DAY, ESSAY_CONFLICT_CODE, ESSAY_IN_DOC_CODE, ESSAY_SAVE_GAP_SECONDS, ESSAY_SAVES_PER_DAY, ESSAY_SEEN_GAP_SECONDS, ESSAY_VERSION_CHARS_SENT, ESSAY_VERSIONS_SENT, type StudentEssay, type StudentEssaySummary } from '../../shared/studentApi.js'
+import { essayDocUrl } from '../../shared/essayDocsApi.js'
 import { serviceClient } from '../supabase.js'
 import type { Link } from '../studentLink.js'
 import { StudentActionError, countOf, failed, firstName, foldersOf, hoursAgo, inOpenFolder, mine, secondsAgo, studentActivity, type Db } from './scope.js'
@@ -65,6 +66,19 @@ async function sharedEssay(db: Db, link: Link, essayId: string): Promise<EssayRo
   const [essay] = await sharedEssays(db, link, essayId)
   if (!essay) throw notFound()
   return essay
+}
+
+/**
+ * The essay's Google Doc, when it is one: only its address, never who owns it
+ * or which revision Platinum last read. Before the essay workspace's migration
+ * the columns are not there, and every essay is kept in Platinum.
+ */
+async function docOf(db: Db, link: Link, essayId: string): Promise<{ url: string } | undefined> {
+  const { data, error } = await mine(link, db.from('documents').select('drive_file_id, google_doc_owner' as never)).eq('id', essayId).maybeSingle()
+  if (error) return undefined
+  const row = data as { drive_file_id?: string | null; google_doc_owner?: string | null } | null
+  if (!row?.drive_file_id || !row.google_doc_owner || !/^[\w-]{10,200}$/.test(row.drive_file_id)) return undefined
+  return { url: essayDocUrl(row.drive_file_id) }
 }
 
 /**
@@ -161,13 +175,14 @@ const clean = <T extends { authorStudentId?: string }>(row: T): T => {
 export async function getEssay(link: Link, essayId: string): Promise<StudentEssay> {
   const db = serviceClient()
   const essay = await sharedEssay(db, link, essayId)
-  const [versions, total, comments, fresh, views] = await Promise.all([
+  const [versions, total, comments, fresh, views, doc] = await Promise.all([
     mine(link, db.from('essay_versions').select(VERSION_COLUMNS)).eq('document_id', essay.id).order('created_at', { ascending: false }).limit(ESSAY_VERSIONS_SENT),
     mine(link, db.from('essay_versions').select('id', { count: 'exact', head: true })).eq('document_id', essay.id),
     mine(link, db.from('essay_comments').select(`${COMMENT_COLUMNS}, counselor_only`)).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).not('counselor_only', 'is', true).order('created_at', { ascending: true }).limit(COMMENTS_MAX),
     withNewComments(db, link, [essay.id]),
     // Counselors' openings only. Without migration 20261215000020 there are none, and the essay still opens.
     mine(link, db.from('essay_views').select('viewer_user, last_seen_version_id, last_seen_at')).eq('document_id', essay.id).eq('viewer_kind', 'counselor').limit(COMMENTS_MAX),
+    docOf(db, link, essay.id),
   ])
   if (versions.error) throw failed('student essay versions read', versions.error)
   if (comments.error) throw failed('student essay comments read', comments.error)
@@ -192,6 +207,7 @@ export async function getEssay(link: Link, essayId: string): Promise<StudentEssa
     comments: commentList.map((c) => clean({ ...c, authorUser: who.key(c.authorUser) })),
     people: who.names,
     views: viewRows.map((v) => ({ viewerKind: 'counselor' as const, viewerUser: who.key(v.viewer_user), lastSeenVersionId: v.last_seen_version_id ?? undefined, lastSeenAt: v.last_seen_at })),
+    ...(doc ? { doc } : {}),
   }
 }
 
@@ -224,6 +240,8 @@ export async function saveEssay(link: Link, input: { essayId: string; body: stri
   const db = serviceClient()
   const essay = await sharedEssay(db, link, input.essayId)
   const conflict = (current: string | null) => new StudentActionError(409, ESSAY_CONFLICT_CODE, 'A newer version was saved. Your text is not saved yet.', { currentVersionId: current })
+  // A Google Doc essay's text is written in the doc, by the student signed in to Google. A second copy typed here would part from it.
+  if (await docOf(db, link, essay.id)) throw new StudentActionError(409, ESSAY_IN_DOC_CODE, 'This essay is written in its Google Doc. Open it there.')
   if ((essay.current_version_id ?? null) !== input.baseVersionId) throw conflict(essay.current_version_id)
 
   const [last, today] = await Promise.all([
