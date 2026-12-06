@@ -12,7 +12,7 @@ import { ArrowUp, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { assistantPrompts } from '../../lib/assistantPrompts'
-import { agentItemFor, agentRouteFor, proposalSummary, type AgentHistoryMessage, type AgentPage, type AgentProposalKind, type AgentProposalOut, type AgentProposalStatus, type AgentTurnSource } from '../../../shared/agent'
+import { agentItemFor, agentRouteFor, isEssayProposal, proposalSummary, type AgentHistoryMessage, type AgentPage, type AgentProposalKind, type AgentProposalOut, type AgentProposalStatus, type AgentTurnSource } from '../../../shared/agent'
 import { useApprovalSends } from '../../lib/approvalSends'
 import { findStudent, fullName, proposalApproval } from '../../lib/derive'
 import { assistantDraftLine } from '../../lib/notices'
@@ -44,6 +44,11 @@ const KIND_LABEL: Record<AgentProposalKind, string> = {
   task_change: 'Task change',
   add_college: 'College',
   student_reply: 'Reply in Platinum',
+  plan_note: 'Note for the plan',
+  essay_chat: 'Message for the essay chat',
+  essay_step: 'Next step',
+  story: 'Story',
+  follow_up: 'Task for Today',
 }
 
 const STATUS_LABEL: Record<AgentProposalStatus, string> = { pending: 'Pending', approved: 'Approved', discarded: 'Discarded' }
@@ -53,6 +58,8 @@ const STATUS_LOOK = { pending: 'text-accent', approved: 'text-good', discarded: 
 const COMPOSER_MAX = 6 * 24 + 16
 
 type CardProposal = {
+  /** The essay an essay-mode proposal belongs to: it is decided on that essay's Assistant tab. */
+  essayId?: string
   id: string
   kind: AgentProposalKind
   studentId: string
@@ -60,7 +67,7 @@ type CardProposal = {
   status: AgentProposalStatus
 }
 
-type UserBubble = { id: string; role: 'user'; text: string }
+type UserBubble = { id: string; role: 'user'; text: string; /** "In Personal statement": the essay a turn was sent in. */ where?: string }
 type AssistantBubble = { id: string; role: 'assistant'; text: string; sources: AgentTurnSource[]; proposals: CardProposal[] }
 /** `retryText` is set for a network failure or a 5xx, which Retry sends again. */
 type NoticeBubble = { id: string; role: 'notice'; text: string; tone: 'warn' | 'bad'; retryText?: string }
@@ -130,6 +137,7 @@ function inboxHref(studentId: string | null): string {
 
 function cardsFromHistory(message: AgentHistoryMessage): CardProposal[] {
   return message.proposals.map((proposal) => ({
+    essayId: message.essay?.id,
     id: proposal.id,
     kind: proposal.kind,
     studentId: proposal.studentId,
@@ -149,7 +157,7 @@ function cardsFromReply(proposals: AgentProposalOut[]): CardProposal[] {
 }
 
 function fromTranscript(message: AgentHistoryMessage): Bubble {
-  if (message.role === 'user') return { id: message.id, role: 'user', text: message.text }
+  if (message.role === 'user') return { id: message.id, role: 'user', text: message.text, ...(message.essay ? { where: `In ${message.essay.name}` } : {}) }
   return { id: message.id, role: 'assistant', text: message.text, sources: message.sources, proposals: cardsFromHistory(message) }
 }
 
@@ -638,8 +646,9 @@ function BubbleView({ message, studentId, pending, onRetry }: { message: Bubble;
   const fresh = message.id.startsWith('agent-')
   if (message.role === 'user') {
     return (
-      <div data-from="counselor" className={cx('text-body ml-auto max-w-[85%] whitespace-pre-wrap break-words rounded-card bg-surface-2 px-4 py-2 text-ink', fresh && 'motion-rise')}>
-        {message.text}
+      <div data-from="counselor" className={cx('ml-auto flex max-w-[85%] flex-col items-end gap-1', fresh && 'motion-rise')}>
+        {message.where && <p className="text-caption text-muted">{message.where}</p>}
+        <div className="text-body whitespace-pre-wrap break-words rounded-card bg-surface-2 px-4 py-2 text-ink">{message.text}</div>
       </div>
     )
   }
@@ -715,7 +724,12 @@ function ProposalCard({ proposal, showStudent }: { proposal: CardProposal; showS
         <span className={cx('text-caption', label === 'Approved' ? STATUS_LOOK[status] : 'text-muted')}>{label}</span>
       </div>
       <p className="text-body mt-1 break-words">{proposal.summary}</p>
-      {status === 'pending' && (
+      {status === 'pending' && isEssayProposal(proposal.kind) && proposal.essayId && (
+        <Link to={`/app/students/${proposal.studentId}/essays/${proposal.essayId}?tab=assistant`} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+          Open in the essay
+        </Link>
+      )}
+      {status === 'pending' && !isEssayProposal(proposal.kind) && (
         <Link to={inboxHref(proposal.studentId)} className="text-label mt-1 inline-flex min-h-8 items-center text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
           Review in the Inbox
         </Link>

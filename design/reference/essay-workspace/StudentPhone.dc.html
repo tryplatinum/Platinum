@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The student, on a phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@600;700&family=Newsreader:wght@400&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#151e2d}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #f9f8f6; display: flex; flex-direction: column">
+<header style="padding: 20px 20px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 13px; color: #53647a">Essays</div>
+<h1 style="margin: 0; font-family: Manrope, sans-serif; font-size: 22px; color: #11284b">Personal statement</h1>
+<div style="font-size: 13px; color: #53647a">Common App · 412 of 650 words · due Jan 1</div>
+</header>
+<div style="display: flex; padding: 0 20px; gap: 20px; border-bottom: 1px solid #e9edf2; font-size: 14px">
+<sc-if value="{{ isStep }}" hint-placeholder-val="{{ true }}"><button style="height: 44px; border: none; background: none; padding: 0; font-size: 14px; font-weight: 600; color: #11284b; border-bottom: 2px solid #11284b">Next step</button></sc-if>
+<sc-if value="{{ notStep }}" hint-placeholder-val="{{ false }}"><button onClick="{{ showStep }}" style="height: 44px; border: none; background: none; padding: 0; font-size: 14px; color: #53647a">Next step</button></sc-if>
+<sc-if value="{{ isEssay }}" hint-placeholder-val="{{ false }}"><button style="height: 44px; border: none; background: none; padding: 0; font-size: 14px; font-weight: 600; color: #11284b; border-bottom: 2px solid #11284b">Essay</button></sc-if>
+<sc-if value="{{ notEssay }}" hint-placeholder-val="{{ true }}"><button onClick="{{ showEssay }}" style="height: 44px; border: none; background: none; padding: 0; font-size: 14px; color: #53647a">Essay</button></sc-if>
+<sc-if value="{{ isChat }}" hint-placeholder-val="{{ false }}"><button style="height: 44px; border: none; background: none; padding: 0; font-size: 14px; font-weight: 600; color: #11284b; border-bottom: 2px solid #11284b">Chat</button></sc-if>
+<sc-if value="{{ notChat }}" hint-placeholder-val="{{ true }}"><button onClick="{{ showChat }}" style="height: 44px; border: none; background: none; padding: 0; font-size: 14px; color: #53647a">Chat · 1 new</button></sc-if>
+</div>
+
+<sc-if value="{{ isStep }}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 16px; font-size: 14px">
+<div style="background: #ffffff; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; border: 1px solid #e9edf2">
+<div style="font-size: 12px; color: #956118; font-weight: 600">Your turn · due Tuesday</div>
+<div style="font-family: Manrope, sans-serif; font-size: 18px; color: #11284b; font-weight: 700">Rewrite the ending</div>
+<div style="color: #53647a; line-height: 1.5">End on what you do differently now, not on what the stall taught you. Two or three sentences.</div>
+<button onClick="{{ showEssay }}" style="height: 48px; background: #11284b; color: #ffffff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600">Open the essay</button>
+<button style="height: 48px; background: #ffffff; color: #11284b; border: 1px solid #c9d1dc; border-radius: 10px; font-size: 15px">I finished this step</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; color: #53647a; font-size: 13px"><span>2 of 4 plan points in your draft</span><span>26 days left</span></div>
+<div style="height: 8px; background: #e6ebf1; border-radius: 4px"><div style="width: 50%; height: 8px; background: #28765d; border-radius: 4px"></div></div>
+</div>
+<div style="font-size: 13px; color: #53647a; padding-top: 8px">The plan</div>
+<div style="background: #ffffff; border-radius: 12px; padding: 14px 16px; border: 1px solid #e9edf2; color: #151e2d">An essay about learning by taking things apart: the repair stall, your grandfather's radio, and what you do differently now. The ending is still open.<div style="color: #355e91; font-size: 14px; padding-top: 8px">Open the plan</div></div>
+<div style="flex: 1"></div>
+<div style="font-size: 13px; color: #53647a">Your other essays: 4 in progress, 1 final</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isEssay }}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+<div contenteditable="true" style="flex: 1; overflow: auto; padding: 20px; font-family: Newsreader, Georgia, serif; font-size: 16px; line-height: 26px; outline: none"><p style="margin: 0 0 12px">The first radio I ever opened was not mine. It belonged to my grandfather, and it had been silent for eleven years.</p><p style="margin: 0 0 12px">On Saturdays I worked at Mr. Liao's repair stall, mostly sweeping. He let me hold the soldering iron the day I stopped asking when I could.</p><p style="margin: 0">I burned my thumb that month, and I still have the mark.</p></div>
+<div style="height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-top: 1px solid #e9edf2; background: #ffffff; font-size: 16px; color: #3d4b5f"><button aria-label="Undo" style="width: 44px; height: 44px; border: none; background: none; font-size: 18px">↶</button><button aria-label="Bold" style="width: 44px; height: 44px; border: none; background: none; font-weight: 700; font-size: 16px">B</button><button aria-label="Italic" style="width: 44px; height: 44px; border: none; background: none; font-style: italic; font-size: 16px">I</button><button aria-label="Underline" style="width: 44px; height: 44px; border: none; background: none; text-decoration: underline; font-size: 16px">U</button><button style="height: 44px; padding: 0 8px; border: none; background: none; font-size: 14px; color: #355e91">Comment</button><span style="flex: 1"></span><span style="font-size: 13px; color: #53647a">412 / 650</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isChat }}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; min-height: 0">
+<div style="align-self: center; font-size: 12px; color: #53647a">You edited the essay · last night, 84 words changed</div>
+<div style="align-self: flex-end; max-width: 78%; background: #11284b; color: #ffffff; border-radius: 14px 14px 4px 14px; padding: 10px 14px">I changed the opening. Is the stall part too long now?</div>
+<div style="align-self: flex-start; max-width: 78%; background: #ffffff; border: 1px solid #e9edf2; border-radius: 14px 14px 14px 4px; padding: 10px 14px">The opening is much stronger. The stall part is fine. The ending is the weak spot now, so I set that as your next step.</div>
+<div style="align-self: flex-start; font-size: 12px; color: #53647a">Ms. Alvarez · 9:12 AM</div>
+<div style="border: 1px solid #c9d1dc; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: #ffffff"><div style="font-size: 12px; color: #53647a">Review · Ms. Alvarez · 5 comments, 3 suggested edits</div><div>Look these over before Thursday.</div><div style="display: flex; gap: 4px"><div style="flex: 3; height: 6px; border-radius: 3px; background: #28765d"></div><div style="flex: 5; height: 6px; border-radius: 3px; background: #e6ebf1"></div></div><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 12px; color: #53647a">3 of 8 handled</span><button style="height: 44px; padding: 0 14px; background: #ffffff; color: #11284b; border: 1px solid #c9d1dc; border-radius: 8px; font-size: 14px">Go through them</button></div></div>
+<div style="flex: 1"></div>
+<div style="display: flex; gap: 8px; align-items: center">
+<div style="flex: 1; height: 48px; box-sizing: border-box; background: #ffffff; border: 1px solid #c9d1dc; border-radius: 10px; padding: 0 14px; display: flex; align-items: center; color: #53647a">Message Ms. Alvarez</div>
+<button style="height: 48px; padding: 0 16px; background: #11284b; color: #ffffff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600">Send</button>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const tab = (this.state || {}).tab || 'step';
+return {
+isStep: tab === 'step', notStep: tab !== 'step',
+isChat: tab === 'chat', notChat: tab !== 'chat',
+isEssay: tab === 'essay', notEssay: tab !== 'essay',
+showEssay: () => this.setState({ tab: 'essay' }),
+showStep: () => this.setState({ tab: 'step' }),
+showChat: () => this.setState({ tab: 'chat' })
+};
+}
+}
+</script>
+</body>
+</html>

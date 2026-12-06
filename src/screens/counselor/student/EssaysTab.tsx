@@ -1,424 +1,222 @@
-// A student's essays, grouped by where they are going. Selecting one opens a
-// side panel with the draft, its history, and AI feedback for review.
+// A student's Essays tab: the whole application at a glance (`Essays`) and the
+// student's material (`Stories`). This file puts the data together and says
+// what a press does; the screens themselves are the layout parts in
+// components/essays/workspace. Which view, the grouping and the filter are in
+// the address, so Back returns to exactly the last view.
 //
-// GUARDRAIL: feedback is what works, questions for the student, and what to
-// work on. It never contains replacement text (the schema in
-// shared/contract.ts has no field for it), and the panel says so.
+// Nothing here calls a model: `New essay` saves what the counselor typed, and
+// "Start from" carries the other essay's own text over.
 
-import { X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { ApprovalCard } from '../../../components/ApprovalCard'
-import { Spark } from '../../../components/Logo'
-import {
-  AiErrorNote,
-  AiTag,
-  ApprovalStamp,
-  Button,
-  Section,
-  Disclosure,
-  Empty,
-  Field,
-  FilterChips,
-  LinkButton,
-  Pill,
-  Facts,
-  PlaceholderNote,
-  RuledHeading,
-  SectionFooter,
-  SectionLabel,
-  Thinking,
-  cx,
-  inputBase,
-  inputClass,
-  textareaClass,
-  useAi,
-  useConfirm,
-} from '../../../components/ui'
-import { formatDate } from '../../../lib/dates'
-import { ESSAY_STATUS, currentDraft, essayApproval, essayGroups, wordCount, type EssayGroup } from '../../../lib/derive'
-import { essayFeedback } from '../../../services/ai'
-import { useStudentActivity } from '../../../services/essayActivity'
-import { currentVersionText } from '../../../services/essays'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import type { EssayServerFacts, PromptKind, Story } from '../../../../shared/essayWorkspace'
+import type { EssayGroupBy, EssayListFilter, NewEssayInput, StoryFilter } from '../../../components/essays/workspace/contract'
+import { useDocPeek } from '../../../components/essays/workspace/docPeek'
+import { EssaysView } from '../../../components/essays/workspace/EssaysView'
+import { NewEssayDialog } from '../../../components/essays/workspace/NewEssayDialog'
+import { StoriesView } from '../../../components/essays/workspace/StoriesView'
+import { StudentEssaysFrame } from '../../../components/essays/workspace/StudentEssaysFrame'
+import { Note } from '../../../components/ui'
+import { todayISO } from '../../../lib/dates'
+import { fullName } from '../../../lib/derive'
+import { essayFacts } from '../../../lib/essayFacts'
+import { missingColleges, stageOf } from '../../../lib/essayProgress'
+import { essayFactsBackend, readEssayFacts } from '../../../services/essayFacts'
+import { linksBackend, readLinks } from '../../../services/essayLinks'
+import { essayBackend } from '../../../services/essays'
+import { startEssayFrom } from '../../../services/essayStart'
+import { readStories, storiesBackend } from '../../../services/stories'
 import { useData, useStore } from '../../../store/store'
-import { notifyUndo } from '../../../lib/notify'
-import { ApplyTemplate, TemplatePicker } from '../../../components/templates'
-import type { EssayFeedback, EssayStatus, Student, StudentDocument, Template } from '../../../types'
-import { ExternalLink } from '../../../components/ExternalLink'
+import type { Student } from '../../../types'
+import { DocPeek } from '../essay/DocPeek'
 
-type Filter = 'all' | 'college' | 'summer' | 'feedback'
+const GROUPS: readonly EssayGroupBy[] = ['deadline', 'college', 'kind']
+const FILTERS: readonly EssayListFilter[] = ['all', 'needs_you', 'waiting', 'stalled']
+const STORY_FILTERS: readonly StoryFilter[] = ['all', 'unused', 'suggested']
+const oneOf = <T extends string>(all: readonly T[], value: string | null, fallback: T): T => ((all as readonly string[]).includes(value ?? '') ? (value as T) : fallback)
 
-const statusLabel = (status: EssayStatus, student: Student) => (status === 'waiting_on_student' ? `Waiting on ${student.firstName}` : ESSAY_STATUS[status].label)
-
-function draftLine(doc: StudentDocument): { top: string; bottom: string } {
-  const draft = currentDraft(doc)
-  const limit = doc.wordLimit ? ` of ${doc.wordLimit}` : ''
-  if (draft) return { top: `Draft ${draft.n} · ${formatDate(draft.savedOn)}`, bottom: `${wordCount(draft.text)}${limit} words` }
-  if (doc.url) return { top: 'Draft in linked document', bottom: doc.wordLimit ? `Limit ${doc.wordLimit} words` : 'Text not pasted here' }
-  // Written in the editor: its versions are read when it opens, not here.
-  return { top: doc.wordLimit ? `Limit ${doc.wordLimit} words` : '', bottom: '' }
-}
+/** How far along an essay is, for choosing which to start from: the furthest along first. */
+const STAGE_ORDER = ['final', 'revising', 'drafting', 'planning', 'not_started']
 
 export default function EssaysTab({ student }: { student: Student }) {
   const data = useData()
+  const account = useStore((s) => s.account)
+  const addDocument = useStore((s) => s.addDocument)
+  const navigate = useNavigate()
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
-  const [filter, setFilter] = useState<Filter>('all')
-  const [adding, setAdding] = useState(false)
-  const [picking, setPicking] = useState(false)
-  const [giving, setGiving] = useState<Template>()
-  const { college, summer, counts } = essayGroups(data, student.id)
-  const selectedId = params.get('essay')
-  const selected = data.documents.find((d) => d.id === selectedId && d.studentId === student.id && d.kind === 'essay')
-  const [pressed, setPressed] = useState<string>()
-  const select = (id?: string) => {
-    setPressed(id)
-    // Back to the row it was opened from.
-    if (!id && selectedId) requestAnimationFrame(() => document.getElementById(`essay-${selectedId}`)?.focus())
-    const next = new URLSearchParams(params)
-    if (id) next.set('essay', id)
-    else next.delete('essay')
-    setParams(next, { replace: true })
-  }
-  // Essays whose thread moved since I last opened them (the Inbox's Students tab counts the same).
-  const moved = new Set(useStudentActivity().flatMap((r) => (r.kind === 'essay' ? [r.documentId] : [])))
-  const keep = (e: StudentDocument) => filter !== 'feedback' || e.status === 'needs_feedback' || e.feedback?.review === 'pending'
-  const visible = (groups: EssayGroup[]) => groups.map((g) => ({ ...g, essays: g.essays.filter(keep) })).filter((g) => g.essays.length > 0)
-  const collegeGroups = filter === 'summer' ? [] : visible(college)
-  const summerGroups = filter === 'college' ? [] : visible(summer)
+  const peek = useDocPeek(student.id)
 
-  const group = (g: EssayGroup, prefix: string) => (
-    <Section key={g.key} title={g.title} count={`${prefix}${g.deadline ? ` · due ${formatDate(g.deadline)}` : ''}`}>
-      <ul className="-mt-4">
-        {g.essays.map((e) => {
-          const line = draftLine(e)
-          const status = e.status ?? 'not_started'
-          return (
-            <li key={e.id} className="border-b border-line">
-              <button
-                type="button"
-                id={`essay-${e.id}`}
-                aria-current={selected?.id === e.id}
-                onClick={() => select(e.id)}
-                className="row flex min-h-16 w-full flex-wrap items-center gap-x-4 gap-y-1 py-2 text-left"
-              >
-                <span className="min-w-[10rem] flex-1">
-                  <span className="text-row block">{e.name}</span>
-                  <span className="text-caption block text-muted">{[e.topic, line.top, line.bottom].filter(Boolean).slice(0, 2).join(' · ')}</span>
-                </span>
-                {moved.has(e.id) && <span className="text-caption whitespace-nowrap text-accent">New activity</span>}
-                <Pill tone={ESSAY_STATUS[status].tone}>{statusLabel(status, student)}</Pill>
-                {e.feedback?.review === 'pending' && <Spark size={12} title="Feedback to approve" />}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-    </Section>
-  )
+  const view = params.get('view') === 'stories' ? 'stories' : 'essays'
+  const groupBy = oneOf(GROUPS, params.get('group'), 'deadline')
+  const filter = oneOf(FILTERS, params.get('filter'), 'all')
+  const storyFilter = oneOf(STORY_FILTERS, params.get('stories'), 'all')
+  /** A choice the person makes is a step Back undoes; the default leaves the address clean. */
+  const set = (changes: Record<string, string | undefined>) => {
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === undefined) next.delete(key)
+      else next.set(key, value)
+    }
+    setParams(next)
+  }
+
+  // An old link to one essay in this tab goes to the essay's page.
+  const old = params.get('essay')
+  useEffect(() => {
+    if (old) void navigate(`/app/students/${student.id}/essays/${old}`, { replace: true })
+  }, [old, navigate, student.id])
+
+  // ── What only the server knows, read again when the tab is opened or something here changed it ──
+  const [server, setServer] = useState<EssayServerFacts[]>([])
+  const [stories, setStories] = useState<Story[]>([])
+  const [usedIn, setUsedIn] = useState<Record<string, { id: string; name: string }[]>>({})
+  const [turn, setTurn] = useState(0)
+  const reload = useCallback(() => setTurn((n) => n + 1), [])
+  const essayCount = data.documents.filter((d) => d.kind === 'essay' && d.studentId === student.id).length
+  useEffect(() => {
+    let live = true
+    void readEssayFacts(student.id).then((facts) => live && setServer(facts))
+    return () => {
+      live = false
+    }
+  }, [student.id, turn, essayCount])
+  // The stories are read again when the peek closes: a story may have been changed, kept or removed in it.
+  const peeking = peek.target?.kind === 'story' ? peek.target.id : undefined
+  useEffect(() => {
+    if (peeking) return
+    let live = true
+    void (async () => {
+      const list = await readStories(student.id)
+      if (!live) return
+      setStories(list)
+      const uses = await Promise.all(
+        list.map(async (s) => {
+          const groups = await readLinks('story', s.id)
+          return [s.id, (groups.find((g) => g.name === 'Used in')?.items ?? []).filter((t) => t.kind === 'essay').map((t) => ({ id: t.id, name: t.title }))] as const
+        }),
+      )
+      if (live) setUsedIn(Object.fromEntries(uses))
+    })()
+    return () => {
+      live = false
+    }
+  }, [student.id, turn, peeking])
+
+  const essays = useMemo(() => essayFacts({ student, documents: data.documents, colleges: data.colleges, server }), [student, data.documents, data.colleges, server])
+  const colleges = useMemo(() => data.colleges.filter((c) => c.studentId === student.id).map((c) => ({ id: c.id, name: c.name })), [data.colleges, student.id])
+  const today = todayISO()
+
+  // ── New essay ──
+  const [creating, setCreating] = useState<{ collegeId?: string }>()
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const [told, setTold] = useState<string>()
+  const startFrom = (kind: PromptKind) => {
+    const same = essays.filter((e) => e.promptKind === kind && e.count > 0).sort((a, b) => STAGE_ORDER.indexOf(stageOf(a)) - STAGE_ORDER.indexOf(stageOf(b)))
+    return same[0] && { id: same[0].id, name: same[0].name }
+  }
+  const create = async (input: NewEssayInput) => {
+    if (account.status !== 'ready') return
+    setBusy(true)
+    setProblem(undefined)
+    const college = input.collegeId ? data.colleges.find((c) => c.id === input.collegeId && c.studentId === student.id) : undefined
+    const id = addDocument({
+      studentId: student.id,
+      name: input.name,
+      kind: 'essay',
+      addedBy: 'counselor',
+      essayGroup: 'college',
+      ...(college ? { collegeId: college.id, target: college.name } : {}),
+      essayPrompt: input.prompt || undefined,
+      wordLimit: input.limit,
+    })
+    let note: string | undefined
+    try {
+      await essayFactsBackend().setDetails(id, { promptKind: input.promptKind, limitUnit: input.limitUnit, ...(input.deadline ? { deadline: input.deadline } : {}) })
+    } catch {
+      note = 'The essay was made. Its prompt kind and deadline could not be saved; set them again from the essay.'
+    }
+    if (input.startFromId) {
+      const started = await startEssayFrom(essayBackend(), linksBackend(), { firmId: account.firmId, userId: account.userId }, { studentId: student.id, essayId: id, fromEssayId: input.startFromId })
+      if (started.kind === 'failed') note = 'The essay was made, but the other essay’s draft could not be carried over. Open it and paste the text in.'
+      else if (started.kind === 'nothing_to_start_from') note = 'The essay was made empty: the other essay has no text now.'
+    }
+    setBusy(false)
+    setCreating(undefined)
+    if (note) {
+      setTold(note)
+      reload()
+      return
+    }
+    // A new essay opens on its own page: the empty draft, the rail on Plan, and its Google Doc made.
+    void navigate(`/app/students/${student.id}/essays/${id}?tab=plan&new=1`)
+  }
+
+  // ── Stories ──
+  const act = async (run: () => Promise<unknown>, failed: string) => {
+    setTold(undefined)
+    try {
+      await run()
+    } catch (error) {
+      setTold(error instanceof Error && error.message ? error.message : failed)
+    }
+    reload()
+  }
+  // Where a document opened from here goes back to: this tab as it is now.
+  const here = { label: `${fullName(student)}, Essays`, to: `${location.pathname}${location.search}` }
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <FilterChips
-          label="Filter essays"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'All', count: counts.all },
-            { value: 'college', label: 'College', count: counts.college },
-            { value: 'summer', label: 'Summer', count: counts.summer },
-            { value: 'feedback', label: 'Needs your feedback', count: counts.needsFeedback },
-          ]}
-        />
-        <span className="flex flex-wrap gap-2">
-          <Button variant="text" onClick={() => setPicking(true)}>
-            From a template
-          </Button>
-          <Button onClick={() => setAdding(true)}>Add essay</Button>
-        </span>
-      </div>
-      {picking && (
-        <TemplatePicker
-          kinds={['handout']}
-          title="Give a handout"
-          onClose={() => setPicking(false)}
-          onPick={(t) => {
-            setPicking(false)
-            setGiving(t)
-          }}
-        />
-      )}
-      {giving && <ApplyTemplate template={giving} students={[student]} onClose={() => setGiving(undefined)} />}
-
-      {adding && <AddEssayForm student={student} onDone={(id) => (setAdding(false), id && select(id))} />}
-
-      <div className={cx('grid grid-cols-1 items-start gap-12', selected && 'xl:grid-cols-[minmax(0,1fr)_420px] xl:gap-16')}>
-        <div className="flex min-w-0 flex-col gap-12">
-          {counts.all === 0 && !adding ? (
-            <Empty title="No essays yet.">
-              <Button onClick={() => setAdding(true)}>Add essay</Button>
-            </Empty>
-          ) : counts.all === 0 ? null : collegeGroups.length + summerGroups.length === 0 ? (
-            <Empty title="No essays match.">
-              <Button onClick={() => setFilter('all')}>Show all</Button>
-            </Empty>
+      <StudentEssaysFrame view={view} onView={(next) => set({ view: next === 'stories' ? 'stories' : undefined })} onNewEssay={() => (setProblem(undefined), setCreating({}))}>
+        {told && (
+          <div className="mt-4">
+            <Note tone="warn" role="alert">
+              {told}
+            </Note>
+          </div>
+        )}
+        <div className="mt-4">
+          {view === 'essays' ? (
+            <EssaysView
+              studentFirstName={student.firstName}
+              essays={essays}
+              today={today}
+              now={new Date().toISOString()}
+              groupBy={groupBy}
+              onGroupBy={(by) => set({ group: by === 'deadline' ? undefined : by })}
+              filter={filter}
+              onFilter={(f) => set({ filter: f === 'all' ? undefined : f })}
+              missing={missingColleges(essays, colleges)}
+              onOpen={(id) => void navigate(`/app/students/${student.id}/essays/${id}`)}
+              onOpenPlan={(id) => void navigate(`/app/students/${student.id}/essays/${id}?doc=plan`)}
+              onPeek={(id) => peek.open({ kind: 'essay', id }, here)}
+              onNewEssay={(collegeId) => (setProblem(undefined), setCreating({ collegeId }))}
+            />
           ) : (
-            <>
-              {collegeGroups.map((g) => group(g, 'College'))}
-              {summerGroups.map((g) => group(g, 'Summer'))}
-            </>
+            <StoriesView
+              studentFirstName={student.firstName}
+              stories={stories}
+              usedIn={usedIn}
+              filter={storyFilter}
+              onFilter={(f) => set({ stories: f === 'all' ? undefined : f })}
+              onOpen={(id) => peek.open({ kind: 'story', id }, here)}
+              onOpenSource={(story) => story.meetingId && void navigate(`/app/students/${student.id}/meetings/${story.meetingId}`)}
+              onOpenEssay={(id) => void navigate(`/app/students/${student.id}/essays/${id}`)}
+              onKeepAll={(ids) => void act(() => Promise.all(ids.map((id) => storiesBackend().keep(id))), 'The stories could not be kept. Try again.')}
+              onReview={() => set({ stories: 'suggested' })}
+              onAdd={() =>
+                void act(async () => {
+                  const made = await storiesBackend().add(student.id, { title: 'New story' })
+                  peek.open({ kind: 'story', id: made.id }, here)
+                }, 'The story could not be added. Try again.')
+              }
+            />
           )}
         </div>
-        {selected && <EssayPanel key={selected.id} doc={selected} student={student} pressed={pressed === selected.id} onClose={() => select()} />}
-      </div>
+      </StudentEssaysFrame>
+      {creating && <NewEssayDialog studentFirstName={student.firstName} colleges={colleges} collegeId={creating.collegeId} startFrom={startFrom} busy={busy} problem={problem} onClose={() => !busy && setCreating(undefined)} onCreate={(input) => void create(input)} />}
+      <DocPeek student={student} from={here} />
     </>
-  )
-}
-
-// ── Add an essay ────────────────────────────────────────────────────────────
-
-function AddEssayForm({ student, onDone }: { student: Student; onDone: (id?: string) => void }) {
-  const addDocument = useStore((s) => s.addDocument)
-  const [f, setF] = useState({ name: '', target: '', essayGroup: 'college' as 'college' | 'summer', wordLimit: '', topic: '', essayPrompt: '', url: '' })
-  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch })
-  return (
-    <Section title="New essay">
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          const id = addDocument({
-            studentId: student.id,
-            name: f.name.trim(),
-            kind: 'essay',
-            addedBy: 'counselor',
-            essayGroup: f.essayGroup,
-            target: f.target.trim(),
-            topic: f.topic.trim() || undefined,
-            essayPrompt: f.essayPrompt.trim() || undefined,
-            wordLimit: Number(f.wordLimit) || undefined,
-            url: f.url.trim() || undefined,
-          })
-          onDone(id)
-        }}
-      >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Essay">
-            <input className={inputClass} required autoFocus value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name" />
-          </Field>
-          <Field label="For" hint="School or program. Same ones are grouped.">
-            <input className={inputClass} required value={f.target} onChange={(e) => set({ target: e.target.value })} placeholder="School" />
-          </Field>
-          <Field label="Kind">
-            <select className={inputClass} value={f.essayGroup} onChange={(e) => set({ essayGroup: e.target.value as 'college' | 'summer' })}>
-              <option value="college">College application</option>
-              <option value="summer">Summer program</option>
-            </select>
-          </Field>
-          <Field label="Word limit">
-            <input className={inputClass} inputMode="numeric" value={f.wordLimit} onChange={(e) => set({ wordLimit: e.target.value })} placeholder="350" />
-          </Field>
-          <Field label="Topic">
-            <input className={inputClass} value={f.topic} onChange={(e) => set({ topic: e.target.value })} />
-          </Field>
-          <Field label="Link to draft">
-            <input className={inputClass} type="url" value={f.url} onChange={(e) => set({ url: e.target.value })} placeholder="Link" />
-          </Field>
-        </div>
-        <Field label="Prompt">
-          <textarea className={textareaClass} rows={2} value={f.essayPrompt} onChange={(e) => set({ essayPrompt: e.target.value })} />
-        </Field>
-        <SectionFooter className="mt-0">
-          <Button onClick={() => onDone()}>Cancel</Button>
-          <Button type="submit">Add essay</Button>
-        </SectionFooter>
-      </form>
-    </Section>
-  )
-}
-
-const firmIdOf = (account: { status: string; firmId?: string }) => (account.status === 'ready' ? account.firmId : undefined)
-
-// ── The selected essay ──────────────────────────────────────────────────────
-
-function EssayPanel({ doc, student, pressed, onClose }: { doc: StudentDocument; student: Student; /** Opened by a press just now, not by the address. */ pressed: boolean; onClose: () => void }) {
-  const { updateDocument, removeDocument, setEssayFeedback } = useStore.getState()
-  const data = useData()
-  const confirm = useConfirm()
-  const { busy, error, run } = useAi()
-  // An essay is written in the editor (essay_versions). A draft pasted here before the editor existed is kept, read only.
-  const draft = currentDraft(doc)
-  const [showHistory, setShowHistory] = useState(false)
-
-  // On a phone the panel opens under the list, out of sight: go to it. Not when the page opened with it.
-  const panel = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!pressed || window.innerWidth >= 1280) return
-    panel.current?.focus({ preventScroll: true })
-    panel.current?.scrollIntoView({ block: 'start' })
-  }, [pressed])
-
-  const feedback = doc.feedback
-  const pending = feedback?.review === 'pending'
-  const status = doc.status ?? 'not_started'
-  const stale = feedback && draft && feedback.draftN !== undefined && feedback.draftN !== draft.n
-  // Feedback reads the editor's current version when the essay has one, and the pasted draft otherwise.
-  const getFeedback = () => run(async () => setEssayFeedback(doc.id, await essayFeedback(doc, student, await currentVersionText(firmIdOf(useStore.getState().account), doc.id))))
-
-  return (
-    <aside ref={panel} tabIndex={-1} aria-label="Selected essay" className="motion-rise flex min-w-0 flex-col gap-4 focus:outline-none xl:sticky xl:top-6">
-      <div data-heading-row className="flex items-start justify-between gap-2 border-b border-line pb-3">
-        <div className="min-w-0">
-          <h2 className="text-section">{doc.name}</h2>
-          <p className="text-caption text-muted">
-            {doc.target} · {doc.wordLimit ? `limit ${doc.wordLimit} words` : 'no word limit'}
-          </p>
-        </div>
-        <button type="button" onClick={onClose} aria-label="Close essay panel" title="Close" className="control flex w-10 shrink-0 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading">
-          <X size={16} strokeWidth={1.75} aria-hidden />
-        </button>
-      </div>
-
-      <Facts
-        className="-mt-4"
-        labelWidth="w-24"
-        facts={[
-          {
-            label: 'Status',
-            value: (
-              <select aria-label="Status" className={inputBase} value={status} onChange={(e) => updateDocument(doc.id, { status: e.target.value as EssayStatus })}>
-                {(Object.keys(ESSAY_STATUS) as EssayStatus[]).map((s) => (
-                  <option key={s} value={s}>
-                    {statusLabel(s, student)}
-                  </option>
-                ))}
-              </select>
-            ),
-          },
-          { label: 'Word limit', value: <input aria-label="Word limit" className={cx(inputBase, 'w-24')} inputMode="numeric" defaultValue={doc.wordLimit ?? ''} onBlur={(e) => updateDocument(doc.id, { wordLimit: Number(e.target.value) || undefined })} /> },
-          {
-            label: 'Document',
-            hide: !doc.url,
-            value: (
-              <ExternalLink href={doc.url} className="tap-link text-accent underline">
-                Open linked document
-              </ExternalLink>
-            ),
-          },
-          { label: 'Prompt', hide: !doc.essayPrompt, value: doc.essayPrompt },
-        ]}
-      />
-
-      <div className="flex flex-wrap gap-2">
-        <LinkButton variant="primary" to={`/app/students/${student.id}/essays/${doc.id}`}>
-          Open editor
-        </LinkButton>
-        {(doc.drafts?.length ?? 0) > 0 && (
-          <Button onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory}>
-            Pasted drafts
-          </Button>
-        )}
-      </div>
-
-      {showHistory && (
-        <ul aria-label="Drafts pasted before the editor" className="flex flex-col gap-2">
-          {[...(doc.drafts ?? [])].reverse().map((d) => (
-            <li key={d.n}>
-              <Disclosure label={`Draft ${d.n} · ${formatDate(d.savedOn)} · ${wordCount(d.text)} words`}>
-                <p className="text-body max-w-prose whitespace-pre-wrap">{d.text}</p>
-              </Disclosure>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {/* Feedback */}
-      <div tabIndex={-1} data-focus-home className="flex flex-col gap-3 focus:outline-none">
-        <RuledHeading level={3} action={feedback && (pending ? <AiTag source={feedback.source} /> : <Pill tone={feedback.review === 'approved' ? 'good' : 'neutral'}>{feedback.review === 'approved' ? `Shared with ${student.firstName}` : 'Discarded'}</Pill>)}>
-          Feedback
-        </RuledHeading>
-        <AiErrorNote message={error} />
-        {busy && <Thinking inline label="Reading the draft…" />}
-
-        {!feedback && !busy && <p className="text-body -mt-3 flex min-h-12 items-center border-b border-line text-muted">No feedback yet. It reads the editor’s current version.</p>}
-
-        {feedback && !busy && (
-          <>
-            <PlaceholderNote source={feedback.source} />
-            {stale && <p className="text-caption -mt-3 flex min-h-10 items-center border-b border-line text-warn">About draft {feedback.draftN}. The current draft is {draft.n}.</p>}
-            {pending ? (
-              <ApprovalCard item={essayApproval(data, doc)} compact>
-                <Feedback feedback={feedback} student={student} />
-              </ApprovalCard>
-            ) : (
-              <Feedback feedback={feedback} student={student} />
-            )}
-            <ApprovalStamp approval={feedback.approval} />
-          </>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {!busy && (!feedback || !pending || stale) && (
-            <Button onClick={getFeedback}>
-              {feedback ? 'Refresh feedback' : 'Get feedback'}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-y border-line py-2">
-      <p className="text-caption min-w-0 text-muted">Feedback only. Essay text is never rewritten.</p>
-      <Button
-        variant="danger"
-        onClick={async () => {
-          if (!(await confirm({ title: 'Delete essay', body: `Delete “${doc.name}” and its drafts?`, action: 'Delete essay' }))) return
-          const at = useStore.getState().data.documents.findIndex((d) => d.id === doc.id)
-          removeDocument(doc.id)
-          onClose()
-          if (!doc.storagePath) notifyUndo('Essay deleted.', () => useStore.getState().restoreDocument(doc, at))
-        }}
-      >
-        Delete essay
-      </Button>
-      </div>
-    </aside>
-  )
-}
-
-function Feedback({ feedback, student }: { feedback: EssayFeedback; student: Student }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-body">{feedback.overall}</p>
-      <div>
-        <SectionLabel>What works</SectionLabel>
-        <ul className="text-body mt-1 list-disc space-y-1 pl-5">
-          {feedback.strengths.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <SectionLabel>Questions for {student.firstName}</SectionLabel>
-        <ul className="text-body mt-1 list-disc space-y-1 pl-5">
-          {feedback.points.map((p, i) => (
-            <li key={i}>{p.question}</li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <SectionLabel>To work on</SectionLabel>
-        <ul className="text-body mt-1 list-disc space-y-1 pl-5">
-          {feedback.points.map((p, i) => (
-            <li key={i}>
-              <span className="font-semibold">
-                {p.area}
-                {p.location && ` · ${p.location}`}:
-              </span>{' '}
-              {p.observation}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
   )
 }

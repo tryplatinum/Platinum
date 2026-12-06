@@ -64,6 +64,9 @@ export function memoryEssays(options: { ownerIds?: readonly string[]; now?: () =
     async changes(_firmId, since) {
       return versions.filter((v) => v.createdAt >= since).map((v) => ({ documentId: v.documentId, studentId: v.studentId, source: v.source, createdAt: v.createdAt }))
     },
+    async since(_firmId, documentId, since) {
+      return comments.filter((c) => c.documentId === documentId && c.createdAt > since)
+    },
     async exportRows(_firmId, studentId) {
       const mine = <T extends { studentId: string }>(rows: T[]) => (studentId ? rows.filter((r) => r.studentId === studentId) : rows)
       return { versions: mine(versions), comments: mine(comments), messages: mine(messages) }

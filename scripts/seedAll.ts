@@ -15,6 +15,9 @@ export const SOFT_REFS: Array<{ table: string; col: string; refTable: string }> 
   { table: 'outbox', col: 'parent_id', refTable: 'parents' },
   { table: 'outbox', col: 'task_id', refTable: 'tasks' },
   { table: 'document_events', col: 'document_id', refTable: 'documents' },
+  // A link's two ends are a kind and an id: seeded as an essay that uses a story.
+  { table: 'workspace_links', col: 'from_id', refTable: 'documents' },
+  { table: 'workspace_links', col: 'to_id', refTable: 'student_stories' },
 ]
 
 /**

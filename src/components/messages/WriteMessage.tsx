@@ -14,26 +14,26 @@ import { Button, Field, Modal, ModalFooter, inputClass, textareaClass } from '..
 import { useAskBeforeClose, useAskBeforeUnload } from '../unsaved'
 
 /** `onMade` is given the conversation the draft is now waiting in. */
-export function WriteMessage({ studentId, onClose, onMade }: { studentId?: ID; onClose: () => void; onMade?: (conversationId: string) => void }) {
+export function WriteMessage({ studentId, startBody, onClose, onMade }: { studentId?: ID; /** Words the box starts with (a reminder's first line). The counselor edits them; nothing is saved until they press. */ startBody?: string; onClose: () => void; onMade?: (conversationId: string) => void }) {
   const data = useData()
   const addMessageDrafts = useStore((s) => s.addMessageDrafts)
   const students = data.students.filter((s) => !s.archived)
   const [chosen, setChosen] = useState(students.some((s) => s.id === studentId) ? studentId! : (students[0]?.id ?? ''))
   /** '' is the student; otherwise a parent's id. */
   const [to, setTo] = useState('')
-  const [body, setBody] = useState('')
+  const [body, setBody] = useState(startBody ?? '')
 
   const student = students.find((s) => s.id === chosen)
   const parent = student?.parents.find((p) => p.id === to)
   const channel = parent ? parent.channel : (student?.preferredChannel ?? 'text')
   const language = parent?.language ?? 'en'
   // Closing with a message typed and not saved as a draft asks first.
-  const unsaved = Boolean(body.trim())
+  const unsaved = Boolean(body.trim()) && body.trim() !== (startBody ?? '').trim()
   const close = useAskBeforeClose(unsaved, onClose, { title: 'Discard this message?', body: 'It has not been saved as a draft. Closing now loses what you typed.', action: 'Discard' })
   useAskBeforeUnload(unsaved)
 
   return (
-    <Modal title="Write a message" onClose={close} typed={Boolean(body.trim())}>
+    <Modal title="Write a message" onClose={close} typed={unsaved}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {

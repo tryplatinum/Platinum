@@ -73,6 +73,7 @@ export type Database = {
       }
       agent_messages: {
         Row: {
+          essay_id: string | null
           content: Json
           created_at: string
           firm_id: string
@@ -83,6 +84,7 @@ export type Database = {
           thread_id: string
         }
         Insert: {
+          essay_id?: string | null
           content: Json
           created_at?: string
           firm_id: string
@@ -93,6 +95,7 @@ export type Database = {
           thread_id: string
         }
         Update: {
+          essay_id?: string | null
           content?: Json
           created_at?: string
           firm_id?: string
@@ -899,6 +902,13 @@ export type Database = {
       }
       documents: {
         Row: {
+          essay_deadline: string | null
+          essay_limit_unit: string | null
+          essay_prompt_kind: string | null
+          google_doc_checked_at: string | null
+          google_doc_shared_with: string | null
+          google_doc_owner: string | null
+          google_doc_revision: string | null
           added_by: string
           added_on: string
           ai_suggestion: Json | null
@@ -946,6 +956,13 @@ export type Database = {
           word_limit: number | null
         }
         Insert: {
+          essay_deadline?: string | null
+          essay_limit_unit?: string | null
+          essay_prompt_kind?: string | null
+          google_doc_checked_at?: string | null
+          google_doc_shared_with?: string | null
+          google_doc_owner?: string | null
+          google_doc_revision?: string | null
           added_by: string
           added_on?: string
           ai_suggestion?: Json | null
@@ -993,6 +1010,13 @@ export type Database = {
           word_limit?: number | null
         }
         Update: {
+          essay_deadline?: string | null
+          essay_limit_unit?: string | null
+          essay_prompt_kind?: string | null
+          google_doc_checked_at?: string | null
+          google_doc_shared_with?: string | null
+          google_doc_owner?: string | null
+          google_doc_revision?: string | null
           added_by?: string
           added_on?: string
           ai_suggestion?: Json | null
@@ -1086,6 +1110,7 @@ export type Database = {
       }
       essay_comments: {
         Row: {
+          review_id: string | null
           author_student_id: string | null
           author_user: string | null
           body: string
@@ -1103,6 +1128,7 @@ export type Database = {
           version_id: string
         }
         Insert: {
+          review_id?: string | null
           author_student_id?: string | null
           author_user?: string | null
           body: string
@@ -1120,6 +1146,7 @@ export type Database = {
           version_id: string
         }
         Update: {
+          review_id?: string | null
           author_student_id?: string | null
           author_user?: string | null
           body?: string
@@ -1167,6 +1194,363 @@ export type Database = {
           },
         ]
       }
+      essay_plans: {
+        Row: {
+          body: string
+          body_rich: Json | null
+          build_problem: string | null
+          built_at: string | null
+          built_from: string | null
+          checked_at: string | null
+          checked_version_id: string | null
+          created_at: string
+          document_id: string
+          firm_id: string
+          goal: string | null
+          id: string
+          saved_at: string | null
+          saved_by_student_id: string | null
+          saved_by_user: string | null
+          student_id: string
+          summary: string | null
+          updated_at: string
+        }
+        Insert: {
+          body?: string
+          body_rich?: Json | null
+          build_problem?: string | null
+          built_at?: string | null
+          built_from?: string | null
+          checked_at?: string | null
+          checked_version_id?: string | null
+          created_at?: string
+          document_id: string
+          firm_id: string
+          goal?: string | null
+          id?: string
+          saved_at?: string | null
+          saved_by_student_id?: string | null
+          saved_by_user?: string | null
+          student_id: string
+          summary?: string | null
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          body_rich?: Json | null
+          build_problem?: string | null
+          built_at?: string | null
+          built_from?: string | null
+          checked_at?: string | null
+          checked_version_id?: string | null
+          created_at?: string
+          document_id?: string
+          firm_id?: string
+          goal?: string | null
+          id?: string
+          saved_at?: string | null
+          saved_by_student_id?: string | null
+          saved_by_user?: string | null
+          student_id?: string
+          summary?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      essay_points: {
+        Row: {
+          checked_version_id: string | null
+          created_at: string
+          document_id: string
+          firm_id: string
+          id: string
+          in_draft: boolean
+          made_by: string
+          marked_by: string
+          position: number
+          removed_at: string | null
+          source_span: string | null
+          state: string
+          story_id: string | null
+          student_id: string
+          text: string
+          updated_at: string
+        }
+        Insert: {
+          checked_version_id?: string | null
+          created_at?: string
+          document_id: string
+          firm_id: string
+          id?: string
+          in_draft?: boolean
+          made_by: string
+          marked_by?: string
+          position?: number
+          removed_at?: string | null
+          source_span?: string | null
+          state?: string
+          story_id?: string | null
+          student_id: string
+          text: string
+          updated_at?: string
+        }
+        Update: {
+          checked_version_id?: string | null
+          created_at?: string
+          document_id?: string
+          firm_id?: string
+          id?: string
+          in_draft?: boolean
+          made_by?: string
+          marked_by?: string
+          position?: number
+          removed_at?: string | null
+          source_span?: string | null
+          state?: string
+          story_id?: string | null
+          student_id?: string
+          text?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      essay_review_items: {
+        Row: {
+          author_name: string | null
+          author_student_id: string | null
+          author_user: string | null
+          before_text: string
+          comment: string | null
+          created_at: string
+          document_id: string
+          firm_id: string
+          google_id: string | null
+          id: string
+          kind: string
+          place: string
+          quote: string
+          replacement: string | null
+          replies: Json
+          review_id: string | null
+          settled_at: string | null
+          settled_by_student_id: string | null
+          settled_by_user: string | null
+          settled_name: string | null
+          state: string
+          student_id: string
+          updated_at: string
+        }
+        Insert: {
+          author_name?: string | null
+          author_student_id?: string | null
+          author_user?: string | null
+          before_text?: string
+          comment?: string | null
+          created_at?: string
+          document_id: string
+          firm_id: string
+          google_id?: string | null
+          id?: string
+          kind: string
+          place?: string
+          quote?: string
+          replacement?: string | null
+          replies?: Json
+          review_id?: string | null
+          settled_at?: string | null
+          settled_by_student_id?: string | null
+          settled_by_user?: string | null
+          settled_name?: string | null
+          state?: string
+          student_id: string
+          updated_at?: string
+        }
+        Update: {
+          author_name?: string | null
+          author_student_id?: string | null
+          author_user?: string | null
+          before_text?: string
+          comment?: string | null
+          created_at?: string
+          document_id?: string
+          firm_id?: string
+          google_id?: string | null
+          id?: string
+          kind?: string
+          place?: string
+          quote?: string
+          replacement?: string | null
+          replies?: Json
+          review_id?: string | null
+          settled_at?: string | null
+          settled_by_student_id?: string | null
+          settled_by_user?: string | null
+          settled_name?: string | null
+          state?: string
+          student_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      essay_reviews: {
+        Row: {
+          document_id: string
+          finished_at: string | null
+          firm_id: string
+          id: string
+          line: string | null
+          sent_at: string
+          sent_by: string | null
+          student_id: string
+        }
+        Insert: {
+          document_id: string
+          finished_at?: string | null
+          firm_id: string
+          id?: string
+          line?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          student_id: string
+        }
+        Update: {
+          document_id?: string
+          finished_at?: string | null
+          firm_id?: string
+          id?: string
+          line?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          student_id?: string
+        }
+        Relationships: []
+      }
+      saved_comments: {
+        Row: {
+          created_at: string
+          firm_id: string
+          id: string
+          position: number
+          text: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          firm_id: string
+          id?: string
+          position?: number
+          text: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          firm_id?: string
+          id?: string
+          position?: number
+          text?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      student_stories: {
+        Row: {
+          author_student_id: string | null
+          author_user: string | null
+          body: string
+          body_rich: Json | null
+          created_at: string
+          firm_id: string
+          id: string
+          kept_at: string | null
+          kept_by: string | null
+          meeting_id: string | null
+          source: string
+          status: string
+          student_can_see: boolean
+          student_id: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          author_student_id?: string | null
+          author_user?: string | null
+          body?: string
+          body_rich?: Json | null
+          created_at?: string
+          firm_id: string
+          id?: string
+          kept_at?: string | null
+          kept_by?: string | null
+          meeting_id?: string | null
+          source: string
+          status?: string
+          student_can_see?: boolean
+          student_id: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          author_student_id?: string | null
+          author_user?: string | null
+          body?: string
+          body_rich?: Json | null
+          created_at?: string
+          firm_id?: string
+          id?: string
+          kept_at?: string | null
+          kept_by?: string | null
+          meeting_id?: string | null
+          source?: string
+          status?: string
+          student_can_see?: boolean
+          student_id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      workspace_links: {
+        Row: {
+          created_at: string
+          firm_id: string
+          from_id: string
+          from_kind: string
+          id: string
+          made_by_student_id: string | null
+          made_by_user: string | null
+          relation: string
+          student_id: string
+          to_id: string
+          to_kind: string
+        }
+        Insert: {
+          created_at?: string
+          firm_id: string
+          from_id: string
+          from_kind: string
+          id?: string
+          made_by_student_id?: string | null
+          made_by_user?: string | null
+          relation: string
+          student_id: string
+          to_id: string
+          to_kind: string
+        }
+        Update: {
+          created_at?: string
+          firm_id?: string
+          from_id?: string
+          from_kind?: string
+          id?: string
+          made_by_student_id?: string | null
+          made_by_user?: string | null
+          relation?: string
+          student_id?: string
+          to_id?: string
+          to_kind?: string
+        }
+        Relationships: []
+      }
       essay_views: {
         Row: {
           document_id: string
@@ -1205,6 +1589,8 @@ export type Database = {
       }
       essay_versions: {
         Row: {
+          body_rich: Json | null
+          name: string | null
           author_student_id: string | null
           author_user: string | null
           body: string
@@ -1217,6 +1603,8 @@ export type Database = {
           word_count: number
         }
         Insert: {
+          body_rich?: Json | null
+          name?: string | null
           author_student_id?: string | null
           author_user?: string | null
           body: string
@@ -1229,6 +1617,8 @@ export type Database = {
           word_count: number
         }
         Update: {
+          body_rich?: Json | null
+          name?: string | null
           author_student_id?: string | null
           author_user?: string | null
           body?: string
@@ -2940,6 +3330,7 @@ export type Database = {
       }
       tasks: {
         Row: {
+          essay_id: string | null
           approval: Json | null
           attachments: Json
           category: string
@@ -2965,6 +3356,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          essay_id?: string | null
           approval?: Json | null
           attachments?: Json
           category: string
@@ -2990,6 +3382,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          essay_id?: string | null
           approval?: Json | null
           attachments?: Json
           category?: string
@@ -3289,6 +3682,8 @@ export type Database = {
       log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }
       mark_reply_seen: { Args: { reply: string }; Returns: undefined }
       mark_student_messages_read: { Args: { p_student: string }; Returns: number }
+      add_essay_version_rich: { Args: { p_id: string | null; p_document: string; p_body: string; p_body_rich: Json | null; p_word_count: number; p_source: string; p_expected: string | null }; Returns: Json }
+      name_essay_version: { Args: { p_version: string; p_name: string | null }; Returns: string | null }
       mark_essay_seen: { Args: { p_document: string; p_version: string | null }; Returns: string }
       set_document_shared: { Args: { p_document: string; p_shared: boolean }; Returns: boolean }
       set_essay_comment_resolved: { Args: { p_comment: string; p_resolved: boolean }; Returns: string | null }

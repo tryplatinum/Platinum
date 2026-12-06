@@ -146,6 +146,23 @@ const newId = () => `id-${++ids}`
   const kept = await s.keepMine()
   check('"Keep mine as a new version" saves after theirs', kept?.kind === 'saved' && backend.versions.length === 5 && backend.current.get('essay-1') === kept.version.id && s.snapshot.save === 'saved')
 
+  // The Chat tab's poll: what someone else said arrives, and the typed text is not touched.
+  {
+    t += 1000
+    const before = s.snapshot.comments.length
+    const typed = s.snapshot.text
+    const state = s.snapshot.save
+    await other.load()
+    const said = await other.note('A note from a colleague.')
+    await s.poll()
+    check('poll: a colleague’s new chat item arrives', typeof said === 'object' && s.snapshot.comments.length === before + 1 && s.snapshot.comments.at(-1)?.body === 'A note from a colleague.')
+    check('poll: the typed text and its save state are left alone', s.snapshot.text === typed && s.snapshot.save === state)
+    await s.poll()
+    check('poll: asking again adds nothing twice', s.snapshot.comments.length === before + 1)
+    const hook = (await import('node:fs')).readFileSync(new URL('../src/components/essays/workspace/useChatPolling.ts', import.meta.url), 'utf8')
+    check('the Chat tab asks every 5 seconds for a counselor and 10 for a student, only while it is open and the page is visible', /counselor: 5000, student: 10_000/.test(hook) && /if \(!open\) return/.test(hook) && /document\.visibilityState !== 'visible'\) return/.test(hook))
+  }
+
   // Restore makes a new version; nothing is removed.
   const first = backend.versions[0]
   const restored = await s.restore(first.id)

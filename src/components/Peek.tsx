@@ -61,7 +61,9 @@ export function usePeek(): { id?: ID; open: (id: ID, options?: { replace?: boole
   const location = useLocation()
   const navigate = useNavigate()
   const laptop = useIsLaptop()
-  const id = params.get('peek') ?? undefined
+  // `peek=essay:<id>` and `peek=story:<id>` are the essay workspace's (essays/workspace/docPeek.ts): no student to show here.
+  const raw = params.get('peek') ?? undefined
+  const id = raw?.includes(':') ? undefined : raw
   const withPeek = (student?: ID) => {
     const next = new URLSearchParams(location.search)
     if (student) next.set('peek', student)

@@ -238,9 +238,9 @@ export function DecisionBar({ note, children, className, label = 'Decide' }: { n
 }
 
 /** A button that is only an icon. It always has a name: said to a screen reader and shown as a tooltip. */
-export function IconButton({ label, children, className, tone, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'title'> & { label: string; tone?: 'bad'; ref?: Ref<HTMLButtonElement> }) {
+export function IconButton({ label, children, className, tone, size, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'title'> & { label: string; tone?: 'bad'; size?: ControlSize; ref?: Ref<HTMLButtonElement> }) {
   return (
-    <button type="button" {...rest} aria-label={label} title={label} className={cx('control flex w-10 shrink-0 items-center justify-center rounded-control hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-45', tone === 'bad' ? 'text-bad' : 'text-muted hover:text-heading', className)}>
+    <button type="button" {...rest} aria-label={label} title={label} className={cx(size === 'sm' ? 'control-sm w-8' : 'control w-10', 'flex shrink-0 items-center justify-center rounded-control hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-45', tone === 'bad' ? 'text-bad' : 'text-muted hover:text-heading', className)}>
       {children}
     </button>
   )
@@ -559,6 +559,8 @@ export function Help({ children, label = 'How this page works' }: { children: Re
  * `danger` is Text in red.
  */
 type Variant = 'primary' | 'quiet' | 'text' | 'secondary' | 'remind' | 'danger'
+/** `sm` is the compact tier of the essay workspace: 32px with a mouse, 44px under a finger, caption text. */
+export type ControlSize = 'sm'
 
 const BUTTON_BASE = 'text-label inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control transition-[color,background-color,opacity,transform] disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45'
 const SOLID = 'control px-4'
@@ -572,6 +574,20 @@ const BUTTON_VARIANT: Record<Variant, string> = {
   text: `${TEXT} text-accent hover:underline`,
   danger: `${TEXT} text-bad hover:underline`,
 }
+const SM_TEXT = 'text-caption font-medium'
+const SOLID_SM = `${SM_TEXT} control-sm px-2.5`
+const TEXT_SM = `${SM_TEXT} min-h-6 px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11`
+const QUIET_SM = `${SOLID_SM} bg-surface-2 text-heading hover:bg-line`
+const BUTTON_VARIANT_SM: Record<Variant, string> = {
+  primary: `${SOLID_SM} bg-primary text-on-primary hover:bg-primary-hover`,
+  quiet: QUIET_SM,
+  secondary: QUIET_SM,
+  remind: QUIET_SM,
+  text: `${TEXT_SM} text-accent hover:underline`,
+  danger: `${TEXT_SM} text-bad hover:underline`,
+}
+const buttonClass = (variant: Variant, size: ControlSize | undefined, className: string | undefined): string =>
+  size === 'sm' ? cx(BUTTON_BASE.replace('text-label ', '').replace('gap-2', 'gap-1.5'), BUTTON_VARIANT_SM[variant], className) : cx(BUTTON_BASE, BUTTON_VARIANT[variant], className)
 
 /** A key printed on a button: "Approve ⌘↵". Read by sight only; the button's `aria-keyshortcuts` says it to a screen reader. */
 export function KeyHint({ children }: { children: ReactNode }) {
@@ -587,7 +603,7 @@ export function KeyHint({ children }: { children: ReactNode }) {
  * appears before it after 200ms, and it cannot be pressed again. The button
  * keeps its place and focus. `keys` prints a key hint after the label.
  */
-export function Button({ variant = 'quiet', className, busy, disabled, children, keys, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; keys?: string; ref?: Ref<HTMLButtonElement> }) {
+export function Button({ variant = 'quiet', className, busy, disabled, children, keys, size, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; keys?: string; size?: ControlSize; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type="button"
@@ -597,7 +613,7 @@ export function Button({ variant = 'quiet', className, busy, disabled, children,
       aria-disabled={busy || undefined}
       aria-busy={busy || undefined}
       onClick={busy ? (e) => e.preventDefault() : rest.onClick}
-      className={cx(BUTTON_BASE, BUTTON_VARIANT[variant], className)}
+      className={buttonClass(variant, size, className)}
     >
       {busy && <LoaderCircle size={14} strokeWidth={1.75} className="motion-spin motion-busy shrink-0" aria-hidden />}
       {children}
@@ -617,8 +633,8 @@ export function SendLabel({ children }: { children: ReactNode }) {
 }
 
 /** A link that looks like a button. */
-export function LinkButton({ variant = 'quiet', className, ...rest }: LinkProps & { variant?: Variant }) {
-  return <Link {...rest} data-press className={cx(BUTTON_BASE, BUTTON_VARIANT[variant], className)} />
+export function LinkButton({ variant = 'quiet', className, size, ...rest }: LinkProps & { variant?: Variant; size?: ControlSize }) {
+  return <Link {...rest} data-press className={buttonClass(variant, size, className)} />
 }
 
 /** Input styling without a width: 40px, a 1px edge, 15px text. Focus is a 2px accent ring drawn as a shadow, so nothing jumps. */
@@ -1025,7 +1041,7 @@ export function ScrollRow({ as: Tag = 'div', listRef, watch, className, outerCla
 }
 
 /** Tabs kept in the URL, so a link can point at one. Arrow keys move between them. */
-export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: { tabs: TabItem<T>[]; param?: string; label: string; /** `always`: every tab shows its count, and a tab with nothing in it is muted, not hidden. For tabs that sort one list. */ counts?: 'always' }) {
+export function Tabs<T extends string>({ tabs, param = 'tab', label, counts, size }: { tabs: TabItem<T>[]; param?: string; label: string; size?: ControlSize; /** `always`: every tab shows its count, and a tab with nothing in it is muted, not hidden. For tabs that sort one list. */ counts?: 'always' }) {
   const [params, setParams] = useSearchParams()
   const current = useTab(tabs, param)
   const select = (key: T) => {
@@ -1037,7 +1053,7 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: {
   const list = useRef<HTMLDivElement>(null)
   const marker = useMarker(list, '[aria-selected="true"]', current)
   return (
-    <ScrollRow listRef={list} watch={`${current}:${tabs.length}`} role="tablist" aria-label={label} className="gap-6" onKeyDown={(e) => arrowNav(e, tabs.map((t) => t.key), current, select)}>
+    <ScrollRow listRef={list} watch={`${current}:${tabs.length}`} role="tablist" aria-label={label} className={size === 'sm' ? 'gap-4' : 'gap-6'} onKeyDown={(e) => arrowNav(e, tabs.map((t) => t.key), current, select)}>
       {/* One underline that slides between the tabs. */}
       {marker && <span aria-hidden className="motion-marker absolute bottom-0 left-0 h-0.5 w-px bg-primary" style={{ transform: `translateX(${marker.x}px) scaleX(${marker.width})` }} />}
       {tabs.map((t) => (
@@ -1049,7 +1065,7 @@ export function Tabs<T extends string>({ tabs, param = 'tab', label, counts }: {
           aria-selected={current === t.key}
           tabIndex={current === t.key ? 0 : -1}
           onClick={() => select(t.key)}
-          className={cx('text-label control inline-flex shrink-0 items-center gap-2 whitespace-nowrap', current === t.key ? 'text-heading' : 'text-muted hover:text-heading')}
+          className={cx(size === 'sm' ? 'text-caption control-sm gap-1.5 font-medium' : 'text-label control gap-2', 'inline-flex shrink-0 items-center whitespace-nowrap', current === t.key ? 'text-heading' : 'text-muted hover:text-heading')}
         >
           {t.label}
           {/* The one filled pill in the product: the count on the selected tab. Elsewhere a count is caption text. */}
@@ -1073,9 +1089,9 @@ export function TabPanel({ tab, label, children }: { tab: string; label: string;
 
 /** A small set of exclusive choices. Arrow keys move between them. */
 /** `disabled`: an option shown but not choosable (greyed out, skipped by the arrow keys). Say why beside the control. */
-export function SegmentedControl<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; disabled?: boolean }[]; value: T; onChange: (value: T) => void; label: string }) {
+export function SegmentedControl<T extends string>({ options, value, onChange, label, size }: { options: { value: T; label: string; disabled?: boolean }[]; value: T; onChange: (value: T) => void; label: string; size?: ControlSize }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-control bg-surface-2 p-1" onKeyDown={(e) => arrowNav(e, options.filter((o) => !o.disabled).map((o) => o.value), value, onChange)}>
+    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-control bg-surface-2', size === 'sm' ? 'gap-0.5 p-0.5' : 'p-1')} onKeyDown={(e) => arrowNav(e, options.filter((o) => !o.disabled).map((o) => o.value), value, onChange)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -1086,7 +1102,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
           tabIndex={value === o.value ? 0 : -1}
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
-          className={cx('text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11', 'disabled:cursor-not-allowed disabled:opacity-45', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted enabled:hover:text-heading')}
+          className={cx(size === 'sm' ? 'text-caption min-h-7 rounded-md px-2.5 font-medium pointer-coarse:min-h-11 pointer-coarse:min-w-11' : 'text-label min-h-8 rounded-md px-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11', 'disabled:cursor-not-allowed disabled:opacity-45', value === o.value ? 'bg-surface text-heading shadow-float-sm' : 'text-muted enabled:hover:text-heading')}
         >
           {o.label}
         </button>
@@ -1096,16 +1112,16 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
 }
 
 /** A row of text filters with caption counts. One is always selected: it is in the heading colour and underlined. */
-export function FilterChips<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void; label: string }) {
+export function FilterChips<T extends string>({ options, value, onChange, label, size }: { options: { value: T; label: string; count?: number }[]; value: T; onChange: (value: T) => void; label: string; size?: ControlSize }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-x-4">
+    <div role="group" aria-label={label} className={cx('flex flex-wrap', size === 'sm' ? 'gap-x-3' : 'gap-x-4')}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cx('text-label inline-flex min-h-8 items-center gap-1 whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
+          className={cx(size === 'sm' ? 'text-caption control-sm font-medium' : 'text-label min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11', 'inline-flex items-center gap-1 whitespace-nowrap', value === o.value ? 'text-heading' : 'text-muted hover:text-heading')}
         >
           <span className={value === o.value ? 'underline decoration-primary decoration-2 underline-offset-8' : undefined}>{o.label}</span>
           {o.count !== undefined && <span className="nums text-caption text-muted">{o.count}</span>}
