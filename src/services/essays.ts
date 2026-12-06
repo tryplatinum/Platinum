@@ -51,7 +51,7 @@ export interface EssayBackend {
   nameVersion?(versionId: string, name: string): Promise<boolean>
 }
 
-export type EssayChange = { documentId: string; studentId: string; source: 'counselor' | 'import' | 'student'; createdAt: string }
+export type EssayChange = { documentId: string; studentId: string; source: 'counselor' | 'import' | 'student' | 'google'; createdAt: string }
 
 /** Something someone did on an essay's thread: a version or a comment, who and when. Never text. */
 export type { ThreadEvent }

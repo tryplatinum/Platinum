@@ -27,7 +27,7 @@ export const QUIET_DAYS = 7
 export const DEADLINE_DAYS = 30
 
 /** When an essay was saved and by whom: a version's date, never its text. */
-export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student'; createdAt: string }
+export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student' | 'google'; createdAt: string }
 
 export type BriefingKey = 'meetings' | 'drafts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
 export interface BriefingLine {

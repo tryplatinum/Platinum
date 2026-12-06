@@ -351,6 +351,12 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('firm-only notes: only the essay service, the essay facts and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/facts.ts', 'server/essays/reviews.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
   const studentReads = (source('server/student/essays.ts').match(/from\('essay_comments'\)\.select\([^\n]*/g) ?? []).filter((r) => !/head: true/.test(r))
   check('firm-only notes: every read of comments the student is sent leaves them out', studentReads.length === 3 && studentReads.every((r) => r.includes(".not('counselor_only', 'is', true)")), studentReads)
+  {
+    const { essayVersionRow } = await import('../shared/essays')
+    const row = { id: 'v', firm_id: 'f', student_id: 's', document_id: 'd', body: 'A copy of the doc.', word_count: 5, source: 'google', author_user: null, author_student_id: null, created_at: '2026-12-06T10:00:00Z' }
+    check('a dated copy of a Google Doc (source `google`) is a version the browser keeps', essayVersionRow.safeParse(row).success && !essayVersionRow.safeParse({ ...row, source: 'elsewhere' }).success)
+    check('the first day’s dot opens a comparison with nothing before it', /\$\{from \?\? 'first'\}\.\.\$\{to\}/.test(source('src/screens/counselor/essay/EssayWorkspace.tsx')))
+  }
   check('firm-only notes: the essay AI no longer reads or writes a comment, and the student’s count of new chat items leaves firm-only notes out', !/essay_comments/.test(source('server/essays/ai.ts')) && /select\('id', \{ count: 'exact', head: true \}\)\)\.eq\('document_id', essay\.id\)\.in\('kind', \[\.\.\.SHOWN_KINDS\]\)\.not\('counselor_only', 'is', true\)\.gt\('created_at'/.test(source('server/student/essays.ts')))
   check('firm-only notes: the lists’ facts read comments as the member, and only from the members’ route and the assistant’s read tools', /who\.client/.test(source('server/essays/facts.ts')) && !/serviceClient\(\)/.test(source('server/essays/facts.ts')) && [...walk('server'), ...walk('api')].filter((f) => /[./]facts\.js'/.test(source(f))).sort().join() === 'server/agent/essayMode.ts,server/essays/workspaceActions.ts')
   // The assistant's get_essay_chat reads the chat as the counselor, and never a note the firm kept to itself, so none can reach a proposed message.

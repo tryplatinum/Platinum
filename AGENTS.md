@@ -57,7 +57,7 @@ React, Vite, TypeScript, Tailwind, Zustand, Zod, and Tiptap (the essay editor) i
 - An essay is a Google Doc. Platinum's editor writes into it only what the signed-in person just did, through that person's own Google connection, changing only what they changed. Never anything the assistant produced, and never through another person's connection.
 - Google never sends a share notice: sharing a doc passes `sendNotificationEmail=false`, and no new Google scope is added (`drive.file` only).
 - The assistant never writes essay text, a comment or a suggested edit. There is one assistant; inside an essay it works in essay mode (`server/agent/essayMode.ts`) with its own tools and job, and what it proposes there waits for the counselor in the essay's Assistant tab.
-- No student action starts a model call.
+- No student action in the essay workspace starts a model call (saving an essay, a plan page or a story, a chat message, a review, a step). The one student action that does, from before this rule, is an uploaded file being sorted when the firm sorts files automatically.
 - The Plan tab is built by the assistant only from the plan page a person saved, and a counselor's own lines and marks are never changed by a build.
 - Links between documents (an essay, a story, a plan page) are rows in the database (`workspace_links`), never text parsed at read time.
 - Never pass `--yes` or any confirmation-skipping flag to a command that targets the production database. If the CLI asks for confirmation, stop and report.

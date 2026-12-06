@@ -176,7 +176,7 @@ export interface ExportExtras {
   essays?: { versions: readonly EssayVersion[]; comments: readonly EssayComment[]; messages: readonly StudentMessage[] }
 }
 
-const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student' }
+const VERSION_SOURCE: Record<EssayVersion['source'], string> = { counselor: 'Counselor', import: 'Imported', student: 'Student', google: 'Google Doc' }
 const COMMENT_KIND: Record<EssayComment['kind'], string> = { counselor: 'Counselor', ai: 'AI', student: 'Student' }
 
 /** The three essay files. Names, never ids: the essay by its name, a member by their name. */

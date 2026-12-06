@@ -127,7 +127,7 @@ export async function essayFactsFor(who: { firmId: string; userId: string; clien
     return error ? [] : ((data ?? []) as T[])
   }
   const [versionsRead, plans, points, tasks, views, comments, links, reviews] = await Promise.all([
-    db.from('essay_versions').select('id, document_id, created_at, word_count, author_user, author_student_id, name').eq('firm_id', who.firmId).in('document_id', ids).order('created_at', { ascending: true }).limit(VERSIONS_MAX),
+    db.from('essay_versions').select('id, document_id, created_at, word_count, author_user, author_student_id, name').eq('firm_id', who.firmId).in('document_id', ids).order('created_at', { ascending: false }).limit(VERSIONS_MAX),
     soft<PlanRow>(db.from('essay_plans').select('document_id, body, saved_at, built_at').eq('firm_id', who.firmId).in('document_id', ids)),
     soft<PointRow>(db.from('essay_points').select('document_id, state, in_draft, removed_at').eq('firm_id', who.firmId).in('document_id', ids).limit(2000)),
     soft<TaskRow>(db.from('tasks').select('id, essay_id, title, owner, due_date, status, completed_on, completed_by, updated_at').eq('firm_id', who.firmId).eq('student_id', studentId).in('essay_id', ids).limit(500)),
@@ -140,7 +140,8 @@ export async function essayFactsFor(who: { firmId: string; userId: string; clien
   const finishedIds = reviews.map((r) => r.id)
   const reviewItems = finishedIds.length ? await soft<ReviewItemRow>(db.from('essay_review_items').select('review_id, state').eq('firm_id', who.firmId).in('review_id', finishedIds).limit(2000)) : []
   if (versionsRead.error) throw failed()
-  const versions = (versionsRead.data ?? []) as VersionRow[]
+  // Read newest first so a long history loses its oldest, never its newest; used oldest first.
+  const versions = ((versionsRead.data ?? []) as VersionRow[]).slice().reverse()
 
   // The texts of the versions a list shows day by day, each with the one before it, and of each essay's current version.
   const byEssay = new Map<string, VersionRow[]>()

@@ -9,6 +9,7 @@ import { PlanTab } from '../../../components/essays/workspace/PlanTab'
 import type { PlanTabDay } from '../../../components/essays/workspace/contract'
 import { Button, Field, Modal, ModalFooter, inputClass } from '../../../components/ui'
 import { addDays, todayISO } from '../../../lib/dates'
+import { essayFacts } from '../../../lib/essayFacts'
 import { essayPattern } from '../../../lib/essayPattern'
 import { daysTo, editWhen, lastDays, monthDay, plural } from '../../../lib/essayProgress'
 import { readEssayFacts } from '../../../services/essayFacts'
@@ -41,6 +42,7 @@ export function planDays(versions: EssayVersionFact[], today: string): PlanTabDa
 
 export function PlanRail({ student, essay, plan, versions, count, onOpenPlan, onStory, onCompare, onHistory }: { student: Student; essay: StudentDocument; plan: PlanDoc; /** The essay's versions as dated changes, oldest first. */ versions: EssayVersionFact[]; /** The draft's count now. */ count: number; onOpenPlan: () => void; onStory: (id: string) => void; /** Two version ids, older first; the first absent for the essay's first day. */ onCompare: (from: string | undefined, to: string) => void; onHistory?: () => void }) {
   const reload = useStore((s) => s.reload)
+  const colleges = useStore((s) => s.data.colleges)
   const [titles, setTitles] = useState<Record<string, string>>({})
   const [deadline, setDeadline] = useState<string>()
   const [stepOpen, setStepOpen] = useState(false)
@@ -51,11 +53,13 @@ export function PlanRail({ student, essay, plan, versions, count, onOpenPlan, on
   useEffect(() => {
     let live = true
     if (storyIds) void readStories(student.id).then((list) => live && setTitles(Object.fromEntries(list.map((s) => [s.id, s.title]))))
-    void readEssayFacts(student.id).then((facts) => live && setDeadline(facts.find((f) => f.id === essay.id)?.deadline))
+    // The deadline as the lists have it: the essay's own, or its college's.
+    void readEssayFacts(student.id).then((server) => live && setDeadline(essayFacts({ student, documents: [essay], colleges, server }).find((f) => f.id === essay.id)?.deadline))
     return () => {
       live = false
     }
-  }, [student.id, essay.id, storyIds])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student.id, essay.id, essay.collegeId, essay.target, colleges, storyIds])
 
   const page = built?.pageText.trim() ?? ''
   const state = plan.building ? 'building' : !page ? 'blank' : built?.builtAt && built.buildProblem !== 'failed' ? 'built' : built?.buildProblem === 'failed' ? 'failed' : built?.builtAt ? 'built' : 'written'

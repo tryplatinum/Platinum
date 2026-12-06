@@ -134,13 +134,13 @@ async function getPlan(ctx: AgentContext, input: Record<string, unknown>): Promi
     data: {
       essay: doc.name,
       page: plan.pageText.trim() ? wrap('plan_page', plan.pageText) : 'The plan page is empty.',
-      summary: plan.summary,
-      goal: plan.goal,
+      summary: inline(plan.summary, 600),
+      goal: inline(plan.goal, 400),
       builtOn: plan.builtAt?.slice(0, 10),
       pageChangedSinceBuilt: plan.changedSinceBuild,
       checkedAgainstDraftOn: plan.checkedAt?.slice(0, 10),
       points: plan.points.map((p) => ({ point: inline(p.text), state: p.state === 'set_aside' ? 'set aside' : p.inDraft ? 'in the draft' : 'not in the draft yet' })),
-      nextStep: plan.step && !plan.step.done ? { what: plan.step.what, whose: plan.step.whose, due: plan.step.due } : 'No next step is set.',
+      nextStep: plan.step && !plan.step.done ? { what: inline(plan.step.what), whose: plan.step.whose, due: plan.step.due } : 'No next step is set.',
     },
   }
 }
@@ -218,8 +218,8 @@ async function getStories(ctx: AgentContext, input: Record<string, unknown>): Pr
     ok: true,
     data: kept.map((s, i) => ({
       id: s.id,
-      title: s.title,
-      from: s.sourceLabel,
+      title: inline(s.title),
+      from: inline(s.sourceLabel),
       text: s.body.trim() ? wrap('story_text', s.body.slice(0, 600)) : undefined,
       usedIn: used[i].flatMap((g) => g.items.map((l) => l.title)),
     })),
@@ -417,7 +417,8 @@ async function runCheck(ctx: AgentContext): Promise<ToolResult> {
 async function propose(ctx: AgentContext, kind: EssayProposalKind, payload: unknown, words: string, why: unknown): Promise<ToolResult> {
   const essay = ctx.essay
   if (!essay) return { ok: false, error: 'This is done on an essay’s page.' }
-  const refusal = await essayTextRefusal(ctx, essay.studentId, words)
+  // Everything a proposal carries is checked, the line that says why included.
+  const refusal = await essayTextRefusal(ctx, essay.studentId, `${words}\n${typeof why === 'string' ? why : ''}`)
   if (refusal) return { ok: false, error: 'That repeats the student’s essay, and nothing proposed may carry essay text. Say it in your own words, about the essay, and try once more.' }
   try {
     await insertProposal(ctx, { kind, studentId: essay.studentId, payload, rationale: typeof why === 'string' ? why.slice(0, 400) : '', sources: [{ type: 'essay', id: essay.id, label: essay.name }] })
@@ -477,7 +478,7 @@ export async function runEssayModeTool(ctx: AgentContext, name: string, input: R
     case 'propose_story': {
       const p = StoryPayload.safeParse({ essayId, title: input.title, body: input.body ?? '', ...(input.from ? { from: input.from } : {}) })
       if (!p.success) return bad('A story needs a title and, if any, one or two sentences about what happened.')
-      return propose(ctx, 'story', p.data, `${p.data.title}\n${p.data.body}`, input.why)
+      return propose(ctx, 'story', p.data, `${p.data.title}\n${p.data.body}\n${p.data.from ?? ''}`, input.why)
     }
     case 'propose_follow_up': {
       const p = FollowUpPayload.safeParse({ essayId, title: input.title, ...(input.detail ? { detail: input.detail } : {}), ...(input.dueDate ? { dueDate: input.dueDate } : {}) })

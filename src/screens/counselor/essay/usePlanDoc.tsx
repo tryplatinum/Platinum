@@ -30,6 +30,8 @@ import { LinkDialog } from './LinkDialog'
 
 const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the plan page since it was last saved will be lost.', action: 'Leave' }
 const blockId = () => crypto.randomUUID().slice(0, 8)
+// As the mock has it: an empty paragraph follows the notes, so the next words typed are the person's own and not part of a note.
+const afterNotes = (blocks: ParagraphBlock[]): ParagraphBlock[] => (blocks.length ? [...blocks, emptyParagraph(blockId())] : blocks)
 const said = (e: unknown, fallback: string) => (e instanceof AiFailure || e instanceof AiUnavailable ? e.message : e instanceof Error && e.message ? e.message : fallback)
 
 /** One note the assistant returned, as a paragraph of the page with where it came from. */
@@ -212,11 +214,11 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       if (what === 'ideas') {
         const reply = await callEssayAi('planIdeas', { documentId: essay.id, studentFirstName: student.firstName, sources: angleSources(data, student) })
         if (reply.notes.length === 0) setAssistProblem(`Nothing in ${student.firstName}’s notes and profile stood out for this prompt.`)
-        else handle.append({ blocks: reply.notes.map((n) => noteBlock(n.text, n.from, blockId())) })
+        else handle.append({ blocks: afterNotes(reply.notes.map((n) => noteBlock(n.text, n.from, blockId()))) })
       } else {
         const reply = await callEssayAi('planMissing', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000) })
         if (reply.notes.length === 0) setAssistProblem('Nothing the prompt asks for looks missing.')
-        else handle.append({ blocks: reply.notes.map((n) => noteBlock(n.text, n.from, blockId())) })
+        else handle.append({ blocks: afterNotes(reply.notes.map((n) => noteBlock(n.text, n.from, blockId()))) })
       }
     } catch (e) {
       setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
@@ -227,13 +229,13 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   const pullStories = () => {
     setAssistProblem(undefined)
     if (kept.length === 0) return setAssistProblem(`${student.firstName} has no kept stories yet. Add one from the Stories view.`)
-    handle.append({ blocks: storiesBlocks(kept, `From ${student.firstName}’s stories`, blockId) })
+    handle.append({ blocks: afterNotes(storiesBlocks(kept, `From ${student.firstName}’s stories`, blockId)) })
   }
 
   const limit = essay.wordLimit ? `${essay.wordLimit} words` : undefined
   const state = saving ? 'Saving…' : dirty ? 'Not saved' : plan?.savedAt ? `Saved ${editWhen(plan.savedAt, new Date().toISOString()).replace(/^Edited /, '')}` : 'Not saved'
 
-  const addNote = (text: string, from: string) => handle.append({ blocks: [noteBlock(text, from, blockId())] })
+  const addNote = (text: string, from: string) => handle.append({ blocks: afterNotes([noteBlock(text, from, blockId())]) })
   const rest = { building, busy: changing, planProblem, rebuild: build, change, addNote }
   if (!active) return { plan, dirty, bar: null, middle: null, ...rest }
   return {

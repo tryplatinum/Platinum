@@ -432,6 +432,10 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
   }
   const plan = usePlanDoc({ student, essay, active: planOpen, onLeave: (saved) => showPlan(false, saved), onStory: (id) => peek.open({ kind: 'story', id }, here), onSaved: () => setLinksTurn((n) => n + 1) })
 
+  // The pill follows the open step when there is one (whose it is, and when), and the essay's status otherwise.
+  const openStep = plan.plan?.step && !plan.plan.step.done ? plan.plan.step : undefined
+  const whose = openStep?.whose ?? turn
+  const turnDue = openStep?.due ? ` · due ${monthDay(openStep.due)}` : ''
   const planCount = planProgress(plan.plan?.builtAt ? plan.plan.points : [])
 
   // ── A comparison of two versions ───────────────────────────────────────────
@@ -528,7 +532,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
         student: { name: fullName(student), onOpen: () => navigate(`/app/students/${student.id}`) },
         target: essay.target,
         stage,
-        turn: turn === 'student' ? `${student.firstName}${student.firstName.endsWith('s') ? '’' : '’s'} turn` : turn === 'counselor' ? 'Your turn' : undefined,
+        turn: whose === 'student' ? `${student.firstName}${student.firstName.endsWith('s') ? '’' : '’s'} turn${turnDue}` : whose === 'counselor' ? `Your turn${turnDue}` : undefined,
         save: doc.save,
         links,
         onOpenLink: openLink,
@@ -646,7 +650,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
                 count={now.count}
                 onOpenPlan={() => showPlan(true)}
                 onStory={(id) => peek.open({ kind: 'story', id }, here)}
-                onCompare={(from, to) => setParam('compare', `${from ?? ''}..${to}`)}
+                onCompare={(from, to) => setParam('compare', `${from ?? 'first'}..${to}`)}
                 onHistory={docHref ? () => window.open(docHref, '_blank', 'noopener,noreferrer') : undefined}
               />
             )}

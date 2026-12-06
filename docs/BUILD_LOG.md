@@ -139,7 +139,7 @@ Walked by the lead in headless Chrome at 1440px (no console errors): typing in S
 - **PR 81's AI tab is removed**: `EssayAiPanel.tsx`, and on the server `essayAngles`, `essayGuide`, `essayChanges` and `essayDismiss` with their prompts and outputs (`server/essays/ai.ts`, `server/essays/prompts.ts`, `shared/essayAi.ts`). AI comments already stored are still shown. The echo-guard checks that pointed at them now point at essay mode (`scripts/test-agent-adversarial.ts`, 78 checks) and the plan page's two buttons (`scripts/test-essay-ai.ts`, 49).
 - **The Chat tab's timed reads** (lead; no Worker 10 round, the piece was small): `useChatPolling.ts`, every 5 seconds for a counselor and 10 for a student while the tab is on screen and the page visible, nothing otherwise. A counselor's read is a filtered read of the chat under row level security; a student's is the new action `essay_thread_since` on `POST /api/student`, which answers a count only, and the essay is read again when there is something new.
 - Assistant-tab worker (Opus), `AssistantTab.tsx`, `scripts/test-essay-assistant-ui.ts` (49): round 1 accepted as returned.
-- **Rules review of Phase 4** (fresh reviewer). Fixed after it: the echo guard no longer answers unchecked when the student's essays cannot be read, and the selected words are guarded; `check_plan_coverage` reads the marks as the last scan left them and no longer runs the scan (no assistant tool changes the built plan); `get_links` reads a story only of the thread's student; the few words of a person's writing a tool names a place by are passed on one line with nothing that opens a tag; `Send review` treats an essay as a Google Doc only when it has both the doc and its owner; the model is no longer told a counselor reads everything before a student does (the built plan's summary and points are shown to the student as the prompt asks); a sample essay in the styleguide named a real college. Left as it is: the plan page's two buttons may ask the model a second time on one unit of the allowance (as before this run); "Common App" stays as the name of the application.
+- **Rules review of Phase 4** (fresh reviewer). Changed after it: an essay-mode answer is refused when the student's essays cannot be read for the echo guard, and the selected words are part of the guard; `check_plan_coverage` reports the marks of the last scan and runs none (no assistant tool changes the built plan); `get_links` is held to the thread's student; the few words a tool names a place by go to the model on one line; `Send review` treats an essay as a Google Doc only when it has both the doc and its owner; the prompts say that a plan's summary and points are also shown to the student; a sample essay in the styleguide no longer names a real college. Left as it is: the plan page's two buttons may ask the model a second time on one unit of the allowance (as before this run); "Common App" stays as the name of the application.
 - **Not built in this phase:** a Plan tab for a student's essay kept in Platinum (the student's plan is on the Google Doc page only); `Show in the essay` inside the framed Google Doc (the opened review shows the words around each item); Today's own check that runs the scan (the scan runs when a member opens the essay).
 
 ### Phase 5. The queue — done
@@ -195,12 +195,169 @@ Walked by the lead in headless Chrome at 1440px (no console errors): typing in S
 42. **The queue on a phone** stacks each row (name, line, essay and date on the left, the button on the right); the reference draws only the laptop's four columns. One read covers at most 80 students with essays; past that the heading says only the first are shown.
 43. **The Chat tab's timed read.** For a counselor it is a filtered read of the chat under row level security, not a server action; for a student `essay_thread_since` answers a count and the essay is read again when it is not zero. It brings new items; a change to an old one (resolved) shows at the next full read.
 44. **Not built:** a Plan tab for a student's essay kept in Platinum; `Show in the essay` inside the framed Google Doc; a scan started from Today (it runs when a member opens the essay); `check_plan_coverage` reports the last scan's marks and does not run one.
+45. **The turn pill** follows the open step when there is one ("Kevin’s turn · due Dec 8") and the essay's status otherwise; its date is a month and day where the mock says a weekday.
+46. **The queue's and the student views' headings** use the app's view-heading role (15/22 semibold) for the title and the group heads; the mock has 22px and 13px. The page keeps the app's own inset and sidebar (search, More, the assistant and the account are the app's, and the current page is marked with a dot).
+47. **The folded rail** leaves a 40px strip of three icons so a tab can be opened in one press; the mock's toggle hides the rail entirely.
+48. **A new essay's Plan tab** has no "Last 14 days" until the essay has a version. The plan bar says "Saved today" where the mock says "Saved just now".
+49. **The draft's type** is the doc's own (Times New Roman 12 by default) drawn at a zoom that fits the 680px column, so it measures about 17px on 30px lines, and the doc's own empty paragraphs are drawn as blank lines; the mock has 18/28 with 14px between paragraphs.
+50. **Inside a student**, the page above the Essays view (the name, the buttons and the tabs) is the app's existing student page, not the mock's shorter header, so the view starts lower.
+51. **The story peek** has the title as a field and a checkbox for "<name> can see this", so a story can be changed where it is read; the mock draws both as text. In `Linked` the first row's remove shows when the list opens, because the row takes focus.
+52. **Small measures left as they are:** the "not sent yet" line is a 36px row (the mock: one 18px caption line); `Set aside` is 24px high where it holds the `Open the plan` link; 4px between a sender's caption and the bubble (the mock: 2px); borderless `sm` buttons are 2px narrower than the mock's, which carry a transparent border.
+53. **The student's phone**: the chat shows the two "opened" and "seen" lines the app already had; the step card has the step's words as its title with no second line; the plan card lists the points with their marks; "Your other essays: …" is not shown.
 
 **Fidelity, Phase 4 (fresh reviewer, 17 points).** Fixed: the Assistant tab was padded twice (now the reference's 16px); the review card's `Open` is the mock's plain link and the student's `Go through them` an outlined button; the card's caption reads "Review · sent by you, 8:05 AM · …" for a counselor and "Review · <name> · …" for the student; the assistant's input is 14px with 10px padding; the pattern line reads "Only you see this: on Nov 30, …"; the blank tab's sentence is the darker secondary colour. The rest is Deviations 39 to 41. Screenshots: `docs/essays/fidelity/p4-*.png`. One round was run for this phase.
 
+### Phase 6. The docs, the rulebook, the acceptance pass — done, one acceptance round
+
+- Worker 12 (Opus), `docs/OVERVIEW.md`, `docs/CLICK_THROUGH.md` (steps 38 to 84), `docs/student-api.md`, the wording of `src/screens/Legal.tsx` (still marked Draft): round 1 accepted as returned. Reading the code for the docs it noticed two faults, both fixed by the lead: a Google Doc's dated copies (source `google`) were not in the browser's list of version sources, so they would have been left out of the page; and the first day's dot on the 14-day line opened nothing.
+- **Lead.** `AGENTS.md`: the student platform and the essay workspace in the Product paragraph, the rule about messages that never leave Platinum, the rules of this run, Tiptap on the Stack line. The rule "no student action starts a model call" is written for the essay workspace, with the one older exception named (a student's uploaded file is sorted when the firm sorts files automatically).
+- **The size pass** was done screen by screen inside each phase's fidelity rounds rather than as one pass at the end; what changed is listed under each phase's fidelity line. Not done as a separate pass at 1280px and 1024px for the student views and the queue beyond what the acceptance reviewer measured.
+- **The editor library in the browser files.** All of `@tiptap/*` and ProseMirror as used, bundled on their own and minified: at most 397 kB (124 kB gzipped). The app's main file is 2,210 kB (651 kB gzipped) with it.
+- **The acceptance pass: one round of the three allowed.** One fresh fidelity reviewer and one fresh rules reviewer read the whole branch. Changed after the rules reviewer: the echo guard reads each essay's current version even when another essay has more than 400 copies; a proposal's "why" and a story's "from" are checked like its words; a story's title, the plan's summary and goal and a step's words go to the model on one line; the lists read the newest versions when there are more than the limit; a note's own source line is not sent to a student. Recorded and left: a build that finishes while a counselor is changing a point in the same seconds writes the build's rows (the scan is guarded against this, the build is not); a point's source is matched loosely to the page; a review of an essay kept in Platinum is stored without checking its quotes against the current text; if the doc is written and the review's row then fails to save, the comments are in the doc without a card; the student's side shows a doc's address when the switch is turned off after a move; `Move to Google Doc` writes the essay's current text through the counselor's connection (the counselor's own action); sharing goes to the address the counselor types. The rules reviewer's report is not copied here because the repository is public; it is in the run's report to William. Changed after the fidelity reviewer: the Plan tab's Due fact now reads the essay's or its college's deadline; the turn pill follows the open step; an empty paragraph follows the notes added to the plan page. The rest is Deviations 45 to 53. A second and third round were not run.
+- **The nine flows** (from the acceptance reviewer's walk; screenshots `docs/essays/fidelity/accept-*.png`): 1 matches. 2 matches. 3 does not match in the preview: `Pull in …’s stories` adds a note, the other two buttons call the server and the preview has none; they are covered by offline checks (`test-essay-ai`) and wait for William's check with the real model. 4 does not match as walked: the three facts were not all shown (fixed afterwards, not walked again) and a new essay has no 14-day block (Deviation 48). 5 matches. 6 matches. 7 matches. 8 matches on each side; the preview's counselor and student are separate stand-ins, so the card was not followed across. 9 matches.
+- **The four screens:** none matches its reference file without a listed deviation. The essay page: Deviations 2, 5, 6, 9, 14, 17 to 21, 28 to 30, 33, 34, 39, 40, 45, 47 to 49, 52. Inside a student: 1, 26, 27, 46, 50, 51. The queue: 42, 46. The student's phone: 4, 23, 24, 35, 36, 41, 53.
+
+**The acceptance fidelity reviewer's report, as returned** (written before the changes above; only the paths on the reviewer's machine are shortened):
+
+> # Essay workspace: acceptance fidelity review
+>
+> No flow or screen is free of differences, but most are small. Six of the nine flows do what their sentence says; flows 3 and 4 do not; flow 8 holds on each side but could not be followed across in the preview. All four screens differ from their reference file in at least one place not in the Deviations list.
+>
+> How I judged: a flow "matches" when every part of its sentence is true in the build; element-level differences I met along the way are counted under the screen they belong to. A screen "matches" only if nothing differs beyond the Deviations list.
+>
+> I measured the reference by rendering each `.dc.html` from a scratch copy with the app's own Inter and Manrope, panels toggled as the mock's script does. Screenshots are in `docs/essays/fidelity/`, all named `accept-*`. I changed no source and wrote nothing else in the repo; `git status` shows other modified files that are not mine.
+>
+> ## (a) The nine flows
+>
+> | # | Flow | Result | Screenshots | Differences |
+> |---|---|---|---|---|
+> | 1 | New essay | **matches** | `accept-flow1-1-new-essay-dialog`, `accept-flow1-2-new-essay-page` | Save line reads "Saved to Google Docs", the draft is empty at "0 / 300 words", and the rail is on Plan with "No plan yet", the grey outline and `Write the plan`. Rail offsets equal the reference's to the pixel. The blank tab has no "Last 14 days" block on a new essay (item 5). `Version history in Google Docs` is listed as Deviation 40. The dialog is not in the reference. |
+> | 2 | `Write the plan` | **matches** | `accept-flow2-1-plan-page` | 40px bar with `Plan`, the essay name, "Not saved", `Cancel`, `Save plan`; one free page; the rail stays; no input, select, textarea or label on the page. The bar omits "· Kevin can read and add to this" because this essay is not shared (the code adds it when it is). Listed as Deviations 11, 12, 25. |
+> | 3 | Three Assistant buttons | **does not match (in the preview)** | `accept-flow3-0` to `accept-flow3-6` | Only `Pull in Kevin's stories` adds a note. The other two add nothing and show "The server is missing a setting: SUPABASE_URL, SUPABASE_ANON_KEY." (`accept-flow3-1-note-added`, `accept-flow3-3-note-added`). The note that does land matches: caption above, 2px left rule, editable, deletable with the keyboard. Two unlisted differences in the note (item 9). |
+> | 4 | `Save plan` | **does not match** | `accept-flow4-1-building`, `accept-flow4-2-built`, `accept-flow4-3-built-bottom`, `accept-flow4-4-built-three-facts`, `accept-screen1-plan-built-1440` | Present: return to the draft, "Reading your plan and the draft…" with its dot, summary, progress with points, set aside, tab label "Plan 1/3". Not as designed: the facts row never showed three (item 3), and a new essay has no 14-day block (item 5). Next step is `Set a step` until one is set, listed as Deviation 40. The preview's stand-in marks the first point "In the draft" on an empty draft. |
+> | 5 | `Edit plan` | **matches** | `accept-flow5-1-edit-plan` | The same page reopens with the typed paragraph and the edited note. The bar says "Saved today"; the mock says "Saved just now" (item 10). |
+> | 6 | Two rows at the top | **matches** | `accept-flow6-1-top-1440`, `accept-flow6-1-top-rows`, `accept-flow6-2-mode-menu`, `accept-flow6-3-editing-typed`, `accept-flow6-4-selected` | Header 48px, toolbar 40px, and the scrolling paper directly under them. Order is the reference's in both rows, tracker last, ending 11.6px from the edge in both. Typing in `Editing` moved it from 169 to 178 and the fill from 11.4px to 11.9px of 44px; a selection reads "3 selected of 178". In `Suggesting` the count holds, as in the mock's script. The pill's words differ (item 1). |
+> | 7 | Suggesting, Check, Linked, peek, Back | **matches** | `accept-flow7-1` to `accept-flow7-8` | Typing makes underlined insertions and a struck deletion, and the chat line counts "2 suggested edits not sent yet". `Check` tints, marks two places and shows "2". `Linked` opens a 280px list. A story opens in a 480px peek; `Open` goes to the story page and its Back returns to the essay with the peek still open. Peek details differ (item 8). Listed as Deviations 5, 6, 14, 18, 28. |
+> | 8 | One review card | **matches on each side; not followable across in the preview** | `accept-flow8-1` to `accept-flow8-11` | Counselor: two comments and one suggested edit, `Send review`, confirm, and the chat holds one card ("Review · sent by you, 2:39 AM · 2 comments, 1 suggested edit", the line, a 4px bar, "0 of 3 handled", `Open`). Student at 390 and 1440: one card, with `Go through them`. The student's card is the preview's own seeded review (see d). Listed as Deviations 10, 18, 29, 36, 38, 41. |
+> | 9 | Essays inside a student; the queue | **matches** | `accept-flow9-1-student-essays-1440`, `accept-flow9-2-queue-1440` | One screen gives "4 final", "Next deadline Dec 18 · 12 days", "2 waiting on Kevin · 1 stalled" and "0 need you". `/app/essays` holds only Read, Answer, Nudge and Deadlines. |
+>
+> ## (b) The four screens
+>
+> | Screen | Result | Screenshots | Differences |
+> |---|---|---|---|
+> | Essay page, 1440 / 1280 / 1024 | **does not match** | `accept-screen1-*`, `accept-flow6-*`, `accept-flow7-*` | Unlisted: items 1, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14. Listed: Deviations 2, 5, 6, 9, 14, 17, 18, 19, 20, 21, 28, 29, 30, 33, 34, 39, 40. |
+> | Inside a student (Essays, Stories), 1440 | **does not match** | `accept-screen2-*`, `accept-flow9-1-student-essays-1440` | Unlisted: items 2, 7, 16. Listed: Deviations 1, 26, 27. |
+> | Queue, 1440 and 390 | **does not match** | `accept-screen3-queue-1440`, `accept-screen3-queue-390` | Unlisted: items 2, 16. Listed: Deviation 42 (the phone's stacked rows). |
+> | Student's phone, 390 | **does not match** | `accept-screen4-*`, `accept-flow8-10-student-chat-390`, `accept-flow8-11-student-review-open-390` | Unlisted: item 15. Listed: Deviations 4, 23, 24, 35, 36, 41. |
+>
+> What matched, with numbers (reference / built):
+>
+> - **Essay page at 1440.**
+>   - Header: back 28×28 at 16px, title 18px/600 at 54px, 10px gaps, rail toggle 32×32 at 12px from the right.
+>   - Toolbar: every item within 2px of the reference's x; separators 1×18; size box 24+24+24.
+>   - Paper: prompt line 680×31 at 40px under the toolbar, column 680px.
+>   - Rail and cards: rail 320px, tabs 36px, panel padding 16px. Suggestion card 258px, 20px from the column. Review card padding 10/12, bar 4px. Compare bar 36px. Peek 480px with a 48px header, title 72px down, `Used in` rows 40px.
+> - **Essay page at 1280 and 1024.** Both rows stay 48px and 40px, nothing wraps. At 1280 the column is still 680px. At 1024 the rail opens folded; opened, the column is 636px.
+> - **Inside a student.**
+>   - Essays: columns 184/148/104/96/60/200/124/12, rows 52px, group heads 32px with 12px above, header row 28px, stage bar 240×6 with 2px gaps, summary row 56px with 40px gaps.
+>   - Stories: banner 40px, columns 472/180/260/80, rows 52px.
+> - **Queue.** Columns 200/244/120/140, rows 52px, deadline rows 40px, aside 240px at a 48px gap and 61px down.
+> - **Phone.** Tab strip 44px with 20px gaps; step card 20px in with 20px padding; buttons 48px; essay text 16/26 with 12px paragraph gaps; `Go through them` 44px, outlined.
+>
+> ## (c) Differences not in the Deviations list, most visible first
+>
+> 1. **The turn pill never says when, and does not follow the step.**
+>    - Reference: "Maya's turn · due Tue".
+>    - Built: "Your turn" or "Kevin's turn", from the essay's status alone. After I set a step for Kevin due Dec 8, the Plan tab read "Next step · Kevin · due Dec 8" and the pill still read "Your turn" (77.3×26 against 154.3×26).
+>    - File: `src/screens/counselor/essay/EssayWorkspace.tsx` (lines 372 and 531).
+>
+> 2. **The queue's title and group heads are the wrong sizes.**
+>    - Reference: "Essays" at 22px/600; "Read", "Answer", "Nudge", "Deadlines" at 13px/600.
+>    - Built: all five are 15px/22px/600, so the title reads as one more group head.
+>    - The page inset is also larger: content starts 56px in and 48px down against 33px and 25px. The student page has the same inset.
+>    - File: `src/components/essays/workspace/QueueView.tsx` (the `HEAD` class on the h1 and the h2s).
+>
+> 3. **The Plan tab's facts row never showed three facts.**
+>    - Reference: Words, "Due · 27 days", Last edit.
+>    - Built: "Words" alone on a new essay; "Words" and "Last edit" on the personal statement. "Why NYU" sits under "Dec 18 · 12 days left" in the table, yet its Plan tab shows only "Words".
+>    - The code can draw Due, but the deadline did not reach it in the preview. Worth checking that it does with real data.
+>    - File: `src/screens/counselor/essay/PlanRail.tsx` (line 54).
+>
+> 4. **The folded rail leaves a strip.**
+>    - Reference: the toggle hides the rail entirely and the editor takes the full width.
+>    - Built: a 40px strip of three icons stays, so the editor is 1332px, not 1372px (`accept-screen1-essay-1440-rail-hidden`). An earlier round called this a match; the reference file does not draw it.
+>    - File: `src/components/essays/workspace/EssayPage.tsx`.
+>
+> 5. **A new essay's Plan tab has no "Last 14 days".**
+>    - Reference: the heading and one caption, on the blank tab and the built tab.
+>    - Built: nothing after "Next step" until the essay has a version. With history it shows the heading, line and dots (Deviation 40).
+>    - On the built tab the line is also inset 6px each side: 275px against 288px.
+>    - File: `src/components/essays/workspace/PlanTab.tsx`.
+>
+> 6. **The draft's type is not 18/28.**
+>    - Reference: 18px on 28px lines, 14px between paragraphs.
+>    - Built: 16px at a zoom of 1.0897, so 17.4px on 30.1px lines, and a full blank line (30px) between paragraphs because the doc's own empty paragraphs are drawn.
+>    - Round 3 recorded the paper's type as matching.
+>    - File: `src/components/essays/editor/editor.css`, or the fit-zoom in `EssaySurface`.
+>
+> 7. **The student page above the Essays view is the app's existing one.**
+>    - Reference: name at 22px with "Class of 2027", then tabs Overview, Tasks, Meetings, Essays, Colleges, Files, Messages. The Essays/Stories control starts 112px below the page top.
+>    - Built: breadcrumb, 64px avatar, 28px name, a row of five 40px buttons, and tabs Overview, Meetings, Documents, Essays, Parent reports, Profile. The control starts 297px down, so 900px shows five and a half rows where the reference shows all six and the footer.
+>    - Gaps are also wider: tabs to control 32px against 16px; control to summary 16px against 8px; control to the Stories banner 16px against 12px.
+>    - Files: `src/screens/counselor/StudentPage.tsx`; the gaps in `src/components/essays/workspace/StudentEssaysFrame.tsx`.
+>
+> 8. **The story peek has form controls.**
+>    - Reference: title as text; "From the Sep 14 meeting · Maya can see this" as one line of text.
+>    - Built: the title is an input (431×26); the line carries a 16px checkbox before "Kevin can see this" and "Saved" at the right end.
+>    - In `Linked`, the first row's remove ✕ shows as soon as the list opens, because the row takes focus; Deviation 28 says hover.
+>    - Files: `src/components/essays/workspace/StoryView.tsx`, `LinkedButton.tsx`.
+>
+> 9. **A plan note has no empty paragraph after it.**
+>    - Reference: each note is followed by an empty paragraph, so the next words typed are the person's own.
+>    - Built: the note is the last paragraph. Typing at the end of the page went into the note ("…The match that froze. Lead with the frozen match.").
+>    - The stories in a note are underlined links; the reference has plain words.
+>    - File: `src/screens/counselor/essay/usePlanDoc.tsx`.
+>
+> 10. **The plan bar says "Saved today".**
+>     - Reference: "Saved just now" after a save.
+>     - Built: "Saved today" on reopening.
+>     - File: `src/screens/counselor/essay/usePlanDoc.tsx` (line 234).
+>
+> 11. **The "not sent yet" line takes more room.**
+>     - Reference: border, 8px, the caption, 8px, the box.
+>     - Built: border, 12px, a 36px row holding the 18px caption and a 24px `Send review`, 12px, the box.
+>     - File: `src/components/essays/workspace/Review.tsx`, or the chat's footer in `EssayThread`.
+>
+> 12. **`Set aside` is a 24px line.** The reference has 18px; the 24px `Open the plan` link sets the height. File: `PlanTab.tsx`.
+>
+> 13. **Sender caption to bubble is 4px.** The reference has 2px. File: the rail's chat (`EssayThread`).
+>
+> 14. **Borderless buttons are 2px narrower.** Linked 50.4px against 52.2px, More 52.1 against 54.1, Font 144.8 against 146.8, Comment 98.4 against 100.4, Check 77.8 against 79.8. The mock's `.sm` has a 1px transparent border. File: `EssayPage.tsx`, `Toolbar`.
+>
+> 15. **The phone.**
+>     - Chat has two lines the mock lacks: "Your counselor opened this · 30m ago" and "Your counselor has seen this".
+>     - Essay tab: "The latest copy. You write in Google Docs." and "Open in Google Docs" each wrap to two lines at 390px.
+>     - Read from the source, since the preview cannot show a step (see d): the step card has the step's words as its title and no second line of description; the plan card adds a list of the plan's points with "In the draft" / "Not yet"; "Your other essays: 4 in progress, 1 final" is absent; the step caption is 13px against 12px.
+>     - Files: `src/components/student/StudentNextStep.tsx`, `src/components/essays/workspace/StudentPhoneEssay.tsx`.
+>
+> 16. **The app's sidebar.** Search, More, Assistant and Account are added to the mock's items, and the current page is marked with a dot, not a filled row. This is the app shell on every screen, not the essay work.
+>
+> ## (d) What I could not reach in the preview
+>
+> - **Two of the three Assistant buttons on the plan page.** `Ideas from Kevin's notes and profile` and `What is missing?` call the server and fail with the missing-setting error. `docs/CLICK_THROUGH.md` says the preview's buttons do not work.
+> - **A sent review arriving at the student.** The counselor's reviews and the student's pages are separate in-memory stand-ins; the student's card is a seeded one. I also tried moving to `/s#x` in the same page after sending: the student side still showed its own data.
+> - **The phone's Next step tab with a step and a built plan.** The student stand-in has no step and no built plan, and a step set on the counselor side does not reach it. I saw only "No step set" and "There is no plan for this essay yet"; the rest of item 15 is from the source.
+> - **The "Due" fact and a dated turn pill.** No essay in the preview produced a Due fact.
+> - **Marks after `Send review`.** The held marks leave the draft and the count returns to 169; the build log says the next read of the real doc brings them back. There is no doc here to read.
+> - **The framed Google Doc** on the student's laptop: the preview shows "The Google Doc opens here. The preview has no Google."
+> - **More formatting.** It is disabled in `Suggesting` (Deviation 5) and I did not open it in `Editing`.
+> - **The reference below 1440.** It has no drawing at 1280, 1024 or 390 for the essay page and the queue, so those widths were checked against the two-row rule, the 680px column and Deviations 15, 21, 33, 34 and 42.
+>
+> Scratch scripts and the reference renders are in a scratch folder outside the repository.
+
 ### What is left
 
-Phase 6: the size pass, the docs (Worker 12), the nine flows, the acceptance pass and the pull request. The migration is not pushed.
+Not built: Deviation 44's four things. Not run: a second and third acceptance round; the nine flows walked again after the last fixes; `test:ai`, `test:agent`, `test:isolation`; anything against the real database, real Google or the real model (William's checks are at the end of the pull request). The migration `20261215000021_essay_workspace.sql` is not pushed.
 
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 

@@ -59,8 +59,10 @@ export function pageForStudent(page: EssayDoc, visible: ReadonlySet<string>): Es
         // Where a note came from can name a story or a meeting the student does not see: they are told only that it is a note.
         ...(block.noteSource ? { noteSource: STUDENT_NOTE_CAPTION } : {}),
         runs: block.runs.map((run) => {
-          if (!run.link?.startsWith('story:') || visible.has(run.link.slice('story:'.length))) return run
+          // A run's own note line is a note's source too: never sent.
           const plain = { ...run }
+          delete plain.note
+          if (!run.link?.startsWith('story:') || visible.has(run.link.slice('story:'.length))) return plain
           delete plain.link
           return plain
         }),

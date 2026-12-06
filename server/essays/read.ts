@@ -99,6 +99,14 @@ export async function studentEssayTexts(client: Db, firmId: string, studentId: s
     if (versionError) throw new EssayReadError('database', 'The student’s essays could not be read.')
     const seen = new Set<string>()
     const current = new Set(rows.map((d) => d.current_version_id).filter(Boolean))
+    // An essay copied many times can push another essay's current version past the newest 400: those are read by id.
+    const got = new Set(((versions ?? []) as { id: string }[]).map((v) => v.id))
+    const missing = [...current].filter((id): id is string => typeof id === 'string' && !got.has(id))
+    if (missing.length) {
+      const rest = await client.from('essay_versions').select('id, body').eq('firm_id', firmId).eq('student_id', studentId).in('id', missing)
+      if (rest.error) throw new EssayReadError('database', 'The student’s essays could not be read.')
+      for (const v of (rest.data ?? []) as { body: string }[]) texts.push(v.body)
+    }
     for (const v of (versions ?? []) as { id: string; document_id: string; body: string }[]) {
       // Each essay's current version, or its newest when none is named.
       if (current.has(v.id) || !seen.has(v.document_id)) texts.push(v.body)
