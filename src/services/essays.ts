@@ -26,7 +26,7 @@ import {
 export type EssayState = { versions: EssayVersion[]; comments: EssayComment[]; currentVersionId?: string; /** Who opened the essay last, and when (the thread's "seen" lines). Empty when they cannot be read. */ views?: EssayView[] }
 export type NewVersion = { id: string; studentId: string; documentId: string; body: string; wordCount: number; source: 'counselor' | 'import'; expected?: string }
 export type SaveAnswer = { kind: 'saved'; version: EssayVersion } | { kind: 'conflict'; currentId?: string } | { kind: 'failed' }
-export type NewComment = { id: string; studentId: string; documentId: string; versionId: string; startOffset: number; endOffset: number; quote: string; body: string }
+export type NewComment = { id: string; studentId: string; documentId: string; versionId: string; startOffset: number; endOffset: number; quote: string; body: string; /** For the firm only: never shown to the student. */ counselorOnly?: boolean }
 export type EssayExport = { versions: EssayVersion[]; comments: EssayComment[]; messages: StudentMessage[] }
 
 /** Who is writing: the firm and the signed-in member. */
@@ -55,7 +55,7 @@ export type { ThreadEvent }
 export type ThreadActivity = { events: ThreadEvent[]; seen: { documentId: string; lastSeenAt: string }[] }
 
 const VERSION_COLUMNS = 'id, firm_id, student_id, document_id, body, word_count, source, author_user, author_student_id, created_at'
-const COMMENT_COLUMNS = 'id, firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user, author_student_id, resolved_at, created_at'
+const COMMENT_COLUMNS = 'id, firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user, author_student_id, resolved_at, created_at, counselor_only'
 const VIEW_COLUMNS = 'viewer_kind, viewer_user, last_seen_version_id, last_seen_at'
 type ViewRow = { viewer_kind: 'counselor' | 'student'; viewer_user: string | null; last_seen_version_id: string | null; last_seen_at: string }
 const viewFrom = (r: ViewRow): EssayView => ({ viewerKind: r.viewer_kind, viewerUser: r.viewer_user ?? undefined, lastSeenVersionId: r.last_seen_version_id ?? undefined, lastSeenAt: r.last_seen_at })
@@ -160,6 +160,7 @@ export const databaseEssays: EssayBackend = {
           body: c.body,
           kind: 'counselor',
           author_user: who.userId,
+          counselor_only: c.counselorOnly === true,
         })
         .select(COMMENT_COLUMNS)
         .single()

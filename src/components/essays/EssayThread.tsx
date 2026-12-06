@@ -135,6 +135,7 @@ export function EssayThread({
                   <p className="text-body whitespace-pre-wrap">{c.body}</p>
                   <p className="text-caption text-muted">
                     {commentWho(c)} · {whenSaved(c.createdAt)}
+                    {c.counselorOnly && ' · Only your firm sees this'}
                   </p>
                 </div>
                 {isRoot && item.anchored && (

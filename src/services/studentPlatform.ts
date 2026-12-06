@@ -102,6 +102,8 @@ export function studentEssayBackend(token: string | undefined, call: typeof stud
       }
     },
     async addComment(_who, c) {
+      // A firm-only note is a counselor's; a student never writes one.
+      if (c.counselorOnly) return undefined
       try {
         const known = seen.get(c.documentId) ?? []
         // A message on the thread (no words chosen) is always a new comment, never a reply.

@@ -244,8 +244,12 @@ export class EssaySession {
     return this.addComment({ versionId: version.id, startOffset: start, endOffset: end, quote: quoteOf(version.body, start, end), body: body.trim() })
   }
 
-  /** A comment on the whole essay, at no place in it (a brainstormed angle saved from the AI tab). Unsaved text is saved first. */
-  async note(body: string): Promise<EssayComment | 'not_saved' | undefined> {
+  /**
+   * A comment on the whole essay, at no place in it: a plain message on the
+   * thread, or with counselorOnly a note the firm keeps to itself (an angle
+   * saved from the AI tab), never shown to the student. Unsaved text is saved first.
+   */
+  async note(body: string, opts: { counselorOnly?: boolean } = {}): Promise<EssayComment | 'not_saved' | undefined> {
     if (!body.trim()) return undefined
     if (this.dirty) {
       const saved = await this.save()
@@ -253,7 +257,7 @@ export class EssaySession {
     }
     const version = this.snap.base
     if (!version) return 'not_saved'
-    return this.addComment({ versionId: version.id, startOffset: 0, endOffset: 0, quote: '', body: body.trim() })
+    return this.addComment({ versionId: version.id, startOffset: 0, endOffset: 0, quote: '', body: body.trim(), ...(opts.counselorOnly ? { counselorOnly: true } : {}) })
   }
 
   /** Comments the server saved (the AI tab's margin notes), added to the list. */
@@ -270,10 +274,11 @@ export class EssaySession {
   /** A reply: a new comment on the same stretch of the same version as the thread's first. */
   reply(root: EssayComment, body: string): Promise<EssayComment | undefined> {
     if (!body.trim()) return Promise.resolve(undefined)
-    return this.addComment({ versionId: root.versionId, startOffset: root.startOffset, endOffset: root.endOffset, quote: root.quote, body: body.trim() })
+    // A reply on a note the firm keeps to itself stays with the firm too.
+    return this.addComment({ versionId: root.versionId, startOffset: root.startOffset, endOffset: root.endOffset, quote: root.quote, body: body.trim(), ...(root.counselorOnly ? { counselorOnly: true } : {}) })
   }
 
-  private async addComment(c: { versionId: string; startOffset: number; endOffset: number; quote: string; body: string }): Promise<EssayComment | undefined> {
+  private async addComment(c: { versionId: string; startOffset: number; endOffset: number; quote: string; body: string; counselorOnly?: boolean }): Promise<EssayComment | undefined> {
     const made = await this.o.backend.addComment(this.o.writer, { id: this.newId(), studentId: this.o.studentId, documentId: this.o.documentId, ...c })
     if (made) this.set({ comments: [...this.snap.comments, made] })
     return made

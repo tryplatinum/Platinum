@@ -202,6 +202,22 @@ const age = (doc: string, seconds = 60) => {
   check('essay_get: unshared and unknown say the same words', unshared.body.message === unknown.body.message)
 }
 
+// ── Essays: a counselor's firm-only note (an angle saved from the AI tab) ────
+{
+  const NOTE = U(62)
+  const MARK = 'ANGLE-KEPT-FOR-THE-FIRM'
+  const listBefore = await post({ action: 'essays_list' })
+  db.table('essay_comments').push({ id: NOTE, firm_id: FIRM, student_id: KEVIN, document_id: ESSAY, version_id: V1, start_offset: 0, end_offset: 0, quote: '', body: `Angle to explore: ${MARK}. Why it fits.`, kind: 'counselor', author_user: COUNSELOR, author_student_id: null, resolved_at: null, created_at: '2026-12-04T10:00:00.000Z', counselor_only: true })
+  const listed = await post({ action: 'essays_list' })
+  const opened = await post({ action: 'essay_get', essayId: ESSAY })
+  const openedSignedIn = await post({ action: 'essay_get', essayId: ESSAY }, signedIn)
+  const replied = await post({ action: 'essay_reply', essayId: ESSAY, commentId: NOTE, body: 'Can I see it?' })
+  check('a firm-only note: essay_get never sends it, by link or by sign-in', opened.status === 200 && !opened.text.includes(MARK) && !opened.text.includes(NOTE) && openedSignedIn.status === 200 && !openedSignedIn.text.includes(MARK))
+  check('…essays_list does not count it as activity or as a new comment', listed.status === 200 && !listed.text.includes(MARK) && JSON.stringify(listed.body.data) === JSON.stringify(listBefore.body.data))
+  check('…and a student cannot reply to it: the same 404 as an unknown comment', replied.status === 404 && !replied.text.includes(MARK))
+  db.table('essay_comments').splice(db.table('essay_comments').findIndex((c) => c.id === NOTE), 1)
+}
+
 // ── Essays: saving ──────────────────────────────────────────────────────────
 {
   const TEXT = 'The harbor at dawn smells of salt and diesel. My grandfather taught me to tie a bowline there, STUDENT-TYPED-WORDS.'

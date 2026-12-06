@@ -43,6 +43,7 @@ export function EssayAiPanel({ essay, student, versionId, session, onUseInThread
   const [prompt, setPrompt] = useState(essay.essayPrompt ?? '')
   const [angles, setAngles] = useState<EssayAiReply<'essayAngles'>['angles']>()
   const [saved, setSaved] = useState<Record<number, true>>({})
+  const [kept, setKept] = useState<Record<number, 'saving' | true>>({})
   const versions = session?.snapshot.versions ?? []
   const [from, setFrom] = useState<string>()
   const [to, setTo] = useState<string>()
@@ -69,6 +70,7 @@ export function EssayAiPanel({ essay, student, versionId, session, onUseInThread
       const reply = await callEssayAi('essayAngles', { documentId: essay.id, prompt: prompt.trim(), studentFirstName: student.firstName, sources })
       setAngles(reply.angles)
       setSaved({})
+      setKept({})
     })
 
   // Not posted: the counselor reads it in the thread's box, changes it or not, and sends it themselves.
@@ -77,6 +79,25 @@ export function EssayAiPanel({ essay, student, versionId, session, onUseInThread
     if (!angle || !onUseInThread) return
     onUseInThread(`Angle to explore: ${angle.title}. ${angle.why}`)
     setSaved((s) => ({ ...s, [i]: true }))
+  }
+
+  // Kept for the firm only: a counselor-only note on the thread, never shown to the student and never read by anything that drafts a message.
+  const keepForMe = async (i: number) => {
+    const angle = angles?.[i]
+    if (!angle || !session || kept[i]) return
+    setKept((k) => ({ ...k, [i]: 'saving' }))
+    const made = await session.note(`Angle to explore: ${angle.title}. ${angle.why}`, { counselorOnly: true })
+    if (made && made !== 'not_saved') {
+      setKept((k) => ({ ...k, [i]: true }))
+      toast('Saved on the thread, for your firm only.')
+    } else {
+      setKept((k) => {
+        const next = { ...k }
+        delete next[i]
+        return next
+      })
+      toast(made === 'not_saved' ? 'Save the essay first, then try again.' : 'Not saved. Try again.')
+    }
   }
 
   const guide = () =>
@@ -149,6 +170,13 @@ export function EssayAiPanel({ essay, student, versionId, session, onUseInThread
                   ) : (
                     <Button variant="text" onClick={() => angleToThread(i)} disabled={!onUseInThread}>
                       Use in the thread
+                    </Button>
+                  )}
+                  {kept[i] === true ? (
+                    <span className="text-caption text-muted">Saved for your firm only.</span>
+                  ) : (
+                    <Button variant="text" onClick={() => void keepForMe(i)} disabled={!session || !versionId || kept[i] === 'saving'} title="A note on the thread that only your firm sees. Never sent to the student or a parent.">
+                      Save for me
                     </Button>
                   )}
                 </span>

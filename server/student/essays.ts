@@ -75,7 +75,7 @@ async function sharedEssay(db: Db, link: Link, essayId: string): Promise<EssayRo
 async function withNewComments(db: Db, link: Link, essayIds: string[]): Promise<Set<string> & { lastComment?: Map<string, string> }> {
   if (essayIds.length === 0) return new Set()
   const [comments, own] = await Promise.all([
-    mine(link, db.from('essay_comments').select('document_id, created_at, kind, resolved_at')).in('kind', ['counselor', 'student']).in('document_id', essayIds).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
+    mine(link, db.from('essay_comments').select('document_id, created_at, kind, resolved_at')).in('kind', ['counselor', 'student']).not('counselor_only', 'is', true).in('document_id', essayIds).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
     mine(link, db.from('essay_versions').select('document_id, created_at')).eq('source', 'student').in('document_id', essayIds).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
   ])
   if (comments.error) throw failed('student essay comments read', comments.error)
@@ -164,7 +164,7 @@ export async function getEssay(link: Link, essayId: string): Promise<StudentEssa
   const [versions, total, comments, fresh, views] = await Promise.all([
     mine(link, db.from('essay_versions').select(VERSION_COLUMNS)).eq('document_id', essay.id).order('created_at', { ascending: false }).limit(ESSAY_VERSIONS_SENT),
     mine(link, db.from('essay_versions').select('id', { count: 'exact', head: true })).eq('document_id', essay.id),
-    mine(link, db.from('essay_comments').select(COMMENT_COLUMNS)).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).order('created_at', { ascending: true }).limit(COMMENTS_MAX),
+    mine(link, db.from('essay_comments').select(`${COMMENT_COLUMNS}, counselor_only`)).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).not('counselor_only', 'is', true).order('created_at', { ascending: true }).limit(COMMENTS_MAX),
     withNewComments(db, link, [essay.id]),
     // Counselors' openings only. Without migration 20261215000020 there are none, and the essay still opens.
     mine(link, db.from('essay_views').select('viewer_user, last_seen_version_id, last_seen_at')).eq('document_id', essay.id).eq('viewer_kind', 'counselor').limit(COMMENTS_MAX),
@@ -178,8 +178,8 @@ export async function getEssay(link: Link, essayId: string): Promise<StudentEssa
     return i === 0 || chars <= ESSAY_VERSION_CHARS_SENT
   })
   const versionList = fitting.reverse()
-  // The query asked for two kinds; the filter here makes sure, whatever the query did.
-  const commentList = fittingRows(essayCommentRow, comments.data ?? [], essayCommentFrom).filter((c) => (SHOWN_KINDS as readonly string[]).includes(c.kind))
+  // The query asked for two kinds and no firm-only notes; the filter here makes sure, whatever the query did.
+  const commentList = fittingRows(essayCommentRow, comments.data ?? [], essayCommentFrom).filter((c) => (SHOWN_KINDS as readonly string[]).includes(c.kind) && !c.counselorOnly)
   type ViewRow = { viewer_user: string | null; last_seen_version_id: string | null; last_seen_at: string }
   const viewRows = views.error ? [] : ((views.data ?? []) as ViewRow[])
   const who = await people(db, link, [...versionList.map((v) => v.authorUser), ...commentList.map((c) => c.authorUser), ...viewRows.map((v) => v.viewer_user)].filter((id): id is string => Boolean(id)))
@@ -280,9 +280,9 @@ export async function commentEssay(link: Link, input: { essayId: string; version
 export async function replyEssay(link: Link, input: { essayId: string; commentId: string; body: string }): Promise<EssayComment> {
   const db = serviceClient()
   const essay = await sharedEssay(db, link, input.essayId)
-  const root = await mine(link, db.from('essay_comments').select('id, version_id, start_offset, end_offset, quote, kind')).eq('id', input.commentId).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).maybeSingle()
+  const root = await mine(link, db.from('essay_comments').select('id, version_id, start_offset, end_offset, quote, kind, counselor_only')).eq('id', input.commentId).eq('document_id', essay.id).in('kind', [...SHOWN_KINDS]).not('counselor_only', 'is', true).maybeSingle()
   if (root.error) throw failed('student essay comment read', root.error)
-  if (!root.data || !(SHOWN_KINDS as readonly string[]).includes(root.data.kind)) throw new StudentActionError(404, 'not_found', 'That comment is not on this essay. Refresh the page.')
+  if (!root.data || !(SHOWN_KINDS as readonly string[]).includes(root.data.kind) || root.data.counselor_only === true) throw new StudentActionError(404, 'not_found', 'That comment is not on this essay. Refresh the page.')
   return addComment(db, link, essay.id, { versionId: root.data.version_id, start: root.data.start_offset, end: root.data.end_offset, quote: root.data.quote, body: input.body })
 }
 

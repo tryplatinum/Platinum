@@ -51,6 +51,8 @@ export const essayCommentRow = z.looseObject({
   author_student_id: z.string().nullable(),
   resolved_at: stamp.nullable(),
   created_at: stamp,
+  /** A counselor's note for the firm only; never sent to the student. Absent on rows read before the column existed. */
+  counselor_only: z.boolean().optional(),
 })
 
 export const studentMessageRow = z.looseObject({
@@ -98,6 +100,8 @@ export interface EssayComment {
   authorStudentId?: string
   resolvedAt?: string
   createdAt: string
+  /** True for a counselor's note the firm keeps to itself (an angle saved from the AI tab). Never shown to the student or put in anything sent. */
+  counselorOnly?: boolean
 }
 
 export interface StudentMessage {
@@ -139,6 +143,7 @@ export const essayCommentFrom = (r: EssayCommentRow): EssayComment => ({
   authorStudentId: u(r.author_student_id),
   resolvedAt: u(r.resolved_at),
   createdAt: r.created_at,
+  ...(r.counselor_only ? { counselorOnly: true } : {}),
 })
 
 export const studentMessageFrom = (r: StudentMessageRow): StudentMessage => ({

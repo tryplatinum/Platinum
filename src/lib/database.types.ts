@@ -1086,6 +1086,7 @@ export type Database = {
           author_student_id: string | null
           author_user: string | null
           body: string
+          counselor_only: boolean
           created_at: string
           document_id: string
           end_offset: number
@@ -1102,6 +1103,7 @@ export type Database = {
           author_student_id?: string | null
           author_user?: string | null
           body: string
+          counselor_only?: boolean
           created_at?: string
           document_id: string
           end_offset: number
@@ -1118,6 +1120,7 @@ export type Database = {
           author_student_id?: string | null
           author_user?: string | null
           body?: string
+          counselor_only?: boolean
           created_at?: string
           document_id?: string
           end_offset?: number

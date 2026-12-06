@@ -84,7 +84,9 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   check('thread at 390 px: no fixed pixel width in the thread', !/\b(min-)?w-\[\d+px\]/.test(threadSource))
   check('thread at 390 px: one column on a phone, the thread beside the text from lg up', counselorEditor.includes("grid-cols-1") && counselorEditor.includes('lg:grid-cols-[minmax(0,1fr)_360px]') && counselorEditor.includes("key: 'thread', label: 'Thread'") && studentEditor.includes("key: 'thread', label: 'Thread'"))
   check('thread: plain text only, no attachment, no HTML', !/dangerouslySetInnerHTML|innerHTML|type="file"/.test(threadSource))
-  check('thread: the AI never posts to it (the AI tab only fills the box)', !/note\(/.test(readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')) && !/addPersonalNote/.test(readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')))
+  const aiPanel = readFileSync(new URL('../src/components/essays/EssayAiPanel.tsx', import.meta.url), 'utf8')
+  const aiNotes = aiPanel.match(/\bnote\([^\n]*/g) ?? []
+  check('thread: the AI never posts to it for the student (the AI tab fills the box, or saves a firm-only note on the counselor’s press)', aiNotes.length === 1 && aiNotes.every((n) => n.includes('{ counselorOnly: true }')) && !/addPersonalNote|addNote\(/.test(aiPanel), aiNotes)
 }
 
 // ── What is new from students: the Inbox's Students tab, Today, the Students list ──
@@ -223,6 +225,16 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   const chat = await refusal(() => asUser(db, counselor, (tx) => tx.query(`insert into public.essay_comments (firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user) values ($1, $2, $3, $4, 0, 0, '', 'Read the second paragraph aloud.', 'counselor', $5)`, [firmId, student.id, open, openVersion, counselor])))
   check('db: a member writes an unanchored comment (a thread message)', chat === undefined, chat)
 
+  // A firm-only note (an angle saved from the AI tab): a counselor's comment with counselor_only set.
+  const kept = await refusal(() => asUser(db, counselor, (tx) => tx.query(`insert into public.essay_comments (firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_user, counselor_only) values ($1, $2, $3, $4, 0, 0, '', 'Angle to explore: the harbor.', 'counselor', $5, true)`, [firmId, student.id, open, openVersion, counselor])))
+  check('db: a member saves a firm-only note on the thread', kept === undefined, kept)
+  const flag = await service(`select counselor_only from public.essay_comments where body = 'Read the second paragraph aloud.'`)
+  check('db: a comment is not firm-only unless asked', (flag.rows as { counselor_only: boolean }[])[0]?.counselor_only === false)
+  const studentsNote = await refusal(() => service(`insert into public.essay_comments (firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, author_student_id, counselor_only) values ($1, $2, $3, $4, 0, 0, '', 'x', 'student', $2, true)`, [firmId, student.id, open, openVersion]))
+  check('db: only a counselor’s comment can be firm-only (not a student’s)', studentsNote?.code === '23514', studentsNote)
+  const aiNote = await refusal(() => service(`insert into public.essay_comments (firm_id, student_id, document_id, version_id, start_offset, end_offset, quote, body, kind, counselor_only) values ($1, $2, $3, $4, 0, 0, '', 'x', 'ai', true)`, [firmId, student.id, open, openVersion]))
+  check('db: …nor an AI comment', aiNote?.code === '23514', aiNote)
+
   // Views.
   const seen = (who: string, doc: string, version: string | null) => asUser(db, who, (tx) => tx.query(`select public.mark_essay_seen($1, $2) v`, [doc, version]))
   await seen(counselor, open, openVersion)
@@ -256,6 +268,23 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   const left = (await service(`select count(*) n from public.essay_views where firm_id = $1`, [firmId])).rows[0] as { n: number }
   check('db: deleting a student removes their essays’ views', Number(left.n) === 0)
   await db.close()
+}
+
+// A firm-only note never reaches anything sent to a student or a parent.
+{
+  const { readdirSync, statSync } = await import('node:fs')
+  const walk = (dir: string): string[] => readdirSync(new URL(`../${dir}`, import.meta.url)).flatMap((name) => {
+    const path = `${dir}/${name}`
+    return statSync(new URL(`../${path}`, import.meta.url)).isDirectory() ? walk(path) : /\.(ts|tsx)$/.test(name) ? [path] : []
+  })
+  const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+  // The only code that reads essay comments: the counselor's essay service, the essay AI's dismiss, and the student's server actions.
+  const readers = [...walk('server'), ...walk('api'), ...walk('shared'), ...walk('src')].filter((f) => !f.endsWith('database.types.ts') && /from\('essay_comments'\)/.test(source(f)))
+  check('firm-only notes: only the essay service, the essay AI and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/ai.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
+  const studentReads = (source('server/student/essays.ts').match(/from\('essay_comments'\)\.select\([^\n]*/g) ?? []).filter((r) => !/head: true/.test(r))
+  check('firm-only notes: every read of comments the student is sent leaves them out', studentReads.length === 3 && studentReads.every((r) => r.includes(".not('counselor_only', 'is', true)")), studentReads)
+  check('firm-only notes: the essay AI reads a comment only to delete an AI one', /from\('essay_comments'\)\.select\('id, kind, author_user'\)/.test(source('server/essays/ai.ts')))
+  check('firm-only notes: no assistant tool reads essay comments', walk('server/agent').every((f) => !source(f).includes('essay_comments')))
 }
 
 console.log(failed ? `\n${failed} of ${count} essays integration checks FAILED.` : `\nAll ${count} essays integration checks passed.`)

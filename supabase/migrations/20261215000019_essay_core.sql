@@ -278,7 +278,11 @@ create table public.essay_comments (
   author_student_id uuid,
   resolved_at timestamptz,
   created_at timestamptz not null default now(),
+  -- A counselor's note for the firm only (an angle saved from the AI tab):
+  -- never sent to the student. Only a counselor's comment can be one.
+  counselor_only boolean not null default false,
   check (end_offset >= start_offset and end_offset <= 30000),
+  check (not counselor_only or kind = 'counselor'),
   check (author_student_id is null or author_student_id = student_id),
   check ((kind = 'student') = (author_student_id is not null)),
   foreign key (firm_id, student_id) references public.students (firm_id, id) on delete cascade,
