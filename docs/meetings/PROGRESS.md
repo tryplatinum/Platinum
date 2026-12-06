@@ -37,7 +37,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Q10. Should `claim_meeting` write an Activity line? **No** for now; the meeting row shows the counselor.
 - Q11. A decision-word line like "Keep working on the essay" is made done. Narrow the list (drop "keep")? **No** until real lines show it; the counselor reopens with one press (R1).
 
-## Phase 3: promises from drafting (done, commit in the line below)
+## Phase 3: promises from drafting (done, commit df941ad)
 
 **Done.** Creation and replacement were already in SQL (Phase 2, inside `save_transcript_drafts`); this phase adds the rest in code:
 - `shared/meetingPromises.ts`: `sameMoment`, `autoLinks`, `suggestedTask` + `notSameKey`, `doneStep`/`reopenStep` (status both ways), `withoutTasks` (deleted task), `taskForPromise` (Make a task), `promisesWhere`, `promiseCounts`/`countsText`, `promiseWho`, `PAGE_FIRST`/`PAGE_MORE`/`paged`.
