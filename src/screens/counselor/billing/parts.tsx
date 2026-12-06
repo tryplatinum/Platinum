@@ -1,0 +1,51 @@
+// The pieces every Billing tab shares: the row and icon shapes, who is signed
+// in, a student's portrait and name, and the numerals over a list.
+
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { Portrait } from '../../../components/Portrait'
+import { cx } from '../../../components/ui'
+import { useData, useStore } from '../../../store/store'
+import type { ID } from '../../../types'
+
+export const ROW = 'flex min-h-16 items-center gap-4 border-b border-line py-3'
+export const ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+
+/** Whether the signed-in person is an owner of the firm. */
+export const useOwner = () => useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
+
+/** The signed-in person's user id. */
+export const useMe = (): ID | undefined => useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
+
+/** A member's display name, or '' when the firm's names could not be read. */
+export const memberName = (members: Readonly<Record<ID, string>> | undefined, id: string): string => members?.[id] ?? ''
+
+/** The colour of what confirming does: bad, warn, or muted. */
+export const tone = (what: { tone?: 'warn' | 'bad' }) => (what.tone === 'bad' ? 'text-bad' : what.tone === 'warn' ? 'text-warn' : 'text-muted')
+
+/** A student's portrait and name, linking to their Billing tab, with one line under it. */
+export function Who({ studentId, sub }: { studentId: string; sub?: ReactNode }) {
+  const student = useData().students.find((s) => s.id === studentId)
+  const name = student ? `${student.firstName} ${student.lastName}` : ''
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <Portrait name={name} id={studentId} size={28} />
+      <div className="min-w-0">
+        <Link to={`/app/students/${studentId}?tab=billing`} className="text-row block truncate hover:underline">
+          {name}
+        </Link>
+        {sub && <p className="text-caption truncate text-muted">{sub}</p>}
+      </div>
+    </div>
+  )
+}
+
+export function Numeral({ value, label, tone, note }: { value: string; label: string; tone?: 'bad' | 'muted'; note?: string }) {
+  return (
+    <div className="flex min-h-16 min-w-0 items-baseline gap-2 py-4">
+      <span className={cx('text-numeral', tone === 'bad' && 'text-bad', tone === 'muted' && 'text-muted')}>{value}</span>
+      <span className="text-label text-muted">{label}</span>
+      {note && <span className="text-caption text-bad">{note}</span>}
+    </div>
+  )
+}

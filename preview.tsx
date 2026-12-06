@@ -55,6 +55,9 @@ import { emptyAppData, useStore } from './src/store/store'
 import { notify } from './src/lib/notify'
 import { useProfileStore } from './src/services/profile'
 import { setProfileBackend, type ProfileBackend } from './src/services/profileBackend'
+import { PREVIEW_MEMBERS, previewBillingBackend } from './preview.billing'
+import { setBillingBackend } from './src/services/billingBackend'
+import { useBilling } from './src/services/billing'
 import { setConsentBackend, type ConsentState } from './src/services/consent'
 import { setEssayBackend } from './src/services/essays'
 import { memoryEssays } from './src/services/essayMemory'
@@ -251,6 +254,23 @@ const net = { offline: Boolean(params.get('offline')), expired: false, expire: (
   setFirmVideoBackend(params.get('video') === 'off' ? { load: async () => 'missing', save: async () => false } : { load: async () => video, save: async (_f, v) => ((video = v), true) })
   previewFirmMeets(() => video)
 }
+
+// ── Billing, kept in the page ───────────────────────────────────────────────
+// The sample firm's plans, hours and invoices (preview.billing.ts), dated from today. `&empty=1` is a new firm's
+// setup. `&prices=1` turns on "Counselors see prices", for `account=counselor`.
+const billingPreview = previewBillingBackend({
+  role: who === 'counselor' ? 'counselor' : 'owner',
+  empty: Boolean(params.get('empty')),
+  students: params.get('empty') ? [] : seed.students,
+  today: new Date().toLocaleDateString('en-CA'),
+  counselorsSeeAmounts: Boolean(params.get('prices')),
+  meetings: () => useStore.getState().data.meetings,
+  outboxStatus: (id) => useStore.getState().data.outbox.find((m) => m.id === id)?.status,
+  onChange: () => void useBilling.getState().load(true),
+})
+setBillingBackend(billingPreview)
+// For a script: what the billing stand-in holds, and `__billing.messageUndone(outboxId)`.
+;(window as unknown as { __billing: typeof billingPreview }).__billing = billingPreview
 
 // ── The counselor's own profile (How I work) ────────────────────────────────
 // An in-memory stand-in for the three profile tables, so How I work, its saves, "Forget this" and what
@@ -487,6 +507,8 @@ if (path.startsWith('/s/') || path.startsWith('/s#')) {
   useStore.setState({ account: { status: 'student', userId: 'u', email: emailOf(), off: who === 'off' }, load: 'ready', mode: 'student_link', linkToken: undefined, data: who === 'off' ? { ...seed, students: [] } : studentPage })
 } else {
   useStore.setState({ account: { status: 'ready', userId: 'u', email: emailOf(), firmId: 'f', role: who === 'counselor' ? 'counselor' : 'owner' }, load: 'ready', mode: 'firm', data: automaticOn(params.get('empty') ? { ...emptyAppData(), firm: seed.firm, documentTypes: seed.documentTypes } : params.get('size') === 'large' ? { ...buildLarge(), documentTypes: seed.documentTypes, templates: seed.templates } : seed) })
+  // The members' names, so a line another member wrote (an hour on Billing) is shown under that name.
+  useStore.setState((s) => ({ data: { ...s.data, firm: { ...s.data.firm, members: PREVIEW_MEMBERS } } }))
 }
 ;(window as never as { seed: unknown }).seed = seed
 // `&crash=1`: the firm's activity (or, on a student's page, their tasks) is not a list, so the Activity page

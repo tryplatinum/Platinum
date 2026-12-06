@@ -13,6 +13,7 @@ import { summarizeAll } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { followUps, meetingsForToday, slippingStudents } from '../../lib/today'
 import { essayBackend } from '../../services/essays'
+import { useBilling } from '../../services/billing'
 import { useStudentActivity } from '../../services/essayActivity'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
@@ -46,6 +47,10 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
   const unreadStudentMessages = given ?? inAppUnread
   const essayChanges = useEssayChanges()
   const essaysWithActivity = useStudentActivity().filter((r) => r.kind === 'essay').length
+  // The signed-in person's meetings still to confirm as hours. Nothing while billing is not read, or is off.
+  const billingOverview = useBilling((s) => s.overview)
+  const userId = useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
+  const meetingsToConfirm = billingOverview && userId ? billingOverview.entries.filter((e) => e.state === 'to_confirm' && e.source === 'meeting' && e.counselorId === userId).length : undefined
   const lines = useMemo(() => {
     const all = summarizeAll(data)
     const today = todayISO()
@@ -54,13 +59,14 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       today,
       meetingsToday: meetingsForToday(data).list.filter((m) => m.when === 'today'),
       draftsWaiting: inboxSize(inboxContents(data)),
+      meetingsToConfirm,
       unreadStudentMessages,
       essaysWithActivity,
       essayChanges,
       attention: slippingStudents(all).length,
       followUps: followUps(data, all, today),
     })
-  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity])
+  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, meetingsToConfirm])
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>

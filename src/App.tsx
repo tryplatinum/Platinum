@@ -21,6 +21,7 @@ import { homeOf } from './store/session'
 import { useStore } from './store/store'
 import Activity from './screens/counselor/Activity'
 import Inbox from './screens/counselor/Approvals'
+import Billing from './screens/counselor/Billing'
 import Documents from './screens/counselor/Documents'
 import Firm from './screens/counselor/Firm'
 import Meetings from './screens/counselor/Meetings'
@@ -134,6 +135,7 @@ export default function App() {
           <Route path="meetings" element={<Meetings />} />
           <Route path="messages" element={<Messages />} />
           <Route path="documents" element={<Documents />} />
+          <Route path="billing" element={<Billing />} />
           <Route path="templates" element={<Templates />} />
           <Route path="settings" element={<Settings />} />
           {/* Owners only. A counselor who opens it goes to Today; the server refuses them in any case. */}

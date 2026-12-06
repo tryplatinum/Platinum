@@ -1,5 +1,213 @@
 # Build log
 
+## Billing: hours, plans, invoices and automatic sign-out (branch `billing`, from `main` at `29dfc14`)
+
+Six phases in one run. Status is kept current here so another person can carry on.
+
+**Where it stands.** Phase 1 (contracts, migration, preview backend, `scripts/test-billing.ts`) and Phase 2 (Hours, Log time) are committed. Phase 3 (Students tab, a student's Billing tab, Setup) is written and with its fidelity reviewer; its files are in the Phase 2 commit because the Billing page imports them. Phases 4 to 6 are not started: the Invoices tab is a stub.
+
+**Migration `20261215000022_billing.sql`, written and NOT pushed.** `npx supabase migration list --remote` on Dec 6 showed the remote ending at `20261215000020`; `…000021` is the essay workspace branch's, not on `main`, and this file does not depend on it. It only adds: thirteen tables, their policies and grants, the billing functions, two triggers on `meetings` (who made a meeting; what happens to its hours when it is deleted), a restrictive select policy on `outbox` for the two new kinds, and `create or replace` of `queue_message` and `cancel_message` (the two new kinds; a billing message is an owner's).
+
+**How it is laid out.**
+- `shared/billing.ts`: Part 1 is the contract (Zod shapes); Part 2 is the sums, pure functions used by the browser, the preview backend and the tests. The database functions give the same answers.
+- `src/services/billingBackend.ts` (the swappable backend and the database one), `src/services/billing.ts` (the billing store, a Zustand store of its own), `preview.billing.ts` (the in-memory backend, seeded with the approved prototype's firm, dated from today).
+- `src/screens/counselor/Billing.tsx` and `src/screens/counselor/billing/` (one file per tab, `parts.tsx`, `LogTime.tsx`, `PlanModals.tsx`); `src/screens/counselor/student/BillingTab.tsx`.
+
+**Preview.** `preview.html?path=%2Fapp%2Fbilling`; `&account=counselor` for a counselor, `&prices=1` with "Counselors see prices" on, `&empty=1` for a new firm.
+
+### Deviations from the approved prototype
+
+Each is one of the five faked things made real, or something the scope's rules require.
+
+1. The prototype's data, written dates, the literal `'u'`, `draftSophia` and its own controls (`ProtoBar`, `stopFor`, `proto:idle`, "See the warning") are not built; everything reads the billing store and the sums.
+2. Who a meeting's hours belong to: `meetings` has no counselor column and the meeting save path is not to be changed, so a small table, `meeting_counselors`, is filled by a trigger with the member who made the meeting. A meeting made before the migration, or by the assistant, goes to the firm's earliest owner.
+3. A draft invoice has no number: the number is given by the database when it is first approved (the prototype shows numbered drafts). A draft reads "Draft" where a number would be, and an entry on it reads "On a draft".
+4. Invoice statuses beyond the prototype's four: Sending (waiting in the outbox), Part paid and Void.
+5. The prototype's two fixed low-hours levels (3 hours in an entry's line, 4 hours on the Students tab and the student's tab) are the firm's one setting, "Warn when a package has".
+6. Log time has a typed length after the five buttons (the scope: "or typed"), a real date input, and at phone width its second row stacks: the prototype's own row is cut off at 390px.
+7. Sample data with real dates: an entry the prototype dates Mon, Nov 30 falls in November, so Sophia's "Ready to invoice" row has four entries, not three; and on the first days of a month a retainer has no earlier days in the month to carry the prototype's opening balance.
+8. An invoice goes by email only, and is refused until the payer has an email address.
+9. "To confirm" lists every entry still waiting, whatever its week: the prototype's list is its one sample week, and a meeting from last Friday still has to be confirmed.
+10. States the prototype never reaches have words: "Nothing confirmed yet this week.", billing not set up, billing not read (with "Try again"), loading rows, no students yet.
+11. A waiting entry that is someone else's shows its length with no stepper, Confirm or Skip to a counselor: a counselor confirms only their own.
+12. An entry can carry more than one flag (late notes and an overlap, say); each is its own line.
+13. Buttons that save show the product's `busy` state while the save is on its way.
+14. Log time: "Log" is disabled until there is a student, a service and a length, and the low-hours warning says "that day" when the date is not today.
+15. The Hours tab's count leaves out calendar entries while "From calendar" is off, since they are not listed.
+16. A send that failed shows "Not sent" and is never a draft again (it may have reached the family): it can be voided or have a payment recorded.
+17. `log_time` and `record_payment` take an id made in the browser, so a double press or a retry saves once.
+18. A plan and its terms are saved by one database function (`save_student_plan`), so half a plan is never saved; owner saves are refused over a newer row.
+19. Meetings older than 14 days before a firm first opens Billing are not turned into hours to confirm.
+
+### Fidelity, Phase 2: the Billing header, Hours, entry rows and Log time
+
+The fresh reviewer's tables, unedited, from the first round; screenshots in `docs/billing/fidelity/` (`hours-owner`, `hours-counselor`, `hours-owner-390`). "Expected" in a table means one of the faked things made real.
+
+#### 1. Billing page header and tabs (`src/screens/counselor/Billing.tsx`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `usePageTitle(owner ? 'Billing' : 'Hours')` | yes | same | same | same | Ran: "Billing · Platinum" / "Hours · Platinum" |
+| `PageHeader title rule below actions` | yes | same | "Billing" / "Hours" same | same props, same order | |
+| `Tabs tabs={tabs} label="Billing"` | yes | same | owner "Hours, Invoices, Students, Setup"; counselor "My hours, Students": same | same | |
+| Hours tab count `mine` | yes | same | n/a | same | Build also leaves out calendar entries when `fromCalendar` is off (line 33); appendix counts every `to_confirm` of `'u'`. Ran: 5, then 4 after one Confirm, then no count at 0 |
+| Invoices tab count (drafts) | yes | same | n/a | same | Ran: 1 |
+| `Button variant="primary"` + `<Clock {...ICON} />` + "Log time" | yes | same | same | same | 1440: right of the title. 390: on its own line under the title |
+| `<div className="mt-6 pb-16">` | yes | same | n/a | same | |
+| `TabPanel tab label` with the four tab bodies | yes | same | n/a | same conditions, same order | Build wraps it in three states the appendix does not have (lines 61-71) |
+| `{logging && <LogTime onClose />}` | yes | same | n/a | same | |
+| `ROW`, `ICON`, `useOwner` | yes | moved to `billing/parts.tsx` | n/a | strings identical | |
+| `useAmounts` | yes | moved to `src/services/billing.ts:81` | n/a | reads `overview.amounts` instead of `owner \|\| settings.counselorsSeeAmounts` | Expected (real data) |
+| `Who` | yes | `parts.tsx:27` | same | `flex min-w-0 items-center gap-3`, `Portrait size={28}`, `min-w-0`, `text-row block truncate hover:underline`, `text-caption truncate text-muted`: all identical | Takes `studentId` instead of `first`. Unknown student: build shows an empty name, appendix falls back to the first name |
+
+#### 2. Hours tab (`billing/HoursTab.tsx`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `<div className="flex flex-col gap-12">` | yes | same | n/a | same | |
+| Numeral grid `grid grid-cols-2 border-y border-line sm:grid-cols-4` | yes | same | n/a | same | |
+| Numeral 1 "This week" | yes | same | same | `Numeral` identical (`flex min-h-16 min-w-0 items-baseline gap-2 py-4`, `text-numeral`, `text-label text-muted`, `text-caption text-bad`) | Ran: "6.5 h", as the appendix data gives. Appendix value follows a stepped length at once; build's does not move until Confirm |
+| Numeral 2 "Confirmed, billable" | yes | same | same | same | Ran: "2.5 h". At 390 the value breaks onto two lines ("2.5" / "h") |
+| Numeral 3 "To confirm", `tone` muted at 0 | yes | same | same | same | Ran: 5, later "0" muted |
+| Numeral 4 "Unbilled" (amounts) / "Not billed" | yes | same | same | same | Owner "$138.75 Unbilled"; counselor "0.5 h Not billed" |
+| `Section title="To confirm" count sub action` | yes | same | title same; sub "Made when each meeting ended. Nothing counts against a family until you confirm it." same | same | Build lists every `to_confirm` entry whatever its date (line 26); appendix only this week's |
+| action wrapper `flex items-center gap-4` | yes | same | n/a | same | |
+| `FilterChips label="Whose hours"`, "Mine" / "Everyone", owner only | yes | same, left of Confirm all | same | same | Counselor: absent, as in the appendix |
+| `Button variant="primary"` + `<Check {...ICON} />` + "Confirm all {n}" | yes | same | same ("Confirm all 5") | same, plus `busy={busy.has('all')}` | Toast ran "3 confirmed · 1.75 h": same format |
+| `<ul>` of `EntryRow`, `showWho={whose === 'all'}` | yes | same | n/a | same | Order within one day differs, see Not a match |
+| Empty line `<p className="text-lede text-muted">All confirmed. The week is up to date.</p>` | yes | same | same | same | |
+| `Section title="This week" count={done.length}` + `<ul>` | yes | same | same | same | Build adds `<p className="text-body text-muted">Nothing confirmed yet this week.</p>` when the list is empty; appendix renders an empty `<ul>` |
+| Mine / Everyone switch | yes | n/a | n/a | n/a | Ran: Everyone adds Ethan Nguyen (waiting), Daniel Kim and Chloe Wang (done, with "Past the 10 hours in the package by 30 min." and "0.5 h over the package" in red). The counselor's first name is blank in every row |
+
+#### 3. Entry row, waiting (`EntryRow`, `Stepper`, `Source`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `<li className={cx(ROW, 'flex-wrap')}>` | yes | same | n/a | same | |
+| Day `text-caption nums w-[84px] shrink-0 text-muted` | yes | 1st | "Sat, Dec 5" same form | same | Real date: expected |
+| `<div className="min-w-0 flex-1 basis-[220px]">` + `Who` | yes | 2nd | n/a | same | |
+| Sub: service, then ` · {first name}` when Everyone, then ` · `, then `Source` | yes | same | Mine: "Meeting · Weekly check-in: ED2 decision and essay triage" same. Everyone: build "Meeting ·  · UC application walk-through"; appendix "Meeting · Sarah · UC application walk-through" | same expression | Name is blank in the preview |
+| `Source`: `CalendarDays size={14} strokeWidth={1.75} aria-hidden className="mr-1 inline-block align-[-2px] text-faint"` unless manual | yes | same | same | identical | |
+| Flag `<p className="text-caption ml-10 mt-1 text-warn">` | yes | same | "Booked for 30 min. Notes were logged 45 min after the start." same | same classes | Build renders one line per flag (a list); appendix has one `e.flag` |
+| Effect `text-caption nums w-[168px] shrink-0 text-right` + tone | yes | 3rd | "2.5 h left after", "Tracked, not billed", "$138.75 at $185/h", "$60 at $120/h" same. Jason: build "3.5 h left this month after"; appendix data gives "2.0 h left this month after" | same; tone via `tone(what)`, same three classes | |
+| `Stepper` wrapper `flex shrink-0 items-center rounded-control bg-surface-2` | yes | 4th | n/a | same | |
+| Less button `aria-label="Less time"`, `flex h-10 w-8 items-center justify-center text-muted hover:text-heading`, `Minus size={14} strokeWidth={1.75}` | yes | same | same | same | |
+| Length `nums text-label w-[72px] text-center text-heading` | yes | same | "45 min" same | same | Ran: 45 min, 1 h, 1 h 15 min, then down to 30 min; effect line follows ("2.25 h left after", "2.0", "2.75") |
+| More button `aria-label="More time"`, same classes, `Plus` | yes | same | same | same | |
+| `<Button>Confirm</Button>` (default variant) | yes | 5th | same | same variant, plus `busy` | No toast on Confirm, as in the appendix; the flag line is gone once confirmed, as in the appendix |
+| `<Button variant="text">Skip</Button>` | yes | 6th | same | same variant, plus `busy` | Toast "Not counted. The meeting is unchanged." same words; build shows it after the write lands, appendix at once |
+| (not in appendix) waiting row that cannot be acted on | added | n/a | n/a | only `nums text-label w-[72px] shrink-0 text-right text-heading`, no stepper, buttons or status (lines 102-103) | Not reached in the preview |
+
+Layout observed:
+- 1440: one line, columns at x = 288, 388, 853, 1037, 1189, 1291; nothing overlaps or is cut.
+- 390: three lines — day and student; effect (right-aligned inside its 168px box) and stepper; Confirm and Skip. The sub line truncates with an ellipsis ("Meeting · Weekly check-in: E…"). No sideways scroll, nothing off screen.
+
+#### 4. Entry row, done
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| Day, `Who` + sub, flag, effect | yes | same | same; no " after" ("5.25 h left", "3.25 h left", "Not billed") | same as waiting | |
+| Length `nums text-label w-[72px] shrink-0 text-right text-heading` | yes | 4th | "45 min", "1 h" same | same | |
+| Status wrapper `flex w-[104px] shrink-0 justify-end` | yes | 5th | n/a | same | |
+| `<StateDot tone="good">Confirmed</StateDot>` | yes | same | same | same | |
+| `<StateDot tone="neutral">On {e.invoice}</StateDot>` | yes | same | "On INV-…" same; build adds "On a draft" when there is no number | same tone | No invoiced row is in this week's sample, so not seen running |
+
+Layout observed:
+- 1440: one line, columns at 288, 388, 952, 1136, 1224.
+- 390: three lines — day and student; effect and length; "Confirmed" alone at the left.
+
+#### 5. Log time dialog (`billing/LogTime.tsx`)
+
+| Element (appendix) | Present | Place | Words | Component and classes | Note |
+|---|---|---|---|---|---|
+| `Modal title="Log time" typed={Boolean(note)} onClose` | yes | same | same | same | Build has four extra forms of the dialog before the form (lines 90-110) |
+| `<div className="flex flex-col gap-4">` | yes | same | n/a | same | |
+| Row 1 `grid grid-cols-2 gap-4` | yes | same | n/a | same | |
+| `Field label="Student"` + `select className={inputClass}` | yes | same | same; options "First Last" | same | Starts on the first student (Kevin Zhang on screen); appendix starts on `'Kevin'`. Expected |
+| `Field label="What for"` + `select className={inputClass}` | yes | same | same; Meeting, Essay review, College list research, Application review, Family call or email, Admin; starts on "Essay review" | same | Build leaves out archived services |
+| Row 2 `grid grid-cols-2 gap-4` | yes | same | n/a | build `grid grid-cols-1 gap-4 sm:grid-cols-2` | At 390 Date and How long are stacked full width; the appendix keeps them side by side |
+| `Field label="Date"` + `<input className={inputClass} defaultValue="Dec 6, 2026" />` | yes | same | label same; value shows "2026/12/06" with the browser's date picker; appendix shows "Dec 6, 2026" | build `<input type="date" className={inputClass} value max>` | Real date: expected; the shown format differs |
+| `Field label="How long"` wrapper `flex items-center gap-2` | yes | same | same | build `flex flex-wrap items-center gap-2` | |
+| Five buttons 15, 30, 45, 1 h, 1.5 h; `aria-pressed`; `text-label control nums flex-1 rounded-control` + `bg-primary font-semibold text-on-primary` / `bg-surface-2 text-heading` | yes | same order | same | build adds `whitespace-nowrap`; pressed only when nothing is typed | 1440: buttons are 20, 20, 20, 21 and 34px wide with the text edge to edge (appendix: five sharing 228px, about 39px each). 390: 40px each |
+| (scope) typed length | added | after the five buttons | placeholder "min", `aria-label="Minutes"` | `cx(inputBase, 'nums w-[72px]')`, `type="number"` | Expected. Typing 50 clears the pressed button, button reads "Log 50 min". Typing 3 makes the button read "Log", disabled |
+| `Field label="Note" hint` + `input className={inputClass}` placeholder "Third draft of the personal statement" | yes | same | hint "Kept inside the firm. A family sees the date, “Essay review” and the time." same | same | |
+| Plan line `text-caption` + tone | yes | same | "20-hour senior package · 2.0 h left after": same form | same | |
+| `<Note tone="warn">` twin warning | yes | same | "You already logged 50 min of essay review for Kevin today. Save this one only if it is a second sitting." same | same | Appeared on the second entry for the same student, service and day; saving still worked. Build says "that day" in place of "today" when the date is not today (line 72) |
+| `ModalFooter`, `<Button>Cancel</Button>` | yes | same | same | same | |
+| `<Button variant="primary">Log {clock(minutes)}</Button>` | yes | same | "Log 45 min", "Log 1 h 30 min" same; "Log" when the typed length is not valid | same variant, plus `busy` and `disabled={!ready}` | Toasts "Logged 50 min for Kevin." and "Logged 20 min for Kevin.": same words |
+| New entry lands confirmed at the top of "This week" | yes | same | "Sun, Dec 6 · Essay review · Second pass · 50 min · Confirmed"; with no note the sub reads "Essay review · Essay review", as in the appendix | n/a | |
+
+Dialog layout: nothing is cut off or off screen at either width; the footer buttons sit right.
+
+#### Not a match
+
+1. **Everyone view, counselor's first name is blank.** `HoursTab.tsx:81` (with `parts.tsx:21`). The screen reads "Meeting ·  · UC application walk-through" with two dots and nothing between. Appendix: "Meeting · Sarah · UC application walk-through", "Meeting · Dana · UC final check", "Meeting · Priya · First meeting". In the preview `firm.members` is not set (`src/data/seed.ts:1135`), so `memberName` returns `''` and the separator is still printed.
+2. **Order of rows that share a day.** `HoursTab.tsx:13` (`newestFirst`).
+   - Wed, Dec 2: appendix has Jason Wu "Meeting · Monthly check-in" above Sophia Martinez "Family call or email"; build has Sophia above Jason.
+   - Tue, Dec 1: appendix has Kevin Zhang "Essay review · Personal statement, third draft" above Aarav Patel "Meeting · Activities list"; build has Aarav above Kevin.
+3. **Jason Wu's effect line.** Build: "3.5 h left this month after" (then "3.5 h left this month"). Appendix data (`usedMin: 90`, 240 included, 30 min entry) gives "2.0 h left this month after". The sample is `preview.billing.ts:179`.
+4. **"This week" numeral while stepping.** `HoursTab.tsx:126, 134-136, 149, 159`. Build keeps a stepped length on the row until Confirm, so the numeral stays at 6.5 h. Appendix writes each step (`setMinutes`) and the numeral moves with it.
+5. **"To confirm" list scope.** `HoursTab.tsx:26`. Build lists and counts every unconfirmed entry of any date. Appendix: only entries with `week === 'this'`.
+6. **Empty "This week" section.** `HoursTab.tsx:204-212`. Build shows `<p className="text-body text-muted">Nothing confirmed yet this week.</p>`. Appendix has no such words: an empty `<ul>`.
+7. **Waiting row with no controls.** `HoursTab.tsx:102-103`. A third form of the row (length only, no stepper, Confirm, Skip or status). Appendix has two forms only.
+8. **"On a draft".** `HoursTab.tsx:109`. Appendix has only `On {e.invoice}`.
+9. **Several flag lines.** `HoursTab.tsx:85-89`. Build maps a list of flags, one `<p>` each. Appendix: one `{e.flag && <p …>}`.
+10. **`busy` on buttons.** `HoursTab.tsx:95, 98, 173` and `LogTime.tsx:221`. Appendix buttons have no `busy` prop.
+11. **Log time, second row grid.** `LogTime.tsx:174`. Build `grid grid-cols-1 gap-4 sm:grid-cols-2`; appendix `grid grid-cols-2 gap-4`. At 390 Date and How long are stacked instead of side by side.
+12. **Log time, "How long" wrapper.** `LogTime.tsx:179`. Build `flex flex-wrap items-center gap-2`; appendix `flex items-center gap-2`.
+13. **Log time, length buttons.**
+    - `LogTime.tsx:189`: class adds `whitespace-nowrap`; appendix `text-label control nums flex-1 rounded-control`.
+    - `LogTime.tsx:195-209`: at 1440 the five buttons are 20 to 34px wide beside the 72px typed input; appendix shares the 228px column among five (about 39px each).
+14. **Log time, Date field display.** `LogTime.tsx:176`. Build is a native date input showing "2026/12/06"; appendix is a text input showing "Dec 6, 2026".
+15. **Log time, primary button.** `LogTime.tsx:221-223`. Build adds `disabled={!ready}` and the bare label "Log"; appendix is always `Log {clock(minutes)}` and never disabled.
+16. **Log time, warning wording.** `LogTime.tsx:72`. Build adds "that day"; appendix always says "today".
+17. **Log time, extra dialog states.** `LogTime.tsx:90-110`. "Add a student first.", "Billing is not set up yet.", "Couldn’t read billing. Try again.", and a `SkeletonRows rows={3} portrait={false}` dialog, each with only Cancel. None is in the appendix.
+18. **Billing page, extra states.** `Billing.tsx:61-71`. `Empty title="Billing is not set up yet"`, `Empty title="Couldn’t read billing."` with `<Button>Try again</Button>`, and `SkeletonRows`. Appendix renders `TabPanel` directly.
+19. **Hours tab count.** `Billing.tsx:33`. Build leaves out calendar entries when "from calendar" is off; appendix counts every unconfirmed entry of the signed-in counselor.
+20. **`Who` with an unknown student.** `parts.tsx:29`. Build shows an empty name; appendix shows the first name passed in.
+21. **390px, numeral value wraps.** `parts.tsx:45-46`, classes identical to the appendix. "2.5 h" beside "Confirmed, billable" breaks into "2.5" over "h".
+
+#### What was done about each row that was not a match
+
+| # | Outcome |
+| --- | --- |
+| 1 | Fixed: an unknown name prints no separator, and the preview firm carries its members' names. |
+| 2 | Fixed: the sample's start times put same-day rows in the prototype's order. |
+| 3 | Deviation 7 (real dates: the first days of a month have no earlier days to carry the prototype's balance). |
+| 4 | Fixed: the numeral, the row's effect line and flags follow each step; nothing is saved until Confirm. |
+| 5 | Deviation 9. |
+| 6, 17, 18, 20 | Deviation 10 (empty, loading and failed states the prototype never reaches). |
+| 7 | Deviation 11. |
+| 8 | Deviation 3. |
+| 9 | Deviation 12. |
+| 10 | Deviation 13. |
+| 11, 14 | Deviation 6. |
+| 12, 13 | Fixed: the five buttons are the prototype's, sharing the column (39px each at 1440px); the typed length sits on its own line under them. |
+| 15, 16 | Deviation 14. |
+| 19 | Deviation 15. |
+
+### Known and accepted
+
+- Sending runs only while someone is signed in, so automatic sign-out delays automatic reminders until the next sign-in. Not worked around.
+- A counselor sees an invoice's number on an entry ("On INV-0012"), as the approved design shows; no amount comes with it.
+- A fixed plan's payment is keyed by its place in the list (`payment:2`): reordering payments after one is invoiced would move the key.
+- An invoice voided in the moment the dispatcher is sending it may still go out; it then shows Void.
+- A parent's reply to an invoice email lands in `inbound_messages`, which members can read. Not verified against a live inbox.
+- There is no screen for changing or deleting a confirmed entry: the approved design has none. `edit_time_entry` and the backend's `editEntry` / `removeEntry` exist and are tested.
+
+### For Aaron and the essay branch
+
+Every line changed in a shared file. Expect a merge in the first three if the essay work lands first; keep both sides.
+
+- `src/components/Layout.tsx`: the lucide import gains `Clock` and `Receipt`; one entry in `places` after Documents; `places[6]` added to the phone's More sheet; `import { useBilling } from '../services/billing'` and one `useEffect` after `watchNoticing` (reads billing, then makes the entries of ended meetings).
+- `src/App.tsx`: `import Billing` and the route `billing` after `documents`.
+- `src/components/actions.tsx`: the action `time` ("Log time", `Clock`) after `schedule`, its window, and "seven" in the first comment.
+- `src/lib/briefing.ts`: the key `hours`, the optional input `meetingsToConfirm`, one line. `src/components/today/Briefing.tsx`: reads the count and passes it.
+- `src/components/forms.tsx` (Log a meeting): the "Length" field, the length in the summary line, and one call to `billing.confirmMeeting` after the save.
+- `preview.tsx`: three imports and the block that installs the in-memory billing backend.
+- `package.json`: the billing checks appended to `test:notes`.
+- `scripts/test-access.ts`, `scripts/test-isolation-offline.ts`: the billing tables and functions added to the sweeps.
+
 ## Essays: four fixes before review (branch `feat/essays-integration`)
 
 One commit each, on top of brief D (8bbe11e). Migrations 19 and 20 are still not on the database and were edited in place. No db:push, nothing with ALLOW_LINKED_WRITES, no test:ai or test:agent, no push.

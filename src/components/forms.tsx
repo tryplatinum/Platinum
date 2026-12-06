@@ -27,6 +27,7 @@ import { activeStudents, findStudent, fullName, meetingBuckets } from '../lib/de
 import { CHANNEL_LABEL, LANGUAGE_LABEL, LANGUAGE_NATIVE } from '../lib/language'
 import { adoptLegacyDrafts, clearDraft, draftKey, draftScope, latestDraft, readDraft, writeDraft } from '../lib/unsaved'
 import { draftMeetingNow } from '../services/meetingDrafting'
+import { billing } from '../services/billing'
 import type { DraftMode } from '../services/workflows'
 import { attempt, removedParent, useData, useStore, type Attempt } from '../store/store'
 import { notifyUndo } from '../lib/notify'
@@ -620,6 +621,10 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
   const who = findStudent(data, student)
   const tooLong = notes.length > MAX_TEXT_CHARS
   const [changing, setChanging] = useState(asking)
+  // How long it was: the meeting's booked minutes until changed here. Its hours are confirmed with this once it is logged.
+  const [length, setLength] = useState<{ which: ID; value: string }>()
+  const booked = data.meetings.find((m) => m.id === which)?.durationMin ?? 45
+  const lengthMin = Math.round(Number(length?.which === which ? length.value : booked)) || booked
   const fieldsId = useId()
   const notesId = useId()
   const confirm = useConfirm()
@@ -730,6 +735,8 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
         setLogged(id)
         // The draft goes only once the save has landed.
         clearDraft(key)
+        // Quiet: with billing off, or the entry refused, the meeting is logged all the same.
+        void billing.confirmMeeting(id, lengthMin)
       }
       // The meeting is saved either way. If the drafts cannot be written, its review says so and offers "Try again".
       // While this form is open the counselor is waiting here, and it opens the review itself: the drafts, or the
@@ -759,7 +766,7 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
           {/* Who, which meeting and when, in one line. "Change" shows the fields behind it. */}
           <p className="text-body flex flex-wrap items-baseline gap-x-3">
             <span data-log-line>
-              {[who ? fullName(who) : 'No student chosen', chosen ? chosen.title : title.trim() || 'Not on the schedule', heldToday ? 'today' : formatDate(heldOn)].join(' · ')}
+              {[who ? fullName(who) : 'No student chosen', chosen ? chosen.title : title.trim() || 'Not on the schedule', heldToday ? 'today' : formatDate(heldOn), `${lengthMin} min`].join(' · ')}
             </span>
             {/* With nobody chosen the fields stay open: there is nothing to put away yet. */}
             {!logged && student && (
@@ -800,6 +807,9 @@ export function LogMeetingModal({ studentId, meetingId, onClose }: { studentId?:
             </Field>
             <Field label="Held on">
               <input className={inputClass} type="date" required max={todayISO()} value={heldOn} disabled={Boolean(logged)} onChange={(e) => setHeldOn(e.target.value)} />
+            </Field>
+            <Field label="Length" hint="In minutes.">
+              <input className={inputClass} inputMode="numeric" value={length?.which === which ? length.value : String(booked)} disabled={Boolean(logged)} onChange={(e) => setLength({ which, value: e.target.value })} />
             </Field>
             {which === NEW_MEETING && (
               <Field label="About">

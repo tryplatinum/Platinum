@@ -8,7 +8,7 @@
 //
 // The Inbox count is the only number in the navigation.
 
-import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, Clock, Ellipsis, FolderOpen, Inbox, LayoutTemplate, LifeBuoy, LogOut, Plus, Receipt, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react'
 import { watchAutomaticReminders } from '../services/automaticReminders'
 import { watchDraftNotices } from '../services/draftNotices'
 import { watchNoticing } from '../services/noticing'
@@ -18,6 +18,7 @@ import { watchReplies } from '../services/replies'
 import { useUnreadInApp, watchInApp } from '../services/inAppMessages'
 import { watchEssayActivity } from '../services/essayActivity'
 import { watchSentNotices } from '../services/sentNotices'
+import { useBilling } from '../services/billing'
 import { fetchStatus } from '../services/aiClient'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom'
@@ -131,6 +132,8 @@ export function CounselorLayout() {
   useEffect(() => watchProfile(), [])
   // What is worth saying to this counselor, looked at when the records change. Silent, and nothing without a profile.
   useEffect(() => watchNoticing(), [])
+  // Billing: the overview, then a time entry for each meeting that has ended. Quiet, and nothing when billing is off.
+  useEffect(() => void useBilling.getState().load().then(() => useBilling.getState().sync()), [])
   // Past midnight every page draws again with the new date. Nothing is saved by it.
   useEffect(() => watchDayChange(), [])
 
@@ -145,6 +148,7 @@ export function CounselorLayout() {
     { to: '/app/meetings', label: 'Meetings', icon: CalendarDays },
     { to: '/app/messages', label: 'Messages', icon: Send },
     { to: '/app/documents', label: 'Documents', icon: FolderOpen },
+    owner ? { to: '/app/billing', label: 'Billing', icon: Receipt } : { to: '/app/billing', label: 'Hours', icon: Clock },
   ]
   const more: Place[] = [
     { to: '/app/templates', label: 'Templates', icon: LayoutTemplate },
@@ -327,7 +331,7 @@ export function CounselorLayout() {
           </nav>
           {sheet && (
             <Sheet label="More" onClose={() => setSheet(false)}>
-              {[places[4], places[5], ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
+              {[places[4], places[5], places[6], ...more, { to: '/app/settings', label: 'Settings', icon: Settings }, ...(owner ? [{ to: '/app/firm', label: 'Firm', icon: Building2 }] : [])].map((p) => (
                 <Link key={p.to} to={p.to} className="text-label flex min-h-12 items-center gap-3 px-2 text-heading" onClick={() => setSheet(false)}>
                   <p.icon {...NAV_ICON} className="text-muted" />
                   {p.label}
