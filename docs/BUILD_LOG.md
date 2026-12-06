@@ -1,5 +1,13 @@
 # Build log
 
+## Meeting transcripts, part 2: three follow-ups (branch `feat/transcript-drafts`)
+
+1. **`DRAFTS_SINCE` is a setting** (`710bb05`): read only in `server/env.ts` as YYYY-MM-DD; the constant is gone from `server/transcriptDrafts/queue.ts`. With `RECORDING=on` and the setting unset or not a real day, nothing is queued or drafted (every ready path and the sweep), `transcriptDraftRun`/`Retry`/`Family` answer 503 `not_configured` naming the setting, and `/api/health` reports `settings.transcriptDrafts: false`. The "Draft follow-ups" press on a ready transcript uses the same engine, so it is refused too. `.env.example`, `docs/DEPLOY.md`, access table. Checks for unset, invalid and set in `test-transcript-drafts` and `test-health`.
+2. **"Draft again from the transcript"** (Q23, `6483cac`): `transcriptDraftRetry { transcriptId, force: true }` on a ready row drafts in the same request, reading a notes-drafted meeting's drafts as kept under the merge rule (`notesAsKept` in `merge.ts`): every notes draft stays and no task with a title already there is repeated. 409 while queued or drafting, 404 when not ready; a forced run that stops short puts the row back as it was (D40). The review shows "Drafted from your notes." with the button behind a ConfirmDialog (what is added, what stays, nothing sent). 18 checks.
+3. **What recording costs** (Q25 revised, `33fc55f`): `meeting_transcripts.ai_units` in `…000022` (edited in place; still **not pushed**), added by `add_transcript_ai_units()` as each unit is taken for condensing, drafting, agreements or "Draft messages too", so stopped, failed and retried runs still count. Owners see "Recording and drafting: N AI units in the last 7 days (M meetings)" in Settings → You, read through owner-only `transcript_ai_units_week(firm)` over `ready_at`. Members' select on `meeting_transcripts` is now a column grant without `ai_units` (D43): a later column on that table must be added to the grant. `ai_usage` is unchanged.
+
+**For William.** Set `DRAFTS_SINCE` before turning on RECORDING, or nothing drafts. Owners now see transcript AI cost per week; counselors don't. Details: `docs/transcripts/PROGRESS-2.md` (follow-ups).
+
 ## Meeting transcripts, part 2: phase 7, cohesion, tests and close-out (branch `feat/transcript-drafts`)
 
 Part 2 is finished on the branch: a transcript that becomes ready from any source (recorder, uploaded audio or file, paste, Zoom) is drafted by itself on the server, with no press; the drafts wait in the meeting's review and the Inbox for approval exactly as drafts from notes; "what was agreed" is kept per meeting for counselors; the assistant can search transcripts and agreements. Everything is behind `RECORDING=on`. Migration `20261215000022_transcript_drafts` is **not pushed** (nor `…000021`). Progress, decisions D1–D37 and questions Q1–Q25: `docs/transcripts/PROGRESS-2.md`; plan: `docs/transcripts/PLAN-2.md`.
@@ -14,7 +22,7 @@ Small gaps fixed: a run that failed or waits on the allowance now counts in the 
 - **"What was agreed"** is stored per transcript (`meeting_transcripts.agreements`), readable by every member of the firm, never by a student or parent; each line's quote must be in the transcript word for word. It is in Download my data (`agreements.csv`) and goes when the transcript is deleted.
 - **New stored data**: `condensed` (notes of a long transcript, ≤ 40,000 characters) and the drafting state columns; a new service-role function `save_transcript_drafts` and a trigger keeping server-written drafts from a stale browser save. Retention of `condensed` follows the transcript.
 - **Meetings older than 14 days** get tasks and agreements but no family messages unless the counselor presses "Draft messages too".
-- Before turning it on: push `…000021` then `…000022`, set `DRAFTS_SINCE` (`server/transcriptDrafts/queue.ts`) to the deploy day, and run the live click-through (steps 66–91).
+- Before turning it on: push `…000021` then `…000022`, set the `DRAFTS_SINCE` setting to the deploy day (see the follow-ups entry above), and run the live click-through (steps 66–91).
 
 ## Meeting transcripts, part 2: phase 6, the assistant (branch `feat/transcript-drafts`)
 
