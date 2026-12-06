@@ -1,5 +1,15 @@
 # Build log
 
+## The Plan tab showed every point twice (Dec 6, 2026)
+
+Branch `claude/project-thread-ry8h34`, from `main` at `9977cca`. No migration, no new route action, no new dependency.
+
+- **Cause.** `Save plan` started a build and then left the plan page; leaving re-read the plan, and that read, seeing a page nobody had built yet, started a second build through `plan_refresh`. Both read the essay with no points, both asked the model, and each wrote its own rows, so every point was there twice, sometimes in slightly different words.
+- **The page** (`src/screens/counselor/essay/usePlanDoc.tsx`): `Save plan` starts its build before it leaves, and the read on opening does not refresh while a build is on its way or after one was started here.
+- **The server** (`server/essays/build.ts`): after the model answers, the build reads the plan and its points again. A build that was for an unread page, and finds another build has read it meanwhile, writes nothing. Otherwise it replaces every assistant line that is there now, not only the ones it saw before asking. Two builds whose answers land within the same few milliseconds can still both write; there is no lock, because that needs a column.
+- **Essays already doubled.** No data was changed. The next build of such an essay (`Rebuild`, or `Edit plan` and `Save plan`) is shown each assistant line once (`oncePerSource`: the same words, or the same words of the page) and leaves each once. A line a counselor marked is always kept.
+- Checks: `scripts/test-essay-plan-build.ts` has two builds at once, two rebuilds at once, and a doubled essay. **Not verified:** not opened in a browser, not run with the real model or the linked database.
+
 ## Automatic drafting's 400: the output schema compiled to too large a grammar (branch `fix/claude-request-hint`)
 
 **Cause, reproduced with real calls** (`scripts/repro-transcript-400.ts`, invented data): every `transcriptDraft` call got 400 `invalid_request_error` "The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.", with and without the fallback option. Its output schema had 14 nullable ("string or null") fields against `draftFromMeeting`'s 8; each grows the grammar the API compiles. `meetingAgreements` and `draftFromMeeting` returned 200.
