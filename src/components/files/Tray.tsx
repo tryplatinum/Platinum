@@ -256,7 +256,7 @@ export function UploadTray() {
                 return (
                   <div key={item.key} className="border-b border-line py-3 last:border-b-0">
                     {waitingDoc ? (
-                      <FilingRow doc={waitingDoc} lockStudent={Boolean(item.context.studentId)} presetTypeId={item.context.folderId} suggesting={item.suggesting} onFiled={(note) => patch(item.key, { stage: 'filed', note })} />
+                      <FilingRow doc={waitingDoc} lockStudent={Boolean(item.context.studentId)} presetTypeId={item.context.folderId} presetLibrary={item.context.library} suggesting={item.suggesting} onFiled={(note) => patch(item.key, { stage: 'filed', note })} />
                     ) : (
                       <div className="flex flex-col gap-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">

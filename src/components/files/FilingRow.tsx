@@ -10,7 +10,7 @@ import { useEffect, useId, useState } from 'react'
 import { formatBytes } from '../../../shared/files'
 import { activeStudents, fullName } from '../../lib/derive'
 import { catchAllFolder, duplicateOf, fileKind, fileTitle, folderById, openFolders, suggestionLine } from '../../lib/files'
-import { isLiveGoogle } from '../../lib/docEntries'
+import { docsMigrated, isLiveGoogle, libraryFolderList } from '../../lib/docEntries'
 import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Pill, Thinking, cx, inputBase, useConfirm, useToast } from '../ui'
@@ -66,6 +66,7 @@ export function FilingRow({
   onFiled,
   primary,
   presetTypeId,
+  presetLibrary,
   onOpen,
 }: {
   doc: StudentDocument
@@ -76,6 +77,8 @@ export function FilingRow({
   primary?: boolean
   /** The folder the file was dropped into. It starts chosen in the picker; the counselor still saves. */
   presetTypeId?: ID
+  /** Added inside My files or Firm files: it starts as that library's. */
+  presetLibrary?: 'mine' | 'firm'
   /** Shows an "Open" link beside the filename, for a screen that can show the file. */
   onOpen?: () => void
 }) {
@@ -98,19 +101,32 @@ export function FilingRow({
     if (!touched.title) setTitle(suggestion?.title ?? fileTitle(doc))
   }, [doc.aiSuggestion, doc.studentId, doc.typeId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const folders = openFolders(data)
-  const folder = folderById(data, typeId) ?? (typeId ? undefined : catchAllFolder(data))
+  // A file with no student may be kept in My files or Firm files instead (after 20261215000026).
+  const libraries = !lockStudent && !doc.studentId && docsMigrated(data.documentTypes)
+  const [library, setLibrary] = useState<'mine' | 'firm' | undefined>(libraries ? presetLibrary : undefined)
+  const libraryFolders = libraryFolderList(data).filter((f) => !f.archivedAt)
+  const folders = library ? libraryFolders : openFolders(data)
+  const chosenFolder = folderById(data, typeId)
+  const folder = library
+    ? chosenFolder?.scope === 'library'
+      ? chosenFolder
+      : (libraryFolders.find((f) => f.name === 'Other') ?? libraryFolders.at(-1))
+    : chosenFolder && chosenFolder.scope !== 'library'
+      ? chosenFolder
+      : typeId && !chosenFolder
+        ? undefined
+        : catchAllFolder(data)
   const again = duplicateOf(data, studentId, doc.contentHash, doc.id)
   const line = suggestionLine(data, doc)
 
-  const file = async (where: { typeId: ID; title: string; studentId?: ID }, which: 'suggestion' | 'save') => {
+  const file = async (where: { typeId: ID; title: string; studentId?: ID; library?: 'mine' | 'firm' }, which: 'suggestion' | 'save') => {
     setBusy(which)
     setError(undefined)
     try {
       // A Google Doc, Sheet or Slides file kept in Drive has no stored copy: it is filed through file_link.
       const filed = isLiveGoogle(doc) ? await useStore.getState().fileLink(doc.id, where) : await fileDocument(doc.id, where)
       const student = data.students.find((s) => s.id === where.studentId)
-      const note = filed.hidden ? hiddenNote(filed.folderName) : `Filed under ${student ? `${fullName(student)}, ` : ''}${filed.folderName}.`
+      const note = filed.hidden ? hiddenNote(filed.folderName) : `Filed under ${student ? `${fullName(student)}, ` : where.library === 'mine' ? 'My files, ' : where.library === 'firm' ? 'Firm files, ' : ''}${filed.folderName}.`
       toast(note)
       onFiled?.(note)
     } catch (e) {
@@ -171,14 +187,26 @@ export function FilingRow({
       {/* The fields, then Save and Delete on the same row at the far right. */}
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-end gap-3 [&_select]:max-w-44">
-        <StudentPicker
-          value={studentId}
-          disabled={lockStudent || Boolean(busy)}
-          onChange={(id) => {
-            setStudentId(id)
-            setTouched((t) => ({ ...t, student: true }))
-          }}
-        />
+        {libraries && (
+          <label>
+            <span className="text-label mb-1 block text-heading">Who is this for?</span>
+            <select className={cx(inputBase, 'max-w-full')} value={library ?? 'student'} disabled={Boolean(busy)} onChange={(e) => setLibrary(e.target.value === 'mine' || e.target.value === 'firm' ? e.target.value : undefined)}>
+              <option value="student">A student</option>
+              <option value="mine">Just me (My files)</option>
+              <option value="firm">The firm (Firm files)</option>
+            </select>
+          </label>
+        )}
+        {!library && (
+          <StudentPicker
+            value={studentId}
+            disabled={lockStudent || Boolean(busy)}
+            onChange={(id) => {
+              setStudentId(id)
+              setTouched((t) => ({ ...t, student: true }))
+            }}
+          />
+        )}
         <label>
           <span className="text-label mb-1 block text-heading">Folder</span>
           <select
@@ -213,7 +241,7 @@ export function FilingRow({
         </label>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-        <Button variant={line || !primary ? 'secondary' : 'primary'} data-action={line ? undefined : 'approve'} busy={busy === 'save'} disabled={Boolean(busy) || !studentId || !folder || !title.trim()} onClick={() => folder && void file({ typeId: folder.id, title: title.trim(), studentId }, 'save')}>
+        <Button variant={line || !primary ? 'secondary' : 'primary'} data-action={line ? undefined : 'approve'} busy={busy === 'save'} disabled={Boolean(busy) || !(studentId || library) || !folder || !title.trim()} onClick={() => folder && void file(library ? { typeId: folder.id, title: title.trim(), library } : { typeId: folder.id, title: title.trim(), studentId }, 'save')}>
           Save
         </Button>
         <Button variant="danger" busy={busy === 'delete'} disabled={Boolean(busy)} onClick={() => void remove()} aria-label={`Delete ${fileTitle(doc)}`}>

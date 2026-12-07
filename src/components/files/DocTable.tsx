@@ -46,7 +46,7 @@ export function EntryIcon({ entry }: { entry: DocEntry }) {
 const day = (iso: string) => (iso ? formatDate(iso.slice(0, 10)) : '')
 
 /** The table: a caption for a screen reader, the column heads, or the selection toolbar in their place. */
-export function DocTable({ caption, toolbar, sharedHead = 'Shared', children }: { caption: string; /** Replaces the column heads while anything is selected. */ toolbar?: ReactNode; sharedHead?: string; children: ReactNode }) {
+export function DocTable({ caption, toolbar, sharedHead = 'Shared', children }: { caption: string; /** Replaces the column heads while anything is selected. */ toolbar?: ReactNode; /** "Who can see" in My files and Firm files: a wider column. */ sharedHead?: string; children: ReactNode }) {
   return (
     <table className="w-full table-fixed border-collapse text-left">
       <caption className="sr-only">{caption}</caption>
@@ -54,7 +54,7 @@ export function DocTable({ caption, toolbar, sharedHead = 'Shared', children }: 
         <col />
         {/* A column that does not fit is folded into the line under the name: it takes no width at all. */}
         <col className="w-0 @2xl:w-40" />
-        <col className="w-0 @xl:w-28" />
+        <col className={sharedHead === 'Shared' ? 'w-0 @xl:w-28' : 'w-0 @xl:w-40'} />
         <col className="w-0 @md:w-24" />
         <col className="w-10 pointer-coarse:w-11" />
       </colgroup>

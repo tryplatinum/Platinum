@@ -4,7 +4,7 @@
 // the page, no bucket is written to, and Google is never called.
 //
 // It answers what the files screens call:
-//   * /api/documents: start, finish, suggest, file, file_link, move, library, rename, open, delete, settle;
+//   * /api/documents: start, finish, suggest, file, file_link, move, library, give_copy, rename, open, delete, settle;
 //   * the upload itself, which the app sends to storage with XMLHttpRequest;
 //   * /api/google: status, picker, import, folders, sync, link, unlink, import_removed;
 //   * Google's Picker, as a small window listing three invented Drive files.
@@ -182,6 +182,18 @@ async function documents(body: Row): Promise<Response> {
       const hidden = folder.sensitivity !== 'standard' && !(account.status === 'ready' && account.role === 'owner')
       const moved = { ...doc, typeId: folder.id, ...(folder.sensitivity !== 'standard' ? { sharedWithStudent: undefined } : {}) }
       return ok({ document: hidden ? null : toRow(moved), hidden, folderName: folder.name })
+    }
+    case 'give_copy': {
+      // A My files or Firm files document becomes a new one of a student's, filed.
+      if (!doc) return refuse('That document is no longer there.', 404)
+      const folder = data().documentTypes.find((f: DocumentType) => f.id === body.typeId)
+      const studentId = String(body.studentId ?? '')
+      if (!folder || !studentId) return refuse('Choose a student and a folder.')
+      const id = crypto.randomUUID()
+      const copy: StudentDocument = { ...doc, id, studentId, library: undefined, typeId: folder.id, fileStatus: doc.storagePath || doc.driveFileId ? 'filed' : undefined, addedOn: today(), openedAt: undefined, uploadedByUser: 'u', ...(doc.storagePath ? { storagePath: `f/${studentId}/${id}/${doc.originalFilename ?? doc.name}` } : {}) }
+      const blob = doc.storagePath ? uploaded.get(doc.storagePath) : undefined
+      if (blob && copy.storagePath) uploaded.set(copy.storagePath, blob)
+      return ok({ document: toRow(copy), hidden: false, folderName: folder.name })
     }
     case 'library': {
       if (!doc) return refuse('That document is no longer there.', 404)

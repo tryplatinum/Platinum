@@ -17,10 +17,14 @@ import { STORIES_STAY, docsMigrated, type DocEntry } from '../../lib/docEntries'
 import { essayDocBackend } from '../../services/essayDoc'
 import { setSharedWithStudent } from '../../services/sharing'
 import { storiesBackend } from '../../services/stories'
-import { useStore } from '../../store/store'
+import { todayISO } from '../../lib/dates'
+import { catchAllFolder, openFolders } from '../../lib/files'
+import { callDocuments, type DocumentRow } from '../../services/files'
+import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Field, Modal, ModalFooter, inputClass, useConfirm, useToast } from '../ui'
 import { EntryDetails } from './browser/DetailsPanel'
+import { StudentPicker } from './FilingRow'
 import type { MenuItem } from './browser/Menu'
 import { MoveDialog } from './browser/MoveDialog'
 import { downloadFile, moveToFolder, reasonOf, remove } from './browser/ops'
@@ -56,6 +60,7 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
   const [moving, setMoving] = useState<readonly DocEntry[]>()
   const [showing, setShowing] = useState<DocEntry>()
   const [preview, setPreview] = useState<{ ids: ID[]; open: ID }>()
+  const [giving, setGiving] = useState<DocEntry>()
   const [busy, setBusy] = useState(false)
   const data = () => useStore.getState().data
   const nameOf = (entry: DocEntry) => studentFirstName?.(entry) ?? firstOf(data().students.find((s) => s.id === entry.studentId)?.firstName)
@@ -208,8 +213,47 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
     }
   }
 
+  // ── My files and Firm files ──
+  const toLibrary = async (entry: DocEntry, library: 'mine' | 'firm') => {
+    if (library === 'firm') {
+      const account = useStore.getState().account
+      const others = Object.entries(data().firm.members ?? {})
+        .filter(([id]) => !(account.status === 'ready' && account.userId === id))
+        .map(([, name]) => name)
+      const who = others.length ? `Everyone at the firm will see it: ${others.join(', ')}.` : 'Everyone at the firm will see it, and anyone who joins later.'
+      if (!(await confirm({ title: 'Share with the firm', body: `Move “${entry.title}” from My files to Firm files? ${who}`, action: 'Share with the firm' }))) return
+    }
+    try {
+      await useStore.getState().setLibrary(entry.id, library)
+      toast(library === 'firm' ? 'Moved to Firm files.' : 'Moved to My files. Only you can see it.')
+    } catch (error) {
+      toast(gone(error))
+    }
+  }
+  const libraryMenu = (entry: DocEntry): MenuItem[] => {
+    const doc = entry.doc
+    const why = entry.why ?? {}
+    const account = useStore.getState().account
+    const mine = account.status === 'ready' && doc?.uploadedByUser === account.userId
+    const adder = firstOf(doc?.uploadedByUser ? data().firm.members?.[doc.uploadedByUser] : undefined) ?? 'the person'
+    return [
+      { label: entry.kind === 'google' ? `Open in ${entry.what === 'Google Sheet' ? 'Google Sheets' : entry.what === 'Google Slides' ? 'Google Slides' : 'Google Docs'}` : 'Open', onChoose: () => open(entry) },
+      { label: 'Rename', disabled: !entry.can.rename, hint: entry.can.rename ? undefined : why.rename, onChoose: () => setRenaming({ entry, title: entry.title }) },
+      { label: 'Move to', disabled: !entry.can.move, hint: entry.can.move ? undefined : why.move, onChoose: () => setMoving([entry]) },
+      entry.library === 'mine'
+        ? { label: 'Share with the firm', hint: 'Moves it from My files to Firm files', onChoose: () => void toLibrary(entry, 'firm') }
+        : { label: 'Make it only mine', disabled: !mine, hint: mine ? 'Back to My files, while no one else has opened it' : `Only ${adder}, who added it, can do this.`, onChoose: () => void toLibrary(entry, 'mine') },
+      { label: 'Give a copy to a student', hint: entry.kind === 'google' ? 'The student’s copy opens the same Google file' : 'A copy of its own, in a folder of theirs', onChoose: () => setGiving(entry) },
+      ...(doc?.driveUrl ? [{ label: 'Open in Drive', href: doc.driveUrl }] : []),
+      { label: 'Download', disabled: !entry.can.download, hint: entry.can.download ? undefined : why.download, onChoose: () => void download([entry]) },
+      { label: 'Details', onChoose: () => setShowing(entry) },
+      { label: entry.kind === 'google' || entry.kind === 'link' ? 'Remove from the list' : 'Delete', danger: true, divide: true, disabled: !entry.can.delete, hint: entry.can.delete ? undefined : why.delete, onChoose: () => void removeAll([entry]) },
+    ]
+  }
+
   // ── The menu ──
   const menu = (entry: DocEntry, firstName = nameOf(entry)): MenuItem[] => {
+    if (entry.library) return libraryMenu(entry)
     const doc = entry.doc
     const why = entry.why ?? {}
     const openLabel = entry.kind === 'essay' ? 'Open in the essay editor' : entry.kind === 'story' ? 'Open the story' : entry.kind === 'invoice' ? 'Open in Billing' : entry.kind === 'google' ? `Open in ${entry.what === 'Google Doc' ? 'Google Docs' : entry.what === 'Google Sheet' ? 'Google Sheets' : 'Google Slides'}` : 'Open'
@@ -280,6 +324,7 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
           <EntryDetails entry={showing} studentFirstName={nameOf(showing)} />
         </Modal>
       )}
+      {giving && <GiveCopy entry={giving} onClose={() => setGiving(undefined)} />}
       {preview && previewDocs.length > 0 && <PreviewWindow list={previewDocs as StudentDocument[]} openId={preview.open} onOpen={(id) => setPreview((p) => p && { ...p, open: id })} onClose={() => setPreview(undefined)} lockStudent goneFromDrive={(d) => d.driveState === 'gone'} />}
     </>
   )
@@ -291,4 +336,65 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
 function gone(error: unknown): string {
   const text = reasonOf(error)
   return /not found|no longer there/i.test(text) ? 'That document is no longer there.' : text
+}
+
+/** "Give a copy to a student": choose the student and their folder. The copy is theirs from then on. */
+function GiveCopy({ entry, onClose }: { entry: DocEntry; onClose: () => void }) {
+  const data = useData()
+  const toast = useToast()
+  const [studentId, setStudentId] = useState<ID>()
+  const folders = openFolders(data)
+  const [typeId, setTypeId] = useState<ID>(catchAllFolder(data)?.id ?? folders[0]?.id ?? '')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const student = data.students.find((s) => s.id === studentId)
+  return (
+    <Modal title={`Give a copy of “${entry.title}”`} onClose={() => !busy && onClose()}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!studentId || !typeId) return
+          setBusy(true)
+          setProblem(undefined)
+          callDocuments<{ document: DocumentRow | null; hidden: boolean; folderName: string }>('give_copy', { documentId: entry.id, studentId, typeId, today: todayISO() }, 75_000).then(
+            (given) => {
+              if (given.document) useStore.getState().takeFiles([given.document])
+              toast(`Given to ${student?.firstName ?? 'the student'}, in ${given.folderName}.`)
+              onClose()
+            },
+            (error: unknown) => {
+              setBusy(false)
+              setProblem(gone(error))
+            },
+          )
+        }}
+      >
+        <StudentPicker value={studentId} onChange={setStudentId} />
+        <Field label="Folder">
+          <select className={inputClass} value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+                {f.sensitivity !== 'standard' ? ' (owner only)' : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {problem && (
+          <p role="alert" className="text-body text-bad">
+            {problem}
+          </p>
+        )}
+        <ModalFooter className="mt-2" note={entry.kind === 'google' ? 'The copy opens the same Google file. Who can open it is Google’s sharing.' : 'The copy is the student’s own: changing one does not change the other.'}>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={!studentId || !typeId}>
+            Give a copy
+          </Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  )
 }

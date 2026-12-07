@@ -85,6 +85,7 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/documents file_link` | yes | yes | — | — | — | A Google file kept in Drive, of the caller’s firm, into a folder the caller may open. |
 | `POST /api/documents move` | yes | yes | — | — | — | Anything already filed that the caller may open, to another folder of the same kind. |
 | `POST /api/documents library` | yes | yes | — | — | — | Only the person who added the file; back to My files only while no other member has opened it. |
+| `POST /api/documents give_copy` | yes | yes | — | — | — | A My files or Firm files document the caller can read becomes a new document of one of the firm's students, in a student folder: a stored file is copied as the caller (storage decides), checked like an upload and filed; a link or a Google file kept in Drive is a second row pointing at the same place. The library document is not changed. |
 | `POST /api/documents rename` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents open` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents settle` | yes | yes | — | — | — | Files the caller may open, in their firm. |

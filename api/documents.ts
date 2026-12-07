@@ -31,6 +31,7 @@ import {
   fileLink,
   moveDocument,
   setLibrary,
+  giveCopy,
   finishCounselorUpload,
   openDocument,
   renameDocument,
@@ -90,6 +91,8 @@ const BODIES = {
   move: z.object({ action: z.literal('move'), documentId: id, typeId: id }),
   /** Share with the firm, or Make it only mine. */
   library: z.object({ action: z.literal('library'), documentId: id, library: z.enum(['mine', 'firm']) }),
+  /** "Give a copy to a student": a My files or Firm files document becomes a new, independent document of that student. */
+  give_copy: z.object({ action: z.literal('give_copy'), documentId: id, studentId: id, typeId: id, today: day.optional() }),
   rename: z.object({ action: z.literal('rename'), documentId: id, title }),
   /** A signed URL to view or download, valid for 60 seconds. */
   open: z.object({ action: z.literal('open'), documentId: id, mode: z.enum(['view', 'download', 'export']).optional() }),
@@ -173,6 +176,7 @@ const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) 
   file_link: (caller, body) => fileLink(caller, body),
   move: (caller, body) => moveDocument(caller, body),
   library: (caller, body) => setLibrary(caller, body),
+  give_copy: (caller, body) => giveCopy(caller, body),
   rename: (caller, body) => renameDocument(caller, body),
   open: (caller, body) => openDocument(caller, body),
   delete: (caller, body) => deleteStoredFiles(caller, deleteScope(body)),

@@ -3974,6 +3974,14 @@
       "anonymous": "refused",
       "note": "Only the person who added the file; back to My files only while no other member has opened it."
     },
+    "POST /api/documents give_copy": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A My files or Firm files document the caller can read becomes a new document of one of the firm's students, in a student folder: a stored file is copied as the caller (storage decides), checked like an upload and filed; a link or a Google file kept in Drive is a second row pointing at the same place. The library document is not changed."
+    },
     "POST /api/documents rename": {
       "owner": "allowed",
       "counselor": "allowed",
