@@ -10,6 +10,8 @@
 // it lists the kept stories as links. Saving the page calls no model either.
 // `Dig deeper` on the selection bar puts one question to ask the student
 // right under the selected line's paragraph, with an empty line for the answer.
+// `She lit up` marks the selected paragraphs (a bar in the margin); the build
+// lists a point from a marked line before the others.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
@@ -103,6 +105,8 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     onStory,
     onLinkKey: () => setDialog('link'),
     onAt: (box) => setAt(box),
+    // `She lit up` marks are the counselor's: drawn here, never on the student's page.
+    drawLit: true,
   })
 
   const refreshed = useRef(false)
@@ -280,7 +284,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       <>
         <PlanColumn prompt={essay.essayPrompt} limit={limit} assistant={{ studentFirstName: student.firstName, busy, problem: assistProblem ?? problem, onIdeas: () => void assist('ideas'), onStories: pullStories, onMissing: () => void assist('missing') }}>
           <EssaySurface editor={editor} groups="page" label={`${essay.name}, the plan`} />
-          <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} />
+          <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} lit={{ studentFirstName: student.firstName }} />
         </PlanColumn>
         {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} />}
         {dialog === 'link' && <LinkDialog current={now.link} onSet={(href) => handle.setLink(href)} onClose={() => setDialog(undefined)} />}

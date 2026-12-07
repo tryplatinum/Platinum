@@ -117,7 +117,11 @@ export function previewWorkspace(options: { studentId: string; studentFirstName:
       if (!had?.pageText.trim()) throw new Error('Write the plan first: there is nothing on the page to read.')
       await new Promise((done) => setTimeout(done, 900))
       const kept = had.points.filter((p) => p.madeBy === 'counselor')
-      const lines = had.page.blocks.flatMap((b) => (b.type === 'paragraph' && !b.noteSource ? b.runs.map((r) => r.text).join('').split(/(?<=[.!?])\s+/).map((text) => ({ text: text.trim(), storyId: b.runs.find((r) => r.link?.startsWith('story:') && text.includes(r.text))?.link?.slice(6) })) : [])).filter((l) => l.text.split(/\s+/).length >= 3)
+      // A line the counselor marked `She lit up` comes first, as the real build is asked to list it.
+      const lines = had.page.blocks
+        .flatMap((b) => (b.type === 'paragraph' && !b.noteSource ? b.runs.map((r) => r.text).join('').split(/(?<=[.!?])\s+/).map((text) => ({ text: text.trim(), lit: b.lit === true, storyId: b.runs.find((r) => r.link?.startsWith('story:') && text.includes(r.text))?.link?.slice(6) })) : []))
+        .filter((l) => l.text.split(/\s+/).length >= 3)
+        .sort((a, b) => Number(b.lit) - Number(a.lit))
       const short = (text: string) => text.replace(/[.!?]+$/, '').split(/\s+/).slice(0, 8).join(' ')
       const made = lines.slice(0, 6).map((l, i) => {
         const aside = /\b(avoid|leave out|skip|not the|don’t|do not)\b/i.test(l.text)

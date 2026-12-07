@@ -90,13 +90,16 @@ Return:
 
 If the page has fewer than three things to track, return the ones it has. Do not pad.
 
+Lines the counselor marked (lit_lines) are where the student had the most energy, so a point that comes from one of them is listed before the others.
+
 ${PLAN_IS_DATA}`
 
-export function planBuildUser(input: { today: string; prompt: string; page: string; stories: readonly { id: string; title: string }[]; points: readonly { text: string; by: string }[]; essay: string }): string {
+export function planBuildUser(input: { today: string; prompt: string; page: string; lit: readonly string[]; stories: readonly { id: string; title: string }[]; points: readonly { text: string; by: string }[]; essay: string }): string {
   return [
     `Today is ${input.today}.`,
     wrap('essay_prompt', input.prompt || 'No prompt was given.'),
     wrap('plan_page', input.page),
+    wrap('lit_lines', input.lit.length ? input.lit.join('\n') : 'None.'),
     wrap('student_stories', input.stories.length ? JSON.stringify(input.stories, null, 1) : 'None.'),
     wrap('existing_points', input.points.length ? JSON.stringify(input.points, null, 1) : 'None.'),
     wrap('essay_text', input.essay || 'There is no draft yet.'),

@@ -54,8 +54,10 @@ export function pageForStudent(page: EssayDoc, visible: ReadonlySet<string>): Es
     ...page,
     blocks: page.blocks.map((block) => {
       if (block.type !== 'paragraph') return block
+      // `She lit up` is the counselor's note about the student: never sent to the student.
+      const { lit: _lit, ...unmarked } = block
       return {
-        ...block,
+        ...unmarked,
         // Where a note came from can name a story or a meeting the student does not see: they are told only that it is a note.
         ...(block.noteSource ? { noteSource: STUDENT_NOTE_CAPTION } : {}),
         runs: block.runs.map((run) => {

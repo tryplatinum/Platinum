@@ -82,6 +82,17 @@
   border-left: 2px solid var(--color-accent);
   padding-left: 12px;
 }
+/* `She lit up`, a counselor's mark on a paragraph of the plan page: a 2px bar in the good colour in the
+   left margin, and nothing else. A view decoration (essay-lit), never part of the document. */
+.essay-paper[data-groups='page'] .essay-text p.essay-lit::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -12px;
+  width: 2px;
+  background: var(--color-good);
+}
 /* Where it came from, above the first note of a run, as in the reference: 13px, medium. */
 .essay-text p[data-note]:not([data-note] + [data-note])::before {
   content: attr(data-note);

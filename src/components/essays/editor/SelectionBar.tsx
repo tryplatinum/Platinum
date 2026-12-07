@@ -4,10 +4,11 @@
 // the editor: a press on it keeps the selection where it is. One of the three
 // things allowed a shadow (the float surface menus use).
 //
-// On a counselor's plan page `Dig deeper` follows `Link a story`: one question
-// for the counselor to ask the student about the selected line.
+// On a counselor's plan page `She lit up` sits beside Highlight (a mark on the
+// paragraphs, not a colour) and `Dig deeper` follows `Link a story`: one
+// question for the counselor to ask the student about the selected line.
 
-import { AtSign, Highlighter, Link, LoaderCircle, MessageCircle, Shovel } from 'lucide-react'
+import { AtSign, Highlighter, Link, LoaderCircle, MessageCircle, Shovel, Sparkles } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { KEYS, ToolButton, keepFocus } from './Toolbar'
 import type { Box, EditorHandle, EditorNow } from './types'
@@ -39,6 +40,7 @@ export function SelectionBar({
   onLink,
   onStory,
   dig,
+  lit,
 }: {
   now: EditorNow
   handle: EditorHandle
@@ -47,6 +49,8 @@ export function SelectionBar({
   /** The plan page: `Link a story` takes Comment's place. */ onStory?: (at: Box) => void
   /** A counselor's plan page only: `Dig deeper` after `Link a story`. `busy` while its question is on its way; `disabled` while another assistant answer is. */
   dig?: { busy: boolean; disabled?: boolean; onPress: () => void }
+  /** A counselor's plan page only: `She lit up` beside Highlight. The title names the student, with no pronoun guess. */
+  lit?: { studentFirstName: string }
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const shown = now.selection !== undefined && now.editable
@@ -78,6 +82,11 @@ export function SelectionBar({
           <ToolButton name="Highlight" pressed={now.highlight !== undefined} onPress={() => handle.setHighlight(now.highlight ? undefined : 'yellow')}>
             <Highlighter size={16} strokeWidth={1.75} aria-hidden />
           </ToolButton>
+          {lit && (
+            <ToolButton name="She lit up" title={`${lit.studentFirstName} lit up here`} pressed={now.lit === true} onPress={() => handle.toggleLit()} className={COARSE}>
+              <Sparkles size={16} strokeWidth={1.75} aria-hidden />
+            </ToolButton>
+          )}
           <ToolButton name="Link" keys={KEYS.link} pressed={now.link !== undefined} onPress={onLink}>
             <Link size={16} strokeWidth={1.75} aria-hidden />
           </ToolButton>

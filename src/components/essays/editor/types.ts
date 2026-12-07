@@ -38,6 +38,8 @@ export interface EditorNow {
   lineSpacing?: number
   spaceAfter: boolean
   list?: ListKind
+  /** Every paragraph the selection touches carries the counselor's `She lit up` mark. */
+  lit?: boolean
   /** Of the selected words. Undefined: the essay's own (Times New Roman 12), or they differ. */
   font?: string
   size?: number
@@ -118,6 +120,8 @@ export interface EditorHandle {
   append: (doc: EssayDoc) => void
   /** The paragraph that holds the start of the selection: its id and clean text. Undefined when the editor is not editable. */
   selectedBlock: () => { id: string; text: string } | undefined
+  /** `She lit up`: marks every paragraph the selection touches, or takes the mark off when all of them have it. Nothing when the editor is not editable. */
+  toggleLit: () => void
   /** Puts the blocks after the paragraph with that id and the caret in the last one; at the end, as `append`, when the id is gone. Nothing when the editor is not editable. */
   insertAfter: (blockId: string, doc: EssayDoc) => void
 }

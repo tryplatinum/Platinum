@@ -217,6 +217,11 @@ const bar = (over: Partial<EditorNow> = {}, rest: Partial<Parameters<typeof tb.E
   const draft = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onComment: none, onLink: none })
   const student = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onLink: none, onStory: none })
   check('on a story, on the essay draft and on a student’s plan page there is no Dig deeper', [story, draft, student].every((h) => !h.includes('Dig deeper')))
+  const lit = (pressed: boolean) => html(sb.SelectionBar, { now: now({ selection: sel, lit: pressed }), handle, onLink: none, onStory: none, dig: { busy: false, onPress: none }, lit: { studentFirstName: 'Maya' } })
+  check('the plan page: She lit up sits right after Highlight, an icon ToolButton named for the student with no pronoun', inOrder(lit(false), ['aria-label="Highlight"', 'aria-label="She lit up"', 'aria-label="Link"']) && /data-tool="She lit up" title="Maya lit up here" aria-label="She lit up" aria-pressed="false"/.test(lit(false)))
+  check('…pressed when the paragraph is marked, 44px under a coarse pointer', /aria-label="She lit up" aria-pressed="true"/.test(lit(true)) && /pointer-coarse:min-h-11 pointer-coarse:min-w-11/.test(buttonOf(lit(true), 'She lit up')))
+  check('…pressing it calls the editor’s toggleLit', /name="She lit up"[^>]*onPress=\{\(\) => handle\.toggleLit\(\)\}/.test(readFileSync(new URL('../src/components/essays/editor/SelectionBar.tsx', import.meta.url), 'utf8')))
+  check('on a story, on the essay draft and on a student’s plan page there is no She lit up', [story, draft, student].every((h) => !h.includes('She lit up') && !h.includes('lit up here')))
   const view = { width: 1280, height: 800 }
   check('kept inside the window: at the left edge, the right edge, and under the words at the top', sb.placeBar({ top: 300, left: 0, right: 20, bottom: 320 }, 252, view).left === 8 && sb.placeBar({ top: 300, left: 1260, right: 1280, bottom: 320 }, 252, view).left === 1280 - 252 - 8 && sb.placeBar({ top: 20, left: 400, right: 600, bottom: 40 }, 252, view).top === 48)
 }

@@ -17,6 +17,7 @@ import Underline from '@tiptap/extension-underline'
 import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { ALIGNMENTS, ESSAY_DEFAULTS, ESSAY_FONTS, HIGHLIGHTS, PARAGRAPH_STYLES, SPACE_AFTER_PT } from '../../../../shared/essayWorkspace'
 import { safeHref } from './paste'
 
@@ -51,6 +52,8 @@ export const EssayParagraph = Node.create({
       indentStart: { default: 0, ...quiet, parseHTML: () => 0 },
       list: { default: null, ...quiet, parseHTML: (el: HTMLElement) => (el.getAttribute('data-list') === 'bullet' ? 'bullet' : el.getAttribute('data-list') === 'number' ? 'number' : null) },
       noteSource: { default: null, ...quiet, parseHTML: () => null },
+      // `She lit up`: never an HTML attribute, so no paste brings it in, and a new paragraph split off one is not marked.
+      lit: { default: false, ...quiet, keepOnSplit: false, parseHTML: () => false },
     }
   },
 
@@ -292,10 +295,38 @@ const OwnType = Extension.create<{ own: () => { font: string; size: number } | u
   },
 })
 
+/** Draws `She lit up` on a counselor's plan page: a class on each marked paragraph, never part of the document. */
+const LitLines = Extension.create<{ draw: () => boolean }>({
+  name: 'essayLitLines',
+  addOptions() {
+    return { draw: () => false }
+  },
+  addProseMirrorPlugins() {
+    const options = this.options
+    return [
+      new Plugin({
+        key: new PluginKey('essayLitLines'),
+        props: {
+          decorations: (state) => {
+            if (!options.draw()) return null
+            const marks: Decoration[] = []
+            state.doc.forEach((node, pos) => {
+              if (node.type.name === 'paragraph' && node.attrs.lit) marks.push(Decoration.node(pos, pos + node.nodeSize, { class: 'essay-lit' }))
+            })
+            return marks.length ? DecorationSet.create(state.doc, marks) : null
+          },
+        },
+      }),
+    ]
+  },
+})
+
 export interface SchemaOptions {
   placeholder?: string
   /** The type unmarked new words take, read on every change. Undefined: they stay unmarked (an essay kept in Platinum). */
   own?: () => { font: string; size: number } | undefined
+  /** Draw the counselor's `She lit up` marks (a counselor's plan page only). */
+  lit?: () => boolean
 }
 
 /** The pieces every one of Platinum's editors is made of. */
@@ -323,6 +354,7 @@ export function essayExtensions(options: SchemaOptions = {}) {
     Ids,
     KeepLocked,
     ...(options.own ? [OwnType.configure({ own: options.own })] : []),
+    ...(options.lit ? [LitLines.configure({ draw: options.lit })] : []),
     ...(options.placeholder ? [Placeholder.configure({ placeholder: options.placeholder, showOnlyWhenEditable: false })] : []),
   ]
 }

@@ -6,6 +6,7 @@
 //
 //   node --import tsx scripts/test-essay-plan-tools.ts      (part of npm run test:notes)
 
+import { readFileSync } from 'node:fs'
 import { getSchema } from '@tiptap/core'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import type { EssayDoc, ParagraphBlock } from '../shared/essayWorkspace'
@@ -59,6 +60,19 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   const filled = blank.apply(insertAfterTr(blank, 'nowhere', nodes(QUESTION))!)
   check('…and on an empty page the one empty paragraph is replaced, as append does', JSON.stringify(ids(filled)) === JSON.stringify(['q1', 'a1']))
   check('insertAfter with nothing to insert does nothing', insertAfterTr(page, 'p2', []) === undefined)
+}
+
+// ── She lit up ───────────────────────────────────────────────────────────────
+{
+  const marked: EssayDoc = { blocks: [para('p1', 'Start at the stall.'), para('p2', 'She ran the stall alone one Saturday.', { lit: true }), para('p3', 'The ending is open.')] }
+  const round = fromEditor(stateOf(marked).doc)
+  check('lit survives setDoc and getDoc (the editor’s document and back)', JSON.stringify(round.blocks.map((b) => (b.type === 'paragraph' ? b.lit === true : false))) === JSON.stringify([false, true, false]) && !('lit' in (round.blocks[0] as object)))
+  check('…and a paragraph with no mark carries no attribute at all, so an essay page is unchanged', JSON.stringify(fromEditor(stateOf({ blocks: [para('e1', 'An essay line.')] }).doc).blocks[0]) === JSON.stringify(para('e1', 'An essay line.')))
+  const attrs = schema.nodes.paragraph.spec.attrs as Record<string, { default?: unknown }>
+  check('lit is a paragraph attribute that defaults to off', attrs.lit?.default === false)
+  const source = readFileSync(new URL('../src/components/essays/editor/schema.ts', import.meta.url), 'utf8')
+  check('…never rendered as an HTML attribute nor read from one, so a paste cannot bring it in, and a split does not copy it', /lit: \{ default: false, \.\.\.quiet, keepOnSplit: false, parseHTML: \(\) => false \}/.test(source) && !/'data-lit'/.test(source))
+  check('…and the bar is a view decoration, drawn only when the page asks for it', /Decoration\.node\(pos, pos \+ node\.nodeSize, \{ class: 'essay-lit' \}\)/.test(source) && /if \(!options\.draw\(\)\) return null/.test(source))
 }
 
 console.log(failed === 0 ? `\nAll ${count} plan editor tool checks passed.` : `\n${failed} of ${count} plan editor tool checks FAILED.`)

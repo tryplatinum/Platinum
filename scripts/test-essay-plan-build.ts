@@ -138,6 +138,8 @@ check('saving the page as a member calls no model either', asked.length === 0 &&
   check('build: the row says which page and which version it read', planRow().built_at != null && planRow().build_problem == null && planRow().checked_version_id === V1 && plan.changedSinceBuild === false && plan.checkedAt !== undefined)
   check('build: a step the page states is the essay’s step, a task that names the essay', tasks().length === 1 && tasks()[0].essay_id === ESSAY && tasks()[0].owner === 'student' && plan.step?.what === 'Draft the second paragraph' && plan.step.whose === 'student', tasks())
   check('build: the page itself is not changed', planRow().body.includes('Avoid the robotics trophy'))
+  check('build: with no line marked She lit up, lit_lines says None.', asked[0].user.includes('<lit_lines>\nNone.\n</lit_lines>'))
+  check('build: the system prompt says a point from a marked line is listed before the others', /marked \(lit_lines\) are where the student had the most energy, so a point that comes from one of them is listed before the others/.test(asked[0].system))
 }
 
 // ── A counselor's lines hold through a rebuild ───────────────────────────────
@@ -349,6 +351,43 @@ check('saving the page as a member calls no model either', asked.length === 0 &&
   check('once per source: the same words, or the same words of the page, are one line, the first by place', once.map((p) => p.text).join('|') === 'The Europe tour|Orchestra|Oboe', once)
   const marked = oncePerSource([line('The Europe tour', 0, 'his tour in europe'), line('Europe tour', 1, 'his tour in europe', 'counselor')])
   check('…a line the counselor marked is the one that stays', marked.map((p) => p.text).join('|') === 'Europe tour', marked)
+}
+
+// ── She lit up: the counselor's mark on a line, read by the build ─────────────
+{
+  const FOURTH = randomUUID()
+  db.table('documents').push({ id: FOURTH, firm_id: FIRM, student_id: MAYA, kind: 'essay', name: 'Community essay', essay_prompt: 'Describe a community you belong to.', shared_with_student: true, current_version_id: null, status: null, drafts: [] })
+  const { planFor } = await import('../server/essays/plan')
+  const marked: EssayDoc = { blocks: [para('c1', 'The market on Sundays.'), { ...para('c2', 'She lit up talking about the bell at closing time.'), lit: true }, para('c3', 'Avoid the trophy.'), { ...para('c4', 'Her uncle hands her the keys.'), lit: true }] }
+  await savePlanPage(me, { documentId: FOURTH, page: marked, base: (await planFor(me, FOURTH)).page })
+  const saved = (await planFor(me, FOURTH)).page
+  check('She lit up: the mark is saved with the page, on the paragraphs it was on', JSON.stringify(saved.blocks.map((b) => (b.type === 'paragraph' ? b.lit === true : false))) === JSON.stringify([false, true, false, true]))
+  asked = []
+  // The scan's made-up model above answers marks; this build is asked as the first ones were.
+  essayAiDeps.ask = async (call) => {
+    asked.push({ feature: call.feature, system: call.system, user: call.user })
+    return answer
+  }
+  answer = { summary: 'About the market.', goal: 'A reader should know the market.', points: [{ point: 'The bell at closing time', state: 'tracked', source: 'the bell at closing time', storyId: null, covered: false }, { point: 'The market on Sundays', state: 'tracked', source: 'The market on Sundays.', storyId: null, covered: false }], step: null }
+  const built = await buildPlan(me, FOURTH)
+  check('She lit up: the marked lines reach the build inside lit_lines, one a line', asked[0]?.user.includes('<lit_lines>\nShe lit up talking about the bell at closing time.\nHer uncle hands her the keys.\n</lit_lines>') === true, asked[0]?.user)
+  check('…and only those lines: an unmarked one is not in lit_lines', !/<lit_lines>[\s\S]*The market on Sundays[\s\S]*<\/lit_lines>/.test(asked[0]?.user ?? ''))
+  check('…the output is handled as before: the points in the model’s order, nothing added', built.points.map((p) => p.text).join('|') === 'The bell at closing time|The market on Sundays', built.points.map((p) => p.text))
+  check('…and the page and its marks are not changed by the build', JSON.stringify((await planFor(me, FOURTH)).page.blocks.map((b) => (b.type === 'paragraph' ? b.lit === true : false))) === JSON.stringify([false, true, false, true]))
+
+  // The student: never sees the mark, and their save keeps it as it was.
+  const maya = { firmId: FIRM, studentId: MAYA }
+  const read = await student.getPlan(maya, FOURTH)
+  check('a student’s read of the page carries no She lit up mark', !JSON.stringify(read.page).includes('"lit"'))
+  const edited: EssayDoc = { blocks: read.page.blocks.map((b) => (b.type !== 'paragraph' ? b : b.id === 'c2' ? { ...b, runs: [{ text: 'She lit up talking about the bell at closing time, and the last customer.' }] } : b.id === 'c1' ? { ...b, lit: true } : b)) }
+  await new Promise((done) => setTimeout(done, 5))
+  ;(db.table('essay_plans') as { document_id: string; saved_by_student_id: string | null }[]).find((r) => r.document_id === FOURTH)!.saved_by_student_id = null
+  await student.savePlan(maya, { essayId: FOURTH, page: edited, base: read.page })
+  const after = (await planFor(me, FOURTH)).page
+  const litOf = (id: string) => after.blocks.find((b) => b.id === id && b.type === 'paragraph') as ParagraphBlock | undefined
+  check('a student’s save keeps the mark on a paragraph they edited', litOf('c2')?.lit === true && litOf('c2')?.runs.map((r) => r.text).join('').endsWith('the last customer.') === true, after)
+  check('…cannot set it on another paragraph, and leaves the rest as they were', litOf('c1')?.lit === undefined && litOf('c4')?.lit === true)
+  asked = []
 }
 
 check('nothing tried to leave the machine', left === 0, left)

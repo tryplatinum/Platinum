@@ -50,6 +50,8 @@ export interface EssayEditorOptions {
   onFindKey?: () => void
   /** `@` was typed on the plan page: the caller offers the student's stories. */
   onAt?: (at: Box) => void
+  /** A counselor's plan page: draw the `She lit up` marks. */
+  drawLit?: boolean
 }
 
 const FIT = 680 / 624
@@ -174,6 +176,7 @@ function read(editor: Editor, extra: { mode: EditorMode; limit: EssayLimit; chec
     lineSpacing: shared(blocks.map((a) => a.lineSpacing as number)),
     spaceAfter: blocks.length > 0 && blocks.every((a) => a.spaceAfter === true),
     list: shared(blocks.map((a) => (a.list as ListKind | null) ?? undefined)),
+    lit: blocks.length > 0 && blocks.every((a) => a.lit === true),
     font: shared(fonts),
     size: shared(sizes),
     bold: editor.isActive('bold'),
@@ -221,7 +224,7 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
 
   const extensions = useMemo(
     () => [
-      ...essayExtensions({ placeholder: options.placeholder, own: () => (opts.current.explicitType ? { font: ESSAY_DEFAULTS.font, size: ESSAY_DEFAULTS.size } : undefined) }),
+      ...essayExtensions({ placeholder: options.placeholder, own: () => (opts.current.explicitType ? { font: ESSAY_DEFAULTS.font, size: ESSAY_DEFAULTS.size } : undefined), lit: () => opts.current.drawLit === true }),
       Suggesting.configure({ mode: () => modeRef.current, who: () => opts.current.who }),
       DrawnMarks,
       Extension.create({
@@ -730,6 +733,17 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
         e.chain()
           .insertContentAt(empty ? { from: 0, to: e.state.doc.content.size } : e.state.doc.content.size, blocks)
           .run()
+      },
+      toggleLit: () => {
+        const e = ed()
+        if (!e || !e.isEditable) return
+        const touched = paragraphsIn(e.state)
+        if (!touched.length) return
+        const on = !touched.every((p) => p.node.attrs.lit === true)
+        const tr = e.state.tr
+        for (const { node, pos } of touched) tr.setNodeMarkup(pos, undefined, { ...node.attrs, lit: on })
+        e.view.dispatch(tr)
+        e.view.focus()
       },
       selectedBlock: () => {
         const e = ed()
