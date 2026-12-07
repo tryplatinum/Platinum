@@ -247,8 +247,18 @@ export interface NewEssayInput {
   startFromId?: string
 }
 
+/** What the dialog starts filled in with: a card of the Essays home's `Start a new essay`. Every field can still be changed. */
+export interface NewEssayStart {
+  promptKind?: import('../../../../shared/essayWorkspace').PromptKind
+  prompt?: string
+  limit?: number
+  limitUnit?: 'words' | 'characters'
+}
+
 export interface NewEssayDialogProps {
   studentFirstName: string
+  /** Fields filled in when it opens. */
+  start?: NewEssayStart
   /**
    * Opened from `Essays` in the sidebar, where no student is given: the dialog asks for one first.
    * The colleges and `startFrom` are then those of `studentId`. Absent: the student is already known.
@@ -450,4 +460,47 @@ export interface AssistantTabProps {
   onPeek?: (proposalId: string) => void
   /** The proposal being saved. */
   busyId?: string
+}
+
+// ── The Essays home (`Essays` in the sidebar) ────────────────────────────────
+// Every essay of the firm in one list or grid. Layout only: the rows, the
+// counts and the menus' choices arrive worked out (src/lib/essayHome.ts).
+
+export interface EssayHomeViewProps {
+  home: import('../../../lib/essayHome').EssayHome
+  filters: import('../../../lib/essayHome').HomeFilters
+  sort: import('../../../lib/essayHome').HomeSort
+  view: 'list' | 'grid'
+  /** The cards after `Blank essay` in `Start a new essay`, each with its name under it. */
+  starts: { id: string; name: string }[]
+  /** `New template`, the dashed last card. Absent: no such card. */
+  onNewTemplate?: () => void
+  /** A ninth card, `All templates`, when the firm has more than the band shows. Absent: none. */
+  onAllTemplates?: () => void
+  /** The data is still being read. */
+  loading?: boolean
+  /** It could not be read: one line, with Try again. */
+  problem?: string
+  onRetry?: () => void
+  onSearch: (q: string) => void
+  onStatus: (status: import('../../../lib/essayHome').HomeStatus) => void
+  onStudent: (studentId: string | undefined) => void
+  onCollege: (college: string | undefined) => void
+  onDue: (due: import('../../../lib/essayHome').HomeDue | undefined) => void
+  onClear: () => void
+  onSort: (sort: import('../../../lib/essayHome').HomeSort) => void
+  onView: (view: 'list' | 'grid') => void
+  /** A press on a row or a card, Enter on the row reached, or the menu's `Open`. `tab` is where its status points. */
+  onOpen: (row: import('../../../lib/essayHome').HomeRow, tab?: 'chat' | 'plan') => void
+  /** `New essay`, on the heading's line, and `Blank essay`. Absent: no students to make one for. */
+  onNewEssay?: () => void
+  /** A card of `Start a new essay` after `Blank essay`. */
+  onStart: (startId: string) => void
+  /** The row menu's other five. */
+  onOpenPlan: (row: import('../../../lib/essayHome').HomeRow) => void
+  onGoToStudent: (row: import('../../../lib/essayHome').HomeRow) => void
+  onRename: (row: import('../../../lib/essayHome').HomeRow) => void
+  /** Absent: the item is not in the menu. */
+  onSaveTemplate?: (row: import('../../../lib/essayHome').HomeRow) => void
+  onRemind: (row: import('../../../lib/essayHome').HomeRow) => void
 }

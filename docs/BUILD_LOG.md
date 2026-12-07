@@ -1,5 +1,21 @@
 # Build log
 
+## The Essays home and wide screens (branch `essays-home`, Dec 7, 2026, in progress)
+
+From `main` at `af37189`, Part D of the Dec 7 overnight run. No new dependency, no new route, no model call anywhere in this part. The approved prototype is saved as `design/reference/essays-home/essays-home-prototype.html`.
+
+- **D1, the Essays home (done).** `Essays` in the sidebar lists every essay of the firm: the heading line (`Essays`, the search, the filled `New essay`), the band `Start a new essay` (until D1b: `Blank essay` and one card per prompt kind, each opening New essay with that kind), one row of controls (the five-part `Status`, `Student`, `College`, `Due`, `Clear`, `Sort`, `List | Grid`, all in the query string; the view also in `platinum.essays.view`), then the list (`Essay`, `Student`, `Status`, `Due`, `Last edit`, `⋮`) or the grid, and `Showing n of m essays`. The rows come from `src/lib/essayHome.ts` (pure, no clock) on top of `essayQueue`, whose wording is kept: the queue's line is the status's `title` and the row's description. The old grouped sections, the "moving and not shown" sentence and the `Deadlines` column are gone. `QueueView.tsx` became `EssayHomeView.tsx`. The app's `Menu` gained an optional `search` field (used by `Student` past eight students). Checks: `scripts/test-essay-queue-ui.ts` (rewritten, 77), `scripts/test-essay-lib.ts` (essayHome, 29 more), `scripts/test-device-data.ts` (the new key's file).
+
+**Decisions made without asking.**
+- The grid's preview is ruled lines, not the draft's opening: the list read (`essay_queue`) carries no text, and the store's old `drafts` can be stale against the versions table. `No draft yet` when the essay has no words.
+- `All` leaves out final essays; `To read`, `To answer`, `Follow up` follow the queue's groups (a final essay with an unanswered question is in `To answer`, as in the queue). The counts are worked out with every filter but the status.
+- `Showing n of m` counts against every essay of the firm, final ones too, so with `All` it shows whenever a final essay exists (as the prototype does).
+- `Last edit` shows `editWhen`'s words with a capital first letter ("Last night", "3 days ago"), as the prototype does.
+- `Sort` reads `Sort: Last edit` (the order in force), as the prototype's first choice does. Menus have a first line to unset them: `All students`, `All colleges`, `Any time`.
+- `Rename` is the Documents page's rename (`ops.rename`, a `Title` field). `Open the plan` goes to `?doc=plan`, as the student's Essays tab does.
+- The heading uses `text-section` (the prototype's 18px display face).
+- Under 40rem of list (a container query, so the peek's narrow list stacks too) the row stacks; a missing due date's dash is left out there.
+
 ## The assistant panel starts clear each day (Dec 7, 2026)
 
 Branch `fix/assistant-daily-chat`, from `main` at `fe15f1d`. No migration, no new route action, no new dependency. Nothing is deleted.

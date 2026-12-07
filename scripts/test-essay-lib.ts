@@ -1,6 +1,6 @@
 // Offline checks of the essay workspace's list functions: an essay's progress
 // and a student's summary (src/lib/essayProgress.ts), the counselor's queue
-// (essayQueue.ts), the editor's Check marks (essayCheck.ts) and the
+// (essayQueue.ts), the Essays home (essayHome.ts), the editor's Check marks (essayCheck.ts) and the
 // counselor-only pattern note (essayPattern.ts). Plain functions over plain
 // data: no keys, no network, no database. Only invented people and schools.
 //
@@ -30,6 +30,7 @@ import {
   studentSummary,
   waitingOnStudent,
 } from '../src/lib/essayProgress.js'
+import { essayHome, homeFiltered, NO_COLLEGE, readHome, type HomeFilters, type HomeSort } from '../src/lib/essayHome.js'
 import { essayQueue } from '../src/lib/essayQueue.js'
 
 let failed = 0
@@ -336,6 +337,63 @@ function essay(opts: Partial<EssayFacts> = {}): EssayFacts {
   eq('queue read: a first draft within the limit', draft([v('2026-12-04')], { seenAt: undefined, seenVersionId: undefined }), 'First full draft')
   const asked = essayQueue([essay({ count: 10, question: { body: 'Ok?', at: at('2026-12-04') } })], TODAY, NOW).answer[0]
   eq('queue answer: asked yesterday is not late', [asked?.when, asked?.whenLate], ['asked yesterday', false])
+}
+
+// ── essayHome: every essay, filtered, searched and sorted ─────────────────────
+{
+  const leo = { studentId: 'leo', studentFirstName: 'Leo', studentName: 'Leo Tanaka' }
+  const ana = { studentId: 'ana', studentFirstName: 'Ana', studentName: 'Ana Ortiz' }
+  const seen = v('2026-11-20', { authorKind: 'counselor' })
+  const essays: EssayFacts[] = [
+    // To read: a student's draft last night.
+    essay({ id: 'h-read', name: 'Personal statement', count: 600, deadline: '2026-12-10', versions: [seen, v('2026-12-04', { createdAt: at('2026-12-04', '22:00') })], seenAt: at('2026-11-21'), seenVersionId: seen.id }),
+    // To answer: a question.
+    essay({ id: 'h-answer', ...leo, name: 'Why Halden', forName: 'Halden University', count: 200, deadline: '2027-01-05', versions: [v('2026-12-05', { authorKind: 'counselor' })], seenAt: NOW, question: { body: 'Is this ok?', at: at('2026-12-04') } }),
+    // Follow up: no next step, edited 12 days ago.
+    essay({ id: 'h-follow', ...ana, name: 'Activity essay', forName: 'Marlow College', count: 140, versions: [v('2026-11-23', { authorKind: 'counselor' })], seenAt: NOW }),
+    // Waits on nobody: edited 3 days ago, past due.
+    essay({ id: 'h-quiet', ...leo, name: 'Community', forName: 'Marlow College', count: 100, deadline: '2026-12-01', versions: [v('2026-12-02', { authorKind: 'counselor' })], seenAt: NOW, step: { what: 'Read it aloud', whose: 'student', done: false } }),
+    // No text yet, no deadline.
+    essay({ id: 'h-empty', ...ana, name: 'Brainstorm' }),
+    // Final.
+    essay({ id: 'h-final', ...ana, name: 'Early statement', count: 600, status: 'final', deadline: '2026-12-20', versions: [v('2026-11-01', { id: 'final-v', authorKind: 'counselor' })], seenAt: NOW, seenVersionId: 'final-v' }),
+  ]
+  const q = essayQueue(essays, TODAY, NOW)
+  const home = (filters: HomeFilters = {}, sort: HomeSort = 'edit') => essayHome(essays, q, filters, sort, TODAY, NOW)
+  const ids = (h: ReturnType<typeof home>) => h.rows.map((r) => r.essayId).join(',')
+  const all = home()
+  eq('home: All leaves out final essays; Last edit is newest first, no edit last', ids(all), 'h-answer,h-read,h-quiet,h-follow,h-empty')
+  eq('home: Last edit groups the rows under Today, Previous 7 days and Earlier', all.groups.map((g) => `${g.label}:${g.rows.length}`), ['Today:1', 'Previous 7 days:2', 'Earlier:2'])
+  eq('home: the three counts', all.counts, { read: 1, answer: 1, follow: 1 })
+  eq('home: total is every essay, final ones too', all.total, 6)
+  eq('home: Finished shows only final essays', ids(home({ status: 'final' })), 'h-final')
+  eq('home: To read, To answer and Follow up each narrow the list', [ids(home({ status: 'read' })), ids(home({ status: 'answer' })), ids(home({ status: 'follow' }))], ['h-read', 'h-answer', 'h-follow'])
+  const r = all.rows.find((x) => x.essayId === 'h-read')!
+  check('home row: To read with the queue line as its description, draft opens', r.need === 'read' && r.needLine === 'New draft last night · 25 words changed' && r.open === 'draft', JSON.stringify(r))
+  check('home row: To answer opens on Chat, Follow up on the Plan tab', all.rows.find((x) => x.essayId === 'h-answer')?.open === 'chat' && all.rows.find((x) => x.essayId === 'h-follow')?.open === 'plan')
+  const quiet = all.rows.find((x) => x.essayId === 'h-quiet')!
+  check('home row: waits on nobody: the stage label, no need', !quiet.need && quiet.stage === 'Drafting', JSON.stringify(quiet))
+  check('home row: due within SOON_DAYS or past is soon; further is not', r.dueSoon && quiet.dueSoon && !all.rows.find((x) => x.essayId === 'h-answer')!.dueSoon && r.due === 'Dec 10')
+  check('home row: last edit in editWhen’s words with a capital; none without text', r.lastEdit === 'Last night' && quiet.lastEdit === '3 days ago' && all.rows.find((x) => x.essayId === 'h-empty')!.lastEdit === undefined)
+  check('home row: the college under the name; none when it has none', quiet.college === 'Marlow College' && r.college === undefined)
+  eq('home search: the essay’s name, the student’s and the college’s, as typed', [ids(home({ q: 'halden' })), ids(home({ q: 'ana ort' })), ids(home({ q: 'MARLOW' }))], ['h-answer', 'h-follow,h-empty', 'h-quiet,h-follow'])
+  eq('home search: the counts follow the search', home({ q: 'tanaka' }).counts, { read: 0, answer: 1, follow: 0 })
+  eq('home filter: a student', ids(home({ student: 'leo' })), 'h-answer,h-quiet')
+  eq('home filter: a college, and No college', [ids(home({ college: 'Marlow College' })), ids(home({ college: NO_COLLEGE }))], ['h-quiet,h-follow', 'h-read,h-empty'])
+  eq('home filter: due this week, this month, past due, no deadline', [ids(home({ due: 'week' })), ids(home({ due: 'month' })), ids(home({ due: 'past' })), ids(home({ due: 'none' }))], ['h-read', 'h-answer,h-read', 'h-quiet', 'h-follow,h-empty'])
+  eq('home filter: two together', ids(home({ student: 'leo', college: 'Marlow College' })), 'h-quiet')
+  eq('home filter: a status and a menu together', ids(home({ status: 'final', student: 'ana' })), 'h-final')
+  eq('home sort: Due date, soonest first, none last, flat', [ids(home({}, 'due')), home({}, 'due').groups.map((g) => g.label ?? '').join()], ['h-quiet,h-read,h-answer,h-follow,h-empty', ''])
+  eq('home sort: Essay name, flat', ids(home({}, 'name')), 'h-follow,h-empty,h-quiet,h-read,h-answer')
+  eq('home sort: Student groups under each student’s name', home({}, 'student').groups.map((g) => `${g.label}:${g.rows.map((x) => x.essayId).join('+')}`), ['Ana Ortiz:h-follow+h-empty', 'Leo Tanaka:h-quiet+h-answer', 'Maya Chen:h-read'])
+  eq('home menus: the students who have an essay, and the colleges essays belong to', [all.students.map((s) => s.name), all.colleges], [['Ana Ortiz', 'Leo Tanaka', 'Maya Chen'], ['Halden University', 'Marlow College']])
+  check('home: nothing passing gives no groups', home({ q: 'nobody' }).groups.length === 0 && home({ q: 'nobody' }).rows.length === 0)
+  check('home: no essays at all', essayHome([], essayQueue([], TODAY, NOW), {}, 'edit', TODAY, NOW).total === 0)
+  check('home: the order is the same whatever order the essays come in', ids(essayHome([...essays].reverse(), q, {}, 'edit', TODAY, NOW)) === ids(all))
+  const read = readHome(new URLSearchParams('q=hal&status=answer&student=leo&college=none&due=week&sort=student&view=grid'))
+  eq('home address: every filter, the sort and the view read back', read, { filters: { q: 'hal', status: 'answer', student: 'leo', college: 'none', due: 'week' }, sort: 'student', view: 'grid' })
+  eq('home address: unknown values are left out', readHome(new URLSearchParams('status=nudge&due=soon&sort=size&view=cards')), { filters: {}, sort: 'edit', view: undefined })
+  check('home: Clear shows only when the search, the status or a menu is set', !homeFiltered({}) && !homeFiltered({ q: '  ', status: 'all' }) && homeFiltered({ status: 'final' }) && homeFiltered({ due: 'past' }) && homeFiltered({ q: 'x' }))
 }
 
 // ── essayCheck ───────────────────────────────────────────────────────────────

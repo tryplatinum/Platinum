@@ -50,6 +50,7 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   // Kept: how this browser shows things, nothing about anyone.
   { key: 'appearance', prefix: false, storage: 'local', holds: 'Light, dark or automatic', personal: false },
   { key: 'platinum.documents.view', prefix: false, storage: 'local', holds: 'Documents as a list or a grid', personal: false },
+  { key: 'platinum.essays.view', prefix: false, storage: 'local', holds: 'Essays as a list or a grid', personal: false },
   { key: 'platinum.agentPanel', prefix: false, storage: 'session', holds: 'Whether the assistant is open in this tab', personal: false },
   // The student link's own credential, for this tab only. The link page removes it; it is never in localStorage.
   { key: 'student-link', prefix: false, storage: 'session', holds: 'A student link’s token, this tab only', personal: false },

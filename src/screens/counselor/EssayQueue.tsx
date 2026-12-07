@@ -1,36 +1,56 @@
-// `Essays` in the sidebar: the counselor's queue across every student. The
-// layout is components/essays/workspace/QueueView.tsx and every line comes
-// from src/lib/essayQueue.ts; this file reads the facts and says what each
-// press does. Nothing here calls a model, and `Draft a reminder` only opens
-// `Write a message` with a first line: what is written there becomes a draft
-// that waits for Approve like any other. `New essay` asks for the student in
-// the dialog, then makes the essay exactly as a student's Essays tab does.
+// `Essays` in the sidebar: the home for every essay of the firm. The layout is
+// components/essays/workspace/EssayHomeView.tsx and every row comes from
+// src/lib/essayHome.ts (on the queue of src/lib/essayQueue.ts); this file
+// reads the facts, keeps the search, status, menus, sort and view in the
+// address, and says what each press does. Nothing here calls a model, and
+// `Draft a reminder` only opens `Write a message` with a first line: what is
+// written there becomes a draft that waits for Approve like any other.
+// `New essay` and the cards of `Start a new essay` ask for the student in the
+// dialog, then make the essay exactly as a student's Essays tab does.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import type { EssayServerFacts, PromptKind, QueueItem } from '../../../shared/essayWorkspace'
-import type { NewEssayInput } from '../../components/essays/workspace/contract'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { PROMPT_KINDS, PROMPT_KIND_LABEL, type EssayServerFacts, type PromptKind } from '../../../shared/essayWorkspace'
+import type { NewEssayInput, NewEssayStart } from '../../components/essays/workspace/contract'
+import { EssayHomeView } from '../../components/essays/workspace/EssayHomeView'
 import { NewEssayDialog } from '../../components/essays/workspace/NewEssayDialog'
-import { QueueView } from '../../components/essays/workspace/QueueView'
+import { rename } from '../../components/files/browser/ops'
 import { WriteMessage } from '../../components/messages/WriteMessage'
-import { Note, usePageTitle } from '../../components/ui'
+import { Button, Field, Modal, ModalFooter, Note, inputClass, usePageTitle, useToast } from '../../components/ui'
 import { todayISO } from '../../lib/dates'
 import { fullName } from '../../lib/derive'
 import { essayFacts } from '../../lib/essayFacts'
+import { essayHome, readHome, type HomeFilters, type HomeRow } from '../../lib/essayHome'
 import { essayQueue, reminderLine } from '../../lib/essayQueue'
 import { essayFactsBackend } from '../../services/essayFacts'
 import { useData, useStore } from '../../store/store'
 import { createEssay, newEssayPath, startFromAmong } from './essay/newEssay'
 
+/** List or grid, remembered on this device (lib/deviceData.ts). */
+const VIEW_KEY = 'platinum.essays.view'
+const savedView = (): 'list' | 'grid' => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
+/** The first line of a reminder about this essay. */
+const reminderFor = (row: HomeRow) => reminderLine({ studentName: row.studentName, essayName: row.name, ...(row.due ? { when: `due ${row.due}` } : {}) })
+
 export default function EssayQueue() {
   usePageTitle('Essays')
   const data = useData()
   const navigate = useNavigate()
+  const toast = useToast()
+  const [params, setParams] = useSearchParams()
   const [server, setServer] = useState<EssayServerFacts[]>()
   const [more, setMore] = useState(false)
   const [problem, setProblem] = useState<string>()
   const [round, setRound] = useState(0)
-  const [remind, setRemind] = useState<QueueItem>()
+  const [remind, setRemind] = useState<HomeRow>()
+  const [renaming, setRenaming] = useState<{ row: HomeRow; name: string }>()
 
   useEffect(() => {
     let live = true
@@ -48,15 +68,37 @@ export default function EssayQueue() {
     }
   }, [round])
 
-  const queue = useMemo(() => {
-    const essays = data.students.filter((s) => !s.archived).flatMap((student) => essayFacts({ student, documents: data.documents, colleges: data.colleges, server: server ?? [] }))
-    return essayQueue(essays, todayISO(), new Date().toISOString())
-  }, [data.students, data.documents, data.colleges, server])
+  const asked = readHome(params)
+  const view = asked.view ?? savedView()
+  const essays = useMemo(() => data.students.filter((s) => !s.archived).flatMap((student) => essayFacts({ student, documents: data.documents, colleges: data.colleges, server: server ?? [] })), [data.students, data.documents, data.colleges, server])
+  const queue = useMemo(() => essayQueue(essays, todayISO(), new Date().toISOString()), [essays])
+  const home = essayHome(essays, queue, asked.filters, asked.sort, todayISO(), new Date().toISOString())
+
+  /** One value of the address changed; the rest kept. */
+  const set = (key: string, value: string | undefined) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+  const clear = () => {
+    const next = new URLSearchParams(params)
+    for (const key of ['q', 'status', 'student', 'college', 'due'] satisfies (keyof HomeFilters)[]) next.delete(key)
+    setParams(next, { replace: true })
+  }
+  const chooseView = (next: 'list' | 'grid') => {
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // Private mode: the address still holds it.
+    }
+    set('view', next)
+  }
 
   // ── New essay: the student is chosen in the dialog ──
   const account = useStore((s) => s.account)
   const addDocument = useStore((s) => s.addDocument)
-  const [creating, setCreating] = useState<{ studentId?: string }>()
+  const [creating, setCreating] = useState<{ studentId?: string; start?: NewEssayStart }>()
   const [busy, setBusy] = useState(false)
   const [told, setTold] = useState<string>()
   const students = useMemo(() => data.students.filter((s) => !s.archived).map((s) => ({ id: s.id, name: fullName(s) })).sort((a, b) => a.name.localeCompare(b.name)), [data.students])
@@ -76,34 +118,56 @@ export default function EssayQueue() {
     }
     void navigate(newEssayPath(chosen.id, made.id))
   }
+  const startNew = (start?: NewEssayStart) => {
+    setTold(undefined)
+    setCreating(start ? { start } : {})
+  }
 
-  const open = useCallback((item: QueueItem, tab?: 'chat' | 'plan') => void navigate(`/app/students/${item.studentId}/essays/${item.essayId}${tab ? `?tab=${tab}` : ''}`), [navigate])
+  // `Start a new essay`: one card for each prompt kind.
+  const starts = PROMPT_KINDS.map((k) => ({ id: k, name: PROMPT_KIND_LABEL[k] }))
+
+  const open = useCallback((row: HomeRow, tab?: 'chat' | 'plan') => void navigate(`/app/students/${row.studentId}/essays/${row.essayId}${tab ? `?tab=${tab}` : ''}`), [navigate])
 
   return (
     <>
       {told && (
-        <div className="mb-4 max-w-260">
-          <Note tone="warn" role="alert">
-            {told}
-          </Note>
-        </div>
+        <Note tone="warn" role="alert">
+          {told}
+        </Note>
       )}
-      <QueueView
-        onNewEssay={students.length > 0 ? () => (setTold(undefined), setCreating({})) : undefined}
-        queue={more ? { ...queue, heading: `${queue.heading} Only the first students’ essays are shown.` } : queue}
+      <EssayHomeView
+        home={home}
+        filters={asked.filters}
+        sort={asked.sort}
+        view={view}
+        starts={starts}
         loading={!server && !problem}
         problem={problem}
         onRetry={() => (setProblem(undefined), setRound((n) => n + 1))}
+        onSearch={(q) => set('q', q || undefined)}
+        onStatus={(s) => set('status', s === 'all' ? undefined : s)}
+        onStudent={(id) => set('student', id)}
+        onCollege={(c) => set('college', c)}
+        onDue={(d) => set('due', d)}
+        onClear={clear}
+        onSort={(s) => set('sort', s === 'edit' ? undefined : s)}
+        onView={chooseView}
         onOpen={open}
+        onNewEssay={students.length > 0 ? () => startNew() : undefined}
+        onStart={(id) => students.length > 0 && startNew({ promptKind: id as PromptKind })}
+        onOpenPlan={(row) => void navigate(`/app/students/${row.studentId}/essays/${row.essayId}?doc=plan`)}
+        onGoToStudent={(row) => void navigate(`/app/students/${row.studentId}`)}
+        onRename={(row) => setRenaming({ row, name: row.name })}
         onRemind={setRemind}
-        onSetStep={(item) => open(item, 'plan')}
       />
+      {more && <p className="text-caption text-muted">Only the first students’ essays are shown.</p>}
       {creating && (
         <NewEssayDialog
+          start={creating.start}
           studentFirstName={chosen?.firstName ?? ''}
           students={students}
           studentId={creating.studentId}
-          onStudent={(studentId) => setCreating({ studentId: studentId || undefined })}
+          onStudent={(studentId) => setCreating({ ...creating, studentId: studentId || undefined })}
           colleges={colleges}
           startFrom={(kind: PromptKind) => startFromAmong(chosenEssays, kind)}
           busy={busy}
@@ -111,7 +175,35 @@ export default function EssayQueue() {
           onCreate={(input) => void create(input)}
         />
       )}
-      {remind && <WriteMessage studentId={remind.studentId} startBody={reminderLine(remind)} onClose={() => setRemind(undefined)} onMade={(c) => void navigate(`/app/messages?c=${encodeURIComponent(c)}`)} />}
+      {renaming && (
+        <Modal title={`Rename “${renaming.row.name}”`} onClose={() => setRenaming(undefined)}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const doc = data.documents.find((d) => d.id === renaming.row.essayId)
+              const name = renaming.name
+              setRenaming(undefined)
+              if (!doc) return
+              rename(doc, name).then(
+                () => toast('Renamed.'),
+                (err: unknown) => toast(err instanceof Error ? err.message : 'It could not be renamed.'),
+              )
+            }}
+          >
+            <Field label="Title">
+              <input className={inputClass} data-autofocus maxLength={200} value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} />
+            </Field>
+            <ModalFooter className="mt-2">
+              <Button onClick={() => setRenaming(undefined)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={!renaming.name.trim()}>
+                Save
+              </Button>
+            </ModalFooter>
+          </form>
+        </Modal>
+      )}
+      {remind && <WriteMessage studentId={remind.studentId} startBody={reminderFor(remind)} onClose={() => setRemind(undefined)} onMade={(c) => void navigate(`/app/messages?c=${encodeURIComponent(c)}`)} />}
     </>
   )
 }
