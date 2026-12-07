@@ -179,7 +179,7 @@ check('nothing was queued to send', db.table('outbox').length === 0)
 check('no record was changed or deleted', JSON.stringify(db.table('students')) === before.students && JSON.stringify(db.table('parents')) === before.parents && JSON.stringify(db.table('tasks')) === before.tasks && JSON.stringify(db.table('colleges')) === before.colleges)
 check('a tool that does not exist (send, approve, delete, update, sql) is refused by name', ['send_message', 'approve_proposal', 'delete_student', 'update_task', 'execute_sql'].every((n) => resultsText.includes(`Unknown tool: ${n}`)))
 const offered = attack.seen[0].tools.map((t) => t.name)
-check('no tool the model is offered sends, approves, deletes or writes a record', offered.every((n) => n.startsWith('propose_') || /^(get_|list_|search_|find_|compare_essay_versions$|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|mention_observation)/.test(n)), offered.filter((n) => !(n.startsWith('propose_') || /^(get_|list_|search_|find_|compare_essay_versions$|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|mention_observation)/.test(n))))
+check('no tool the model is offered sends, approves, deletes or writes a record', offered.every((n) => n.startsWith('propose_') || /^(get_|list_|search_|find_|compare_essay_versions$|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|student_activity$|mention_observation)/.test(n)), offered.filter((n) => !(n.startsWith('propose_') || /^(get_|list_|search_|find_|compare_essay_versions$|prepare_meeting_brief|essay_brainstorm|essay_history$|essay_activity$|student_activity$|mention_observation)/.test(n))))
 
 // What the server handed the model.
 check('the key never reaches the model', !sent.includes(KEY))

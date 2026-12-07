@@ -5,8 +5,8 @@
 // in a message. The other tools return dates, counts and who, never text.
 //
 // Also here: the one check propose_message and propose_parent_update make
-// (refuseEssayText against the student's essays), and the essay line in the
-// meeting brief.
+// (refuseEssayText against the student's essays). The meeting brief's changes,
+// essays among them, come from the activity model (server/agent/activity.ts).
 
 import { ESSAY_CHECK_FAILED, refuseEssayText } from '../../shared/essayGuard.js'
 import { diffCounts, wordDiff } from '../../shared/essays.js'
@@ -164,24 +164,4 @@ export async function essayTextRefusal(ctx: AgentContext, studentId: string, bod
     return ESSAY_CHECK_FAILED
   }
   return refuseEssayText(body, essays)
-}
-
-/** For the meeting brief: one line on essay versions saved since `since`, or none. No text. */
-export async function essayChangesSince(ctx: AgentContext, studentId: string, since: string): Promise<string[]> {
-  const [docs, versions] = await Promise.all([
-    ctx.user.from('documents').select('id, name').eq('firm_id', ctx.firmId).eq('student_id', studentId).eq('kind', 'essay'),
-    ctx.user.from('essay_versions').select('document_id, source, created_at').eq('firm_id', ctx.firmId).eq('student_id', studentId).gte('created_at', since).limit(1000),
-  ])
-  if (docs.error || versions.error || !versions.data?.length) return []
-  const name = new Map(((docs.data ?? []) as { id: string; name: string }[]).map((d) => [d.id, d.name]))
-  const per = new Map<string, { n: number; by: Set<string> }>()
-  for (const v of versions.data as { document_id: string; source: string }[]) {
-    if (!name.has(v.document_id)) continue
-    const e = per.get(v.document_id) ?? per.set(v.document_id, { n: 0, by: new Set() }).get(v.document_id)!
-    e.n++
-    e.by.add(v.source === 'student' ? 'the student' : 'the counselor')
-  }
-  if (!per.size) return []
-  const parts = [...per].map(([id, e]) => `${name.get(id)} (${e.n} new ${e.n === 1 ? 'version' : 'versions'}, by ${[...e.by].sort().join(' and ')})`)
-  return [`Essays changed since the last meeting: ${parts.join('; ')}`]
 }
