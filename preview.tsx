@@ -77,6 +77,7 @@ import { setStoriesBackend } from './src/services/stories'
 import type { EssayServerFacts, PromptKind, Review } from './shared/essayWorkspace'
 import { memoryEssays } from './src/services/essayMemory'
 import { previewStudentApi } from './preview.student'
+import { previewDailyBrief } from './preview.dailyBrief'
 import { diffCounts, wordCount, wordDiff } from './shared/essays'
 import { setTimeZoneBackend } from './src/services/firmTimeZone'
 import { setFirmVideoBackend } from './src/services/firmVideo'
@@ -655,6 +656,12 @@ window.fetch = async (input, init) => {
   // `&draftfail=1`: the first request for drafts is refused, the next goes through. `&draftfail=all`: every one.
   // `&drafthang=1`: none is ever answered, and the time limit is four seconds so the end of the wait can be seen.
   if (url.includes('/api/ai') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+    // The morning summary on Today: a stand-in built in code (preview.dailyBrief.ts), off unless `&brief=` is given.
+    const asked = JSON.parse(String(init?.body ?? '{}')) as { feature?: string; input?: { again?: boolean } }
+    if (asked.feature === 'todayBrief') {
+      const draft = await previewDailyBrief(params.get('brief'), Boolean(asked.input?.again), useStore.getState().data)
+      return new Response(JSON.stringify({ ok: true, feature: 'todayBrief', draft, model: '' }), { headers: { 'content-type': 'application/json' } })
+    }
     if (params.get('drafthang')) return new Promise<Response>(() => {})
     const fail = params.get('draftfail')
     if (fail === 'all' || (fail && ++draftRequests === 1)) return new Response(JSON.stringify({ ok: false, code: 'upstream', message: 'The AI service is busy.' }), { headers: { 'content-type': 'application/json' } })

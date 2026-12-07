@@ -1,7 +1,10 @@
-// "Today's briefing" on Today: up to six lines, each a count that links to
-// where to act on it (lib/briefing.ts). Worked out on load from the data
-// already in the page and the essays' version dates; no AI call. "Brief me"
-// opens the assistant's general thread and asks it for the day.
+// "Today's briefing" on Today, one box: at the top the morning summary the
+// assistant wrote on the server for this counselor (MorningSummary.tsx, read
+// once a day; this file makes no AI call), then up to six count lines, each
+// linking to where to act on it (lib/briefing.ts), worked out on load from the
+// data already in the page and the essays' version dates. "N promises overdue"
+// is a count line only when there is no summary to say it. "Brief me" opens
+// the assistant's general thread and asks it for the day.
 //
 // Not shown on an empty firm or while Getting started shows (Today decides).
 
@@ -9,17 +12,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { addDays, todayISO } from '../../lib/dates'
 import { briefing, QUIET_DAYS, type EssayChange } from '../../lib/briefing'
+import { showOverdueCount } from '../../lib/morningSummary'
+import { BRIEF_QUIET_LINE } from '../../../shared/dailyBrief'
 import { summarizeAll } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
-import { followUps, meetingsForToday, slippingStudents } from '../../lib/today'
+import { followUps, meetingsForToday, promisesDue, slippingStudents } from '../../lib/today'
 import { essayBackend } from '../../services/essays'
 import { useBilling } from '../../services/billing'
 import { useStudentActivity } from '../../services/essayActivity'
 import { useUnreadInApp } from '../../services/inAppMessages'
+import { useMeetingPromises } from '../../services/meetingPromises'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
 import { Button, Section } from '../ui'
 import { useDraftNotices, useTranscriptsWaiting } from '../inbox/TranscriptsReady'
+import { usePromisesReady } from '../meeting/Promises'
+import { MorningSummary, useMorningSummary } from './MorningSummary'
 import { draftNeedsPress } from '../../../shared/transcriptView'
 
 export const BRIEF_ME = 'Brief me on today'
@@ -72,6 +80,15 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       }),
     [notices, data.students],
   )
+  const summary = useMorningSummary()
+  // Overdue promises, as the "Promises due this week" card counts them; a count line only when no summary says it.
+  const promisesReady = usePromisesReady()
+  const promisesById = useMeetingPromises((s) => s.byId)
+  const withoutSummary = showOverdueCount(summary)
+  const promisesOverdue = useMemo(
+    () => (withoutSummary && promisesReady ? promisesDue(data, Object.values(promisesById), userId).filter((r) => r.state === 'overdue').length : undefined),
+    [withoutSummary, promisesReady, data, promisesById, userId],
+  )
   const lines = useMemo(() => {
     const all = summarizeAll(data)
     const today = todayISO()
@@ -89,24 +106,29 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       essayChanges,
       attention: slippingStudents(all).length,
       followUps: followUps(data, all, today),
+      promisesOverdue,
     })
-  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, meetingsToConfirm, transcriptsReady, draftsReady, draftsStuck])
+  }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, meetingsToConfirm, transcriptsReady, draftsReady, draftsStuck, promisesOverdue])
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>
-      {lines.length === 0 ? (
-        <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">Nothing needs you right now.</p>
-      ) : (
-        <ul className="-mt-4">
-          {lines.map((line) => (
-            <li key={line.key} className="border-b border-line">
-              <Link to={line.to} data-briefing={line.key} className="row text-row flex min-h-12 items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-                {line.text}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="-mt-4">
+        <MorningSummary view={summary} />
+        {lines.length === 0 ? (
+          // Under a summary, or "Nothing to summarise", the box already says it.
+          (summary.kind === 'hidden' || (summary.kind === 'quiet' && summary.text !== BRIEF_QUIET_LINE.no_facts)) && <p className="text-row flex min-h-12 items-center border-b border-line text-muted">Nothing needs you right now.</p>
+        ) : (
+          <ul aria-label={summary.kind === 'hidden' ? undefined : 'Counts'}>
+            {lines.map((line) => (
+              <li key={line.key} className="border-b border-line">
+                <Link to={line.to} data-briefing={line.key} className="row text-row flex min-h-12 items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                  {line.text}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Section>
   )
 }

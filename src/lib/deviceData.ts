@@ -29,6 +29,7 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   { key: 'platinum.reminder-edits.', prefix: true, storage: 'local', holds: 'Reworded reminders, only while the database cannot keep them', personal: true },
   { key: 'platinum.reminders-told.', prefix: true, storage: 'local', holds: 'Which due reminders were already told about', personal: true },
   { key: 'platinum.noticed.', prefix: true, storage: 'local', holds: 'What Today’s line showed today', personal: true },
+  { key: 'platinum.morningSummary.', prefix: true, storage: 'local', holds: 'How many rows Today’s morning summary showed and on which day (a count, never its lines), so the next open holds that room', personal: true },
   { key: 'platinum.touches.opened.', prefix: true, storage: 'local', holds: 'Which students were opened today, so each counts once', personal: true },
   { key: 'platinum.collegeMatchesDismissed.', prefix: true, storage: 'local', holds: 'College suggestions turned down', personal: true },
   { key: 'platinum.documents.driveUsed.', prefix: true, storage: 'local', holds: 'This person has used Google Drive here', personal: true },

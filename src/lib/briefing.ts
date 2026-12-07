@@ -15,7 +15,9 @@
 //   essays changed since yesterday, by the counselor or the student;
 //   essays with no change in 7 days and a deadline within 30;
 //   students needing attention;
-//   follow-ups due (late or due within 3 days).
+//   follow-ups due (late or due within 3 days);
+//   promises overdue, only when Today has no AI morning summary to say it
+//   (components/today/Briefing.tsx), to the "Promises due this week" card.
 
 import { addDays, daysBetween } from './dates.js'
 import { draftNoticeLine, readyCountLine } from '../../shared/transcriptView.js'
@@ -33,7 +35,7 @@ export const DEADLINE_DAYS = 30
 /** When an essay was saved and by whom: a version's date, never its text. */
 export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student' | 'google'; createdAt: string }
 
-export type BriefingKey = 'meetings' | 'hours' | 'drafts' | `drafts_ready:${string}` | `drafts_stuck:${string}` | 'transcripts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
+export type BriefingKey = 'meetings' | 'hours' | 'drafts' | `drafts_ready:${string}` | `drafts_stuck:${string}` | 'transcripts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups' | 'promises_overdue'
 export interface BriefingLine {
   key: BriefingKey
   text: string
@@ -63,7 +65,12 @@ export interface BriefingInput {
   essayChanges?: readonly EssayChange[]
   attention: number
   followUps: { daysLate: number; lateness: 'late' | 'soon' | 'later' }[]
+  /** The signed-in member's overdue meeting promises (lib/today.ts promisesDue). Given only when there is no morning summary. */
+  promisesOverdue?: number
 }
+
+/** Where a line about promises goes: the "Promises due this week" card on Today. */
+export const PROMISES_DUE_LINK = '/app/today#promises-due'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const DONE = new Set(['final', 'submitted'])
@@ -108,6 +115,7 @@ export function briefing(input: BriefingInput): BriefingLine[] {
     const late = due.filter((f) => f.daysLate > 0).length
     lines.push({ key: 'follow_ups', text: `${plural(due.length, 'follow-up')} due${late ? `, ${late} late` : ''}`, to: '/app/students?sort=waiting' })
   }
+  if (input.promisesOverdue) lines.push({ key: 'promises_overdue', text: `${plural(input.promisesOverdue, 'promise')} overdue`, to: PROMISES_DUE_LINK })
   return lines.slice(0, BRIEFING_LINES)
 }
 

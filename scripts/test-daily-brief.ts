@@ -8,13 +8,15 @@
 //
 //   node --import tsx scripts/test-daily-brief.ts     (also part of npm run test:notes)
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { INPUTS, OUTPUTS, SERVER_ONLY_FEATURES, type FeatureInput, type FeatureOutput } from '../shared/contract.js'
-import { BRIEF_FACTS, BRIEF_LINE_MAX, BRIEF_PLACES, BRIEF_QUIET_LINE, BRIEF_WRITES, DAILY_BRIEF_INPUTS, isBriefHref, isDailyBriefFeature, type BriefFact, type StoredBriefLine } from '../shared/dailyBrief.js'
+import { BRIEF_FACTS, BRIEF_LINES, BRIEF_LINE_MAX, BRIEF_PLACES, BRIEF_QUIET_LINE, BRIEF_WRITES, DAILY_BRIEF_INPUTS, isBriefHref, isDailyBriefFeature, type BriefFact, type DailyBriefAnswer, type StoredBriefLine } from '../shared/dailyBrief.js'
 import type { MeetingPromise } from '../shared/meetingPromises.js'
 import { buildSeed } from '../src/data/seed.js'
 import { addDays, todayISO } from '../src/lib/dates.js'
+import { AGAIN_NOTE, RESERVE_UNKNOWN, afterAgain, lineLink, reserveRows, rowsShown, showOverdueCount, summaryView, writtenLine } from '../src/lib/morningSummary.js'
+import { PROMISES_DUE_LINK, briefing, type BriefingInput } from '../src/lib/briefing.js'
 import { PROMPTS } from '../server/prompts.js'
 import { RECORD_DATA_RULE } from '../server/dataText.js'
 import { AiError } from '../server/claude.js'
@@ -427,6 +429,78 @@ console.log('\nCounselor only')
   check('no student, student-link or assistant file reads daily_briefs or the summary', files.length > 0 && !files.some(([, t]) => /daily_briefs|dailyBrief|todayBrief/.test(t)), files.filter(([, t]) => /daily_briefs|dailyBrief|todayBrief/.test(t)).map(([f]) => f).join(', '))
   const stored: StoredBriefLine = { text: 'x', to: 'meeting', ref: '', href: '' }
   check('a stored line has exactly the four fields the migration describes', Object.keys(stored).join() === 'text,to,ref,href')
+}
+
+// ── Today: the summary in the briefing box (phase 4) ────────────────────────
+
+console.log('\nToday')
+{
+  const at = new Date(2026, 11, 7, 10, 30)
+  const ready = (over: Partial<DailyBriefAnswer> = {}): DailyBriefAnswer => ({ state: 'ready', day: '2026-12-07', lines: [{ text: 'Kevin at 3:30, not prepped yet', href: '/app/meetings?student=s1' }, { text: 'Two essays changed', href: '' }], writtenAt: new Date(2026, 11, 7, 8, 2).toISOString(), writesLeft: 2, ...over })
+  const view = (answer: DailyBriefAnswer | undefined, extra: Partial<Parameters<typeof summaryView>[0]> = {}) => summaryView({ answer, pending: false, rewriting: false, reserve: 3, ...extra }, at)
+
+  const loading = view(undefined, { pending: true })
+  check('while the first answer is on its way, the rows this device expects are held', loading.kind === 'loading' && loading.rows === 3)
+  check('…and none are held when the device saw the feature off', view(undefined, { pending: true, reserve: 0 }).kind === 'hidden')
+  check('off (no key, DAILY_BRIEF=off, table not pushed, the preview): nothing at all', view({ state: 'off', day: '', lines: [], writesLeft: 0 }).kind === 'hidden' && view(undefined).kind === 'hidden')
+
+  const lines = view(ready())
+  check('a summary: its lines, "Written this morning at 8:02" and Write again with the count left', lines.kind === 'lines' && lines.lines.length === 2 && lines.written === 'Written this morning at 8:02' && lines.again.show && lines.again.label === 'Write again (2 left)' && lines.again.aria === 'Write the summary again, 2 left' && lines.note === '', lines)
+  check('a line links where the server said, inside /app; a line with nowhere to go is plain text', lines.kind === 'lines' && lines.lines[0].to === '/app/meetings?student=s1' && lines.lines[1].to === undefined)
+  check('a link that leaves /app is dropped in the browser too', ['https://evil.example', '//evil.example/app', '/app//x', 'javascript:alert(1)', '/apple', '/app\\x'].every((h) => lineLink(h) === undefined) && ['/app', '/app/today#promises-due', '/app?tab=students', '/app/students/s1/essays/d1'].every((h) => lineLink(h) === h))
+  check('at most five lines are shown', (() => { const v = view(ready({ lines: Array.from({ length: 8 }, (_, i) => ({ text: `l${i}`, href: '' })) })); return v.kind === 'lines' && v.lines.length === BRIEF_LINES })())
+  const none = view(ready({ writesLeft: 0 }))
+  check('Write again is gone when no writes are left', none.kind === 'lines' && !none.again.show)
+  const busy = view(ready(), { rewriting: true })
+  check('while it writes again: the old lines stay, the button reads "Writing…" and stays (focus is not lost)', busy.kind === 'lines' && busy.lines.length === 2 && busy.again.show && busy.again.busy && busy.again.label === 'Writing…')
+  for (const why of ['failed', 'allowance', 'no_facts'] as const) {
+    const v = view(ready({ again: why }))
+    check(`a Write again that did not write (${why}) keeps the earlier lines and says why under them`, v.kind === 'lines' && v.lines.length === 2 && v.note === AGAIN_NOTE[why] && v.again.show === (why !== 'no_facts'))
+  }
+
+  const quiet = (state: DailyBriefAnswer['state'], writesLeft = 3) => view({ state, day: '2026-12-07', lines: [], writesLeft })
+  const q = { no_facts: quiet('no_facts'), allowance: quiet('allowance'), failed: quiet('failed', 2), empty: quiet('ready', 2) }
+  check('no facts: the quiet line, and no Write again (Q9)', q.no_facts.kind === 'quiet' && q.no_facts.text === BRIEF_QUIET_LINE.no_facts && !q.no_facts.again.show)
+  check('allowance used up: the quiet line, with Write again while writes are left', q.allowance.kind === 'quiet' && q.allowance.text === BRIEF_QUIET_LINE.allowance && q.allowance.again.show && q.allowance.again.left === 3)
+  check('the model failed: the quiet line, with Write again', q.failed.kind === 'quiet' && q.failed.text === BRIEF_QUIET_LINE.failed && q.failed.again.show)
+  check('every line dropped by the mapping: "Nothing to summarise", with Write again', q.empty.kind === 'quiet' && q.empty.text === BRIEF_QUIET_LINE.ready && q.empty.again.show)
+  check('never an error box: every quiet line is one of the plan’s plain sentences', Object.values(q).every((v) => v.kind === 'quiet' && Object.values(BRIEF_QUIET_LINE).includes(v.text) && !/error|sorry|!/i.test(v.text)))
+  const writing = view({ state: 'writing', day: '2026-12-07', lines: [], writesLeft: 3 })
+  check('another tab is writing it: the rows stay held (the service asks again)', writing.kind === 'loading' && writing.rows === 3)
+
+  check('the overdue-promises count line shows only when there is no summary', showOverdueCount(view(undefined)) && showOverdueCount(q.failed) && showOverdueCount(q.no_facts) && !showOverdueCount(lines) && !showOverdueCount(loading))
+
+  check('"Written …" in the counselor’s clock: morning, afternoon, evening, small hours, another day', writtenLine(new Date(2026, 11, 7, 13, 15).toISOString(), at) === 'Written this afternoon at 1:15' && writtenLine(new Date(2026, 11, 7, 19, 5).toISOString(), at) === 'Written this evening at 7:05' && writtenLine(new Date(2026, 11, 7, 0, 40).toISOString(), at) === 'Written at 12:40 AM' && /^Written Dec 6 at 8:02 AM$/.test(writtenLine(new Date(2026, 11, 6, 8, 2).toISOString(), at)) && writtenLine(undefined, at) === '' && writtenLine('nonsense', at) === '', [writtenLine(new Date(2026, 11, 6, 8, 2).toISOString(), at)])
+
+  check('rows held on the next open: the same count on the same day, 3 on a new day after a summary, 1 after a quiet line, none after off, 3 the first time', reserveRows({ day: '2026-12-07', rows: 2 }, '2026-12-07') === 2 && reserveRows({ day: '2026-12-06', rows: 5 }, '2026-12-07') === RESERVE_UNKNOWN && reserveRows({ day: '2026-12-06', rows: 1 }, '2026-12-07') === 1 && reserveRows({ day: '2026-12-06', rows: 0 }, '2026-12-07') === 0 && reserveRows(undefined, '2026-12-07') === RESERVE_UNKNOWN)
+  check('…remembered from what was shown (a count, never a line)', rowsShown(lines) === 2 && rowsShown(q.failed) === 1 && rowsShown(view(undefined)) === 0 && rowsShown(loading) === undefined)
+  check('what a screen reader hears after Write again', afterAgain(ready()) === 'Summary written again.' && afterAgain(ready({ again: 'allowance' })) === AGAIN_NOTE.allowance && afterAgain(undefined).length > 0)
+
+  const base: BriefingInput = { data: { students: [], documents: [], colleges: [] }, today: '2026-12-07', meetingsToday: [], draftsWaiting: 0, essayChanges: [], attention: 0, followUps: [] }
+  const counted = briefing({ ...base, promisesOverdue: 2 })
+  check('briefing.ts: "N promises overdue", to the Promises card', counted.length === 1 && counted[0].key === 'promises_overdue' && counted[0].text === '2 promises overdue' && counted[0].to === PROMISES_DUE_LINK && PROMISES_DUE_LINK === PLACE_PAGE.promise)
+  check('…"1 promise overdue", and nothing when none or not given', briefing({ ...base, promisesOverdue: 1 })[0]?.text === '1 promise overdue' && briefing({ ...base, promisesOverdue: 0 }).length === 0 && briefing(base).length === 0)
+
+  const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const briefingTsx = src('src/components/today/Briefing.tsx')
+  const summaryTsx = src('src/components/today/MorningSummary.tsx')
+  const promisesTsx = src('src/components/today/PromisesDue.tsx')
+  check('one box: the summary sits inside the briefing Section, above the count lines', /<Section title="Today’s briefing"[^]*<MorningSummary view=\{summary\} \/>[^]*lines\.map/.test(briefingTsx) && (briefingTsx.match(/<Section /g) ?? []).length === 1)
+  check('the count passes promisesOverdue only when there is no summary', /withoutSummary && promisesReady \? promisesDue\(/.test(briefingTsx) && /promisesOverdue,\n/.test(briefingTsx))
+  check('the Promises card is the link target: id "promises-due", scrolled to and focused', /export const PROMISES_DUE_ID = 'promises-due'/.test(promisesTsx) && /id=\{PROMISES_DUE_ID\}/.test(promisesTsx) && /scrollIntoView/.test(promisesTsx) && PROMISES_DUE_LINK.endsWith(`#promises-due`))
+  check('screen readers: a labelled list, busy while it loads, a polite live region; the Spark is decorative', /aria-label="Morning summary"/.test(summaryTsx) && /aria-busy=\{loading \|\| undefined\}/.test(summaryTsx) && /aria-live="polite"/.test(summaryTsx) && /aria-label=\{button\.aria\}/.test(summaryTsx))
+  check('rows keep the briefing’s height (min-h-12, coarse pointer min-h-11) and clamp to two lines on a phone, one on a laptop', /min-h-12/.test(summaryTsx) && /pointer-coarse:min-h-11/.test(summaryTsx) && /line-clamp-2 lg:line-clamp-1/.test(summaryTsx))
+  check('only existing colour tokens (no raw colours) in the summary', !/#[0-9a-f]{3,6}\b|rgb\(|text-(red|gray|slate|zinc|white|black)-/.test(summaryTsx))
+  const studentSide = ['src/screens/student', 'src/components/student'].flatMap((dir) => {
+    const walk = (d: string): string[] => readdirSync(new URL(`../${d}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : []))
+    return walk(dir)
+  })
+  const leaks = [...studentSide, 'preview.student.ts'].filter((f) => /MorningSummary|services\/dailyBrief|callDailyBrief|todayBrief/.test(src(f)))
+  check(`counselor only: no student or link page (${studentSide.length} files) shows the summary`, studentSide.length > 5 && leaks.length === 0, leaks)
+  const users = ['src/components/today/Briefing.tsx', 'src/components/today/MorningSummary.tsx', 'src/screens/counselor/Today.tsx'].filter((f) => /MorningSummary|useMorningSummary/.test(src(f)))
+  check('…only Today’s briefing uses it', users.join() === 'src/components/today/Briefing.tsx,src/components/today/MorningSummary.tsx' && /<Briefing /.test(src('src/screens/counselor/Today.tsx')))
+  const service = src('src/services/dailyBrief.ts')
+  check('the browser keeps only a row count on the device, under the firm and the person, never a line', /scopedKey\(ROWS_KEY/.test(service) && /JSON\.stringify\(\{ day: todayISO\(\), rows \}\)/.test(service) && !/localStorage\.setItem\([^)]*(answer|lines|text)/.test(service))
 }
 
 console.log(failed === 0 ? `\nAll ${count} daily brief checks passed.` : `\n${failed} of ${count} daily brief checks FAILED.`)

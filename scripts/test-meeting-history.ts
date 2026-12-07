@@ -485,7 +485,7 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   const today = code('src/screens/counselor/Today.tsx')
   const card = code('src/components/today/PromisesDue.tsx')
   check('Today: “Promises due this week” after Follow-ups, on a laptop and a phone, only for a firm with students', (today.match(/\{follow\}\s*\{promised\}/g) ?? []).length === 2 && /none \? \([\s\S]*\) : \([\s\S]*\{promised\}/.test(today))
-  check('…hidden when empty and before promises can be read; my own meetings only', /if \(rows\.length === 0\) return null/.test(card) && /ready \? promisesDue\(data, Object\.values\(byId\), me\)/.test(card) && /where="today"/.test(card))
+  check('…hidden when empty and before promises can be read; my own meetings only', /const shown = rows\.length > 0/.test(card) && /if \(!shown\) return null/.test(card) && /ready \? promisesDue\(data, Object\.values\(byId\), me\)/.test(card) && /where="today"/.test(card))
   const tab = code('src/screens/counselor/student/MeetingTimeline.tsx')
   check('the student’s Meetings tab: open promises at the top, every action', /data-open-promises[\s\S]*title="Open promises"[\s\S]*where="student"/.test(tab) && tab.indexOf('data-open-promises') < tab.indexOf('<MeetingCard') && /<MeetingTimeline /.test(code('src/screens/counselor/student/MeetingsTab.tsx')))
   check('…and History’s ?meeting= still opens and brings the meeting into view', /params\.get\('meeting'\)/.test(tab) && /data-meeting-card=\{m\.id\}/.test(tab) && /scrollIntoView/.test(tab))
