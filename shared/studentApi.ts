@@ -185,6 +185,10 @@ export interface StudentFile {
   mine: boolean
   /** A PDF or a picture opens in the page; anything else downloads. */
   opensInPage: boolean
+  /** A Google Doc, Sheet or Slides file a counselor shared: it opens in Google, here. Only its address and title are sent. */
+  href?: string
+  /** "Google Doc", "Google Sheet", "Google Slides". */
+  what?: string
 }
 
 export interface StudentThreadMessage {

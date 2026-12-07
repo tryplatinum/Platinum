@@ -33,6 +33,7 @@ export function previewStudentApi(page: () => AppData, options: { empty?: boolea
         { id: 'pf1', name: 'Transcript, junior year', folder: 'Transcripts and grades', addedOn: '2026-11-20', mine: true, opensInPage: true },
         { id: 'pf2', name: 'Activities list template', folder: 'Other', addedOn: '2026-11-28', mine: false, opensInPage: false },
         { id: 'pf3', name: 'Photo of award certificate', folder: 'Not filed yet', addedOn: '2026-12-04', mine: true, opensInPage: true },
+        { id: 'pf4', name: 'Activities list, working copy', folder: 'Activities and resume', addedOn: '2026-12-03', mine: false, opensInPage: false, href: 'https://docs.google.com/document/d/preview-live/edit', what: 'Google Doc' },
       ]
 
   /** Every essay of the student but the last counts as shared, so the list shows the rule. */

@@ -60,9 +60,9 @@ export function pageHelp(page: HelpPage, { name = 'the student', mod = 'Ctrl ' }
       ]
     case 'documents':
       return [
-        'Press Upload, or drop files on the page. Each file belongs to a student and a folder.',
-        'To file holds uploads that still need a student or a folder: choose them and save.',
-        'All students lists everyone with their files. Press a student to see only theirs.',
+        'Press New, or drop files on a student. Essays, stories, files and Google Docs are all listed, under the firm’s folders.',
+        'Unsorted holds what still needs a student or a folder: accept the suggestion, or choose.',
+        'My files are yours alone; Firm files are for everyone at the firm. Press a student to open their documents here; press again to close them.',
       ]
     case 'templates':
       return [

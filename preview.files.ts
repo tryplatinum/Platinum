@@ -4,9 +4,9 @@
 // the page, no bucket is written to, and Google is never called.
 //
 // It answers what the files screens call:
-//   * /api/documents: start, finish, suggest, file, rename, open, delete, settle;
+//   * /api/documents: start, finish, suggest, file, file_link, move, library, give_copy, rename, open, delete, settle;
 //   * the upload itself, which the app sends to storage with XMLHttpRequest;
-//   * /api/google: status, picker, import, folders, sync, link, unlink, import_removed;
+//   * /api/google: status, picker, import, drive_check, drive_update, drive_pdf, folders, sync, link, unlink, import_removed;
 //   * Google's Picker, as a small window listing three invented Drive files.
 //
 // Switches (in the preview's address):
@@ -52,7 +52,8 @@ function toRow(d: StudentDocument): Row {
     type_id: n(d.typeId), title: n(d.title), original_filename: n(d.originalFilename), storage_path: n(d.storagePath), size_bytes: n(d.sizeBytes), mime_type: n(d.mimeType), content_hash: n(d.contentHash),
     college_id: n(d.collegeId), school_year: n(d.schoolYear), uploaded_by_kind: n(d.uploadedByKind), uploaded_by_user: n(d.uploadedByUser), student_link_id: n(d.studentLinkId), source: n(d.source),
     drive_file_id: n(d.driveFileId), drive_url: n(d.driveUrl), drive_modified_at: n(d.driveModifiedAt), file_status: n(d.fileStatus), sorted_by: n(d.sortedBy), needs_check: Boolean(d.needsCheck),
-    ai_suggestion: n(d.aiSuggestion), opened_at: n(d.openedAt),
+    ai_suggestion: n(d.aiSuggestion), opened_at: n(d.openedAt), shared_with_student: Boolean(d.sharedWithStudent), google_doc_owner: n(d.googleDocOwner), library: n(d.library),
+    drive_state: n(d.driveState), drive_checked_at: n(d.driveCheckedAt),
   }
 }
 
@@ -150,12 +151,53 @@ async function documents(body: Row): Promise<Response> {
       if (!doc) return refuse('That file is no longer there.', 404)
       const folder = data().documentTypes.find((f: DocumentType) => f.id === body.typeId)
       if (!folder) return refuse('That folder is no longer there.')
-      const studentId = typeof body.studentId === 'string' && body.studentId ? body.studentId : doc.studentId
-      if (!studentId) return refuse('Choose a student first.')
+      const library = body.library === 'mine' || body.library === 'firm' ? body.library : undefined
+      const studentId = library ? '' : typeof body.studentId === 'string' && body.studentId ? body.studentId : doc.studentId
+      if (!studentId && !library) return refuse('Choose a student first.')
       const account = useStore.getState().account
       const hidden = folder.sensitivity !== 'standard' && !(account.status === 'ready' && account.role === 'owner')
-      const filed: StudentDocument = { ...doc, studentId, typeId: folder.id, title: String(body.title), fileStatus: 'filed', sortedBy: 'person', needsCheck: undefined }
+      const filed: StudentDocument = { ...doc, studentId, library, typeId: folder.id, title: String(body.title), fileStatus: 'filed', sortedBy: 'person', needsCheck: undefined }
       return ok({ document: hidden ? null : toRow(filed), hidden, folderName: folder.name })
+    }
+    case 'file_link': {
+      // A Google Doc, Sheet or Slides file kept in Drive, filed: a student's folder, or a library's.
+      if (!doc) return refuse('That document is no longer there.', 404)
+      const folder = data().documentTypes.find((f: DocumentType) => f.id === body.typeId)
+      if (!folder) return refuse('That folder is no longer there.')
+      const library = body.library === 'mine' || body.library === 'firm' ? body.library : undefined
+      const studentId = library ? '' : typeof body.studentId === 'string' && body.studentId ? body.studentId : doc.studentId
+      if (!studentId && !library) return refuse('Choose a student first.')
+      if ((folder.scope === 'library') !== Boolean(library)) return refuse('That folder is not for this kind of document.')
+      return ok({ document: toRow({ ...doc, studentId, library, typeId: folder.id, title: String(body.title), fileStatus: 'filed', sortedBy: 'person', needsCheck: undefined }), hidden: false, folderName: folder.name })
+    }
+    case 'move': {
+      // move_document: any filed row, to a folder of the same kind. A stored file not yet filed is refused.
+      if (!doc) return refuse('That document is no longer there.', 404)
+      const folder = data().documentTypes.find((f: DocumentType) => f.id === body.typeId)
+      if (!folder) return refuse('That folder is no longer there.')
+      if (doc.storagePath && doc.fileStatus !== 'filed') return refuse('File it first.')
+      if ((folder.scope === 'library') !== Boolean(doc.library)) return refuse('That folder is not for this kind of document.')
+      if (folder.archivedAt && folder.id !== doc.typeId) return refuse(`“${folder.name}” is archived and takes no new files.`)
+      const account = useStore.getState().account
+      const hidden = folder.sensitivity !== 'standard' && !(account.status === 'ready' && account.role === 'owner')
+      const moved = { ...doc, typeId: folder.id, ...(folder.sensitivity !== 'standard' ? { sharedWithStudent: undefined } : {}) }
+      return ok({ document: hidden ? null : toRow(moved), hidden, folderName: folder.name })
+    }
+    case 'give_copy': {
+      // A My files or Firm files document becomes a new one of a student's, filed.
+      if (!doc) return refuse('That document is no longer there.', 404)
+      const folder = data().documentTypes.find((f: DocumentType) => f.id === body.typeId)
+      const studentId = String(body.studentId ?? '')
+      if (!folder || !studentId) return refuse('Choose a student and a folder.')
+      const id = crypto.randomUUID()
+      const copy: StudentDocument = { ...doc, id, studentId, library: undefined, typeId: folder.id, fileStatus: doc.storagePath || doc.driveFileId ? 'filed' : undefined, addedOn: today(), openedAt: undefined, uploadedByUser: 'u', ...(doc.storagePath ? { storagePath: `f/${studentId}/${id}/${doc.originalFilename ?? doc.name}` } : {}) }
+      const blob = doc.storagePath ? uploaded.get(doc.storagePath) : undefined
+      if (blob && copy.storagePath) uploaded.set(copy.storagePath, blob)
+      return ok({ document: toRow(copy), hidden: false, folderName: folder.name })
+    }
+    case 'library': {
+      if (!doc) return refuse('That document is no longer there.', 404)
+      return ok(toRow({ ...doc, library: body.library === 'mine' ? 'mine' : 'firm' }))
     }
     case 'rename':
       if (!doc) return refuse('That file is no longer there.', 404)
@@ -335,18 +377,56 @@ async function google(body: Row): Promise<Response> {
       await wait(900)
       const picked = DRIVE_FILES.find((f) => f.id === body.fileId)
       if (!picked) return refuse('That file could not be read from Drive.')
-      const already = data().documents.find((d) => d.driveFileId === picked.id)
-      if (already) return ok({ document: toRow(already), already: true })
-      const filename = picked.mimeType === 'application/vnd.google-apps.document' ? `${picked.name}.pdf` : picked.name
-      const id = crypto.randomUUID()
       const studentId = typeof body.studentId === 'string' ? body.studentId : ''
-      const mimeType = picked.mimeType === 'application/vnd.google-apps.document' ? MIME.pdf : picked.mimeType
+      // Already here for this student (or, with no student, for anyone): where it is, never a second row.
+      const held = data().documents.filter((d) => d.driveFileId === picked.id)
+      const already = held.find((d) => (studentId ? d.studentId === studentId : true))
+      if (already) {
+        const student = data().students.find((s) => s.id === already.studentId)
+        const where = already.kind === 'essay' ? { kind: 'essay', essayId: already.id, studentId: already.studentId, studentName: student?.firstName, title: already.name } : { kind: already.storagePath ? 'file' : 'google', documentId: already.id, studentId: already.studentId || undefined, studentName: student?.firstName, title: already.title ?? already.name, folderName: data().documentTypes.find((f) => f.id === already.typeId)?.name }
+        return ok({ document: toRow(already), already: true, where })
+      }
+      const essay = held.find((d) => d.kind === 'essay')
+      if (essay) return refuse(`This is ${data().students.find((s) => s.id === essay.studentId)?.firstName ?? 'another student'}’s essay “${essay.name}”. An essay belongs to one student.`, 409, 'refused')
+      // A Google Doc, Sheet or Slides file stays in Drive: a row that links to it, nothing stored.
+      if (picked.mimeType.startsWith('application/vnd.google-apps.')) {
+        const live: StudentDocument = {
+          id: crypto.randomUUID(), studentId, name: picked.name, title: picked.name, kind: 'other', category: 'other', addedOn: today(), addedBy: 'counselor', mimeType: picked.mimeType, uploadedByKind: 'counselor', uploadedByUser: 'u',
+          source: 'google_drive', driveFileId: picked.id, driveUrl: `https://docs.google.com/document/d/${picked.id}/edit`, driveModifiedAt: now(), fileStatus: 'sorting',
+        }
+        return ok({ document: toRow(live), already: false })
+      }
+      const filename = picked.name
+      const id = crypto.randomUUID()
+      const mimeType = picked.mimeType
       const made: StudentDocument = {
         id, studentId, name: filename, kind: 'other', category: 'other', addedOn: today(), addedBy: 'counselor', title: filename.replace(/\.[a-z0-9]+$/i, ''), originalFilename: filename, storagePath: `f/${studentId || '_'}/${id}/${filename}`,
         sizeBytes: 120_000 + picked.name.length * 9_000, mimeType, contentHash: id.replaceAll('-', ''), uploadedByKind: 'counselor', uploadedByUser: 'u', source: 'google_drive', driveFileId: picked.id,
         driveUrl: `https://drive.google.com/file/d/${picked.id}/view`, driveModifiedAt: now(), fileStatus: 'sorting',
       }
       return ok({ document: toRow(made), already: false })
+    }
+    // How Drive files stand: the preview's Drive has them as the sample says (driveState), checked now.
+    case 'drive_check': {
+      const ids = Array.isArray(body.ids) ? (body.ids as string[]) : []
+      const rows = ids.flatMap((id) => find(id) ?? []).filter((d) => d.uploadedByUser === 'u' || d.googleDocOwner === 'u')
+      return ok({ documents: rows.map((d) => toRow({ ...d, driveState: d.driveState ?? 'current', driveCheckedAt: now() })) })
+    }
+    case 'drive_update': {
+      const d = find(body.documentId)
+      if (!d || !d.storagePath) return refuse('That document is no longer there.', 404)
+      await wait(800)
+      return ok(toRow({ ...d, driveState: 'current', driveCheckedAt: now(), driveModifiedAt: now(), openedAt: undefined }))
+    }
+    case 'drive_pdf': {
+      const d = find(body.documentId)
+      if (!d || d.storagePath) return refuse('Only a Google Doc, Sheet or Slides file kept in Drive can be saved as a PDF here.')
+      await wait(800)
+      const id = crypto.randomUUID()
+      const title = `${d.title ?? d.name} (PDF, ${today()})`
+      const folder = data().documentTypes.find((f) => f.id === d.typeId)
+      const copy: StudentDocument = { ...d, id, title, name: `${d.title ?? d.name}.pdf`, originalFilename: `${d.title ?? d.name}.pdf`, mimeType: MIME.pdf, source: 'upload', driveFileId: undefined, driveUrl: undefined, driveModifiedAt: undefined, driveState: undefined, driveCheckedAt: undefined, storagePath: `f/${d.studentId || '_'}/${id}/copy.pdf`, sizeBytes: 84_000, addedOn: today(), openedAt: undefined, fileStatus: 'filed' }
+      return ok({ document: toRow(copy), hidden: false, folderName: folder?.name ?? 'Other' })
     }
     case 'folders':
       return ok([...linked.values()].filter((f) => f.studentId === body.studentId))

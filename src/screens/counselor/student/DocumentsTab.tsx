@@ -1,16 +1,14 @@
-// A student's files: the firm's file browser, started inside this student. Files
-// a counselor or the student uploaded are stored for real; older rows are a name
-// or a link only. Essay drafts are not listed here: they live in the Essays tab.
+// A student's documents: everything they have, in one list (essays, stories,
+// files, links, Google files, invoices), under the firm's folders, with what
+// needs a decision in "Unsorted" on top (components/files/StudentDocuments.tsx).
 //
-// Above the browser, the documents that were asked for and have not arrived,
-// with a reminder a press away. A counselor's upload waiting for this student
-// shows at the top of the browser, to be filed there.
+// Above it, the documents that were asked for and have not arrived, with a
+// reminder a press away.
 
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { FileBrowser } from '../../../components/files/browser/FileBrowser'
+import { StudentDocuments } from '../../../components/files/StudentDocuments'
 import { ReminderComposer } from '../../../components/ReminderComposer'
-import { Button, Facts, Section } from '../../../components/ui'
+import { Button, Section } from '../../../components/ui'
 import { lateOrDue, shortOwner } from '../../../lib/comingUp'
 import { daysLate, missingRequestedDocuments, ownerLabel } from '../../../lib/derive'
 import { useData } from '../../../store/store'
@@ -55,21 +53,7 @@ export default function DocumentsTab({ student }: { student: Student }) {
         </Section>
       )}
 
-      <FileBrowser student={student} />
-
-      <Facts
-        className="border-t border-line"
-        facts={[
-          {
-            label: 'Essay drafts',
-            value: (
-              <Link to="?tab=essays" className="tap-link text-accent hover:underline">
-                In Essays
-              </Link>
-            ),
-          },
-        ]}
-      />
+      <StudentDocuments student={student} />
     </div>
   )
 }
