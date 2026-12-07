@@ -440,7 +440,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
     }
     setParams(next)
   }
-  const plan = usePlanDoc({ student, essay, active: planOpen, onLeave: (saved) => showPlan(false, saved), onStory: (id) => peek.open({ kind: 'story', id }, here), onSaved: () => setLinksTurn((n) => n + 1) })
+  const plan = usePlanDoc({ student, essay, active: planOpen, onLeave: (saved) => showPlan(false, saved), onStory: (id) => peek.open({ kind: 'story', id }, here), onSaved: () => setLinksTurn((n) => n + 1), fresh: params.get('new') === '1' })
 
   // The pill follows the open step when there is one (whose it is, and when), and the essay's status otherwise.
   const openStep = plan.plan?.step && !plan.plan.step.done ? plan.plan.step : undefined

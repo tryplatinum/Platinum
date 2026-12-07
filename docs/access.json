@@ -1446,7 +1446,7 @@
         "student_link": "none",
         "anonymous": "none"
       },
-      "note": "Firm data: any member of the firm."
+      "note": "Firm data: any member of the firm. Four kinds, the same rights for each: task plan, message, handout and essay (an essay template holds a prompt kind, prompt, limit and plan page starter, never essay text; 20261215000028). The assistant lists and proposes only the first three."
     },
     "weekly_texts": {
       "select": {

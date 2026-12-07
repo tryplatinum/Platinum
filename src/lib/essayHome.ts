@@ -7,6 +7,7 @@
 // reads, `To read`, `To answer` and `Follow up`.
 
 import { STAGE_LABEL, type EssayFacts, type QueueGroup, type QueueItem } from '../../shared/essayWorkspace.js'
+import type { EssayContent } from '../../shared/templates.js'
 import type { EssayQueue } from './essayQueue.js'
 import { compareDeadline, daysTo, editWhen, localDay, monthDay, SOON_DAYS, stageOf } from './essayProgress.js'
 import { daysBetween } from './dates.js'
@@ -244,3 +245,10 @@ export function readHome(params: URLSearchParams): { filters: HomeFilters; sort:
 
 /** Search, status or a menu is set: `Clear` shows. */
 export const homeFiltered = (f: HomeFilters): boolean => Boolean(f.q?.trim() || (f.status && f.status !== 'all') || f.student || f.college || f.due)
+
+/** What `Save as template` carries from an essay: its kind, prompt and limit. Never its draft, plan page, stories or name. */
+export const templateFromEssay = (row: Pick<HomeRow, 'promptKind' | 'prompt' | 'limit'>): EssayContent => ({
+  promptKind: row.promptKind ?? 'other',
+  ...(row.prompt?.trim() ? { prompt: row.prompt.trim() } : {}),
+  ...(row.limit.max ? { limit: { max: row.limit.max, unit: row.limit.unit } } : {}),
+})

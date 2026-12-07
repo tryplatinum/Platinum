@@ -6,21 +6,26 @@
 // `Draft a reminder` only opens `Write a message` with a first line: what is
 // written there becomes a draft that waits for Approve like any other.
 // `New essay` and the cards of `Start a new essay` ask for the student in the
-// dialog, then make the essay exactly as a student's Essays tab does.
+// dialog, then make the essay exactly as a student's Essays tab does. A card
+// is one of the firm's essay templates: it fills the dialog in, and the
+// essay's plan page starts with the template's starter. `New template` and
+// `Save as template` open the Templates page's own form for an essay.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { PROMPT_KINDS, PROMPT_KIND_LABEL, type EssayServerFacts, type PromptKind } from '../../../shared/essayWorkspace'
+import type { EssayServerFacts, PromptKind } from '../../../shared/essayWorkspace'
+import type { EssayContent } from '../../../shared/templates'
 import type { NewEssayInput, NewEssayStart } from '../../components/essays/workspace/contract'
 import { EssayHomeView } from '../../components/essays/workspace/EssayHomeView'
 import { NewEssayDialog } from '../../components/essays/workspace/NewEssayDialog'
 import { rename } from '../../components/files/browser/ops'
+import { TemplateEditor, liveTemplates } from '../../components/templates'
 import { WriteMessage } from '../../components/messages/WriteMessage'
 import { Button, Field, Modal, ModalFooter, Note, inputClass, usePageTitle, useToast } from '../../components/ui'
 import { todayISO } from '../../lib/dates'
 import { fullName } from '../../lib/derive'
 import { essayFacts } from '../../lib/essayFacts'
-import { essayHome, readHome, type HomeFilters, type HomeRow } from '../../lib/essayHome'
+import { essayHome, readHome, templateFromEssay, type HomeFilters, type HomeRow } from '../../lib/essayHome'
 import { essayQueue, reminderLine } from '../../lib/essayQueue'
 import { essayFactsBackend } from '../../services/essayFacts'
 import { useData, useStore } from '../../store/store'
@@ -35,6 +40,9 @@ const savedView = (): 'list' | 'grid' => {
     return 'list'
   }
 }
+
+/** The band shows this many of the firm's essay templates; past that, `All templates`. */
+const BAND_TEMPLATES = 8
 
 /** The first line of a reminder about this essay. */
 const reminderFor = (row: HomeRow) => reminderLine({ studentName: row.studentName, essayName: row.name, ...(row.due ? { when: `due ${row.due}` } : {}) })
@@ -98,7 +106,7 @@ export default function EssayQueue() {
   // ── New essay: the student is chosen in the dialog ──
   const account = useStore((s) => s.account)
   const addDocument = useStore((s) => s.addDocument)
-  const [creating, setCreating] = useState<{ studentId?: string; start?: NewEssayStart }>()
+  const [creating, setCreating] = useState<{ studentId?: string; start?: NewEssayStart; planStarter?: string }>()
   const [busy, setBusy] = useState(false)
   const [told, setTold] = useState<string>()
   const students = useMemo(() => data.students.filter((s) => !s.archived).map((s) => ({ id: s.id, name: fullName(s) })).sort((a, b) => a.name.localeCompare(b.name)), [data.students])
@@ -108,7 +116,7 @@ export default function EssayQueue() {
   const create = async (input: NewEssayInput) => {
     if (account.status !== 'ready' || !chosen) return
     setBusy(true)
-    const made = await createEssay({ studentId: chosen.id, who: { firmId: account.firmId, userId: account.userId }, colleges: data.colleges, addDocument, input })
+    const made = await createEssay({ studentId: chosen.id, who: { firmId: account.firmId, userId: account.userId }, colleges: data.colleges, addDocument, input, ...(creating?.planStarter ? { planStarter: creating.planStarter } : {}) })
     setBusy(false)
     setCreating(undefined)
     if (made.note) {
@@ -118,13 +126,21 @@ export default function EssayQueue() {
     }
     void navigate(newEssayPath(chosen.id, made.id))
   }
-  const startNew = (start?: NewEssayStart) => {
+  const startNew = (start?: NewEssayStart, planStarter?: string) => {
     setTold(undefined)
-    setCreating(start ? { start } : {})
+    setCreating({ ...(start ? { start } : {}), ...(planStarter ? { planStarter } : {}) })
   }
 
-  // `Start a new essay`: one card for each prompt kind.
-  const starts = PROMPT_KINDS.map((k) => ({ id: k, name: PROMPT_KIND_LABEL[k] }))
+  // `Start a new essay`: the firm's essay templates in the library's order (nothing records a template's use), at most eight.
+  const [editing, setEditing] = useState<{ start?: EssayContent }>()
+  const essayTemplates = liveTemplates(data, ['essay'])
+  const starts = essayTemplates.slice(0, BAND_TEMPLATES).map((t) => ({ id: t.id, name: t.name }))
+  const startFrom = (id: string) => {
+    const t = essayTemplates.find((x) => x.id === id)
+    if (!t || students.length === 0) return
+    const c = t.content as EssayContent
+    startNew({ promptKind: c.promptKind, ...(c.prompt ? { prompt: c.prompt } : {}), ...(c.limit ? { limit: c.limit.max, limitUnit: c.limit.unit } : {}) }, c.planStarter)
+  }
 
   const open = useCallback((row: HomeRow, tab?: 'chat' | 'plan') => void navigate(`/app/students/${row.studentId}/essays/${row.essayId}${tab ? `?tab=${tab}` : ''}`), [navigate])
 
@@ -154,7 +170,10 @@ export default function EssayQueue() {
         onView={chooseView}
         onOpen={open}
         onNewEssay={students.length > 0 ? () => startNew() : undefined}
-        onStart={(id) => students.length > 0 && startNew({ promptKind: id as PromptKind })}
+        onStart={startFrom}
+        onNewTemplate={() => setEditing({})}
+        onAllTemplates={essayTemplates.length > BAND_TEMPLATES ? () => void navigate('/app/templates?kind=essay') : undefined}
+        onSaveTemplate={(row) => setEditing({ start: templateFromEssay(row) })}
         onOpenPlan={(row) => void navigate(`/app/students/${row.studentId}/essays/${row.essayId}?doc=plan`)}
         onGoToStudent={(row) => void navigate(`/app/students/${row.studentId}`)}
         onRename={(row) => setRenaming({ row, name: row.name })}
@@ -203,6 +222,7 @@ export default function EssayQueue() {
           </form>
         </Modal>
       )}
+      {editing && <TemplateEditor kind="essay" {...(editing.start ? { start: editing.start } : {})} onClose={() => setEditing(undefined)} />}
       {remind && <WriteMessage studentId={remind.studentId} startBody={reminderFor(remind)} onClose={() => setRemind(undefined)} onMade={(c) => void navigate(`/app/messages?c=${encodeURIComponent(c)}`)} />}
     </>
   )

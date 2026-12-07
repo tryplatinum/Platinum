@@ -2,12 +2,15 @@
 // opened: a student's Essays tab, or `Essays` in the sidebar with the student
 // chosen in the dialog. Nothing here calls a model: it saves what the
 // counselor typed, and "Start from" carries the other essay's own text over.
+// An essay made from an essay template starts its plan page with the
+// template's starter, saved as the counselor's own words; nothing is built.
 
-import type { PromptKind } from '../../../../shared/essayWorkspace'
+import { docFromText, type PromptKind } from '../../../../shared/essayWorkspace'
 import type { NewEssayInput } from '../../../components/essays/workspace/contract'
 import { stageOf } from '../../../lib/essayProgress'
 import { essayFactsBackend } from '../../../services/essayFacts'
 import { linksBackend } from '../../../services/essayLinks'
+import { planBackend } from '../../../services/essayPlan'
 import { essayBackend } from '../../../services/essays'
 import { startEssayFrom } from '../../../services/essayStart'
 import type { NewDocument } from '../../../store/store'
@@ -34,6 +37,8 @@ export async function createEssay(o: {
   colleges: readonly { id: string; studentId: string; name: string }[]
   addDocument: (input: NewDocument) => string
   input: NewEssayInput
+  /** From an essay template: the lines its plan page starts with. */
+  planStarter?: string
 }): Promise<{ id: string; note?: string }> {
   const { input, studentId } = o
   const college = input.collegeId ? o.colleges.find((c) => c.id === input.collegeId && c.studentId === studentId) : undefined
@@ -52,6 +57,15 @@ export async function createEssay(o: {
     await essayFactsBackend().setDetails(id, { promptKind: input.promptKind, limitUnit: input.limitUnit, ...(input.deadline ? { deadline: input.deadline } : {}) })
   } catch {
     note = 'The essay was made. Its prompt kind and deadline could not be saved; set them again from the essay.'
+  }
+  const starter = o.planStarter?.trim()
+  if (starter) {
+    try {
+      // Saved as the page a person wrote, through the same save as `Save plan`, without the build that follows it there.
+      await planBackend().savePage(id, docFromText(starter, () => crypto.randomUUID()))
+    } catch {
+      note = 'The essay was made. Its plan page could not be started from the template; open the plan and type it in.'
+    }
   }
   if (input.startFromId) {
     const started = await startEssayFrom(essayBackend(), linksBackend(), o.who, { studentId, essayId: id, fromEssayId: input.startFromId })

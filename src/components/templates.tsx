@@ -18,12 +18,14 @@ import {
   placeholderToken,
   planNeedsDate,
   unknownPlaceholders,
+  type EssayContent,
   type HandoutContent,
   type MessageContent,
   type PlanTask,
   type TaskPlanContent,
   type TemplateKind,
 } from '../../shared/templates'
+import { LIMIT_UNITS, PROMPT_KINDS, PROMPT_KIND_LABEL, type LimitUnit, type PromptKind } from '../../shared/essayWorkspace'
 import { todayISO } from '../lib/dates'
 import { fullName } from '../lib/derive'
 import { notify } from '../lib/notify'
@@ -32,7 +34,7 @@ import { draftFor, mainParent, placeholderValues, planRows } from '../lib/templa
 import type { TemplateTask } from '../store/templates'
 import { useData, useStore } from '../store/store'
 import type { AppData, OwnerType, Student, Template } from '../types'
-import { Button, Disclosure, Empty, Field, Modal, ModalFooter, Note, Pill, Section, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
+import { Button, Disclosure, Empty, Field, Modal, ModalFooter, Note, Pill, Section, SegmentedControl, cx, inputBase, inputClass, textareaClass, useConfirm, useToast } from './ui'
 import { useAskBeforeClose, useAskBeforeUnload } from './unsaved'
 import { ExternalLink } from './ExternalLink'
 
@@ -84,6 +86,10 @@ export function summaryOf(t: Template): string {
     const c = t.content as MessageContent
     const langs = (['en', 'zh-Hans', 'zh-Hant'] as const).filter((l) => c.bodies[l]?.trim()).map((l) => LANGUAGE_LABEL[l])
     return `To the ${c.to} · ${langs.join(', ')}`
+  }
+  if (t.kind === 'essay') {
+    const c = t.content as EssayContent
+    return [PROMPT_KIND_LABEL[c.promptKind], c.limit && `${c.limit.max} ${c.limit.unit}`, c.planStarter?.trim() && 'Plan page starter'].filter(Boolean).join(' · ')
   }
   const c = t.content as HandoutContent
   return c.source === 'text' ? 'Written in Platinum' : 'A link'
@@ -332,33 +338,42 @@ const EMPTY: Record<TemplateKind, () => Template['content']> = {
   task_plan: () => ({ tasks: [{ title: '', owner: 'student', due: { from: 'after_assigned', days: 7 } }] }),
   message: () => ({ to: 'student', bodies: { en: '' } }),
   handout: () => ({ source: 'text', text: '' }),
+  essay: () => ({ promptKind: 'personal_statement' }),
 }
 
-/** The editor for one template. Saving checks it against the shape for its kind and says what is missing. */
-export function TemplateEditor({ template, kind, onClose }: { template?: Template; kind: TemplateKind; onClose: () => void }) {
+/** The editor's title: "New essay template", so it is never read as `New essay`. */
+const newTitle = (kind: TemplateKind) => (kind === 'essay' ? 'New essay template' : `New ${TEMPLATE_KIND_LABEL[kind].toLowerCase()}`)
+
+/**
+ * The editor for one template. Saving checks it against the shape for its kind and says what is missing.
+ * `start` fills a new one in (`Save as template` on an essay: its kind, prompt and limit, and no name).
+ * `onSaved` hears the saved template's id.
+ */
+export function TemplateEditor({ template, kind, start, onClose, onSaved }: { template?: Template; kind: TemplateKind; start?: Template['content']; onClose: () => void; onSaved?: (id: string) => void }) {
   const [name, setName] = useState(template?.name ?? '')
-  const [content, setContent] = useState<Template['content']>(() => template?.content ?? EMPTY[kind]())
+  const [content, setContent] = useState<Template['content']>(() => template?.content ?? start ?? EMPTY[kind]())
   const [error, setError] = useState<string>()
   const saveTemplate = useStore((s) => s.saveTemplate)
   const toast = useToast()
-  const [start] = useState(() => JSON.stringify(content))
+  const [before] = useState(() => JSON.stringify(template?.content ?? EMPTY[kind]()))
   /** Save is shown once something changed: a Save that cannot be pressed says nothing. */
-  const changed = name !== (template?.name ?? '') || JSON.stringify(content) !== start
+  const changed = name !== (template?.name ?? '') || JSON.stringify(content) !== before
   // Closing with a change that has not been saved asks first.
   const close = useAskBeforeClose(changed, onClose, { title: 'Discard your changes?', body: template ? 'The changes to this template have not been saved. Closing now loses them.' : 'This template has not been saved. Closing now loses it.', action: 'Discard' })
   useAskBeforeUnload(changed)
   const save = () => {
     try {
       const cleaned = kind === 'task_plan' ? { ...(content as TaskPlanContent), tasks: (content as TaskPlanContent).tasks.filter((t) => t.title.trim()) } : content
-      saveTemplate({ id: template?.id, kind, name, content: cleaned })
+      const id = saveTemplate({ id: template?.id, kind, name, content: cleaned })
       toast(template ? 'Template saved.' : 'Template made.')
+      onSaved?.(id)
       onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'This template could not be saved.')
     }
   }
   return (
-    <Modal title={template ? `Edit: ${template.name}` : `New ${TEMPLATE_KIND_LABEL[kind].toLowerCase()}`} onClose={close} wide typed>
+    <Modal title={template ? `Edit: ${template.name}` : newTitle(kind)} onClose={close} wide typed>
       <form
         className="flex flex-col gap-8"
         onSubmit={(e) => {
@@ -374,6 +389,7 @@ export function TemplateEditor({ template, kind, onClose }: { template?: Templat
         {kind === 'task_plan' && <PlanFields value={content as TaskPlanContent} onChange={setContent} />}
         {kind === 'message' && <MessageFields value={content as MessageContent} onChange={setContent} />}
         {kind === 'handout' && <HandoutFields value={content as HandoutContent} onChange={setContent} />}
+        {kind === 'essay' && <EssayFields value={content as EssayContent} onChange={setContent} />}
         {error && (
           <p role="alert" className="text-caption font-semibold text-bad">
             {error}
@@ -538,3 +554,53 @@ function HandoutFields({ value, onChange }: { value: HandoutContent; onChange: (
   )
 }
 
+/**
+ * An essay template's fields, after its name: `Kind`, `Prompt (optional)`, `Limit (optional)`,
+ * `Plan page starter (optional)`, then the one caption. There is no field for essay text.
+ */
+function EssayFields({ value, onChange }: { value: EssayContent; onChange: (v: EssayContent) => void }): ReactNode {
+  const [max, setMax] = useState(value.limit ? String(value.limit.max) : '')
+  const [unit, setUnit] = useState<LimitUnit>(value.limit?.unit ?? 'words')
+  const set = (patch: Partial<EssayContent>) => {
+    const next: EssayContent = { ...value, ...patch }
+    for (const key of ['prompt', 'planStarter', 'limit'] as const) if (next[key] === undefined || next[key] === '') delete next[key]
+    onChange(next)
+  }
+  const setLimit = (raw: string, to: LimitUnit) => {
+    setMax(raw)
+    setUnit(to)
+    const n = Number(raw)
+    set({ limit: raw.trim() && Number.isInteger(n) && n > 0 ? { max: n, unit: to } : undefined })
+  }
+  return (
+    <Section title="Essay">
+      <div data-essay-template-fields className="flex flex-col gap-4">
+        <Field label="Kind" className="sm:max-w-[50%]">
+          <select className={inputClass} value={value.promptKind} onChange={(e) => set({ promptKind: e.target.value as PromptKind })}>
+            {PROMPT_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {PROMPT_KIND_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Prompt (optional)">
+          <textarea className={textareaClass} rows={3} value={value.prompt ?? ''} onChange={(e) => set({ prompt: e.target.value })} />
+        </Field>
+        <div>
+          <span className="text-label mb-1 block text-heading" id="essay-template-limit">
+            Limit (optional)
+          </span>
+          <div className="flex items-center gap-2">
+            <input aria-labelledby="essay-template-limit" type="number" min={1} step={1} inputMode="numeric" className={`${inputBase} nums w-28`} value={max} onChange={(e) => setLimit(e.target.value, unit)} />
+            <SegmentedControl size="sm" label="Limit in" options={LIMIT_UNITS.map((u) => ({ value: u, label: u }))} value={unit} onChange={(to) => setLimit(max, to)} />
+          </div>
+        </div>
+        <Field label="Plan page starter (optional)">
+          <textarea className={textareaClass} rows={5} value={value.planStarter ?? ''} onChange={(e) => set({ planStarter: e.target.value })} />
+        </Field>
+        <p className="text-caption text-muted">A template never holds essay text. A new essay from it starts with an empty draft.</p>
+      </div>
+    </Section>
+  )
+}

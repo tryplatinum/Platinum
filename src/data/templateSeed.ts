@@ -118,5 +118,40 @@ export function sampleTemplates(): Template[] {
         text: 'Brag sheet\n\nYour teacher will use this to write about you. Be specific.\n\nClasses with this teacher, and the years:\nA piece of work from the class you are proud of, and why:\nA time you struggled in the class and what you did about it:\nWhat you do outside class that this teacher may not know:\nWhat you plan to study, and what led you to it:\nThree words you hope the letter brings to mind:',
       },
     },
+    {
+      id: 'tpl-essay-personal',
+      kind: 'essay',
+      name: 'Personal statement',
+      archived: false,
+      content: {
+        promptKind: 'personal_statement',
+        prompt: 'Tell us about something that has shaped the way you see yourself. It can be an experience, a place, a person or an idea.',
+        limit: { max: 650, unit: 'words' },
+        planStarter: 'What does this student do when nobody is watching?\nWhich moment would they tell a friend about first?\nWhat should a reader know about them by the last line?',
+      },
+    },
+    {
+      id: 'tpl-essay-why-college',
+      kind: 'essay',
+      name: 'Why this college',
+      archived: false,
+      content: {
+        promptKind: 'why_college',
+        prompt: 'Why do you want to study at our college? Name what you would do here that you could not do anywhere else.',
+        limit: { max: 250, unit: 'words' },
+        planStarter: 'Two things only this college has that fit this student.\nOne class, teacher or group to name, and why.',
+      },
+    },
+    {
+      id: 'tpl-essay-activity',
+      kind: 'essay',
+      name: 'Activity essay',
+      archived: false,
+      content: {
+        promptKind: 'activity',
+        prompt: 'Describe one activity you have stayed with and what it asked of you.',
+        limit: { max: 150, unit: 'words' },
+      },
+    },
   ]
 }
