@@ -17,6 +17,7 @@ import { kindLabelOf } from './conversations.js'
 import { type ISODate } from './dates.js'
 import { CHANNEL_LABEL } from './language.js'
 import { meetingName } from './meetingName.js'
+import { profileFields } from '../../shared/studentActivity.js'
 import type { ActivityEvent, AppData, CollegeApp, CollegeListDraft, ID, Meeting, OutboxMessage, Student, StudentDocument, Task } from '../types.js'
 
 // ── Which meetings, and when ────────────────────────────────────────────────
@@ -122,22 +123,8 @@ const BY: Partial<Record<string, string>> = { student: 'the student', parent: 'a
 /** Messages a counselor without billing should not see described: billing's are left out. */
 const BILLING_KINDS = new Set<OutboxMessage['kind']>(['invoice', 'billing_note'])
 
-/** Field names only, from the profile lines the app writes (src/store/store.ts). Values are never kept. */
-export function profileFields(text: string): string[] | undefined {
-  const field = (f: string) => {
-    const t = f.trim()
-    if (/^new activity\b/i.test(t)) return 'Activities'
-    if (!t || t.length > 40) return 'Profile'
-    return t[0].toUpperCase() + t.slice(1)
-  }
-  const said = / updated the profile: (.+)$/.exec(text)
-  if (said) return [...new Set(said[1].split(/,\s*/).map(field))]
-  const reviewed = /^Profile updated: (.+?) → /.exec(text)
-  if (reviewed) return [field(reviewed[1])]
-  const assistant = /^Approved profile change from the assistant: (.+)$/.exec(text)
-  if (assistant) return [field(assistant[1])]
-  return undefined
-}
+/** Field names only, from the profile lines the app writes: now in the shared activity model, used here as before. */
+export { profileFields }
 
 const VERSION_BY: Record<VersionStamp['source'], string> = { student: 'student', counselor: 'counselor', import: 'counselor', google: 'Google Doc' }
 
