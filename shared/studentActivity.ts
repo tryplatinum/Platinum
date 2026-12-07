@@ -373,9 +373,9 @@ export function itemWords(i: ActivityItem): string {
     case 'step_done':
       return mine ? `finished ${n === 1 ? 'an essay step' : `${n} essay steps`}` : `a counselor marked ${n === 1 ? 'an essay step' : `${n} essay steps`} done`
     case 'task_added':
-      return `${plural(n, 'new task')}`
+      return `a counselor added ${plural(n, 'task')}`
     case 'task_late':
-      return parent ? `${plural(n, 'parent task')} went late` : i.who === 'counselor' ? `${plural(n, 'task')} of yours went late` : `${plural(n, 'task')} went late`
+      return parent ? `${plural(n, 'parent task')} went late` : i.who === 'counselor' ? `${plural(n, 'counselor task')} went late` : `${plural(n, 'task')} went late`
     case 'file_added': {
       const kinds = i.fileKinds ?? []
       const what = n === 1 ? article(FILE_WORD[kinds[0]] ?? 'file') : kinds.length === 1 && kinds[0] !== 'other' ? `${n} ${FILE_WORD[kinds[0]] ?? 'file'}s` : `${n} files`
@@ -404,21 +404,21 @@ export function itemWords(i: ActivityItem): string {
     case 'message_in':
       return `sent ${plural(n, 'message')}`
     case 'message_reply':
-      return `${plural(n, 'reply', 'replies')} in Platinum`
+      return `${plural(n, 'reply', 'replies')} from the firm in Platinum`
     case 'message_sent':
-      return `${plural(n, 'message')} sent`
+      return `${plural(n, 'message')} from the firm`
     case 'college_added':
-      return `${plural(n, 'college')} added`
+      return `${plural(n, 'college')} added to the list`
     case 'college_list':
       return 'college list approved'
     case 'meeting_held':
       return n === 1 ? 'had a meeting' : `had ${n} meetings`
     case 'promise_done':
-      return mine ? `kept ${plural(n, 'promise')}` : `${plural(n, 'promise')} kept`
+      return mine ? `kept ${plural(n, 'promise')}` : `${plural(n, 'promise')} kept by ${parent ? 'a parent' : 'a counselor'}`
     case 'promise_overdue':
-      return `${plural(n, 'promise')} overdue`
+      return mine ? `${plural(n, 'promise')} overdue` : `${plural(n, parent ? 'parent promise' : 'counselor promise')} overdue`
     case 'profile':
-      return `profile updated${i.fields?.length ? ` (${i.fields.slice(0, 3).join(', ')})` : ''}`
+      return `${mine ? '' : parent ? 'a parent ' : 'a counselor '}updated the profile${i.fields?.length ? ` (${i.fields.slice(0, 3).join(', ')})` : ''}`
   }
 }
 

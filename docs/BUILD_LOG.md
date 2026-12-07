@@ -17,6 +17,7 @@ Branch `student-activity`, from `main` at `af37189`. **No migration**, no new ro
 - "Last seen" is left out: nothing records when a student opens a page or signs in, and no new tracking was added.
 - Profile changes come from the store's activity lines (the firm's newest 300) in the browser, and from the activity table (60 days) on the server.
 - Today names at most five moved and three quiet students; a quiet student whose only news is trouble (a task gone late, a promise overdue) is named once, in the quiet group. Ranking: the student's own items count three, trouble two, the firm's one, per item.
+- Every item not done by the student names who did it: "a counselor added 2 tasks", "4 messages from the firm", "1 reply from the firm in Platinum", "2 counselor tasks went late", "1 promise kept by a parent", "a counselor updated the profile (GPA)". The few neutral ones say what happened: "had a meeting", "college list approved", "2 colleges added to the list". No pronouns.
 - The assistant tool is left out of essay mode (it is caseload work, like `essay_activity`).
 - The tool's window "last N days" starts N days before the firm's today (as `essay_activity`).
 - `activityRecords` lives in its own file (`src/lib/activityRecords.ts`) so `src/lib/studentActivity.ts` keeps its "never reaches the outbox" check honest: the records only read sent messages' status and time.

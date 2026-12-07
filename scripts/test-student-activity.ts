@@ -140,7 +140,16 @@ check('Owen: his promise went overdue in the window', kinds(owen)['promise_overd
 check('Lena: a parent finished a task, a counselor cut her essay, a score report, a plan saved, a college and a list, a meeting, a message sent, the profile', kinds(lena)['task_done:parent'] === 1 && kinds(lena)['essay_saved:counselor'] === 1 && kinds(lena)['file_added:counselor'] === 1 && kinds(lena)['plan_saved:counselor'] === 1 && kinds(lena)['college_added:counselor'] === 1 && kinds(lena)['college_list:counselor'] === 1 && kinds(lena)['meeting_held:counselor'] === 1 && kinds(lena)['message_sent:counselor'] === 1 && kinds(lena)['profile:counselor'] === 1, text(kinds(lena)))
 const cut = lena.items.find((i) => i.kind === 'essay_saved')!
 check('the counselor’s edit counts words cut, and says who', cut.words?.cut === 60 && itemWords(cut) === 'essay edited by a counselor', text(cut))
-check('a profile change names fields, never values', itemWords(lena.items.find((i) => i.kind === 'profile')!) === 'profile updated (GPA, Activities)')
+check('a profile change names fields, never values, and who', itemWords(lena.items.find((i) => i.kind === 'profile')!) === 'a counselor updated the profile (GPA, Activities)')
+check('a message sent through the outbox says it came from the firm', itemWords(lena.items.find((i) => i.kind === 'message_sent')!) === '1 message from the firm')
+{
+  // Every firm-side or parent-side item names who did it, so none reads as the student's own; the few neutral ones say what happened, not who.
+  const NEUTRAL = new Set(['meeting_held', 'college_list', 'college_added'])
+  const kinds = ['task_done', 'task_added', 'task_late', 'step_done', 'file_added', 'essay_saved', 'essay_comment', 'review_sent', 'plan_saved', 'story_added', 'message_reply', 'message_sent', 'college_added', 'college_list', 'meeting_held', 'promise_done', 'promise_overdue', 'profile'] as const
+  const bad = kinds.flatMap((kind) => (['counselor', 'parent'] as const).map((who) => ({ kind, who, says: itemWords({ kind, who, count: 2, at: TODAY, to: '/app', fileKinds: ['transcript'], essays: 1, words: { added: 5, cut: 0 } }) }))).filter((x) => !NEUTRAL.has(x.kind) && !/counselor|parent|the firm|Google Docs/.test(x.says))
+  check('every item not done by the student names a counselor, a parent or the firm', bad.length === 0, text(bad))
+  check('a college added says where it went, not who', itemWords({ kind: 'college_added', who: 'counselor', count: 2, at: TODAY, to: '/app' }) === '2 colleges added to the list')
+}
 check('every item has a kind, a count, who, a day and an app link', report.changed.every((s) => s.items.every((i) => i.count > 0 && /^\d{4}-\d{2}-\d{2}$/.test(i.at) && i.to.startsWith('/app') && ['student', 'counselor', 'parent'].includes(i.who))))
 check('every student links to their page', report.changed.every((s) => s.to === `/app/students/${s.studentId}`))
 
