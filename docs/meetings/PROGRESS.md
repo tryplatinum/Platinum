@@ -85,7 +85,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Q14. Should History also offer a date range or "only unclaimed" filter? **No** until asked; the student filter and paging cover the brief.
 - Q15. Claim on every seed meeting: firms with meetings from before `counselor_id` see Claim on each. Offer "Claim all of mine" later? **No** for now; one press a row.
 
-## Phase 5: promises on screen (done, commit see below)
+## Phase 5: promises on screen (done, commit b07b7e3)
 
 **Done.**
 - `shared/meetingPromises.ts`: `promiseWords`, `promisesForAgreements` (by transcript and index, else a kept promise of the meeting with the same who and words; the rest are "kept from an earlier draft"), `PROMISE_STATE_LABEL`, `promiseFacts` (for the assistant), `DUE_SOON_DAYS`, `promisesDue` (my meetings only, open/overdue, overdue first by oldest date, then today to 7 days ahead), `canRemind`.
