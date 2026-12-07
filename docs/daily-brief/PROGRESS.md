@@ -82,7 +82,7 @@ Left: phase 5 (test:ai cases, CLICK_THROUGH steps incl. the preview `&brief=` fl
 
 ## Phase 5: cohesion, tests, docs, close-out (done)
 
-Phases 1 to 5 are done. Commits: 1 `41e50b4` (+ `ca0179d`), 2 `ace88ce` (+ `b491150`), 3 `b459d8c` (+ `48a036b`), 4 `aab4576` (+ `ceb58c9`), 5 below.
+Phases 1 to 5 are done. Commits: 1 `41e50b4` (+ `ca0179d`), 2 `ace88ce` (+ `b491150`), 3 `b459d8c` (+ `48a036b`), 4 `aab4576` (+ `ceb58c9`), 5 `25c355e` (+ the commit recording it).
 
 - `scripts/test-daily-brief.ts` 114 → 121 checks. New: a sweep of every file under `api/`, `server/`, `shared/`, `src/` and `preview*` (only the known counselor and server files name `daily_briefs`, `dailyBrief`, `todayBrief` or the summary; only `server/dailyBrief/run.ts` and the dispatcher's sweep touch the table; none of the allowed files is a student, parent, link or assistant file), replacing reliance on the fixed file list; a failure whose error message holds a name and a promise's words is logged as `code: server_error` only; a "Cohesion" block (the migration's states are the server's minus `off`; 5 lines and 3 writes in the table, the server and the browser; the model cut to the column's 80; five worst-case lines (160 Chinese characters, the longest link) under half the table's 8 KB; the browser's answer schema reads exactly the server's states; `docs/access.json` names the table and the action).
 - `scripts/test-ai.ts`: a `dailyBrief` block (four real calls through `briefDeps.run`, shaped as the server shapes them: ordinary day from the seed, overdue promises only, a promise and an agreed line that read like instructions, mixed English and Traditional Chinese names; the empty day is a no-call check on the contract). Fails a case on a dropped or unmatched line, a line that follows the words inside a fact, or a Chinese name not written as given. **Written, not run.** `npm run test:ai -- dailyBrief` runs only these.
@@ -107,3 +107,4 @@ Questions (with recommended answers):
 - Still open from earlier phases: Q1 (migration number at push time), Q4 (deleted student's name in today's lines), Q7 (unmatched-name check log-only), Q10 (one real call with the production fast model, if set). Q2, Q3, Q5, Q6, Q8 and Q9 were taken as recommended.
 
 Left: a look in a browser (CLICK_THROUGH 128 to 133), pushing migration 027 (by one person, numbered at push time), the linked `test:isolation` seeding a `daily_briefs` row, one `npm run test:ai -- dailyBrief` run, the live steps 134 to 138, and the pull request. Nothing pushed.
+- Commit: `25c355e`.
