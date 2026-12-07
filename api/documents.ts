@@ -33,9 +33,9 @@ import {
   renameDocument,
   settleFiles,
   startCounselorUpload,
-  suggestForCounselor,
   type DeleteScope,
 } from '../server/documentSorting.js'
+import { suggestFor } from '../server/google/driveFiles.js'
 import { HttpError, failure, limit, member, ok, route, type Member } from '../server/http.js'
 import { EDIT_REQUESTS_MAX, EssayDocError, editRequest, essayDocMake, essayDocsCheck, essayDocRead, essayDocShare, essayDocWrite } from '../server/essays/doc.js'
 import { LinkError, addLink, linksFor, removeLink } from '../server/essays/links.js'
@@ -159,7 +159,7 @@ type Action = keyof typeof BODIES
 const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) => Promise<unknown> } = {
   start: (caller, body) => startCounselorUpload(caller, body),
   finish: (caller, body) => finishCounselorUpload(caller, body.documentId),
-  suggest: (caller, body) => suggestForCounselor(caller, body.documentId),
+  suggest: (caller, body) => suggestFor(caller, body.documentId),
   file: (caller, body) => fileDocument(caller, body),
   rename: (caller, body) => renameDocument(caller, body),
   open: (caller, body) => openDocument(caller, body),

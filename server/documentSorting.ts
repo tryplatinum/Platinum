@@ -602,14 +602,35 @@ export async function fileDocument(caller: SignedIn, input: { documentId?: unkno
     action: approved ? 'approved' : 'typed',
   })
   // The function's own messages are written for people ("Choose a student first.").
-  // The student this file is being given to already holds a copy of the same Drive file.
-  if (error?.code === '23505') throw new FileError('That student already has this file from Google Drive.', 409)
+  // The student this file is being given to already holds the same Drive file: say where, or that only an owner can open it.
+  if (error?.code === '23505') throw new FileError(await alreadyHeld(caller, row, typeof input.studentId === 'string' && input.studentId ? input.studentId : row.student_id), 409)
   // 42501 is also Postgres's own "permission denied", so its text is not passed on.
   if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(personMessage(error.message, 'That file could not be filed. Check the folder and the student, then try again.'), 400) : failed('filing failed', error)
 
   const after = await caller.client.from('documents').select('*').eq('id', row.id).maybeSingle()
   if (after.error) throw failed('reading the filed document failed', after.error)
   return { document: after.data, hidden: !after.data, folderName: folder.name }
+}
+
+/**
+ * The words for a Drive file the student already holds, found with the
+ * service role by the unique key (firm, student, Drive file). The caller is
+ * told where it is only when they may read that row; otherwise only that it
+ * is in a folder only an owner can open.
+ */
+async function alreadyHeld(caller: SignedIn, row: DocumentRow, studentId: string | null | undefined): Promise<string> {
+  const db = serviceConfigured() ? serviceClient() : caller.client
+  const [student, other] = await Promise.all([
+    studentId ? db.from('students').select('first_name').eq('id', studentId).eq('firm_id', caller.firmId).maybeSingle() : Promise.resolve({ data: null }),
+    studentId && row.drive_file_id ? db.from('documents').select('id, name, title, type_id, kind').eq('firm_id', caller.firmId).eq('student_id', studentId).eq('drive_file_id', row.drive_file_id).neq('id', row.id).maybeSingle() : Promise.resolve({ data: null }),
+  ])
+  const first = student.data?.first_name ?? 'This student'
+  const theirs = other.data
+  // Readable by the caller? Asked as the caller, so row level security answers.
+  const readable = theirs ? (await caller.client.from('documents').select('id').eq('id', theirs.id).maybeSingle()).data : null
+  if (!theirs || !readable) return `${first} already has this file, in a folder only an owner can open.`
+  const folder = theirs.type_id ? (await caller.client.from('document_types').select('name').eq('id', theirs.type_id).maybeSingle()).data?.name : undefined
+  return `Already in ${first}’s documents: “${theirs.title ?? theirs.name}”${theirs.kind === 'essay' ? ', an essay' : folder ? `, in ${folder}` : ''}.`
 }
 
 export async function renameDocument(caller: SignedIn, input: { documentId?: unknown; title?: unknown }): Promise<DocumentRow> {
