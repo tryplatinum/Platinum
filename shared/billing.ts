@@ -57,7 +57,7 @@ export type LowLevel = (typeof LOW_LEVELS)[number]
 export const WHEN_OUT = ['bill', 'hold'] as const
 /** "Payment is due": on receipt, 14 or 30 days after the invoice. */
 export const TERMS_DAYS = [0, 14, 30] as const
-export const IDLE_MINUTES = [15, 30, 60, 240] as const
+export const IDLE_MINUTES = [15, 30, 60, 150, 240] as const
 export const SESSION_HOURS = [12, 24, 168] as const
 /** A student's own sign-in: seven days with no activity. */
 export const STUDENT_IDLE_MINUTES = 7 * 24 * 60
@@ -95,7 +95,7 @@ export const DEFAULT_SETTINGS: BillingSettings = {
   studentsSeeHours: false,
   fromMeetings: true,
   fromCalendar: true,
-  idleMinutes: 30,
+  idleMinutes: 150,
   sessionHours: 12,
   warnBeforeSignOut: true,
 }

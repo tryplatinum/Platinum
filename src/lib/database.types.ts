@@ -865,7 +865,9 @@ export type Database = {
           id: string
           name: string
           position: number
+          scope: string
           sensitivity: string
+          system_key: string | null
           updated_at: string
         }
         Insert: {
@@ -876,7 +878,9 @@ export type Database = {
           id?: string
           name: string
           position?: number
+          scope?: string
           sensitivity?: string
+          system_key?: string | null
           updated_at?: string
         }
         Update: {
@@ -887,7 +891,9 @@ export type Database = {
           id?: string
           name?: string
           position?: number
+          scope?: string
           sensitivity?: string
+          system_key?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -918,8 +924,10 @@ export type Database = {
           created_at: string
           current_version_id: string | null
           drafts: Json | null
+          drive_checked_at: string | null
           drive_file_id: string | null
           drive_modified_at: string | null
+          drive_state: string | null
           drive_url: string | null
           essay_group: string | null
           essay_prompt: string | null
@@ -928,6 +936,7 @@ export type Database = {
           firm_id: string
           id: string
           kind: string
+          library: string | null
           mime_type: string | null
           name: string
           needs_check: boolean
@@ -972,8 +981,10 @@ export type Database = {
           created_at?: string
           current_version_id?: string | null
           drafts?: Json | null
+          drive_checked_at?: string | null
           drive_file_id?: string | null
           drive_modified_at?: string | null
+          drive_state?: string | null
           drive_url?: string | null
           essay_group?: string | null
           essay_prompt?: string | null
@@ -982,6 +993,7 @@ export type Database = {
           firm_id: string
           id?: string
           kind: string
+          library?: string | null
           mime_type?: string | null
           name: string
           needs_check?: boolean
@@ -1026,8 +1038,10 @@ export type Database = {
           created_at?: string
           current_version_id?: string | null
           drafts?: Json | null
+          drive_checked_at?: string | null
           drive_file_id?: string | null
           drive_modified_at?: string | null
+          drive_state?: string | null
           drive_url?: string | null
           essay_group?: string | null
           essay_prompt?: string | null
@@ -1036,6 +1050,7 @@ export type Database = {
           firm_id?: string
           id?: string
           kind?: string
+          library?: string | null
           mime_type?: string | null
           name?: string
           needs_check?: boolean
@@ -3785,6 +3800,7 @@ export type Database = {
         Args: {
           action?: string
           document: string
+          library?: string
           school_year?: string
           student?: string
           title: string
@@ -3792,6 +3808,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      document_is_others_mine: { Args: { library: string; uploaded_by_user: string }; Returns: boolean }
+      file_link: { Args: { p_document: string; p_type: string; p_title: string; p_student?: string; p_library?: string }; Returns: undefined }
+      move_document: { Args: { p_document: string; p_type: string }; Returns: undefined }
+      set_document_library: { Args: { p_document: string; p_library: string }; Returns: undefined }
       is_firm_member: { Args: { firm: string }; Returns: boolean }
       is_firm_owner: { Args: { firm: string }; Returns: boolean }
       log_meeting_drafts_ready: { Args: { meeting: string }; Returns: Json }

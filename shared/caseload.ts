@@ -218,6 +218,11 @@ export const documentFrom = (r: Row<'documents'>): StudentDocument => ({
   openedAt: r.opened_at ? stamp(r.opened_at) : undefined,
   // Absent before migration 20261215000019, and false: both read as not shared.
   sharedWithStudent: (r as { shared_with_student?: boolean | null }).shared_with_student || undefined,
+  // Absent before migrations 20261215000023 and 20261215000026: each reads as nothing.
+  googleDocOwner: u((r as { google_doc_owner?: string | null }).google_doc_owner),
+  library: u((r as { library?: string | null }).library) as StudentDocument['library'],
+  driveState: u((r as { drive_state?: string | null }).drive_state) as StudentDocument['driveState'],
+  driveCheckedAt: u((r as { drive_checked_at?: string | null }).drive_checked_at),
 })
 
 export const documentTypeFrom = (r: Row<'document_types'>): DocumentType => ({
@@ -227,6 +232,10 @@ export const documentTypeFrom = (r: Row<'document_types'>): DocumentType => ({
   sensitivity: r.sensitivity as DocumentType['sensitivity'],
   position: r.position,
   archivedAt: r.archived_at ? stamp(r.archived_at) : undefined,
+  // Absent before migration 20261215000026.
+  systemKey: u((r as { system_key?: string | null }).system_key) as DocumentType['systemKey'],
+  // Absent before 20261215000026: the screens read that as not yet migrated (docsMigrated).
+  scope: ((s) => (s === 'library' || s === 'student' ? s : undefined))((r as { scope?: string | null }).scope),
 })
 
 export const listDraftFrom = (r: Row<'college_list_drafts'>): CollegeListDraft => ({

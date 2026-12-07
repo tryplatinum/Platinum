@@ -602,14 +602,92 @@ export async function fileDocument(caller: SignedIn, input: { documentId?: unkno
     action: approved ? 'approved' : 'typed',
   })
   // The function's own messages are written for people ("Choose a student first.").
-  // The student this file is being given to already holds a copy of the same Drive file.
-  if (error?.code === '23505') throw new FileError('That student already has this file from Google Drive.', 409)
+  // The student this file is being given to already holds the same Drive file: say where, or that only an owner can open it.
+  if (error?.code === '23505') throw new FileError(await alreadyHeld(caller, row, typeof input.studentId === 'string' && input.studentId ? input.studentId : row.student_id), 409)
   // 42501 is also Postgres's own "permission denied", so its text is not passed on.
   if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(personMessage(error.message, 'That file could not be filed. Check the folder and the student, then try again.'), 400) : failed('filing failed', error)
 
   const after = await caller.client.from('documents').select('*').eq('id', row.id).maybeSingle()
   if (after.error) throw failed('reading the filed document failed', after.error)
   return { document: after.data, hidden: !after.data, folderName: folder.name }
+}
+
+/**
+ * The words for a Drive file the student already holds, found with the
+ * service role by the unique key (firm, student, Drive file). The caller is
+ * told where it is only when they may read that row; otherwise only that it
+ * is in a folder only an owner can open.
+ */
+async function alreadyHeld(caller: SignedIn, row: DocumentRow, studentId: string | null | undefined): Promise<string> {
+  const db = serviceConfigured() ? serviceClient() : caller.client
+  const [student, other] = await Promise.all([
+    studentId ? db.from('students').select('first_name').eq('id', studentId).eq('firm_id', caller.firmId).maybeSingle() : Promise.resolve({ data: null }),
+    studentId && row.drive_file_id ? db.from('documents').select('id, name, title, type_id, kind').eq('firm_id', caller.firmId).eq('student_id', studentId).eq('drive_file_id', row.drive_file_id).neq('id', row.id).maybeSingle() : Promise.resolve({ data: null }),
+  ])
+  const first = student.data?.first_name ?? 'This student'
+  const theirs = other.data
+  // Readable by the caller? Asked as the caller, so row level security answers.
+  const readable = theirs ? (await caller.client.from('documents').select('id').eq('id', theirs.id).maybeSingle()).data : null
+  if (!theirs || !readable) return `${first} already has this file, in a folder only an owner can open.`
+  const folder = theirs.type_id ? (await caller.client.from('document_types').select('name').eq('id', theirs.type_id).maybeSingle()).data?.name : undefined
+  return `Already in ${first}’s documents: “${theirs.title ?? theirs.name}”${theirs.kind === 'essay' ? ', an essay' : folder ? `, in ${folder}` : ''}.`
+}
+
+/** Any row of the caller's firm they can read: a stored file, a link, a live Google file or an essay. */
+async function readableRow(caller: SignedIn, documentId: unknown): Promise<DocumentRow> {
+  if (typeof documentId !== 'string') throw new FileError('That document was not found.', 404)
+  const { data, error } = await caller.client.from('documents').select('*').eq('id', documentId).eq('firm_id', caller.firmId).maybeSingle()
+  if (error) throw failed('reading the document failed', error)
+  if (!data) throw new FileError('That document was not found. It may have been deleted, or filed where only the firm’s owner can open it.', 404)
+  return data
+}
+
+/** One answer for the three functions below: their own sentences are written for people. */
+async function afterRpc(caller: SignedIn, id: string, error: { code?: string; message: string } | null, fallback: string): Promise<DocumentRow | null> {
+  // The function is not there until 20261215000026 is pushed (PostgREST: PGRST202; Postgres: 42883).
+  if (error?.code === 'PGRST202' || error?.code === '42883') throw new FileError('Not available until the database is updated.', 503)
+  if (error) throw error.code === '42501' ? new FileError('That document was not found.', 404) : error.code === '22023' ? new FileError(personMessage(error.message, fallback), 400) : failed(fallback, error)
+  const after = await caller.client.from('documents').select('*').eq('id', id).maybeSingle()
+  if (after.error) throw failed('reading the document failed', after.error)
+  return after.data
+}
+
+/**
+ * A Google Doc, Sheet or Slides file kept in Drive (no stored copy) is filed
+ * into a folder: a student's, My files or Firm files. The database function
+ * file_link refuses any other row.
+ */
+export async function fileLink(caller: SignedIn, input: { documentId?: unknown; typeId?: unknown; title?: unknown; studentId?: unknown; library?: unknown }): Promise<Filed> {
+  const row = await readableRow(caller, input.documentId)
+  const title = typeof input.title === 'string' ? input.title.trim() : ''
+  if (!title || title.length > 200) throw new FileError('Give the file a title of up to 200 characters.')
+  const folder = (await foldersOf(caller.client, caller.firmId)).find((f) => f.id === input.typeId)
+  if (!folder) throw new FileError('That folder was not found.', 404)
+  const studentId = typeof input.studentId === 'string' && input.studentId ? input.studentId : undefined
+  const library = input.library === 'mine' || input.library === 'firm' ? input.library : undefined
+  const { error } = await caller.client.rpc('file_link', { p_document: row.id, p_type: folder.id, p_title: title, p_student: studentId, p_library: library })
+  if (error?.code === '23505') throw new FileError(await alreadyHeld(caller, row, studentId ?? row.student_id), 409)
+  const document = await afterRpc(caller, row.id, error, 'That file could not be filed. Check the folder and the student, then try again.')
+  return { document, hidden: !document, folderName: folder.name }
+}
+
+/** Drag to a folder, or Move to…: any row already filed, to a folder of the same kind (a student's, or a library's). */
+export async function moveDocument(caller: SignedIn, input: { documentId?: unknown; typeId?: unknown }): Promise<Filed> {
+  const row = await readableRow(caller, input.documentId)
+  const folder = (await foldersOf(caller.client, caller.firmId)).find((f) => f.id === input.typeId)
+  if (!folder) throw new FileError('That folder was not found.', 404)
+  if (folder.archived_at && folder.id !== row.type_id) throw new FileError(`“${folder.name}” is archived and takes no new files.`, 409)
+  const { error } = await caller.client.rpc('move_document', { p_document: row.id, p_type: folder.id })
+  const document = await afterRpc(caller, row.id, error, 'That document could not be moved. Try again.')
+  return { document, hidden: !document, folderName: folder.name }
+}
+
+/** Share with the firm, or Make it only mine: only the person who added it. */
+export async function setLibrary(caller: SignedIn, input: { documentId?: unknown; library?: unknown }): Promise<DocumentRow | null> {
+  const row = await readableRow(caller, input.documentId)
+  if (input.library !== 'mine' && input.library !== 'firm') throw new FileError('Choose My files or Firm files.')
+  const { error } = await caller.client.rpc('set_document_library', { p_document: row.id, p_library: input.library })
+  return afterRpc(caller, row.id, error, 'That file could not be moved. Try again.')
 }
 
 export async function renameDocument(caller: SignedIn, input: { documentId?: unknown; title?: unknown }): Promise<DocumentRow> {

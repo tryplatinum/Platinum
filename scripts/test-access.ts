@@ -404,6 +404,8 @@ for (const t of tables) {
 
 const privilege = async (role: string, f: string) => (await rows<{ ok: boolean }>(`select bool_or(has_function_privilege($1, p.oid, 'execute')) ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $2`, [role, f]))[0].ok
 const today = new Date().toISOString().slice(0, 10)
+const LIVE_ROW = randomUUID()
+const LIBRARY_ROW = randomUUID()
 const q1 = <T>(who: Who, sql: string, params: unknown[] = [], prep?: (tx: Db) => Promise<unknown>) => act(who, async (tx) => (await tx.query<T>(sql, params)).rows[0], prep)
 
 /** A call that does what the function is for, on the firm's own rows, as `who`. */
@@ -420,6 +422,15 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   document_is_readable: (w) => q1(w, `select public.document_is_readable($1) v`, [seeded.documents.id]),
   document_type_is_open: (w) => q1(w, `select public.document_type_is_open($1) v`, [seeded.document_types.id]),
   edit_agent_proposal: (w) => q1(w, `select public.edit_agent_proposal($1, '{"body": "Edited."}'::jsonb) v`, [seeded.agent_proposals.id]),
+  // One document system (20261215000026).
+  move_document: (w) => q1(w, `select public.move_document($1, (select t.id from public.document_types t where t.firm_id = $2 and t.scope = 'student' and t.archived_at is null and t.sensitivity = 'standard' and t.id is distinct from (select d.type_id from public.documents d where d.id = $1) order by t.position limit 1))`, [seeded.documents.id, firm]),
+  document_is_others_mine: (w) => q1(w, `select public.document_is_others_mine('firm', null) v`),
+  file_link: (w) => q1(w, `select public.file_link($1, (select t.id from public.document_types t where t.firm_id = $2 and t.scope = 'student' and t.archived_at is null order by t.position limit 1), 'A Google file')`, [LIVE_ROW, firm], (tx) =>
+    tx.query(`insert into public.documents (id, firm_id, student_id, name, kind, category, added_by, source, drive_file_id, drive_url, mime_type, file_status, uploaded_by_kind) values ($1, $2, $3, 'A Google file', 'other', 'other', 'counselor', 'google_drive', 'g-access', 'https://docs.google.com/document/d/g-access', 'application/vnd.google-apps.document', 'suggested', 'counselor')`, [LIVE_ROW, firm, seeded.students.id]),
+  ),
+  set_document_library: (w) => q1(w, `select public.set_document_library($1, 'firm')`, [LIBRARY_ROW], (tx) =>
+    tx.query(`insert into public.documents (id, firm_id, name, kind, category, added_by, url, library, uploaded_by_user) values ($1, $2, 'A link of my own', 'other', 'other', 'counselor', 'https://example.com', 'mine', $3)`, [LIBRARY_ROW, firm, w.user ?? null]),
+  ),
   file_document: (w) => q1(w, `select public.file_document($1, $2, 'A title', $3, null, 'approved')`, [seeded.documents.id, seeded.document_types.id, seeded.students.id], (tx) => tx.query(`update public.documents set storage_path = $1 || '/' || $2 || '/' || id || '/file.pdf', file_status = 'suggested' where id = $3`, [firm, seeded.students.id, seeded.documents.id])),
   invite_counselor: (w) => q1(w, `select public.invite_counselor('new-colleague@firm.example', $1, null)`, [hex64()]),
   invite_student: (w) => q1(w, `select public.invite_student($1, 'kid-a@family.example', $2, 'guardian-v1', null)`, [seeded.students.id, hex64()], async (tx) => {

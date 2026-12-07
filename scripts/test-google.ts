@@ -321,8 +321,13 @@ const cookieOf = (setCookie: string) => setCookie.split(';')[0]
   const again = await importDriveFile(owner, { fileId: 'emily-transcript', studentId: EMILY })
   check('the same Drive file again is not stored twice', again.already && again.document.id === pdf.document.id && db.table('documents').length === 1)
 
+  const before = downloads()
+  const stored = db.objects.size
   const doc = await importDriveFile(owner, { fileId: 'emily-resume', studentId: EMILY })
-  check('a Google Doc is stored as a PDF', doc.document.mime_type === MIME.pdf && doc.document.original_filename === 'Resume.pdf')
+  check('a Google Doc stays in Drive: a live row, nothing downloaded or stored', !doc.already && !doc.document.storage_path && doc.document.mime_type === 'application/vnd.google-apps.document' && downloads() === before && db.objects.size === stored, JSON.stringify({ path: doc.document.storage_path, mime: doc.document.mime_type }))
+  check('…it waits to be filed like an upload, with a link that opens it in Drive', doc.document.file_status === 'sorting' && doc.document.source === 'google_drive' && doc.document.drive_file_id === 'emily-resume' && doc.document.uploaded_by_user === USER)
+  const docAgain = await importDriveFile(owner, { fileId: 'emily-resume', studentId: EMILY })
+  check('…and picked again, the answer is where it is', docAgain.already && docAgain.document.id === doc.document.id && docAgain.where?.kind === 'google')
   const loose = await importDriveFile(owner, { fileId: 'team-deadlines' })
   check('with no student, the file waits for one', loose.document.student_id === null && loose.document.file_status === 'sorting')
   const viaShortcut = await importDriveFile(owner, { fileId: 'kevin-shortcut' })
@@ -331,6 +336,38 @@ const cookieOf = (setCookie: string) => setCookie.split(';')[0]
   check('a file over 25 MB is refused', await throwsWith(() => importDriveFile(owner, { fileId: 'kevin-scan', studentId: EMILY }), 'refused'))
   check('a folder is refused', await throwsWith(() => importDriveFile(owner, { fileId: 'kevin', studentId: EMILY }), 'refused'))
   check('a file that is not there is refused', await throwsWith(() => importDriveFile(owner, { fileId: 'no-such-file', studentId: EMILY }), 'refused'))
+}
+
+// ── 9b. The reported bug: an essay's Google Doc picked from Drive ───────────
+// An essay is a documents row with kind 'essay', file_status null and the doc's
+// id in drive_file_id. The old lookup (`.neq('file_status', 'uploading')`) did
+// not find it (null <> 'uploading' is not true in SQL), downloaded the doc and
+// hit the unique index: "This student already has that file from Google Drive",
+// while the student's Documents tab showed nothing.
+{
+  // Two students of their own, so the linked-folder sync below (Kevin's) is not disturbed.
+  const NOAH = '44444444-4444-4444-8444-444444444445'
+  const MAYA = '55555555-5555-4555-8555-555555555556'
+  db.table('students').push({ id: NOAH, firm_id: FIRM, first_name: 'Noah', last_name: 'Park', archived: false }, { id: MAYA, firm_id: FIRM, first_name: 'Maya', last_name: 'Ortiz', archived: false })
+  const essayId = '77777777-7777-4777-8777-777777777771'
+  db.table('documents').push({ id: essayId, firm_id: FIRM, student_id: NOAH, kind: 'essay', name: 'Personal statement', category: 'application', added_by: 'counselor', added_on: '2026-11-20', drive_file_id: 'office-checklist', drive_url: 'https://docs.google.com/document/d/office-checklist', file_status: null, storage_path: null, type_id: null, title: null, source: null, google_doc_owner: USER })
+  const rows = () => db.table('documents').filter((d) => d.drive_file_id === 'office-checklist').length
+  const before = downloads()
+  const same = await importDriveFile(owner, { fileId: 'office-checklist', studentId: NOAH })
+  check('essay doc picked for the same student: no second row', rows() === 1)
+  check('…no download', downloads() === before)
+  check('…already, and where says it is the essay', same.already && same.where?.kind === 'essay' && same.where.kind === 'essay' && same.where.essayId === essayId && same.where.studentId === NOAH && same.where.title === 'Personal statement', JSON.stringify(same.where))
+  const loose = await importDriveFile(owner, { fileId: 'office-checklist' })
+  check('picked with no student: already, naming the student, no unfiled copy', loose.already && loose.where?.kind === 'essay' && loose.where.studentName === 'Noah' && rows() === 1 && downloads() === before)
+  let refusal = ''
+  try {
+    await importDriveFile(owner, { fileId: 'office-checklist', studentId: MAYA })
+  } catch (error) {
+    refusal = error instanceof Error ? error.message : ''
+  }
+  check('picked for another student: refused, an essay belongs to one student', refusal === 'This is Noah’s essay “Personal statement”. An essay belongs to one student.' && rows() === 1, refusal)
+  check('another student may still get a copy of an ordinary Drive file', !(await importDriveFile(owner, { fileId: 'emily-transcript', studentId: NOAH })).already)
+  check('the same file picked again for the same student (a second request) gets already, not a second row', (await importDriveFile(owner, { fileId: 'emily-transcript', studentId: NOAH })).already && db.table('documents').filter((d) => d.drive_file_id === 'emily-transcript' && d.student_id === NOAH).length === 1)
 }
 
 // ── 10. A linked folder: sync in batches, interrupted, repeated ─────────────
@@ -398,6 +435,8 @@ const byDrive = (id: string) => kevinDocs().find((d) => d.drive_file_id === id)
   const docs = kevinDocs()
   const ids = docs.map((d) => d.drive_file_id).sort()
   check('the whole folder is imported, subfolders included', result.folder.status === 'idle' && Boolean(result.folder.lastSyncedAt) && ids.join() === ['kevin-activities', 'kevin-aid', 'kevin-ap', 'kevin-essay-doc', 'kevin-midyear', 'kevin-sat', 'kevin-transcript-copy', 'shared-rec'].sort().join(), `${docs.length} files in ${calls} calls`)
+  const synced = (id: string) => docs.find((d) => d.drive_file_id === id)
+  check('a synced Google Doc or Sheet stays in Drive: a filed live row, nothing stored', ['kevin-essay-doc', 'kevin-activities'].every((id) => !synced(id)?.storage_path && synced(id)?.file_status === 'filed' && String(synced(id)?.mime_type).startsWith('application/vnd.google-apps.')))
   check('…with no file twice, and the half-made row gone', new Set(ids).size === docs.length && !db.table('documents').some((d) => d.file_status === 'uploading'))
   check('every file is filed for the student, by the AI, like a student’s own upload', docs.every((d) => d.file_status === 'filed' && d.sorted_by === 'auto' && d.source === 'google_drive' && d.uploaded_by_user === USER))
   check('the Drive subfolder is given to the sorter as a hint', hints.includes('Testing / SAT') && hints.includes('Family finances') && byDrive('kevin-sat')?.type_id === FOLDERS.tests && byDrive('kevin-aid')?.type_id === FOLDERS.aid)

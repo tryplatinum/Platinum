@@ -9,6 +9,26 @@ Branch `fix/assistant-daily-chat`, from `main` at `fe15f1d`. No migration, no ne
 - **The assistant still remembers**: its history is unchanged (the newest 80 rows, across days), with each earlier day's question marked `[Earlier conversation, date]` in the request only (`withDayMark` in `run.ts`). A system-prompt line (`EARLIER_DAYS` in `server/prompts.ts`) says the counselor sees only today's. New read-only tool `get_earlier_conversation` (`server/agent/earlierConversation.ts`): the earlier days with their first question, or one day's questions and answers, this thread only, with the counselor's client.
 - Checks: `scripts/test-assistant.ts` (the day views, the tool, the date mark, the prompt line), `scripts/test-part-d.ts` (prompt golden allows the new line), `docs/access.json` notes. **Not verified:** not opened in a browser, not run with the real model or the linked database.
 
+## Documents: one list for essays, stories, files, Drive and firm files (branch `documents-unified`, in progress)
+
+**Where it stands.** Working from the build prompt "one document system for Platinum". Steps 1 and 2 of 7 are committed (`506bee8`, `19abc07`). Nothing is pushed: not the branch, not migration `20261215000026_documents_unified.sql`.
+
+- Step 1: the read model `src/lib/docEntries.ts` (`scripts/test-doc-entries.ts`) and the essay Drive bug fixed at its source. A null `file_status` failed `<> 'uploading'`, so an essay's Doc was imported again as a file; the lookups now use `NOT_UPLOADING`. A Google Doc, Sheet or Slides file picked from Drive is a live row (nothing stored).
+- Step 2: the migration, access table, isolation sweep and hand-edited types; route actions `file_link`, `move` and `library` on `/api/documents`; the degrade path (`docsMigrated`, preview `&docs=old`).
+- Also on request: signing out after no activity defaults to 2½ hours (150 minutes, a new choice). Firms on the old 30-minute default move to it in section 6 of the same migration.
+
+**Next.** Step 3 (`StudentDocuments.tsx` and the preview), then 4 (sidebar Documents page, libraries, invoices), 5 (Drive: live rows, `drive_check`, update the copy), 6 (sharing from the row, the student side) and 7 (click-through, OVERVIEW, CLICK_THROUGH, PR).
+
+**Decisions made without asking (so far).**
+- Links stay movable before the migration.
+- When filing a Drive file the student already holds, the duplicate answer is a sentence, not a `where` object.
+- `library` is kept on update by a trigger.
+- If "Essays" is taken by an archived folder, the essays folder backfill uses "Essays and stories".
+- "Firm paperwork" is marked as the billing folder only when it is owner-only.
+- A live row's filing suggestion uses `decideFiling` on an in-memory export.
+- In test-google, the "second request" check uses the same member, because the colleague has no Google connection.
+- The 2½-hour default also moves firms that sat at 30 minutes.
+
 ## Meeting history and promises: Activity lines and transcript deletion (branch `feat/meeting-history`, after phase 7)
 
 **What changed** (Aaron's answers to Q10 and Q3, Dec 6; migration `20261215000025_meeting_promises.sql` edited in place, still **not pushed**). Claiming a meeting, and marking a promise done, dropped or reopened, linking it to a task by hand (confirmed or manual) or unlinking it, now writes an Activity line as the counselor who did it, naming them and the student and quoting at most the promise's first 60 characters (never a drop reason): `meeting_line_` and `meeting_promise_quote_` in the migration; the functions return the line as `activity`, and `showLine` in `src/services/meetingPromises.ts` puts it on screen at once. No line for an automatic link, a status or link that does not change, or a refused call; Done on a linked promise is its task's own line. Deleting a transcript now deletes only its untouched promises (`touched_at` null, so an auto-linked untouched promise goes too); the ones a counselor changed, linked or unlinked by hand stay, with `transcript_id` and `agreement_index` null (trigger `meeting_transcripts_deleting_`, foreign key `on delete set null (transcript_id)`). `deleteTranscript` refreshes promises. Details and decisions D43 to D46, Q22: `docs/meetings/PROGRESS.md` "After phase 7".

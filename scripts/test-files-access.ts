@@ -190,6 +190,122 @@ const plant = (user: string, id: string, firm: string, path: string, status = 'u
   check('a note’s path is always under its own firm', wrongFirm?.code === '23514', wrongFirm)
 }
 
+// ── My files and Firm files, moving, and the essays folder (20261215000026) ──
+{
+  const kid = randomUUID()
+  await service(`insert into public.students (id, firm_id, first_name, last_name, grad_year) values ($1, $2, 'Maya', 'Lin', 2027)`, [kid, firmA])
+  const folderOf = async (name: string, scope = 'student') => ((await service(`select id from public.document_types where firm_id = $1 and name = $2 and scope = $3`, [firmA, name, scope])).rows[0] as { id: string }).id
+  const essays = (await service(`select id, name from public.document_types where firm_id = $1 and system_key = 'essays'`, [firmA])).rows as { id: string; name: string }[]
+  check('a new firm’s essays folder is marked', essays.length === 1 && essays[0].name === 'Essays and writing')
+  const billing = (await service(`select name, sensitivity from public.document_types where firm_id = $1 and system_key = 'billing'`, [firmA])).rows as { name: string; sensitivity: string }[]
+  check('…and its billing folder, owner-only', billing.length === 1 && billing[0].name === 'Firm paperwork' && billing[0].sensitivity === 'firm_only')
+  const library = (await service(`select name from public.document_types where firm_id = $1 and scope = 'library' order by position`, [firmA])).rows.map((r) => (r as { name: string }).name)
+  check('…and the four library folders, beside a student “Other” of the same name', library.join() === 'Handouts and guides,Templates,Contracts and forms,Other')
+
+  const archive = await refused(ownerA, `update public.document_types set archived_at = now() where id = $1`, [essays[0].id])
+  check('the essays folder cannot be archived, with a sentence fit to show', archive?.code === '22023' && archive.message === 'Essays live here, so this folder cannot be archived or made owner-only.', archive)
+  const closeIt = await refused(ownerA, `update public.document_types set sensitivity = 'restricted' where id = $1`, [essays[0].id])
+  check('…nor made owner-only', closeIt?.code === '22023', closeIt)
+  const renamed = await refused(ownerA, `update public.document_types set name = 'Writing', position = 99 where id = $1`, [essays[0].id])
+  check('…but it can be renamed and reordered', renamed === undefined, renamed)
+  const unmark = await as(ownerA, `update public.document_types set system_key = null where id = $1 returning system_key`, [essays[0].id])
+  check('…and a signed-in owner cannot take its mark away', (unmark.rows[0] as { system_key: string | null }).system_key === 'essays')
+  const gone = await refusal(() => service(`delete from public.document_types where id = $1`, [essays[0].id]))
+  check('…nor can anyone delete it', gone?.code === '22023', gone)
+  const openBilling = await refused(ownerA, `update public.document_types set sensitivity = 'standard' where firm_id = $1 and system_key = 'billing'`, [firmA])
+  check('the billing folder cannot be opened up', openBilling?.code === '22023', openBilling)
+  const fake = await as(ownerA, `insert into public.document_types (firm_id, name, system_key) values ($1, 'My essays', 'essays') returning system_key`, [firmA]).catch((e: Error) => e)
+  check('a folder an owner makes is never a system folder', !(fake instanceof Error) && (fake.rows[0] as { system_key: string | null }).system_key === null, fake instanceof Error ? fake.message : undefined)
+
+  // My files: readable by its uploader only, not even by the owner.
+  const mineId = randomUUID()
+  const minePath = storagePathFor(firmA, null, mineId, 'brag-sheet.pdf')
+  const tmpl = await folderOf('Templates', 'library')
+  await service(
+    `insert into public.documents (id, firm_id, student_id, name, title, kind, category, added_by, storage_path, original_filename, mime_type, size_bytes, file_status, type_id, uploaded_by_kind, uploaded_by_user, library)
+     values ($1, $2, null, 'Brag sheet', 'Brag sheet', 'other', 'other', 'counselor', $3, 'brag-sheet.pdf', 'application/pdf', 10, 'filed', $4, 'counselor', $5, 'mine')`,
+    [mineId, firmA, minePath, tmpl, counselorA],
+  )
+  await service(`insert into storage.objects (bucket_id, name) values ('documents', $1)`, [minePath])
+  const sees = async (user: string) => (await as(user, `select 1 from public.documents where id = $1`, [mineId])).rows.length === 1
+  const objects = async (user: string) => (await as(user, `select 1 from storage.objects where bucket_id = 'documents' and name = $1`, [minePath])).rows.length === 1
+  check('a file in My files is readable by its uploader', (await sees(counselorA)) && (await objects(counselorA)))
+  check('…and by nobody else, not even the firm’s owner', !(await sees(ownerA)) && !(await objects(ownerA)))
+  check('…document_is_readable says the same', ((await as(ownerA, `select public.document_is_readable($1) r`, [mineId])).rows[0] as { r: boolean }).r === false && ((await as(counselorA, `select public.document_is_readable($1) r`, [mineId])).rows[0] as { r: boolean }).r === true)
+  const ownerEdit = await as(ownerA, `update public.documents set title = 'Taken' where id = $1 returning id`, [mineId])
+  const ownerDelete = await as(ownerA, `delete from public.documents where id = $1 returning id`, [mineId])
+  check('…the owner can neither change nor delete it', ownerEdit.rows.length === 0 && ownerDelete.rows.length === 0)
+  const ownerFile = await refused(ownerA, `select public.move_document($1, $2)`, [mineId, tmpl])
+  check('…nor move it', ownerFile?.code === '42501', ownerFile)
+  const steal = await as(counselorA, `update public.documents set library = 'firm', uploaded_by_user = $2 where id = $1 returning library, uploaded_by_user`, [mineId, ownerA])
+  check('a library cannot be changed by a plain update', (steal.rows[0] as { library: string }).library === 'mine' && (steal.rows[0] as { uploaded_by_user: string }).uploaded_by_user === counselorA)
+  const planted = randomUUID()
+  await as(counselorA, `insert into public.documents (id, firm_id, name, kind, category, added_by, library, url, uploaded_by_user) values ($1, $2, 'A link', 'other', 'other', 'counselor', 'mine', 'https://example.com', $3)`, [planted, firmA, ownerA])
+  check('a row a member puts in My files is their own, whoever it names', ((await service(`select uploaded_by_user u from public.documents where id = $1`, [planted])).rows[0] as { u: string }).u === counselorA)
+  const withStudent = await refusal(() => service(`insert into public.documents (firm_id, student_id, name, kind, category, added_by, library) values ($1, $2, 'x', 'other', 'other', 'counselor', 'firm')`, [firmA, kid]))
+  check('a library row never has a student', withStudent?.code === '23514', withStudent)
+
+  // Sharing it with the firm, and back.
+  const notYours = await refused(ownerA, `select public.set_document_library($1, 'firm')`, [mineId])
+  check('only its uploader shares a file with the firm', notYours !== undefined)
+  await as(counselorA, `select public.set_document_library($1, 'firm')`, [mineId])
+  check('shared with the firm, the owner reads it', await sees(ownerA))
+  await as(ownerA, `insert into public.document_events (firm_id, document_id, actor_kind, actor_user, action) values ($1, $2, 'counselor', $3, 'viewed')`, [firmA, mineId, ownerA])
+  const back = await refused(counselorA, `select public.set_document_library($1, 'mine')`, [mineId])
+  check('…and once someone else has opened it, it cannot be made only mine again', back?.code === '22023', back)
+
+  // Moving: any row with a student, the right kind of folder, logged.
+  const essay = randomUUID()
+  await as(counselorA, `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by) values ($1, $2, $3, 'Personal statement', 'essay', 'application', 'counselor')`, [essay, firmA, kid])
+  const other = await folderOf('Other')
+  await as(counselorA, `select public.move_document($1, $2)`, [essay, other])
+  const moved = (await service(`select type_id from public.documents where id = $1`, [essay])).rows[0] as { type_id: string }
+  const logged = (await service(`select action from public.document_events where document_id = $1`, [essay])).rows.map((r) => (r as { action: string }).action)
+  check('an essay moves to another folder, and the move is logged', moved.type_id === other && logged.includes('moved'), logged.join())
+  const toLibrary = await refused(counselorA, `select public.move_document($1, $2)`, [essay, tmpl])
+  check('…never into a library folder', toLibrary?.code === '22023', toLibrary)
+  const unfiled = randomUUID()
+  await service(
+    `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by, storage_path, file_status, uploaded_by_kind) values ($1, $2, $3, 'scan', 'other', 'other', 'counselor', $4, 'suggested', 'counselor')`,
+    [unfiled, firmA, kid, storagePathFor(firmA, kid, unfiled, 'scan.pdf')],
+  )
+  const fileFirst = await refused(counselorA, `select public.move_document($1, $2)`, [unfiled, other])
+  check('a stored file not yet filed is not moved: “File it first.”', fileFirst?.code === '22023' && fileFirst.message === 'File it first.', fileFirst)
+  const intoClosed = await as(counselorA, `select public.move_document($1, $2)`, [essay, ownerFolderA]).then(() => undefined, (e: { code?: string }) => e)
+  check('a counselor may move an essay into an owner-only folder', intoClosed === undefined)
+  const studentFolder = await refused(counselorA, `select public.file_document($1, $2, 'x', null, null, 'typed', 'firm')`, [unfiled, other])
+  check('file_document refuses a library for a student’s file', studentFolder?.code === '22023', studentFolder)
+
+  // A live Google file: filed with file_link.
+  const live = randomUUID()
+  await service(
+    `insert into public.documents (id, firm_id, student_id, name, kind, category, added_by, source, drive_file_id, drive_url, mime_type, file_status, uploaded_by_kind, uploaded_by_user)
+     values ($1, $2, $3, 'Activities list', 'other', 'other', 'counselor', 'google_drive', 'g-1', 'https://docs.google.com/document/d/g-1', 'application/vnd.google-apps.document', 'suggested', 'counselor', $4)`,
+    [live, firmA, kid, counselorA],
+  )
+  await as(counselorA, `select public.file_link($1, $2, 'Activities list, working copy')`, [live, other])
+  const filedLive = (await service(`select file_status, type_id, title, storage_path from public.documents where id = $1`, [live])).rows[0] as { file_status: string; type_id: string; title: string; storage_path: string | null }
+  check('file_link files a live Google file, nothing stored', filedLive.file_status === 'filed' && filedLive.type_id === other && filedLive.title === 'Activities list, working copy' && filedLive.storage_path === null)
+  check('…and logs it', ((await service(`select action from public.document_events where document_id = $1`, [live])).rows as { action: string }[]).some((r) => r.action === 'filed_link'))
+  const notLive = await refused(counselorA, `select public.file_link($1, $2, 'x')`, [essay, other])
+  check('file_link refuses anything that is not a live Google file', notLive?.code === '22023', notLive)
+  const drive = await as(counselorA, `update public.documents set drive_state = 'gone', drive_checked_at = now() where id = $1 returning drive_state`, [live])
+  check('the Drive state is the server’s: a member’s update keeps it', (drive.rows[0] as { drive_state: string | null }).drive_state === null)
+
+  // A member who leaves takes their own files with them.
+  const leaving = randomUUID()
+  const leavingPath = storagePathFor(firmA, null, leaving, 'notes.pdf')
+  await service(
+    `insert into public.documents (id, firm_id, name, kind, category, added_by, storage_path, file_status, type_id, uploaded_by_kind, uploaded_by_user, library) values ($1, $2, 'notes', 'other', 'other', 'counselor', $3, 'filed', $4, 'counselor', $5, 'mine')`,
+    [leaving, firmA, leavingPath, tmpl, counselorA],
+  )
+  await service(`delete from public.firm_members where firm_id = $1 and user_id = $2`, [firmA, counselorA])
+  const left = (await service(`select 1 from public.documents where id = $1`, [leaving])).rows.length
+  const noted = (await service(`select 1 from public.stored_files_to_remove where path = $1`, [leavingPath])).rows.length
+  check('a member who leaves: their My files rows go, and each object is queued for removal', left === 0 && noted === 1)
+  check('…a file they shared with the firm stays', (await service(`select 1 from public.documents where id = $1`, [mineId])).rows.length === 1)
+}
+
 await db.close()
 
 // ── 2. The server, behind POST /api/documents ───────────────────────────────

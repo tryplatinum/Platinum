@@ -345,7 +345,7 @@ const ENTRY_SOURCE: Record<EntrySource, string> = { meeting: 'Meeting', calendar
 const LOW_LEVEL: Record<LowLevel, string> = { '2h': '2 hours left', '3h': '3 hours left', '20pct': '20% left' }
 const ROUND_TO: Record<number, string> = { 1: 'The minute', 5: '5 minutes', 15: '15 minutes' }
 const TERMS: Record<number, string> = { 0: 'On receipt', 14: '14 days after the invoice', 30: '30 days after the invoice' }
-const IDLE: Record<number, string> = { 15: '15 minutes', 30: '30 minutes', 60: '1 hour', 240: '4 hours' }
+const IDLE: Record<number, string> = { 15: '15 minutes', 30: '30 minutes', 60: '1 hour', 150: '2½ hours', 240: '4 hours' }
 const SESSION: Record<number, string> = { 12: '12 hours', 24: '24 hours', 168: '7 days' }
 
 /**

@@ -3624,6 +3624,78 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "A promise’s words as an Activity line quotes them: at most the first 60 characters."
+    },
+    "document_folder_fits_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Called only inside the database (a trigger or another function)."
+    },
+    "document_is_others_mine": {
+      "owner": "harmless",
+      "counselor": "harmless",
+      "student_account": "harmless",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "True only for another member’s file in My files, which nobody but its uploader may read."
+    },
+    "document_types_keep_system_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Called only inside the database (a trigger or another function)."
+    },
+    "document_types_new_not_system_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Called only inside the database (a trigger or another function)."
+    },
+    "documents_library_rules_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Called only inside the database (a trigger or another function)."
+    },
+    "file_link": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Files a Google Doc, Sheet or Slides file kept in Drive (no stored copy) of the caller’s firm into a folder of the firm, as file_document files a stored one."
+    },
+    "firm_members_take_mine_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Called only inside the database (a trigger or another function)."
+    },
+    "move_document": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Moves a document of the caller’s firm that has a student, or is in My files or Firm files, to another folder of the right kind. Never one the caller cannot read; a stored file not yet filed is refused (“File it first.”)."
+    },
+    "set_document_library": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Moves the caller’s own file between My files and Firm files. Back to My files only while no other member has opened it."
     }
   },
   "routes": {
@@ -3877,6 +3949,30 @@
       "student_link": "refused",
       "anonymous": "refused",
       "note": "Files the caller may open, in their firm."
+    },
+    "POST /api/documents file_link": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A Google file kept in Drive, of the caller’s firm, into a folder the caller may open."
+    },
+    "POST /api/documents move": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Anything already filed that the caller may open, to another folder of the same kind."
+    },
+    "POST /api/documents library": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Only the person who added the file; back to My files only while no other member has opened it."
     },
     "POST /api/documents rename": {
       "owner": "allowed",

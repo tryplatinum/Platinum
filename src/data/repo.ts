@@ -214,7 +214,9 @@ const collegeRow = (c: CollegeApp): Out<'colleges'> => ({
 // them on every other save (migration 20261215000019).
 // The essay workspace's columns (the Google Doc's, the prompt kind, the limit's unit, the deadline) are never sent either:
 // the server sets them, and a database without migration 20261215000023 has none of them.
-const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student' | 'google_doc_owner' | 'google_doc_revision' | 'google_doc_shared_with' | 'google_doc_checked_at' | 'essay_prompt_kind' | 'essay_limit_unit' | 'essay_deadline'> => ({
+// Nor is what the Drive check found (drive_state, drive_checked_at). The library is sent: a link added to My files or
+// Firm files is a new row here. A database without 20261215000026 ignores the key, and with it the library is kept on update.
+const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_version_id' | 'shared_with_student' | 'google_doc_owner' | 'google_doc_revision' | 'google_doc_shared_with' | 'google_doc_checked_at' | 'essay_prompt_kind' | 'essay_limit_unit' | 'essay_deadline' | 'drive_state' | 'drive_checked_at'> => ({
   id: d.id,
   student_id: d.studentId || null,
   name: d.name,
@@ -254,11 +256,15 @@ const documentRow = (d: StudentDocument): Omit<Out<'documents'>, 'current_versio
   needs_check: Boolean(d.needsCheck),
   ai_suggestion: json(d.aiSuggestion),
   opened_at: n(d.openedAt),
+  library: n(d.library),
 })
 
 // Only the firm's owner may write folders: row level security refuses anyone else.
-const documentTypeRow = (t: DocumentType): Omit<Out<'document_types'>, 'archived_at'> & { archived_at: string | null } => ({
+// Which folder is the essays or billing one is the server's (system_key is never sent); scope is sent for a new folder
+// and kept by the database on update (20261215000026), and ignored by a database without that migration.
+const documentTypeRow = (t: DocumentType): Omit<Out<'document_types'>, 'archived_at' | 'system_key'> & { archived_at: string | null } => ({
   id: t.id,
+  scope: t.scope ?? 'student',
   name: t.name,
   description: t.description,
   sensitivity: t.sensitivity,
