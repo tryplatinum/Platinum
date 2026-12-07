@@ -369,9 +369,9 @@ export function itemWords(i: ActivityItem): string {
   const parent = i.who === 'parent'
   switch (i.kind) {
     case 'task_done':
-      return mine ? `finished ${plural(n, 'task')}` : parent ? `a parent finished ${plural(n, 'task')}` : `${plural(n, 'task')} marked done`
+      return mine ? `finished ${plural(n, 'task')}` : parent ? `a parent finished ${plural(n, 'task')}` : `a counselor marked ${plural(n, 'task')} done`
     case 'step_done':
-      return mine ? `finished ${n === 1 ? 'an essay step' : `${n} essay steps`}` : `${plural(n, 'essay step')} marked done`
+      return mine ? `finished ${n === 1 ? 'an essay step' : `${n} essay steps`}` : `a counselor marked ${n === 1 ? 'an essay step' : `${n} essay steps`} done`
     case 'task_added':
       return `${plural(n, 'new task')}`
     case 'task_late':
@@ -379,7 +379,7 @@ export function itemWords(i: ActivityItem): string {
     case 'file_added': {
       const kinds = i.fileKinds ?? []
       const what = n === 1 ? article(FILE_WORD[kinds[0]] ?? 'file') : kinds.length === 1 && kinds[0] !== 'other' ? `${n} ${FILE_WORD[kinds[0]] ?? 'file'}s` : `${n} files`
-      return mine ? `added ${what}` : parent ? `a parent added ${what}` : `${what} added`
+      return mine ? `added ${what}` : parent ? `a parent added ${what}` : `a counselor added ${what}`
     }
     case 'essay_saved': {
       const essays = i.essays ?? 1
@@ -394,13 +394,13 @@ export function itemWords(i: ActivityItem): string {
     case 'essay_comment':
       return mine ? `left ${plural(n, 'comment')} on essays` : `${plural(n, 'essay comment')} from a counselor`
     case 'review_sent':
-      return `${n === 1 ? 'an essay review' : `${n} essay reviews`} sent`
+      return `a counselor sent ${n === 1 ? 'an essay review' : `${n} essay reviews`}`
     case 'review_settled':
       return `went through ${n === 1 ? 'a review' : `${n} reviews`}`
     case 'plan_saved':
-      return mine ? `saved ${n === 1 ? 'an essay plan' : `${n} essay plans`}` : `${plural(n, 'essay plan')} saved`
+      return `${mine ? '' : 'a counselor '}saved ${n === 1 ? 'an essay plan' : `${n} essay plans`}`
     case 'story_added':
-      return mine ? `added ${plural(n, 'story', 'stories')}` : `${plural(n, 'story', 'stories')} added`
+      return `${mine ? '' : 'a counselor '}added ${n === 1 ? 'a story' : `${n} stories`}`
     case 'message_in':
       return `sent ${plural(n, 'message')}`
     case 'message_reply':

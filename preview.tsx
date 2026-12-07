@@ -27,6 +27,7 @@
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
 //   essays=off                                      the essay editor finds no versions table (the migration not pushed)
+//   activity=none                                   Today's briefing on a day with nothing since the last working day: no students part (preview.activity.ts)
 //   Start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive a Drive import through the stand-in Picker.
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
@@ -68,6 +69,8 @@ import { setEssayDocBackend } from './src/services/essayDoc'
 import { setLinksBackend } from './src/services/essayLinks'
 import { STARTING_COMMENTS, setSavedCommentsBackend } from './src/services/savedComments'
 import { previewEssayDocs } from './preview.essayDocs'
+import { previewActivityReads, previewEssayGrowth, previewQuietDay, type ActivityMode } from './preview.activity'
+import { setActivityReadsBackend } from './src/services/activityReads'
 import { previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
 import { setEssayFactsBackend } from './src/services/essayFacts'
 import { essayReply } from './src/services/agentClient.mock'
@@ -422,6 +425,8 @@ if (profileMode !== 'off') {
   // and the latest gets a comment from a colleague and one from the student. `&essays=off` is a server without the tables.
   if (params.get('essays') !== 'off') {
     const essays = memoryEssays({ ownerIds: ['u', 'u2'] })
+    // Emily's personal statement grew since the last working day (not on a day with nothing).
+    if (params.get('activity') !== 'none') previewEssayGrowth(essays, seed)
     const seeded = new Set<string>()
     setEssayBackend({
       ...essays,
@@ -717,6 +722,11 @@ auth.signInWithPassword = async ({ email, password }: { email: string; password:
 }
 auth.updateUser = async () => ({ data: {}, error: null })
 auth.resetPasswordForEmail = async () => ({ data: {}, error: null })
+
+// Today's students part (preview.activity.ts): `&activity=none` is a day with nothing since the last working day.
+const activityMode: ActivityMode = params.get('activity') === 'none' ? 'none' : 'sample'
+if (activityMode === 'none') previewQuietDay(seed)
+setActivityReadsBackend(previewActivityReads(activityMode, seed))
 
 if (path.startsWith('/s/') || path.startsWith('/s#')) {
   // The student link: the page comes from /api/student, answered above.

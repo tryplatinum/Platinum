@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { activityRecords } from '../src/lib/activityRecords.js'
 import { newRows, studentActivity } from '../src/lib/studentActivity.js'
+import { BRIEFING_QUIET, BRIEFING_STUDENTS, briefingStudents } from '../src/lib/briefing.js'
 import { changesLines, changesWords, emptyRecords, itemWords, lastWorkingDay, profileFields, quietWords, studentActivityReport, type ActivityRecords } from '../shared/studentActivity.js'
 import type { AppData } from '../src/types.js'
 
@@ -216,6 +217,21 @@ check('profile lines give field names only', text(profileFields('Sarah updated t
   check('opening the essay marks it seen: its row goes', !seenNow.some((x) => x.kind === 'essay'))
   const old = newRows({ data, records: { ...recs, versions: [{ ...recs.versions[0], createdAt: at(-45) }], comments: [] }, seen: [], me: 'me', now: Date.parse(at(0)) })
   check('an essay event older than 30 days is not new in the Inbox', !old.some((x) => x.kind === 'essay'))
+}
+
+// ── Today's students part ───────────────────────────────────────────────────
+{
+  const part = briefingStudents(report)
+  check('Today: the students part heads "Since Friday" on a Monday', part?.heading === 'Since Friday', part?.heading)
+  check('…Maya first, her line in plain words, her name links to her page', part?.moved[0]?.name === 'Maya Ortega' && part.moved[0].to === `/app/students/${MAYA}` && part.moved[0].words.startsWith('finished 2 tasks'), text(part?.moved[0]))
+  check('…a quiet student whose only news is a late task is named once, in the quiet group', !part?.moved.some((m) => m.studentId === OWEN) && part?.quiet.some((q) => q.studentId === OWEN && q.words.startsWith('nothing in 12 days')) === true, text(part))
+  check('…at most five moved and three quiet', (part?.moved.length ?? 0) <= BRIEFING_STUDENTS && (part?.quiet.length ?? 0) <= BRIEFING_QUIET && BRIEFING_STUDENTS === 5)
+  check('…"Since yesterday" on a Tuesday', briefingStudents(studentActivityReport(records, { since: lastWorkingDay('2026-12-08'), today: '2026-12-08' }))?.heading === 'Since yesterday')
+  check('…an empty firm or a day with nothing: no students part at all', briefingStudents(empty) === undefined && briefingStudents(still) === undefined)
+  const many = studentActivityReport({ ...emptyRecords(), students: Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, firstName: `S${i}`, lastName: 'Test' })), messages: Array.from({ length: 9 }, (_, i) => ({ studentId: `s${i}`, from: 'student' as const, createdAt: at(0) })) }, { since: lastWorkingDay(TODAY), today: TODAY })
+  check('…nine students moved: five are named', briefingStudents(many)?.moved.length === 5)
+  const source = readFileSync(new URL('../src/components/today/Briefing.tsx', import.meta.url), 'utf8')
+  check('…the box computes it with the shared model since the last working day, with no model call, and More goes to Students', /studentActivityReport\(records, \{ since: lastWorkingDay\(today\)/.test(source) && /<SectionLink to="\/app\/students"/.test(source) && !/callAi|services\/ai|agentClient/.test(source))
 }
 
 // ── Wiring ──────────────────────────────────────────────────────────────────
