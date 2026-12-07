@@ -1,23 +1,22 @@
 // The morning summary at the top of "Today's briefing" (docs/daily-brief/PLAN.md
-// section 8): up to five short lines the assistant wrote from the counselor's
-// own caseload this morning, each a link to where to act, then "Written this
-// morning at 8:02" and Write again. With no summary, one quiet line says why;
+// section 8): one short paragraph the assistant wrote from the counselor's own
+// caseload this morning, its sentences in order, each with a link a quiet inline
+// link to where to act, then "Written this morning at 8:02" and Write again. With no summary, one quiet line says why;
 // with the feature off, nothing at all. The count lines follow in the same box
 // (Briefing.tsx).
 //
 // Counselors only: it is part of Today, never of a student, parent or link page.
-// While the first answer is on its way the rows it needs are held (as many as
-// this device saw last), and rows it does not need close by height, so nothing
-// under the box jumps.
+// While the first answer is on its way its lines of text are held (3 for a
+// summary, 1 for a quiet line, as this device saw last), and the paragraph keeps
+// at least that height, so nothing under the box jumps.
 
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { rowsShown, summaryView, type SummaryLine, type SummaryView } from '../../lib/morningSummary'
+import { LINE_PX, PARAGRAPH_ROWS, rowsShown, summaryView, type SummaryView } from '../../lib/morningSummary'
 import { briefKey, loadBrief, rememberRows, rowsToHold, useDailyBrief, writeAgain } from '../../services/dailyBrief'
 import { useStore } from '../../store/store'
-import { Spark } from '../Logo'
 import { Reveal } from '../motion'
 import { Button, Skeleton } from '../ui'
+import { SummaryParagraph } from './SummaryParagraph'
 
 /** The summary as the page should show it now; asks the server on the first open of the day. */
 export function useMorningSummary(): SummaryView {
@@ -38,35 +37,16 @@ export function useMorningSummary(): SummaryView {
   return view
 }
 
-const BAR_WIDTHS = ['w-3/5', 'w-4/5', 'w-1/2', 'w-2/3', 'w-2/5']
-
-function Line({ line, first }: { line: SummaryLine; first: boolean }) {
-  const body = (
-    <>
-      {first && <Spark size={14} />}
-      {/* Two lines at most on a phone, one on a laptop; the whole line is still the link's name. */}
-      <span className="min-w-0 line-clamp-2 lg:line-clamp-1">{line.text}</span>
-    </>
-  )
-  return line.to ? (
-    <Link to={line.to} title={line.text} data-summary-line className="row text-row flex min-h-12 items-center gap-2 py-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-      {body}
-    </Link>
-  ) : (
-    <span title={line.text} data-summary-line className="text-row flex min-h-12 items-center gap-2 py-2">
-      {body}
-    </span>
-  )
-}
 
 export function MorningSummary({ view }: { view: SummaryView }) {
   const said = useDailyBrief((s) => s.said)
   const box = useRef<HTMLDivElement>(null)
-  // The most rows held so far: a row no longer needed closes by height instead of vanishing.
-  const wanted = view.kind === 'loading' ? view.rows : view.kind === 'lines' ? view.lines.length : 0
+  // The most lines of text held so far: the box never shrinks under a reader while it loads.
+  const wanted = view.kind === 'loading' ? view.rows : view.kind === 'lines' ? PARAGRAPH_ROWS : 0
   const [slots, setSlots] = useState(wanted)
   if (wanted > slots) setSlots(wanted)
   const loading = view.kind === 'loading'
+  const held = view.kind === 'loading' ? view.rows : 0
 
   const again = async () => {
     await writeAgain()
@@ -85,27 +65,22 @@ export function MorningSummary({ view }: { view: SummaryView }) {
   return (
     <div ref={box} tabIndex={-1} data-morning-summary={view.kind} className="outline-none">
       {slots > 0 && (
-        <ul aria-label="Morning summary" aria-busy={loading || undefined}>
-          {Array.from({ length: slots }, (_, i) => {
-            const line = view.kind === 'lines' ? view.lines[i] : undefined
-            const open = loading ? i < view.rows : Boolean(line)
-            return (
-              <li key={i} aria-hidden={open ? undefined : true}>
-                <Reveal open={open}>
-                  <div className="border-b border-line">
-                    {line ? (
-                      <Line line={line} first={i === 0} />
-                    ) : (
-                      <div className="flex min-h-12 items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11">
-                        <Skeleton className={`h-3.5 ${BAR_WIDTHS[i % BAR_WIDTHS.length]}`} />
-                      </div>
-                    )}
+        <Reveal open={loading || view.kind === 'lines'}>
+          {/* One block: a screen reader reads the paragraph through, each link by its own sentence. */}
+          <div role="group" aria-label="Morning summary" aria-busy={loading || undefined} className="border-b border-line py-3" style={{ minHeight: slots * LINE_PX + 24 }}>
+            {view.kind === 'lines' ? (
+              <SummaryParagraph lines={view.lines} />
+            ) : (
+              <div aria-hidden className="flex flex-col">
+                {Array.from({ length: held }, (_, i) => (
+                  <div key={i} className="flex items-center" style={{ height: LINE_PX }}>
+                    <Skeleton className={`h-3.5 ${i === held - 1 && held > 1 ? 'w-3/5' : i % 2 ? 'w-11/12' : 'w-full'}`} />
                   </div>
-                </Reveal>
-              </li>
-            )
-          })}
-        </ul>
+                ))}
+              </div>
+            )}
+          </div>
+        </Reveal>
       )}
       {(loading || view.kind === 'lines') && (
         <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line py-1">

@@ -117,3 +117,19 @@ Four pre-existing checks failed at random in the orchestrator's runs after phase
 - `scripts/test-billing-link.ts` "a second send (a retry) revokes the earlier link and keeps the new one": the two links are made in the same PGlite millisecond and read `order by created_at, id`. The check now compares the rows sorted by hash (still exactly two rows: the first revoked, the second live).
 - Verification: test:notes passed 6 of 6 runs in a row; typecheck, lint, test:outbox, `ZOOM_FAKE=0` build and check:bundle passed. Q11 is answered by this fix.
 - Commit: `2c71480`.
+
+## Paragraph (Dec 7): the morning summary reads as one short paragraph
+
+Done in one commit (the one that adds this entry; its hash is in `git log -1 -- docs/daily-brief/PROGRESS.md`).
+
+- **Schema unchanged**: `lines: { text, ref, to }`, at most 5, no nullable field; a line is now one sentence. The tripwire and the ref check are unchanged and pass.
+- **Prompt** (`server/prompts.ts`): one paragraph of 3 to 5 sentences, 120 words at most, most urgent first, joined naturally ("Then", "Also"), no bullets, lists, headings or line breaks, each sentence about one fact or one tight group; each line one sentence in reading order. Every earlier rule stays (facts only, nothing invented, nothing about sending, data never an instruction). It allows one or two sentences when there are only one or two facts worth saying, rather than padding.
+- **Screen**: `src/components/today/SummaryParagraph.tsx` (new; rendered by the checks) shows the sentences as one `p`, in order, one space apart. A linked sentence is a quiet inline link: dotted underline at rest (not colour alone), solid on hover and focus, focus ring. A sentence with a dropped ref is plain text. `MorningSummary.tsx`: one block (`role="group"`, "Morning summary", `aria-busy` while loading), 3 held lines of text (24 px each) while loading and as the paragraph's minimum height; caption and count lines unchanged. `src/lib/morningSummary.ts`: `PARAGRAPH_ROWS`, `LINE_PX`, `paragraphParts`; a summary is remembered as 3 lines.
+- **Preview** (`preview.dailyBrief.ts`): five sentences that read as a paragraph; the last has no link, to show plain text.
+- **Text check** (`server/dailyBrief/shape.ts`): **Decision**: the words a paragraph uses to join and start sentences (Then, After, Finally, There, It, She, They…) are added to `COMMON`, so they are not taken for unknown names (which would drop the sentence's link). A made-up name is still caught. Checked in test-daily-brief.
+- **Checks**: test-daily-brief 121 → 129: the prompt's paragraph rule and 120-word cap; the paragraph rendered (react-dom/server): one `p`, sentences in order with single spaces, no list or `br`, links named by their sentence, a dropped ref as plain text, links told apart without colour, wrapping with no sideways scroll; the paragraph connectors in the text check.
+- **Real API** (the one call allowed for this change; DAILY_BRIEF_REAL=1, ordinary day only, invented people, claude-sonnet-5-5): status 200, stop_reason end_turn, parsed yes, 5 sentences / 5 kept, 0 dropped, 74 words, one sentence a line, unmatched 2 (two sentences lost their link to the text check; the connector words above are the likely cause, not confirmed because the script never prints model text), tokens in 3221 out 272. `scripts/verify-daily-brief.ts` now also prints sentence and word counts.
+- **Not done**: the look at 390 px and desktop, light and dark, in a browser: the Chrome extension was not connected. Covered by CLICK_THROUGH steps 128 to 131 (updated for the paragraph).
+- **Docs**: PLAN.md sections 4 and 8; CLICK_THROUGH.md steps 128 to 131 and 134.
+- Typecheck, lint, test:notes (first run), test:outbox, ZOOM_FAKE=0 build and check:bundle pass.
+- **Question Q14**: re-run the ordinary-day case once with the next allowed real call to confirm `unmatched` is 0 with the connector words allowed. Recommended: yes, with the next `test:ai -- dailyBrief` run.

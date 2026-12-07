@@ -81,7 +81,8 @@ No nullable field (0, against draftFromMeeting's 8). No length or count constrai
 
 Rules, in plain words in the system prompt:
 
-- You write a counselor's own note to themselves for the start of the day: plain, short, first person or no person ("Kevin at 3:30, not prepped yet"). Up to 5 lines, most urgent first. Fewer is better than padding.
+- You write a counselor's own note to themselves for the start of the day as **one short paragraph** (changed Dec 7, see PROGRESS "Paragraph"): 3 to 5 sentences, 120 words at most, most urgent first, joined the way a person would ("Then", "Also"), no bullets, headings or line breaks, each sentence about one fact or one tight group of facts. Plain, first person or no person. With only one or two facts worth saying, one or two sentences rather than padding.
+- Each item of `lines` is one sentence of the paragraph, in reading order. The schema is unchanged (a line is a sentence), so the tripwire and the ref check are unchanged.
 - Only what the facts say. No date, time, number or name that is not in the facts. No guessing why.
 - Overdue promises come first when there are any; say who owes what ("You promised Mei the rec letter list, 2 days late").
 - Each line names the fact it is about in `ref`. A line about several facts uses the most urgent one's id. A line about no single fact uses `""`.
@@ -163,18 +164,18 @@ No new Vercel function. One new server-run action on `POST /api/ai`, beside the 
 
 In `Briefing.tsx`, a new `MorningSummary` part above the count list (`src/components/today/MorningSummary.tsx`), fed by `src/services/dailyBrief.ts` (calls the action once per page session per day through the existing AI client).
 
-- **Lines**: `text-row`, each a `Link` row as the count lines are (`row`, `min-h-12`, `pointer-coarse:min-h-11`), with a hairline under each. A line without a link is a plain row, same height. A small `Spark` (the assistant's mark, `aria-hidden`) before the first line only, so it reads as written by the assistant without a label.
-- **Caption row**: `text-caption text-muted`: "Written this morning at 8:02" (the counselor's clock; "at 1:15 PM" style per the app's time format) and a `Button variant="text"` "Write again" with `aria-label="Write the summary again, 2 left"`. While rewriting, the button reads "Writing…" and is disabled; the old lines stay until the new ones arrive.
+- **The paragraph** (changed Dec 7 from a list of rows): the sentences in the order the server gave them, as one `p` (`text-body`, `text-heading`), separated by one space, inside one block (`role="group"`, `aria-label="Morning summary"`) with a hairline under it. A small `Spark` (`aria-hidden`) leads the paragraph. Rendered by `src/components/today/SummaryParagraph.tsx` so the checks can render it.
+- **Links inside it**: a sentence with a link is a quiet inline link, its whole sentence the link's text: a dotted underline at rest (told apart without colour), solid on hover and focus, and the focus ring (`ring-2 ring-accent`). A sentence whose ref was dropped, or that has nowhere to go, is plain text. Inline links in running text are exempt from the 44 px target size (WCAG 2.5.8 inline exception).
+- **Caption row**: `text-caption text-muted`: "Written this morning at 8:02" (the counselor's clock; "at 1:15 PM" style per the app's time format) and a `Button variant="text"` "Write again" with `aria-label="Write the summary again, 2 left"`. While rewriting, the button reads "Writing…" and is disabled; the old paragraph stays until the new one arrives.
 - **Then the count lines**, separated by the same hairline. Count lines keep their links and keys.
 - **Promises**: the "Promises due this week" card gets `id="promises-due"` (the `Section` `id` prop) so `#promises-due` scrolls to it; a summary line about a promise goes there. Nothing else on that card changes.
-- **Loading without a shift**: while the first answer is pending, the summary area holds a fixed-height placeholder of 3 rows (`min-h-12` each, a soft `bg-surface-2` bar, `aria-hidden`), with `aria-busy="true"` on the list. The space is reserved only when a summary is expected: the browser remembers on the device (per member, per day, `localStorage` key under the device-data rules in `src/lib/deviceData.ts`) whether yesterday's answer had lines; on a day with no row yet it reserves 3 rows. When the answer has fewer lines, the extra space closes with the existing `Reveal`/height transition (`prefers-reduced-motion` respected), never by pushing content down from above. When the feature answers `off`, nothing is reserved on the next load.
-- **Screen readers**: the summary is a `ul` with `aria-label="Morning summary"`; the caption is a `p`; when a rewrite finishes, a polite live region says "Summary written again." Focus stays on Write again.
-- **Keyboard**: every line is a link in tab order; Write again is a button; nothing new needs a shortcut.
-- **390 px**: lines wrap to two lines at most (`line-clamp-2`), full text in the link's accessible name; the caption wraps under the time when there is no room. No horizontal scroll.
-- **Desktop**: the box is the full content width as today; lines are one line each at 1024 px+, truncated with the full text in `title` and accessible name.
+- **Loading without a shift**: while the first answer is pending, the block holds 3 lines of paragraph text (24 px each, soft `Skeleton` bars, `aria-hidden`) with `aria-busy="true"` on the block. The device remembers (per firm and member, per day, a count only, under `src/lib/deviceData.ts`'s rules) whether the last answer was a summary (3 lines), a quiet line (1) or off (0). The paragraph keeps at least that height (`minHeight`), so a short summary doesn't shrink the box; a summary longer than 3 lines grows below the reserved space. When the feature answers `off`, nothing is reserved on the next load.
+- **Screen readers**: the paragraph is one block read through; each link is named by its own sentence; the caption is a `p`; when a rewrite finishes, a polite live region says "Summary written again." Focus stays on Write again.
+- **Keyboard**: every linked sentence is a link in tab order, in reading order; Write again is a button; nothing new needs a shortcut.
+- **390 px and desktop**: the paragraph wraps at any width (`overflow-wrap: anywhere`, never clamped or truncated); the caption wraps under the time when there is no room. No horizontal scroll.
 - **Light and dark**: only existing tokens (`text-muted`, `border-line`, `bg-surface-2`, `text-bad` for nothing new). The contrast check (`scripts/check-contrast.ts`, in `test:notes`) covers the caption in both themes.
 - **Never shown**: on a student page, `/me`, the secret link, a parent message, the Inbox, notifications, or in the assistant's context. The assistant's "Brief me" stays as is.
-- **Preview** (the sample firm without a server): no summary; see Q5.
+- **Preview** (the sample firm without a server): off unless `&brief=` is set (Q5); `&brief=ready` shows a paragraph of five sentences, the last without a link.
 
 ## 9. The overdue-promises count line
 

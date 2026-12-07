@@ -508,7 +508,7 @@ export const OUTPUTS = {
   dailyBrief: z.object({
     lines: z.array(
       z.object({
-        /** One short line in the counselor's own voice. */
+        /** One sentence of the morning paragraph, in the counselor's own voice (the schema is unchanged: a line is a sentence). */
         text: z.string(),
         /** The id of the fact the line is about, exactly as given, or "". */
         ref: z.string(),

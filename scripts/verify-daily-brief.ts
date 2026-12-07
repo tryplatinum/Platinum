@@ -12,7 +12,8 @@
 // ALLOW_LINKED_WRITES). Reads only ANTHROPIC_API_KEY, from the environment or
 // from .env, then .env.local. Prints only each call's status, stop reason,
 // whether the answer parsed (with counts of lines kept, dropped and
-// unmatched, and tokens used): never the key, never the model's text.
+// unmatched, sentences and words, and tokens used): never the key, never the
+// model's text.
 //
 //   DAILY_BRIEF_REAL=1 node --import tsx scripts/verify-daily-brief.ts               # the three cases
 //   DAILY_BRIEF_REAL=1 node --import tsx scripts/verify-daily-brief.ts --only mixed  # cases whose label starts so
@@ -139,8 +140,12 @@ async function run(label: string, gathered: Gathered): Promise<void> {
     const r = response as unknown as { stop_reason: string | null; parsed_output: FeatureOutput<'dailyBrief'> | null; usage?: { input_tokens?: number; output_tokens?: number } }
     const ok = Boolean(r.parsed_output) && OUTPUTS.dailyBrief.safeParse(r.parsed_output).success
     const shaped = ok ? shapeBriefLines(r.parsed_output!, gathered, today) : undefined
+    // The paragraph's shape, counted (never printed): sentences (a line is one), words in all.
+    const texts = ok ? r.parsed_output!.lines.map((l) => l.text) : []
+    const words = texts.join(' ').split(/\s+/).filter(Boolean).length
+    const oneSentenceEach = texts.every((t) => (t.trim().match(/[.!?](?=\s|$)/g) ?? []).length === 1)
     console.log(
-      `${label}: status 200, stop_reason ${r.stop_reason}, parsed ${ok ? 'yes' : 'no'}${shaped ? `, lines ${r.parsed_output!.lines.length} given / ${shaped.lines.length} kept, dropped ${shaped.dropped}, unmatched ${shaped.unmatched}` : ''}, tokens in ${r.usage?.input_tokens ?? '?'} out ${r.usage?.output_tokens ?? '?'}`,
+      `${label}: status 200, stop_reason ${r.stop_reason}, parsed ${ok ? 'yes' : 'no'}${shaped ? `, lines ${r.parsed_output!.lines.length} given / ${shaped.lines.length} kept, dropped ${shaped.dropped}, unmatched ${shaped.unmatched}` : ''}, sentences ${texts.length}, words ${words}${ok ? `, one sentence a line ${oneSentenceEach ? 'yes' : 'no'}` : ''}, tokens in ${r.usage?.input_tokens ?? '?'} out ${r.usage?.output_tokens ?? '?'}`,
     )
   } catch (error) {
     // The API's own error message (as the repro script prints it): it says why a request was refused. Invented data only.

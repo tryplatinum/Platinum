@@ -35,9 +35,9 @@ export function lineText(text: string, max = BRIEF_LINE_MAX): string {
   return `${(space > max / 2 ? head.slice(0, space) : head).replace(/[\s,;:.–-]+$/, '')}…`
 }
 
-/** Words a line may use without a fact: the days, months and the like. */
+/** Words a line may use without a fact: the days, months and the like, and the words that join a paragraph's sentences and start them ("Then", "She"). */
 const COMMON = new Set(
-  'I You Your The A An No Not Nothing Today Tomorrow Yesterday This Next Last And Or But Also Still Both All Each One Two Three Four Five Six Seven Eight Nine Ten Meeting Meetings Promise Promises Essay Essays Draft Check Follow Prep Review Reply Confirm Remind Monday Tuesday Wednesday Thursday Friday Saturday Sunday Jan January Feb February Mar March Apr April May Jun June Jul July Aug August Sep Sept September Oct October Nov November Dec December AM PM Mon Tue Wed Thu Fri Sat Sun OK'.split(' '),
+  'I You Your The A An No Not Nothing Today Tomorrow Yesterday This Next Last And Or But Also Still Both All Each One Two Three Four Five Six Seven Eight Nine Ten Then After Before Later First Finally Plus Meanwhile Otherwise There That These Those It It’s He She They Their His Her He’s She’s They’re Its Meeting Meetings Promise Promises Essay Essays Draft Check Follow Prep Review Reply Confirm Remind Monday Tuesday Wednesday Thursday Friday Saturday Sunday Jan January Feb February Mar March Apr April May Jun June Jul July Aug August Sep Sept September Oct October Nov November Dec December AM PM Mon Tue Wed Thu Fri Sat Sun OK'.split(' '),
 )
 
 /** Numbers and capitalised words in a line that no fact holds. */
@@ -45,7 +45,7 @@ export function unmatchedWords(text: string, facts: readonly BriefFact[], today:
   const hay = `${JSON.stringify(facts)} ${today}`.toLowerCase()
   const words = text.match(/\p{Lu}[\p{L}'’-]+|\d+/gu) ?? []
   return words.filter((w) => {
-    if (COMMON.has(w)) return false
+    if (COMMON.has(w) || COMMON.has(w.replace(/'/g, '’'))) return false
     if (/^\d+$/.test(w)) {
       // Small counts and clock or calendar pieces of a fact ("2 days late", "3:30", "Dec 12").
       if (hay.includes(w) || Number(w) <= 31) return false

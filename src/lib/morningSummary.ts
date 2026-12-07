@@ -4,8 +4,9 @@
 // checks read it without a browser (scripts/test-daily-brief.ts).
 //
 //   hidden   nothing at all: the feature is off here, or the page could not ask
-//   loading  rows held in place while the first answer is on its way
-//   lines    the summary, when it was written, and Write again
+//   loading  lines of text held in place while the first answer is on its way
+//   lines    the summary (its sentences, read as one paragraph), when it was
+//            written, and Write again
 //   quiet    one quiet line saying why there is no summary (never an error box)
 //
 // The count lines under it show the "N promises overdue" line only when there
@@ -14,12 +15,19 @@
 import { BRIEF_LINES, BRIEF_QUIET_LINE, isBriefHref, type DailyBriefAnswer } from '../../shared/dailyBrief.js'
 import { formatDate, formatTime, toISODate } from './dates.js'
 
-/** Rows held for a summary on a day whose answer is not known yet. */
+/** Lines of paragraph text held for a summary on a day whose answer is not known yet. */
 export const RESERVE_UNKNOWN = 3
 
+/** Lines of paragraph text a summary is given at least, so a short one doesn't shrink the box. */
+export const PARAGRAPH_ROWS = 3
+
+/** text-body's line height in px: the paragraph and its held space are counted in these lines. */
+export const LINE_PX = 24
+
+/** One sentence of the paragraph. */
 export interface SummaryLine {
   text: string
-  /** A path inside /app, or undefined for a line with nowhere to go (shown as plain text). */
+  /** A path inside /app, or undefined for a sentence with nowhere to go (shown as plain text). */
   to?: string
 }
 
@@ -107,9 +115,9 @@ export function summaryView(state: SummaryState, now: Date = new Date()): Summar
 export const showOverdueCount = (view: SummaryView): boolean => view.kind === 'hidden' || view.kind === 'quiet'
 
 /**
- * How many rows to hold on the next open, from what the last answer showed: its own
- * count on the same day; on a new day 3 if there was a summary (its length is not
- * known yet), 1 for a quiet line, none when the feature was off.
+ * How many lines of text to hold on the next open, from what the last answer showed:
+ * its own count on the same day; on a new day 3 if there was a summary, 1 for a quiet
+ * line, none when the feature was off.
  */
 export function reserveRows(last: { day: string; rows: number } | undefined, today: string): number {
   if (!last) return RESERVE_UNKNOWN
@@ -118,11 +126,16 @@ export function reserveRows(last: { day: string; rows: number } | undefined, tod
   return last.rows === 1 ? 1 : RESERVE_UNKNOWN
 }
 
-/** What to remember for reserveRows: the rows this view shows (a quiet line is one). Undefined while it is still loading. */
+/** What to remember for reserveRows: a summary holds PARAGRAPH_ROWS lines of text, a quiet line one. Undefined while it is still loading. */
 export function rowsShown(view: SummaryView): number | undefined {
   if (view.kind === 'loading') return undefined
   if (view.kind === 'hidden') return 0
-  return view.kind === 'lines' ? view.lines.length : 1
+  return view.kind === 'lines' ? PARAGRAPH_ROWS : 1
+}
+
+/** The paragraph as it is read: the sentences in order, each followed by one space but the last. */
+export function paragraphParts(lines: SummaryLine[]): Array<SummaryLine & { gap: boolean }> {
+  return lines.map((line, i) => ({ text: line.text.trim(), to: line.to, gap: i < lines.length - 1 }))
 }
 
 /** What a screen reader hears when a Write again finishes. */

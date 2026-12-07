@@ -1,11 +1,11 @@
 // The preview's stand-in for the morning summary (POST /api/ai todayBrief).
-// No model and no server: fixed lines built in code from the invented sample
+// No model and no server: fixed sentences built in code from the invented sample
 // firm, so the layout can be seen and clicked. Off unless `&brief=` is given
 // (docs/daily-brief/PLAN.md Q5):
 //
-//   &brief=ready      five lines, Write again (2 left); Write again works twice
-//   &brief=slow       the same after 2.5 seconds, to see the held rows
-//   &brief=again      Write again fails, the earlier lines stay with a note
+//   &brief=ready      a paragraph of five sentences (the last with no link), Write again (2 left); Write again works twice
+//   &brief=slow       the same after 2.5 seconds, to see the held lines of text
+//   &brief=again      Write again fails, the earlier paragraph stays with a note
 //   &brief=none       "Nothing to summarise this morning."
 //   &brief=allowance  "No summary today: the firm's AI allowance is used up."
 //   &brief=failed     "The summary couldn't be written this morning."
@@ -20,12 +20,14 @@ let writes = 0
 function linesFor(data: Pick<AppData, 'students' | 'documents'>, round: number): DailyBriefAnswer['lines'] {
   const [a, b, c, d] = data.students.filter((s) => !s.archived)
   const essay = data.documents.find((x) => x.kind === 'essay' && x.studentId)
+  // Sentences of one paragraph, most urgent first, joined the way the prompt asks ("Then", "Also").
   const lines = [
-    a && { text: `You promised ${a.firstName}’s parents the testing plan, 2 days late`, href: '/app/today#promises-due' },
-    b && { text: `${b.firstName} at 3:30, not prepped yet`, href: `/app/meetings?student=${b.id}` },
-    essay && { text: `${data.students.find((s) => s.id === essay.studentId)?.firstName ?? 'A student'}’s ${essay.name} hasn’t changed in 9 days, deadline Jan 1`, href: `/app/students/${essay.studentId}/essays/${essay.id}` },
-    c && { text: `${c.firstName} sent 2 messages you haven’t read`, href: '/app?tab=students' },
-    d && { text: round > 1 ? `${d.firstName} is behind: no college list yet` : `Follow up with ${d.firstName}’s mother, 3 days late`, href: round > 1 ? `/app/students/${d.id}` : '/app/students?sort=waiting' },
+    a && { text: `You promised ${a.firstName}’s parents the testing plan, and it’s 2 days late.`, href: '/app/today#promises-due' },
+    b && { text: `Then ${b.firstName} is at 3:30 PM and not prepped yet.`, href: `/app/meetings?student=${b.id}` },
+    essay && { text: `${data.students.find((s) => s.id === essay.studentId)?.firstName ?? 'A student'}’s ${essay.name} hasn’t changed in 9 days, with the deadline on Jan 1.`, href: `/app/students/${essay.studentId}/essays/${essay.id}` },
+    c && { text: `Also, ${c.firstName} sent 2 messages you haven’t read.`, href: '/app?tab=students' },
+    // A sentence whose ref was dropped has no link: the stand-in shows one as plain text.
+    d && { text: round > 1 ? `${d.firstName} is behind, with no college list yet.` : `${d.firstName}’s mother is still waiting on your follow-up, 3 days late.`, href: round > 1 ? `/app/students/${d.id}` : '' },
   ]
   return lines.filter((l): l is { text: string; href: string } => Boolean(l))
 }
