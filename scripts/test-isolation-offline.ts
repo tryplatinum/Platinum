@@ -147,6 +147,7 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   essay_comments: () => ({ review_id: null }),
   student_stories: () => ({ source: 'counselor', meeting_id: null }),
   saved_comments: (f) => ({ user_id: f.owner }),
+  daily_briefs: (f) => ({ user_id: f.owner }),
   // Meeting promises (20261215000025): a parent's promise (its parent_id is filled from the firm's parent row),
   // linked by hand to the firm's task, from the seeded transcript's first line.
   meeting_promises: () => ({ who: 'parent', status: 'open', link_kind: 'manual', agreement_index: 0, dropped_reason: null, done_at: null }),
@@ -360,6 +361,8 @@ const PERSONAL: Record<string, true> = {
   counselor_profiles: true, counselor_touches: true, observations: true, google_connections: true, zoom_connections: true,
   phone_devices: true, phone_setup_codes: true, phone_send_jobs: true, phone_job_events: true,
   agent_threads: true, agent_messages: true, saved_comments: true,
+  // The morning summary (20261215000027): read by that member alone; only the server writes.
+  daily_briefs: true,
 }
 // Tables with a user column that are not one person's own: the column records who did something.
 const SHARED_WITH_A_USER_COLUMN = new Set([

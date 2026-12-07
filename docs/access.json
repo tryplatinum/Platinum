@@ -2316,6 +2316,37 @@
       },
       "note": "One tracked promise from “what was agreed” in a meeting: who, what, by when, open, done or dropped (with a reason), and the task of the same student that carries it out (linked automatically, on a suggestion, or by hand). Overdue is computed, not stored, and a linked promise is shown by its task’s state. Members of the firm read it; a member changes it only through set_promise_status, link_promise and unlink_promise, and the database makes and replaces promises from a transcript’s agreements inside save_transcript_drafts. Counselors’ records: a student, the student link and a family read nothing here. Goes with its firm, student, meeting or transcript; a deleted task leaves the promise open and unlinked."
     },
+    "daily_briefs": {
+      "select": {
+        "owner": "own",
+        "counselor": "own",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The morning summary at the top of Today: one row a member a day, the few lines the assistant wrote for that member and where each links to, the model, how many writes the day took (at most 3) and its state. Never the facts it was written from. Visible to that member alone, not to the firm’s owner. Only the server writes, changes and removes rows. Counselor-only: a student, the student link and a family read nothing here. Goes with its member and its firm; rows more than 14 days old are removed by the server. Not in the data export (made from exported records, can be written again)."
+    },
     "recordings_to_remove": {
       "select": {
         "owner": "none",
