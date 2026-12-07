@@ -12,7 +12,7 @@
 
 import type { AppData, ID } from '../types'
 import type { InAppMessage } from './conversations'
-import { fullName } from './derive'
+import { fullName } from './derive.js'
 
 export type ThreadEvent = { documentId: string; studentId: string; what: 'version' | 'comment'; byStudent: boolean; authorUser?: string; createdAt: string }
 

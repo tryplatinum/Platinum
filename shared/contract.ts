@@ -14,6 +14,7 @@ import { z } from 'zod'
 
 import { MAX_TEXT_CHARS } from './constants.js'
 import { CONDENSED_MAX } from './transcripts.js'
+import { BRIEF_FACTS, BRIEF_PLACES, BriefFact } from './dailyBrief.js'
 
 export { MAX_REQUEST_BYTES, MAX_TEXT_CHARS } from './constants.js'
 
@@ -284,6 +285,14 @@ export const INPUTS = {
     /** True when `source` is condensed notes rather than the transcript itself. */
     condensed: z.boolean(),
   }),
+  // The morning summary on Today (docs/daily-brief/PLAN.md). SERVER ONLY (server/dailyBrief/run.ts):
+  // the facts are gathered from the caller's own caseload on the server, never sent by the browser.
+  dailyBrief: z.object({
+    today: isoDate,
+    facts: z.array(BriefFact).min(1).max(BRIEF_FACTS),
+    /** Facts left out past the cap. Never linked. */
+    more: z.number().int().min(0),
+  }),
 } as const
 
 export type Feature = keyof typeof INPUTS
@@ -492,6 +501,22 @@ export const OUTPUTS = {
       }),
     ),
   }),
+  // GRAMMAR SIZE (see transcriptDraft above): no nullable field at all, three properties, one
+  // enum. "About no single fact" is ref "". Our code keeps at most five lines, drops a line whose
+  // ref is not a fact it was given, and makes every link itself (server/dailyBrief/shape.ts).
+  // scripts/test-daily-brief.ts holds this schema to that size.
+  dailyBrief: z.object({
+    lines: z.array(
+      z.object({
+        /** One short line in the counselor's own voice. */
+        text: z.string(),
+        /** The id of the fact the line is about, exactly as given, or "". */
+        ref: z.string(),
+        /** Where the counselor would act on it. */
+        to: z.enum(BRIEF_PLACES),
+      }),
+    ),
+  }),
 } as const
 
 export type FeatureOutput<F extends Feature> = z.infer<(typeof OUTPUTS)[F]>
@@ -585,4 +610,4 @@ export type FileClassification = z.infer<ReturnType<typeof fileClassification>>
  * Features that only the server runs. /api/ai refuses them: their input is
  * built from the database on the server, and their output is checked there.
  */
-export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList', 'transcriptCondense', 'transcriptDraft', 'meetingAgreements']
+export const SERVER_ONLY_FEATURES: readonly Feature[] = ['collegeList', 'transcriptCondense', 'transcriptDraft', 'meetingAgreements', 'dailyBrief']

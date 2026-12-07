@@ -98,6 +98,12 @@ const FIELDS = new Set([
   'param',
   'hint',
   'requestRef',
+  // The morning summary (server/dailyBrief/run.ts): counts only.
+  'facts',
+  'lines',
+  'dropped',
+  'unmatched',
+  'writes',
 ])
 
 /** Fields whose value has been masked already by the caller's own rule (a recipient through maskRecipient). */

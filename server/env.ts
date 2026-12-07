@@ -38,6 +38,7 @@ export const SETTINGS = {
   AI_MEMBER_SHARE: { secret: false, about: 'Percent of the firm’s daily AI units one person may use, when the firm has more than one member.' },
   AGENT_MAX_ROUNDS: { secret: false, about: 'Assistant tool rounds per request.' },
   AGENT_FAST_MODEL: { secret: false, about: 'Faster model for the brief and the brainstorm.' },
+  DAILY_BRIEF: { secret: false, about: 'off turns off the morning summary at the top of Today’s briefing. On by default.' },
   SEND_ALLOWLIST: { secret: true, about: 'The only addresses and numbers a send may go to.' },
   TRANSPORT: { secret: false, about: 'Which transport the dispatcher uses. Default log.' },
   TRANSPORT_EMAIL: { secret: false, about: 'gmail sends email from the approving counselor’s Gmail.' },
@@ -166,6 +167,8 @@ export const env = {
   aiDailyLimit: () => positive('AI_DAILY_LIMIT', 600),
   aiMemberShare: () => Math.min(100, positive('AI_MEMBER_SHARE', 60)),
   agentMaxRounds: () => positive('AGENT_MAX_ROUNDS', 8),
+  /** True unless DAILY_BRIEF is exactly off: the morning summary on Today. */
+  dailyBrief: () => setting('DAILY_BRIEF') !== 'off',
 
   /** The raw list; server/../shared parseAllowlist reads it. Empty means nothing sends. */
   sendAllowlist: () => setting('SEND_ALLOWLIST'),

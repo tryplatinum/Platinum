@@ -23,6 +23,7 @@ import { saveThreadId } from './google/replies.js'
 import { sweepJobs } from './phoneGateway/jobs.js'
 import { newInvoiceLink } from './invoiceLink.js'
 import { sweepRecordings } from './transcribe/audio.js'
+import { sweepDailyBriefs } from './dailyBrief/run.js'
 import { finishAbandoned } from './transcribe/recorder.js'
 import { checkFirmRecordings } from './zoom/recordings.js'
 import { hashToken } from './studentLink.js'
@@ -400,6 +401,8 @@ export async function dispatchFirm(firmId: string, options: { now?: Date } = {})
   } catch (error) {
     log.error('[dispatch] recordings sweep', {}, error)
   }
+  // Morning summaries (daily_briefs) of a day more than 14 days back are removed. It sends nothing, and never throws.
+  await sweepDailyBriefs(firmId)
   const allowlist = parseAllowlist(env.sendAllowlist())
   // Read only when the server requires consent. Otherwise every send below is exactly as before.
   const rules = env.textConsentRequired() ? await firmRules(firmId) : undefined
