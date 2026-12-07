@@ -422,6 +422,24 @@ const cookieOf = (setCookie: string) => setCookie.split(';')[0]
   check('…and the live row is still the one row for that Drive file', db.table('documents').filter((d) => d.student_id === ZOE && d.drive_file_id === 'emily-resume').length === 1)
 }
 
+// ── 9d. The same Drive file imported twice at once, for the same student ────
+// Two requests in flight together: one row, the other answered `already` with where it is.
+// The colleague in this run has no Google connection of their own, so the two requests
+// are the same member's, from two tabs; the database's unique index is what decides either way.
+{
+  const LEO = '44444444-4444-4444-8444-444444444447'
+  db.table('students').push({ id: LEO, firm_id: FIRM, first_name: 'Leo', last_name: 'Sato', archived: false })
+  setDrive({})
+  for (const [label, fileId] of [['a Google Doc kept in Drive', 'emily-resume'], ['a PDF copied into storage', 'emily-transcript']] as const) {
+    const both = await Promise.allSettled([importDriveFile(owner, { fileId, studentId: LEO }), importDriveFile(owner, { fileId, studentId: LEO })])
+    const rows = db.table('documents').filter((d) => d.student_id === LEO && d.drive_file_id === fileId)
+    const answers = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+    const why = both.flatMap((r) => (r.status === 'rejected' ? [String((r.reason as Error).message)] : []))
+    check(`two imports at once of ${label}: one row`, rows.length === 1, String(rows.length))
+    check(`…one made it, the other is answered already, with where it is`, answers.length === 2 && answers.filter((a) => !a.already).length === 1 && answers.some((a) => a.already && a.where && a.document.id === rows[0]?.id), JSON.stringify({ answers: answers.map((a) => [a.already, a.where?.kind]), why }))
+  }
+}
+
 // ── 10. A linked folder: sync in batches, interrupted, repeated ─────────────
 
 /** How many synced rows were ever written to the database in a state other than filed. */

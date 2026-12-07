@@ -84,6 +84,40 @@ const empty = render('/app/students/st-maya?tab=documents')
 check('a student with nothing: one line with three direct actions, every folder Empty, no Unsorted', words(empty).includes('Nothing for Maya yet.') && words(empty).includes('Upload files') && words(empty).includes('start an essay') && !/>Unsorted</.test(empty) && (words(empty).match(/Empty/g) ?? []).length >= 4)
 setData(data)
 
+// ── An essay made from each of the three entry points is in all three places, with no reload ──
+// The Essays queue, the student's Essays tab and Documents' New essay all save through the one
+// createEssay (newEssay.ts) with the store's addDocument; each is driven here with its own
+// arguments. Then, with nothing read again from the server (no essay facts), each new essay is
+// in the Documents list (the read model and the tab as drawn), in the queue's list (every
+// student's essayFacts) and in the student's Essays tab (that student's essayFacts).
+{
+  const newEssay = (await vite.ssrLoadModule('/src/screens/counselor/essay/newEssay.ts')) as typeof import('../src/screens/counselor/essay/newEssay')
+  const factsLib = (await vite.ssrLoadModule('/src/lib/essayFacts.ts')) as typeof import('../src/lib/essayFacts')
+  const factsService = (await vite.ssrLoadModule('/src/services/essayFacts.ts')) as typeof import('../src/services/essayFacts')
+  factsService.setEssayFactsBackend({ forStudent: async () => [], forAll: async () => ({ facts: [], more: false }), setDetails: async () => undefined })
+  storeMod.useStore.setState({ data, mode: 'firm', account: { status: 'ready', userId: 'u', email: 'sarah@example.com', firmId: 'f', role: 'owner' } as never })
+  const who = { firmId: 'f', userId: 'u' }
+  const input = (name: string) => ({ name, promptKind: 'why_college' as const, prompt: 'Why us?', limit: 300, limitUnit: 'words' as const })
+  const made: { from: string; id: string }[] = []
+  for (const from of ['the Essays queue', 'the student’s Essays tab', 'Documents › New essay']) {
+    const result = await newEssay.createEssay({ studentId: MAYA.id, who, colleges: storeMod.useStore.getState().data.colleges, addDocument: storeMod.useStore.getState().addDocument, input: input(`Made from ${from}`) })
+    made.push({ from, id: result.id })
+  }
+  const now = storeMod.useStore.getState().data
+  setData(now)
+  const entries = modelMod.entriesForStudent(now, {}, MAYA.id)
+  const tab = render('/app/students/st-maya?tab=documents')
+  const queue = now.students.filter((x) => !x.archived).flatMap((student) => factsLib.essayFacts({ student, documents: now.documents, colleges: now.colleges, server: [] }))
+  const essaysTab = factsLib.essayFacts({ student: MAYA, documents: now.documents, colleges: now.colleges, server: [] })
+  for (const { from, id } of made) {
+    check(`an essay made from ${from} is in Documents (the list and the tab as drawn)`, entries.some((e) => e.key === `doc:${id}` && e.kind === 'essay') && tab.includes(`data-entry="doc:${id}"`))
+    check(`…in the Essays queue and in the student’s Essays tab, with nothing read again`, queue.some((f) => f.id === id) && essaysTab.some((f) => f.id === id))
+  }
+  const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  check('the three entry points save through the same createEssay with the store’s addDocument', ['src/screens/counselor/EssayQueue.tsx', 'src/screens/counselor/student/EssaysTab.tsx', 'src/components/files/NewEssay.tsx'].every((f) => /createEssay\(\{[\s\S]{0,200}addDocument[\s\S]{0,200}useStore|useStore[\s\S]*createEssay\(\{[\s\S]{0,200}addDocument/.test(src(f))))
+  setData(data)
+}
+
 // ── The rules the source keeps ──
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 const SCREENS = ['src/components/files/StudentDocuments.tsx', 'src/components/files/DocTable.tsx', 'src/screens/counselor/Documents.tsx', 'src/components/files/useEntryActions.tsx', 'src/components/files/browser/NewMenu.tsx']
