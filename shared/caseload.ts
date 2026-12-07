@@ -172,6 +172,7 @@ export const collegeFrom = (r: Row<'colleges'>): CollegeApp => ({
   directoryUnitid: u(r.directory_unitid),
   fitReason: u(r.fit_reason),
   fitSetBy: u(r.fit_set_by) as CollegeApp['fitSetBy'],
+  addedAt: u(r.created_at),
 })
 
 export const documentFrom = (r: Row<'documents'>): StudentDocument => ({

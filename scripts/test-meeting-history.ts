@@ -11,7 +11,11 @@
 // promises on screen (Today's "Promises due this week", open promises on the
 // student's Meetings tab, "What was agreed" with each promise, the brief's
 // states, Remind through the composer only, Make a task) and that none of it
-// reaches the student side or a family-message builder. Only invented people.
+// reaches the student side or a family-message builder. Phase 6: the student
+// timeline (src/lib/meetingTimeline.ts): each kind of change between meetings,
+// the boundaries, empty gaps, the cards, the summary text, the screen rendered
+// with the seed, and that none of it reaches anything a family sees. Only
+// invented people.
 //
 //   node --import tsx scripts/test-meeting-history.ts      (also run by npm run test:notes)
 
@@ -45,6 +49,8 @@ import { promisesDue as todayPromisesDue } from '../src/lib/today.js'
 import { CAPTURED_LABEL, FOLLOW_UP_LABEL, capturedKind, findStudents, followUpKind, historyMeetings, historyRows, historyStudents, lastMetText, meetingHref, promiseParts, studentLine } from '../src/lib/meetingHistory.js'
 import type { TranscriptSummary } from '../shared/transcriptView.js'
 import type { Meeting, MeetingAI, ParentReport, Student } from '../src/types.js'
+import { PER_KIND_MAX, betweenMeetings, gapAfter, heldBy, heldMeetings, nothingBetween, profileFields, promisesOfMeeting, recapOf, summaryDay, tasksFromText, timelineSummary, type TimelineInputs, type VersionStamp } from '../src/lib/meetingTimeline.js'
+import type { ActivityEvent, CollegeApp, CollegeListDraft, OutboxMessage, StudentDocument, Task } from '../src/types.js'
 
 let failed = 0
 let count = 0
@@ -298,8 +304,9 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   check('…empty states', history.includes("'No meetings held yet.'") && history.includes('`No meetings with ${student.firstName} yet.`') && history.includes('No student matches “{typed.trim()}”.'))
   check('…two lines a meeting where the table has no room', /wide \? \(\s*<HistoryTable/.test(history) && history.includes('<HistoryList'))
   check('…promise counts come from the store of promises only when readable', /s\.available && s\.loaded && !s\.failed/.test(history))
-  const tab = read('src/screens/counselor/student/MeetingsTab.tsx')
-  check('the student’s Meetings tab opens ?meeting= in place and brings it into view', /params\.get\('meeting'\)/.test(tab) && /setViewing\(asked\)/.test(tab) && /data-meeting-card=\{m\.id\}/.test(tab) && /data-meeting-card=\{recent\.id\}/.test(tab) && /scrollIntoView/.test(tab))
+  // Phase 6 moved the tab's main column into MeetingTimeline.tsx: the timeline opens ?meeting= now.
+  const tab = read('src/screens/counselor/student/MeetingTimeline.tsx')
+  check('the student’s Meetings tab opens ?meeting= in place and brings it into view', /params\.get\('meeting'\)/.test(tab) && /setToggled\(\(t\) => \(\{ \.\.\.t, \[asked\]: true \}\)\)/.test(tab) && /setShown\(\(n\) => Math\.max\(n, shownFor\(askedAt\)\)\)/.test(tab) && /data-meeting-card=\{m\.id\}/.test(tab) && /scrollIntoView/.test(tab))
   const table = read('src/components/StudentTable.tsx')
   check('Students: a sortable “Days since last meeting” column', /<Heading id="meeting" label="Days since last meeting"[^>]*sort=\{sort\}/.test(table) && /data-last-met/.test(table))
   const page = read('src/screens/counselor/StudentPage.tsx')
@@ -452,8 +459,8 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   const card = code('src/components/today/PromisesDue.tsx')
   check('Today: “Promises due this week” after Follow-ups, on a laptop and a phone, only for a firm with students', (today.match(/\{follow\}\s*\{promised\}/g) ?? []).length === 2 && /none \? \([\s\S]*\) : \([\s\S]*\{promised\}/.test(today))
   check('…hidden when empty and before promises can be read; my own meetings only', /if \(rows\.length === 0\) return null/.test(card) && /ready \? promisesDue\(data, Object\.values\(byId\), me\)/.test(card) && /where="today"/.test(card))
-  const tab = code('src/screens/counselor/student/MeetingsTab.tsx')
-  check('the student’s Meetings tab: open promises at the top, every action', /data-open-promises[\s\S]*title="Open promises"[\s\S]*where="student"/.test(tab) && tab.indexOf('data-open-promises') < tab.indexOf('data-meeting-card={recent.id}'))
+  const tab = code('src/screens/counselor/student/MeetingTimeline.tsx')
+  check('the student’s Meetings tab: open promises at the top, every action', /data-open-promises[\s\S]*title="Open promises"[\s\S]*where="student"/.test(tab) && tab.indexOf('data-open-promises') < tab.indexOf('<MeetingCard') && /<MeetingTimeline /.test(code('src/screens/counselor/student/MeetingsTab.tsx')))
   check('…and History’s ?meeting= still opens and brings the meeting into view', /params\.get\('meeting'\)/.test(tab) && /data-meeting-card=\{m\.id\}/.test(tab) && /scrollIntoView/.test(tab))
   const agreed = code('src/components/meeting/WhatWasAgreed.tsx')
   check('What was agreed: each line with its promise (state, link, actions), kept ones listed, as before without promises', /promisesForAgreements\(items, t\?\.id, ofMeeting\)/.test(agreed) && /<PromiseRow key=\{p\.id\} promise=\{p\} student=\{student\} where="meeting"/.test(agreed) && agreed.includes('Kept from an earlier draft') && agreed.includes("'Still open'"))
@@ -525,6 +532,162 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   }
 }
 
+// ── The student timeline (phase 6) ──────────────────────────────────────────
+{
+  // Local times, as the browser counts them (meetingStartMs reads the device's clock).
+  const at = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00`).toISOString()
+  const S = 'student-ines'
+  const base = `/app/students/${S}`
+  const ines = { id: S, firstName: 'Ines', lastName: 'Varga', parents: [{ id: 'par-1', name: 'Marta Varga' }] } as unknown as TimelineInputs['student']
+  const meeting = (id: string, date: string, time: string, durationMin: number, extra: Partial<Meeting> = {}): Meeting => ({ id, studentId: S, title: `Talk ${id}`, date, time, durationMin, status: 'completed', ...extra })
+  const A = meeting('m-a', '2026-11-10', '16:00', 60, { recap: { summary: 'We chose the eight colleges for the list.', nextSteps: [], review: 'approved' }, ai: { notes: ['NOTE-SECRET counselor only'] } as unknown as MeetingAI, transcript: 'TRANSCRIPT-SECRET words said' })
+  const B = meeting('m-b', '2026-11-24', '16:00', 45, { recap: { summary: 'DRAFT-RECAP not approved yet.', nextSteps: [], review: 'pending' } })
+  const C = meeting('m-c', '2026-12-01', '10:00', 30, { counselorId: 'member-me' })
+  const later = meeting('m-later', '2026-12-10', '10:00', 30, { status: 'scheduled' })
+  const others = meeting('m-other', '2026-11-20', '10:00', 30, { studentId: 'student-other' })
+  const meetings = [A, C, later, others, B]
+  const held = heldMeetings(meetings, S)
+  check('the timeline: this student’s held meetings, newest first (no scheduled one, no other student’s)', held.map((m) => m.id).join() === 'm-c,m-b,m-a')
+  const NOW = Date.parse(at('2026-12-06', '12:00'))
+  const gAB = gapAfter(A, B, NOW)
+  const gBC = gapAfter(B, C, NOW)
+  const gC = gapAfter(C, undefined, NOW)
+
+  const tk = (id: string, extra: Partial<Task>): Task => ({ id, studentId: S, title: id, category: 'planning', owner: 'student', dueDate: '2026-12-20', status: 'todo', createdOn: '2026-11-01', source: 'counselor', attachments: [], ...extra })
+  const empty: TimelineInputs = { student: ines, tasks: [], colleges: [], collegeListDrafts: [], documents: [], outbox: [], activity: [], versions: [] }
+  const only = (g: typeof gAB, extra: Partial<TimelineInputs>) => betweenMeetings(g, { ...empty, ...extra })
+  const texts = (g: typeof gAB, extra: Partial<TimelineInputs>) => only(g, extra).map((c) => `${c.kind}|${c.text}|${c.to}`)
+
+  // Tasks done: by day, from the older meeting's day up to (not including) the newer one's.
+  const done = [
+    tk('Sent the activity list', { status: 'done', completedOn: '2026-11-15', completedBy: 'student' }),
+    tk('Done on B’s day', { status: 'done', completedOn: '2026-11-24', completedBy: 'parent' }),
+    tk('Done on A’s day', { status: 'done', completedOn: '2026-11-10', completedBy: 'counselor' }),
+    tk('Done before A', { status: 'done', completedOn: '2026-11-09' }),
+    tk('Another student’s', { studentId: 'student-other', status: 'done', completedOn: '2026-11-15' }),
+  ]
+  check('between meetings: a task done, with who did it, linking to the student’s tasks', texts(gAB, { tasks: done }).join(';') === `task_done|Done on A’s day (by a counselor)|${base}?tab=overview;task_done|Sent the activity list (by the student)|${base}?tab=overview`, texts(gAB, { tasks: done }).join(';'))
+  check('…a day-only change on the newer meeting’s day belongs to the next stretch; before the first meeting, to none', texts(gBC, { tasks: done }).join(';') === `task_done|Done on B’s day (by a parent)|${base}?tab=overview` && !texts(gAB, { tasks: done }).some((t) => t.includes('before A')))
+  const added = [tk('Book the SAT', { createdOn: '2026-11-12' }), tk('From A itself', { createdOn: '2026-11-12', meetingId: 'm-a', source: 'ai_meeting' }), tk('From B, on B’s day', { createdOn: '2026-11-24', meetingId: 'm-b', source: 'ai_meeting' }), tk('Added on B’s day', { createdOn: '2026-11-24' })]
+  check('between meetings: a task added; one made from the older meeting is on its card, not here', texts(gAB, { tasks: added }).join(';') === `task_added|Book the SAT|${base}?tab=overview` && texts(gBC, { tasks: added }).join(';') === `task_added|Added on B’s day|${base}?tab=overview`)
+  const many = Array.from({ length: PER_KIND_MAX + 2 }, (_, i) => tk(`Task ${i}`, { createdOn: '2026-11-13' }))
+  const capped = only(gAB, { tasks: many })
+  check(`…at most ${PER_KIND_MAX} lines of a kind, then “and N more”`, capped.length === PER_KIND_MAX + 1 && capped[PER_KIND_MAX].text === 'and 2 more')
+
+  // Things with a time: from the older meeting's end up to the newer one's start.
+  const college = (id: string, name: string, addedAt: string | undefined, studentId = S): CollegeApp => ({ id, studentId, name, status: 'considering', fit: 'Target', addedAt })
+  const colleges = [college('c1', 'Northfield College', at('2026-11-10', '16:30')), college('c2', 'Lakeshore University', at('2026-11-10', '17:00')), college('c3', 'Pinecrest College', at('2026-11-24', '15:59')), college('c4', 'Harbor Tech', at('2026-11-24', '16:00')), college('c5', 'Old row', undefined), college('c6', 'Elsewhere', at('2026-11-15', '10:00'), 'student-other')]
+  check('between meetings: colleges added, from the end of the older meeting to the start of the newer one', texts(gAB, { colleges }).join(';') === `college|Added Lakeshore University, Pinecrest College|${base}?tab=overview`, texts(gAB, { colleges }).join(';'))
+  check('…added during a meeting counts for neither stretch; a row with no added time for none', !texts(gAB, { colleges }).join().includes('Northfield') && !texts(gBC, { colleges }).join().includes('Northfield') && !texts(gBC, { colleges }).join().includes('Harbor') && !JSON.stringify(only(gC, { colleges })).includes('Old row'))
+  const drafts = [{ id: 'd1', studentId: S, status: 'approved', approvedAt: at('2026-11-20', '09:00'), createdAt: at('2026-11-19', '09:00'), preferences: {} }, { id: 'd2', studentId: S, status: 'discarded', createdAt: at('2026-11-20', '09:00'), preferences: {} }] as unknown as CollegeListDraft[]
+  check('…an approved college list draft; a discarded one is not a change', texts(gAB, { collegeListDrafts: drafts }).join(';') === `college|Approved a college list draft|${base}?tab=overview`)
+
+  const essay = { id: 'doc-why', studentId: S, name: 'Why Northfield', kind: 'essay', category: 'application', addedOn: '2026-11-01', addedBy: 'counselor' } as StudentDocument
+  const v = (documentId: string, source: VersionStamp['source'], when: string): VersionStamp => ({ documentId, studentId: S, source, createdAt: when })
+  const versions = [v('doc-why', 'student', at('2026-11-12', '20:00')), v('doc-why', 'student', at('2026-11-13', '20:00')), v('doc-why', 'counselor', at('2026-11-14', '09:00')), v('doc-hidden', 'student', at('2026-11-14', '09:00'))]
+  check('between meetings: essay versions saved, by whom, linking to the essay', texts(gAB, { documents: [essay], versions }).join(';') === `essay|“Why Northfield”: 3 versions saved (student 2, counselor 1)|${base}/essays/doc-why`, texts(gAB, { documents: [essay], versions }).join(';'))
+  check('…an essay the reader’s documents do not hold (a folder they cannot open) is never named', !JSON.stringify(only(gAB, { documents: [essay], versions })).includes('doc-hidden'))
+
+  const act = (id: string, text: string, when: string, actor: ActivityEvent['actor'] = 'counselor'): ActivityEvent => ({ id, at: when, studentId: S, actor, text })
+  const activity = [act('a1', 'Ines updated the profile: GPA, SAT', at('2026-11-12', '10:00'), 'student'), act('a2', 'Profile updated: Majors → Marine biology 1580', at('2026-11-13', '10:00')), act('a3', 'Approved profile change from the assistant: testing', at('2026-11-14', '10:00')), act('a4', 'Sam approved a new task: Book the SAT', at('2026-11-14', '11:00')), act('a1', 'Ines updated the profile: GPA, SAT', at('2026-11-12', '10:00'), 'student'), act('a5', 'Ines updated the profile: new activity “Robotics club”', at('2026-11-15', '10:00'), 'student')]
+  const profile = texts(gAB, { activity })
+  check('between meetings: profile fields changed, the field names only, each line once', profile.join(';') === [`profile|GPA, SAT (by the student)|${base}?tab=profile`, `profile|Majors|${base}?tab=profile`, `profile|Testing|${base}?tab=profile`, `profile|Activities (by the student)|${base}?tab=profile`].join(';'), profile.join(';'))
+  check('…never the value that was set, and not other activity lines', !profile.join().includes('Marine') && !profile.join().includes('1580') && !profile.join().includes('Robotics') && !profile.join().includes('approved a new task') && profileFields('Sam logged the meeting') === undefined)
+
+  const msg = (id: string, extra: Partial<OutboxMessage>): OutboxMessage => ({ id, sentAt: at('2026-11-18', '09:00'), studentId: S, toKind: 'parent', toName: 'Marta Varga', channel: 'email', language: 'en', kind: 'meeting_recap', body: 'BODY-SECRET message words', trigger: 'approved', status: 'sent', sendAfter: at('2026-11-18', '09:00'), ...extra })
+  const outbox = [msg('o1', {}), msg('o2', { status: 'queued' }), msg('o3', { status: 'cancelled' }), msg('o4', { kind: 'invoice' }), msg('o5', { kind: 'billing_note' }), msg('o6', { studentId: 'student-other' }), msg('o7', { kind: 'reminder_late', toKind: 'student', toName: 'Ines Varga', channel: 'text', taskId: 't1' })]
+  const sent = texts(gAB, { outbox })
+  check('between meetings: messages sent, kind, to whom and how, linking to the message', sent.join(';') === `message|Meeting recap to Marta Varga (Email)|/app/messages?message=o1;message|Reminder: late to Ines Varga (Text)|/app/messages?message=o7`, sent.join(';'))
+  check('…not waiting or cancelled ones, not billing’s, never the words of a message', !sent.join().match(/o2|o3|o4|o5|o6/) && !JSON.stringify(only(gAB, { outbox })).includes('BODY-SECRET'))
+
+  const all: TimelineInputs = { ...empty, tasks: [...done, ...added], colleges, collegeListDrafts: drafts, documents: [essay], versions, activity, outbox }
+  check('an empty stretch has no lines and says so', betweenMeetings(gapAfter(B, C, NOW), { ...empty, tasks: [tk('far', { createdOn: '2025-01-01' })] }).length === 0 && nothingBetween(gBC) === 'Nothing recorded between these meetings.' && nothingBetween(gC) === 'Nothing recorded since this meeting.')
+  const since = betweenMeetings(gC, { ...empty, tasks: [tk('Since C', { createdOn: '2026-12-03' })], outbox: [msg('o9', { sentAt: at('2026-12-01', '10:15') })] })
+  check('above the newest: everything since it ended, up to now', since.map((c) => c.text).join() === 'Since C' && gC.toDate === undefined)
+  check('the kinds come in one order: done, added, college list, essays, profile, messages', [...new Set(betweenMeetings(gAB, all).map((c) => c.kind))].join() === 'task_done,task_added,college,essay,profile,message')
+
+  // Cards.
+  check('a card’s recap: the approved one; else the draft, marked as a draft; the English one for the counselor; none without one', recapOf(A)?.draft === false && recapOf(B)?.draft === true && recapOf(C) === undefined && recapOf({ recap: { summary: '我们选了学校', summaryEn: 'We chose schools', nextSteps: [], review: 'approved' } })?.text === 'We chose schools')
+  check('who held it: you, a colleague by name, or nothing', heldBy(C, 'member-me', {}) === 'You' && heldBy(C, 'someone', { 'member-me': 'Sam Okafor' }) === 'Sam Okafor' && heldBy(A, 'member-me', {}) === undefined)
+  check('the tasks made from it', tasksFromText([tk('x', { meetingId: 'm-a', status: 'done' }), tk('y', { meetingId: 'm-a' })], 'm-a') === '1 of 2 tasks from it done' && tasksFromText([], 'm-a') === undefined)
+  const pr = (id: string, extra: Partial<MeetingPromise>) => promise(`P ${id}`, { id, studentId: S, meetingId: 'm-a', ...extra })
+  check('a card’s promises, in the order they were said', promisesOfMeeting([pr('p2', { atSeconds: 90 }), pr('p1', { atSeconds: 30 }), pr('px', { meetingId: 'm-b' })], 'm-a').map((p) => p.id).join() === 'p1,p2')
+
+  // The summary.
+  const promisesList = [
+    pr('s1', { what: 'Send the activity list', due: '2026-11-20', status: 'done', atSeconds: 10 }),
+    pr('s2', { who: 'parent', parentId: 'par-1', what: 'Book the campus visit', due: '2026-11-30', atSeconds: 20 }),
+    pr('s3', { who: 'counselor', what: 'Share the scholarship list', atSeconds: 30 }),
+    pr('s4', { what: 'Retake the SAT', status: 'dropped', droppedReason: 'DROP-SECRET family reason', atSeconds: 40 }),
+  ]
+  const text = timelineSummary(meetings, promisesList, all, '2026-12-06', NOW)
+  check('the summary: the student’s name, the day, “Review before sharing.”', text.startsWith(`Ines Varga: meetings summary, ${summaryDay('2026-12-06')}\nReview before sharing.`) && summaryDay('2026-12-06') === 'Dec 6, 2026')
+  check('…every held meeting, newest first, with its day, name and length', text.indexOf('Dec 1, 2026: Talk m-c (30 min)') > 0 && text.indexOf('Dec 1, 2026: Talk m-c') < text.indexOf('Nov 24, 2026: Talk m-b (45 min)') && text.indexOf('Nov 24, 2026') < text.indexOf('Nov 10, 2026: Talk m-a (60 min)') && !text.includes('m-later') && !text.includes('m-other'))
+  check('…the approved recap; a draft is left out', text.includes('  Recap: We chose the eight colleges for the list.') && !text.includes('DRAFT-RECAP'))
+  check('…what was agreed with how each stands (the counselor named as such)', ['  - Ines: Send the activity list, by Nov 20, 2026 (Done)', '  - Marta Varga: Book the campus visit, by Nov 30, 2026 (Overdue)', '  - The counselor: Share the scholarship list (Open)', '  - Ines: Retake the SAT (Dropped)'].every((l) => text.includes(l)))
+  check('…what changed after each meeting, with the same lines as the strips', text.includes('  After it, before the next meeting:\n  - Task done: Done on A’s day (by a counselor)') && text.includes('  - Essay: “Why Northfield”: 3 versions saved (student 2, counselor 1)') && /Since then:\n {2}- Nothing recorded\./.test(text))
+  check('…never the counselor’s notes, transcript words, a drop reason, message text or a profile value', !/NOTE-SECRET|TRANSCRIPT-SECRET|DROP-SECRET|BODY-SECRET|Marine|1580|Robotics/.test(text))
+  check('…without readable promises, no “Agreed” part; with no meetings, it says so', !timelineSummary(meetings, undefined, all, '2026-12-06', NOW).includes('Agreed:') && timelineSummary([], promisesList, all, '2026-12-06', NOW).endsWith('No meetings held yet.'))
+
+  // The wiring.
+  const read = (f: string) => readFileSync(f, 'utf8')
+  const code = (f: string) => read(f).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+  const screen = code('src/screens/counselor/student/MeetingTimeline.tsx')
+  check('the timeline: 5 cards, then More adds 20; a meeting asked for further down is drawn', /useState\(PAGE_FIRST\)/.test(screen) && /setShown\(shown \+ PAGE_MORE\)/.test(screen) && /held\.slice\(0, shown\)/.test(screen))
+  check('…a strip above the newest and between each pair of cards drawn', /<Between gap=\{gapAfter\(held\[0\], undefined, nowMs\)\}/.test(screen) && /i \+ 1 < visible\.length && <Between gap=\{gapAfter\(held\[i \+ 1\], m, nowMs\)\}/.test(screen))
+  check('…each card: data-meeting-card, its recap marked Draft when not approved, its promises through PromiseList', /data-meeting-card=\{m\.id\}/.test(screen) && /recap\.draft && <span[^>]*>Draft<\/span>/.test(screen) && /<PromiseList promises=\{promises\}[\s\S]{0,80}where="meeting"/.test(screen))
+  check('…the summary opens in a dialog from the screen’s own data', /timelineSummary\(held, promisesReady \? studentPromises : undefined, inputs, today, nowMs\)/.test(screen) && /<TimelineSummary /.test(screen))
+  const dialog = code('src/components/meeting/TimelineSummary.tsx')
+  check('the summary dialog: read-only text, Copy, “Review before sharing”, nothing sent', /readOnly/.test(dialog) && />\s*Copy\s*</.test(dialog) && /Review before sharing\./.test(dialog) && /clipboard\.writeText\(text\)/.test(dialog))
+  const timelineFiles = ['src/lib/meetingTimeline.ts', 'src/screens/counselor/student/MeetingTimeline.tsx', 'src/components/meeting/TimelineSummary.tsx', 'src/services/timelineReads.ts']
+  const asking = timelineFiles.filter((f) => /\/api\/(ai|agent)|anthropic|services\/ai|sendMessage|queue_message|dispatch|\.insert\(|\.update\(|\.upsert\(|\.delete\(|\.rpc\(|fetch\(/i.test(code(f)))
+  check('no model is asked and nothing is written or sent by the timeline or the summary', asking.length === 0, asking.join())
+  const reads = code('src/services/timelineReads.ts')
+  check('the timeline reads, as the signed-in member, the student’s activity lines and version stamps, never an essay’s text', /from\('activity'\)\.select\('\*'\)\.eq\('firm_id', firmId\)\.eq\('student_id', studentId\)/.test(reads) && /from\('essay_versions'\)\.select\('document_id, student_id, source, created_at'\)/.test(reads) && !/body/.test(reads.replace(/[^\n]*from\('activity'\)[^\n]*/, '')))
+  check('nothing private to another counselor: no profiles, personal calendars, message drafts or billing', !/counselor_profiles|counselorProfile|messageDrafts|message_drafts|google_calendar|billing/i.test(code('src/lib/meetingTimeline.ts').replace(/BILLING_KINDS[^\n]*/g, '').replace(/'invoice', 'billing_note'/, '')))
+}
+
+// ── The timeline rendered with the invented seed (phase 6) ──────────────────
+{
+  const win = { innerWidth: 1280, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {} }
+  ;(globalThis as { window?: unknown }).window ??= win
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { MemoryRouter } = await import('react-router-dom')
+  const { createServer } = await import('vite')
+  const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
+  try {
+    const { MeetingTimeline } = (await vite.ssrLoadModule('/src/screens/counselor/student/MeetingTimeline.tsx')) as typeof import('../src/screens/counselor/student/MeetingTimeline')
+    const { useStore } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+    const { useMeetingPromises } = (await vite.ssrLoadModule('/src/services/meetingPromises.ts')) as typeof import('../src/services/meetingPromises')
+    const { buildSeed } = (await vite.ssrLoadModule('/src/data/seed.ts')) as typeof import('../src/data/seed')
+    const { todayISO, addDays } = (await vite.ssrLoadModule('/src/lib/dates.ts')) as typeof import('../src/lib/dates')
+    const seed = buildSeed()
+    const first = seed.meetings.find((m) => m.status === 'completed')!
+    const student = seed.students.find((s) => s.id === first.studentId)!
+    // Eight held meetings for this student, a week apart, so More shows.
+    const extra = Array.from({ length: 8 }, (_, i): Meeting => ({ id: `tl-${i}`, studentId: student.id, title: `Check-in ${i}`, date: addDays(todayISO(), -10 - i * 7), time: '15:00', durationMin: 40, status: 'completed' }))
+    const meetings = [...seed.meetings.filter((m) => m.studentId !== student.id), ...extra]
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings }, account: { status: 'ready', userId: 'member-me', email: 'me@example.invalid', firmId: 'firm', role: 'counselor' } })
+    const open = promise('Upload the transcript', { id: 'tl-p', studentId: student.id, meetingId: 'tl-1', due: addDays(todayISO(), -2) })
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: false, byId: { 'tl-p': open } })
+    const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/app/students/${student.id}?tab=meetings`] }, createElement(MeetingTimeline, { student, held: () => null, onLog() {}, onSchedule() {}, canSchedule: true })))
+    const cards = [...html.matchAll(/data-meeting-card="([^"]+)"/g)].map((x) => x[1])
+    check('rendered timeline: open promises first, then 5 cards newest first, then More', html.indexOf('data-open-promises') >= 0 && html.indexOf('data-open-promises') < html.indexOf('data-meeting-card') && cards.join() === 'tl-0,tl-1,tl-2,tl-3,tl-4' && html.includes('More (3 older)'), cards.join())
+    const strips = [...html.matchAll(/data-between="([^"]+)"/g)].map((x) => x[1])
+    check('…a strip above the newest and one between each pair shown', strips.join() === 'tl-0,tl-1,tl-2,tl-3,tl-4' && html.includes('Since the last meeting') && html.includes('Between meetings') && /data-change="task_(done|added)"/.test(html), [html.includes('Since the last meeting'), html.includes('Between meetings'), /data-change="task_(done|added)"/.test(html)].join())
+    check('…the card for tl-1 lists its promise, the overdue one in the alert colour', /^data-meeting-card="tl-1"[^]*?data-promise="tl-p" data-promise-state="overdue"[^]*?text-bad/.test(html.slice(html.indexOf('data-meeting-card="tl-1"'), html.indexOf('data-meeting-card="tl-2"'))) && html.includes('No recap.'))
+    check('…the summary button is there, and no summary is built until it is pressed', html.includes('Summary for a handover or a parent question') && !html.includes('data-timeline-summary'))
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings: seed.meetings.filter((m) => m.studentId !== student.id) } })
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: false, byId: {} })
+    const none = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/app'] }, createElement(MeetingTimeline, { student, held: () => null, onLog() {}, onSchedule() {}, canSchedule: true })))
+    check('…with no meetings: “No meetings yet.”, Log a meeting and Schedule, no strip, no summary', none.includes('No meetings yet.') && none.includes('>Log a meeting<') && none.includes('>Schedule<') && !none.includes('data-between') && !none.includes('Summary for'))
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: false, available: false, failed: false, byId: {} })
+  } finally {
+    await vite.close()
+  }
+}
+
 // ── Counselors only ──────────────────────────────────────────────────────────
 {
   const service = readFileSync('src/services/meetingPromises.ts', 'utf8')
@@ -540,10 +703,10 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
       return []
     }
   }
-  const PROMISE_TOUCH = /meeting_promises|meetingPromises|promiseView|meeting\/Promises|PromisesDue|promisesForAgreements|list_meeting_agreements/
+  const PROMISE_TOUCH = /meeting_promises|meetingPromises|promiseView|meeting\/Promises|PromisesDue|promisesForAgreements|list_meeting_agreements|meetingTimeline|MeetingTimeline|timelineReads|TimelineSummary/
   const familySide = [...own('src/screens/student'), ...own('src/components/student'), 'src/lib/reminders.ts', 'src/lib/facts.ts', 'src/lib/templateUse.ts', 'src/lib/reminderEdits.ts', 'shared/templates.ts', 'api/student.ts', 'server/studentLink.ts', ...own('server/student')]
   const touching = familySide.filter((f) => PROMISE_TOUCH.test(readFileSync(f, 'utf8')))
-  check('promises stay counselors’: the student page, /me, the student link and the family-message builders never read them', familySide.length > 10 && touching.length === 0, touching.join())
+  check('promises and the timeline stay counselors’: the student page, /me, the student link and the family-message builders never read them', familySide.length > 10 && touching.length === 0, touching.join())
   check('"Not the same" is personal device data, cleared on sign-out', /key: 'platinum\.promises\.notSame\.', prefix: true, storage: 'local',[^\n]*personal: true/.test(device))
 }
 

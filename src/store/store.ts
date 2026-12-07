@@ -1297,7 +1297,7 @@ export const useStore = create<State & Actions>()((set, get) => {
       }),
 
     // ── Colleges ──
-    addCollege: (college) => change((data) => ({ ...data, colleges: [...data.colleges, { ...college, id: newId() }] })),
+    addCollege: (college) => change((data) => ({ ...data, colleges: [...data.colleges, { addedAt: new Date().toISOString(), ...college, id: newId() }] })),
     updateCollege: (id, patch) => change((data) => ({ ...data, colleges: patchById(data.colleges, id, (c) => ({ ...c, ...patch })) })),
     removeCollege: (id) => change((data) => ({ ...data, colleges: data.colleges.filter((c) => c.id !== id) })),
     restoreCollege: (college) =>

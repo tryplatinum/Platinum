@@ -115,3 +115,32 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 **Questions (recommended answer taken).**
 - Q16. Should Today also show unclaimed meetings' promises (older firms have many unclaimed meetings)? **No** (brief: own meetings); revisit if counselors find Today empty before claiming.
 - Q17. Should a Remind from a promise write an Activity line or mark the promise? **No**: the reminder itself is logged as any reminder; the promise stays as it is.
+
+## Phase 6: the student timeline (done, commit see below)
+
+**Done.**
+- `src/lib/meetingTimeline.ts` (new, pure): `heldMeetings` (completed, newest first), `meetingStartMs`/`meetingEndMs`, `gapAfter` (`Gap`), `betweenMeetings(gap, inputs)` → `Change[]` (`task_done`, `task_added`, `college`, `essay`, `profile`, `message`; each with a link; kinds in one order; `PER_KIND_MAX` = 5 then "and N more"), `profileFields` (field names from the three profile activity lines; never values), `nothingBetween`, `recapOf`, `heldBy`, `tasksFromText`, `promisesOfMeeting`, `summaryDay`, `timelineSummary(meetings, promises | undefined, inputs, today, nowMs)`, `timelineInputs`.
+- `src/services/timelineReads.ts` (new): `readTimeline`/`useTimelineReads(studentId)`: the student's activity lines (newest 1,000) and essay version stamps (`document_id, student_id, source, created_at`, newest 500), as the signed-in member; quiet on failure (the strip says some changes could not be read).
+- `src/screens/counselor/student/MeetingTimeline.tsx` (new): the main column: `data-open-promises` on top (unchanged), "Meetings" with the summary button, an `<ol>` of the "Since the last meeting" strip, cards (`data-meeting-card`, View/Review/Hide, Edit, Delete, recap with a Draft mark, "N of M tasks from it done", What was agreed via `PromiseList where="meeting"` while the card is closed) and `data-between` strips between each pair shown; More (+20). `?meeting=` opens that card, draws enough pages (`shownFor`) and scrolls/focuses it.
+- `src/components/meeting/TimelineSummary.tsx` (new): read-only textarea, Copy (clipboard only), the "Review before sharing…" note, "Nothing is sent".
+- `src/screens/counselor/student/MeetingsTab.tsx`: main column is `<MeetingTimeline>`; side column, modals and Edit meeting unchanged.
+- `src/types.ts` + `shared/caseload.ts` `collegeFrom`: `CollegeApp.addedAt` from `colleges.created_at` (read only, never written); `src/store/store.ts` `addCollege` stamps it locally until the next load.
+- Checks: `scripts/test-meeting-history.ts` 161 → 202: each kind of change, day and time boundaries (on the newer meeting's day, during a meeting, before the first), the per-kind cap, empty gaps, the newest stretch, kind order, cards (recap, held by, tasks, promise order), the summary (header, order, approved recap only, states, changes, nothing secret), wiring guards (no model, no write, reads only stamps), the timeline rendered with the seed (open promises first, 5 cards, More, strips, overdue promise on its card, empty state); the "counselors only" guard now covers the timeline modules too. Earlier `?meeting=` and open-promises checks read `MeetingTimeline.tsx` now.
+- Typecheck, lint, test:notes, test:outbox, build (ZOOM_FAKE=0), check:bundle pass.
+
+**Decisions.**
+- D32. "Attendees if known": nothing records who attended, so a card shows who held it ("Held by you" / a colleague's name from `firm.members`) and nothing else; no guess from what was agreed.
+- D33. The newest card opens by default (the old tab always showed the latest report or its review); others open with View. A card's promises show while it is closed; opened, the report's "What was agreed" shows them (as before; that part follows the recording switch, D29).
+- D34. Boundaries: things with a time (college added, list draft approved, essay version, activity line, message sent) count from the older meeting's end (start + length) to the newer one's start, on the device's clock (no firm time zone in the browser, R8); during a meeting counts for neither. Tasks (day only) count from the older meeting's day up to, not including, the newer one's day. A task made from the older meeting is on its card, not in "added".
+- D35. Tasks and college links go to `?tab=overview` (tasks and the college list live there; no task deep link exists); profile `?tab=profile`; essay its workspace; message `/app/messages?message=`; "and N more" messages `/app/messages?student=`.
+- D36. Invoices and billing notes are never listed (billing is the owner's); messages are `status = 'sent'` only, by `sentAt`; never their words.
+- D37. Profile changes come only from the three lines the app writes; ProfileTab edits write no activity line, so they do not show (R7-like gap; a log would need new code there).
+- D38. The summary leaves out draft recaps, the counselor's notes, transcript words and quotes, drop reasons, message text, essay text and profile values; promises are included with their state (the brief asks for "what was agreed and done"), and the note says to review before sharing. Without readable promises the "Agreed" part is left out. Dates carry the year.
+- D39. The activity read is per student, newest 1,000, merged with the store's lines (deduplicated by id); essay versions are kept only for essays in `data.documents`, and RLS (`document_is_readable`) already refuses others.
+
+**Left.** Phase 7: CLICK_THROUGH steps (timeline: cards, View, More, strips' links, Summary → Copy), OVERVIEW sections, the private brief, "For William" list. Not driven in a browser (D25); rendered to markup in the checks.
+
+**Questions (recommended answer taken).**
+- Q18. Log profile edits made on the Profile tab as activity lines so the timeline can show them? **Yes, later**: a one-line `summary` passed to `updateStudent` from ProfileTab; out of this phase's scope.
+- Q19. Should the summary offer a version without promises for parents? **No** for now: one text, reviewed and trimmed by the counselor before sharing.
+
