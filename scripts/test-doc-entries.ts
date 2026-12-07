@@ -10,6 +10,8 @@
 import { buildSeed } from '../src/data/seed.js'
 import {
   COMPUTED_ESSAYS,
+  NOT_YET_MIGRATED,
+  docsMigrated,
   documentEntry,
   entriesForFirm,
   entriesForStudent,
@@ -27,6 +29,8 @@ import {
   type InvoiceLite,
   type StoryLite,
 } from '../src/lib/docEntries.js'
+import { readFileSync } from 'node:fs'
+import { documentTypeFrom } from '../shared/caseload.js'
 import { listableFiles, recentFiles, searchFiles, studentFiles } from '../src/lib/files.js'
 import type { AppData, DocumentType, StudentDocument } from '../src/types.js'
 
@@ -133,7 +137,7 @@ const byTitle = (t: string) => all.find((e) => e.title === t)
   const inv = byTitle('Invoice 1042, November hours')!
   check('an invoice is an entry in the billing folder, opened in Billing, with nothing else to do', inv.kind === 'invoice' && inv.folderId === 'f-pay' && inv.open.how === 'route' && inv.open.to.includes('invoice=i1') && !inv.can.rename && !inv.can.move && !inv.can.delete && inv.why?.move === 'Managed in Billing')
   check('…its line says when it was sent and when it is due, never an amount', inv.what.startsWith('Invoice · Sent') && inv.what.includes('due') && !/\$|\d+\.\d\d/.test(inv.what), inv.what)
-  check('…a paid one says when', byTitle('Invoice 1031, October hours')?.what.startsWith('Invoice · Paid'))
+  check('…a paid one says when', Boolean(byTitle('Invoice 1031, October hours')?.what.startsWith('Invoice · Paid')))
   check('…a draft is not listed', !all.some((e) => e.id === 'i3'))
   check('an upload still on its way is listed nowhere', !all.some((e) => e.title === 'half-sent'))
   check('a stored file nobody opened is New', byTitle('Fresh report')?.isNew === true && byTitle('Transcript')?.isNew === false)
@@ -226,6 +230,31 @@ const byTitle = (t: string) => all.find((e) => e.title === t)
   check('studentFiles never lists an essay, and lists a live Google file', studentFiles(data, kevin.id).every((d) => d.kind !== 'essay') && studentFiles(data, kevin.id).some((d) => d.name === 'Activities list, working copy'))
   check('listableFiles never lists a library file', !listableFiles(data).some((d) => d.library))
   check('recentFiles and searchFiles still work', recentFiles(data, kevin.id).length > 0 && searchFiles(data, 'transcript', kevin.id).length > 0)
+}
+
+// ── Before the migration is pushed, and the migration itself ──
+{
+  const typeRow = (extra: Record<string, unknown>) => documentTypeFrom({ id: 't', firm_id: 'f', name: 'Other', description: '', sensitivity: 'standard', position: 1, archived_at: null, created_at: '', updated_at: '', ...extra } as never)
+  check('a folder row without scope reads as not yet migrated', !docsMigrated([typeRow({})]))
+  check('a folder row with scope student reads as migrated', docsMigrated([typeRow({ scope: 'student', system_key: null })]) && typeRow({ scope: 'student' }).scope === 'student')
+  check('a library folder row keeps its scope', typeRow({ scope: 'library' }).scope === 'library')
+  check('no folders at all is not migrated', !docsMigrated([]))
+  check('the sentence for what waits on the database', NOT_YET_MIGRATED.length > 0 && !/migrat/i.test(NOT_YET_MIGRATED))
+
+  const sql = readFileSync(new URL('../supabase/migrations/20261215000026_documents_unified.sql', import.meta.url), 'utf8')
+  const code = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
+  const drops = [...code.matchAll(/\bdrop\s+(constraint|function|policy|table|column|index|trigger|type|view)\s+(?:if exists\s+)?([\w.]+)/gi)].map((m) => `${m[1].toLowerCase()} ${m[2]}`)
+  const named = ['constraint document_types_firm_id_name_key', 'constraint documents_student_unless_waiting', 'policy documents_select', 'policy documents_update', 'policy documents_delete', 'constraint document_events_action_check', 'function public.file_document', 'constraint billing_settings_idle_minutes_check']
+  check('the migration drops only what its header names', drops.length === named.length && drops.every((d) => named.includes(d)), drops.join(', '))
+  check('no table, column or data is dropped', !/drop\s+(table|column)|\btruncate\b|delete\s+from\s+public\.(documents|document_types)\b(?![^;]*library = 'mine')/i.test(code))
+  check('the essays folder says why it cannot be archived', sql.includes('Essays live here, so this folder cannot be archived or made owner-only.'))
+  check('a stored file is filed before it is moved', sql.includes('File it first.'))
+  check('signing out after no activity: 2½ hours is a choice and the default', /check \(idle_minutes in \(15, 30, 60, 150, 240\)\)/.test(code) && /idle_minutes set default 150/.test(code))
+  for (const fn of ['move_document(uuid, uuid)', 'file_link(', 'set_document_library(uuid, text)', 'document_is_others_mine(text, uuid)', 'file_document(uuid, uuid, text, uuid, text, text, text)']) {
+    const name = fn.replace(/\(.*$/, '')
+    check(`${name} is granted to authenticated and taken from anon`, new RegExp(`grant execute on function public\\.${name}\\([^)]*\\) to authenticated`).test(code) && new RegExp(`revoke execute on function public\\.${name}\\([^)]*\\) from public, anon`).test(code))
+  }
+  check('every new function sets an empty search path', [...code.matchAll(/create (?:or replace )?function[\s\S]*?\$\$/gi)].every((m) => /set search_path = ''/.test(m[0])))
 }
 
 console.log(`\n${count - failed}/${count} checks passed.`)

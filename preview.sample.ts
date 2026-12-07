@@ -34,6 +34,13 @@ const FOLDERS: [name: string, description: string, sensitivity: DocumentType['se
   ['Firm paperwork', 'Contracts, invoices and agreements between the family and the firm.', 'firm_only'],
   ['Other', 'Anything that fits no other folder.', 'standard'],
 ]
+/** My files and Firm files, after 20261215000026. */
+const LIBRARY_FOLDERS: [name: string, description: string, sensitivity: DocumentType['sensitivity']][] = [
+  ['Handouts and guides', 'Guides, timelines and handouts for families.', 'standard'],
+  ['Templates', 'Blank forms, letters and worksheets to copy.', 'standard'],
+  ['Contracts and forms', 'The firm’s contracts and its own forms.', 'firm_only'],
+  ['Other', 'Anything that fits no other folder.', 'standard'],
+]
 
 const EXT: Record<string, string> = { pdf: MIME.pdf, jpg: MIME.jpeg, png: MIME.png, heic: MIME.heic, docx: MIME.docx, xlsx: MIME.xlsx }
 const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10)
@@ -55,7 +62,7 @@ interface Extra {
   colleague?: boolean
 }
 
-export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /** Meetings today, so Today's timeline has something on it. */ busyDay?: boolean } = {}): void {
+export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /** The folders as they were before 20261215000026 (`&docs=old`). */ oldFolders?: boolean; /** Meetings today, so Today's timeline has something on it. */ busyDay?: boolean } = {}): void {
   if (options.busyDay) {
     const today = todayISO()
     const [a, b, c, d] = seed.students
@@ -74,6 +81,14 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /*
   }
   // ── Folders ──
   seed.documentTypes = FOLDERS.map(([name, description, sensitivity], i) => ({ id: stableId(`folder-${i + 1}`), name, description, sensitivity, position: i + 1 }))
+  if (!options.oldFolders) {
+    for (const f of seed.documentTypes) {
+      f.scope = 'student'
+      if (f.name === 'Essays and writing') f.systemKey = 'essays'
+      if (f.name === 'Firm paperwork') f.systemKey = 'billing'
+    }
+    seed.documentTypes.push(...LIBRARY_FOLDERS.map(([name, description, sensitivity], i) => ({ id: stableId(`library-folder-${i + 1}`), name, description, sensitivity, position: i + 1, scope: 'library' as const })))
+  }
   const folder = (name: string) => seed.documentTypes.find((f) => f.name === name)!.id
   const student = (first: string) => seed.students.find((s) => s.firstName === first)!
   const kevin = student('Kevin')

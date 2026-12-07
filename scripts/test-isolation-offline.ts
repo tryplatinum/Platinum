@@ -461,6 +461,7 @@ const NO_ROW_FUNCTIONS: Record<string, string> = {
   path_uuid: 'reads a segment of a text path; touches no row',
   student_grade: 'arithmetic on a year and a date; touches no row',
   document_is_owner_only: 'a test on the values it is given; touches no row',
+  document_is_others_mine: 'a test on the values it is given (a library and an uploader); touches no row',
   billing_template_payments_ok_: 'a test on the payment list it is given; touches no row',
   billing_plan_payments_ok_: 'a test on the payment list it is given; touches no row',
 }
@@ -498,6 +499,15 @@ const CALLS: Record<string, Call> = {
     fails('file_document refuses another firm’s file', await one(asOwner(A), `select public.file_document($1, $2, 'A title', $3, null, 'filed')`, [other.rows.documents.id, me.rows.document_types.id, me.rows.students.id])),
     fails('…and another firm’s folder or student for the caller’s own file', await one(asOwner(A), `select public.file_document($1, $2, 'A title', $3, null, 'filed')`, [me.rows.documents.id, other.rows.document_types.id, other.rows.students.id])),
   ],
+  move_document: async ({ me, other }) => [
+    fails('move_document refuses another firm’s document', await one(asOwner(A), `select public.move_document($1, $2)`, [other.rows.documents.id, me.rows.document_types.id])),
+    fails('…and another firm’s folder for the caller’s own document', await one(asOwner(A), `select public.move_document($1, $2)`, [me.rows.documents.id, other.rows.document_types.id])),
+  ],
+  file_link: async ({ me, other }) => [
+    fails('file_link refuses another firm’s document', await one(asOwner(A), `select public.file_link($1, $2, 'A title', $3)`, [other.rows.documents.id, me.rows.document_types.id, me.rows.students.id])),
+    fails('…and another firm’s folder or student for the caller’s own document', await one(asOwner(A), `select public.file_link($1, $2, 'A title', $3)`, [me.rows.documents.id, other.rows.document_types.id, other.rows.students.id])),
+  ],
+  set_document_library: async ({ other }) => [fails('set_document_library refuses another firm’s document', await one(asOwner(A), `select public.set_document_library($1, 'firm')`, [other.rows.documents.id]))],
   invite_counselor: async () => [fails('invite_counselor refuses a counselor', await one(asCounselor(A), `select public.invite_counselor('x@firm.example', $1, null)`, [hex64()]))],
   invite_student: async ({ other }) => [fails('invite_student refuses another firm’s student', await one(asOwner(A), `select public.invite_student($1, 'kid@family.example', $2, 'v1', null)`, [other.rows.students.id, hex64()]))],
   log_meeting_drafts_ready: async ({ other }) => [fails('log_meeting_drafts_ready refuses another firm’s meeting', await one(asOwner(A), `select public.log_meeting_drafts_ready($1)`, [other.rows.meetings.id]))],

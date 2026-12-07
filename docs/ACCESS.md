@@ -82,6 +82,9 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/documents finish` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents suggest` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents file` | yes | yes | — | — | — | Files the caller may open, in their firm. |
+| `POST /api/documents file_link` | yes | yes | — | — | — | A Google file kept in Drive, of the caller’s firm, into a folder the caller may open. |
+| `POST /api/documents move` | yes | yes | — | — | — | Anything already filed that the caller may open, to another folder of the same kind. |
+| `POST /api/documents library` | yes | yes | — | — | — | Only the person who added the file; back to My files only while no other member has opened it. |
 | `POST /api/documents rename` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents open` | yes | yes | — | — | — | Files the caller may open, in their firm. |
 | `POST /api/documents settle` | yes | yes | — | — | — | Files the caller may open, in their firm. |
@@ -358,6 +361,15 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `meeting_transcripts_deleting_` | database | database | database | database | — | Deleting a transcript deletes only its untouched promises (never one whose status a counselor changed, or that they linked or unlinked by hand); the others stay with no transcript (a trigger). |
 | `meeting_line_` | database | database | database | database | — | Writes the Activity line for a claimed meeting or a promise changed by hand, as the caller: who did it (their first name) and the student. Called by claim_meeting, set_promise_status, link_promise and unlink_promise. |
 | `meeting_promise_quote_` | database | database | database | database | — | A promise’s words as an Activity line quotes them: at most the first 60 characters. |
+| `document_folder_fits_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `document_is_others_mine` | about self | about self | about self | — | — | True only for another member’s file in My files, which nobody but its uploader may read. |
+| `document_types_keep_system_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `document_types_new_not_system_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `documents_library_rules_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `file_link` | yes | yes | — | — | — | Files a Google Doc, Sheet or Slides file kept in Drive (no stored copy) of the caller’s firm into a folder of the firm, as file_document files a stored one. |
+| `firm_members_take_mine_` | database | database | database | database | — | Called only inside the database (a trigger or another function). |
+| `move_document` | yes | yes | — | — | — | Moves a document of the caller’s firm that has a student, or is in My files or Firm files, to another folder of the right kind. Never one the caller cannot read; a stored file not yet filed is refused (“File it first.”). |
+| `set_document_library` | yes | yes | — | — | — | Moves the caller’s own file between My files and Firm files. Back to My files only while no other member has opened it. |
 
 ## Tables
 

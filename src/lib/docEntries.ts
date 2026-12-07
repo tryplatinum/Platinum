@@ -175,6 +175,13 @@ export const COMPUTED_ESSAYS = 'computed:essays'
 export const COMPUTED_LOOSE = 'computed:loose'
 export const ESSAYS_FOLDER_NAME = 'Essays and writing'
 export const NOT_YET_MIGRATED = 'Not available until the database is updated.'
+/**
+ * Whether the database has 20261215000026: every folder it serves then says
+ * whose it is (a student's or a library's). Before it, scope is absent, and
+ * the screens leave out what needs it (My files, Firm files, moving a Google
+ * file) instead of failing.
+ */
+export const docsMigrated = (types: readonly { scope?: string }[]): boolean => types.some((t) => t.scope !== undefined)
 export const STORIES_STAY = 'Stories stay with the essays'
 export const MANAGED_IN_BILLING = 'Managed in Billing'
 

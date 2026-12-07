@@ -234,7 +234,8 @@ export const documentTypeFrom = (r: Row<'document_types'>): DocumentType => ({
   archivedAt: r.archived_at ? stamp(r.archived_at) : undefined,
   // Absent before migration 20261215000026.
   systemKey: u((r as { system_key?: string | null }).system_key) as DocumentType['systemKey'],
-  scope: (r as { scope?: string | null }).scope === 'library' ? 'library' : undefined,
+  // Absent before 20261215000026: the screens read that as not yet migrated (docsMigrated).
+  scope: ((s) => (s === 'library' || s === 'student' ? s : undefined))((r as { scope?: string | null }).scope),
 })
 
 export const listDraftFrom = (r: Row<'college_list_drafts'>): CollegeListDraft => ({

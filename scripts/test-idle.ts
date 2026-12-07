@@ -538,7 +538,7 @@ function fresh() {
     billingMod.resetBilling()
     check('nothing read yet: 15 minutes and 12 hours', JSON.stringify(tabA.limitsFor('member')) === JSON.stringify({ idleMinutes: 15, sessionHours: 12, warn: true }), tabA.limitsFor('member'))
     billingMod.useBilling.setState({ status: 'off', owner: 'user-idle-a', overview: undefined })
-    check('billing not set up at all (no tables): the defaults, 30 minutes and 12 hours', tabA.limitsFor('member').idleMinutes === 30)
+    check('billing not set up at all (no tables): the defaults, 2½ hours and 12 hours', tabA.limitsFor('member').idleMinutes === 150)
     billingMod.useBilling.setState({ status: 'ready', owner: 'someone-else', overview: overviewWith(240, 168) as never })
     check('another person’s overview left on the tab is not this member’s settings', tabA.limitsFor('member').idleMinutes === 15)
     check('a student’s own sign-in keeps its 7 days', tabA.limitsFor('student').idleMinutes === 7 * 24 * 60)
