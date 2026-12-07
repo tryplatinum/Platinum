@@ -91,7 +91,7 @@ export interface PlanDoc {
   addNote: (text: string, from: string) => void
 }
 
-export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }: { student: Student; essay: StudentDocument; /** The plan page fills the middle. */ active: boolean; /** Back to the draft. `saved`: by `Save plan`, so the rail shows the Plan tab. */ onLeave: (saved: boolean) => void; /** A story named on the page was pressed. */ onStory: (id: string) => void; onSaved?: (plan: EssayPlan) => void }): PlanDoc {
+export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, fresh }: { student: Student; essay: StudentDocument; /** The plan page fills the middle. */ active: boolean; /** Back to the draft. `saved`: by `Save plan`, so the rail shows the Plan tab. */ onLeave: (saved: boolean) => void; /** A story named on the page was pressed. */ onStory: (id: string) => void; onSaved?: (plan: EssayPlan) => void; /** The essay was just made: a page it started with (an essay template's starter) is not built on opening. */ fresh?: boolean }): PlanDoc {
   const data = useData()
   const confirm = useConfirm()
   const [plan, setPlan] = useState<EssayPlan>()
@@ -138,7 +138,8 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     drawLit: true,
   })
 
-  const refreshed = useRef(false)
+  // A just-made essay is not refreshed on opening: making an essay starts no build.
+  const refreshed = useRef(fresh === true)
   const buildingRef = useRef(false)
   const onSavedRef = useRef(onSaved)
   onSavedRef.current = onSaved

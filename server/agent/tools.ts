@@ -905,7 +905,8 @@ async function listTemplates(ctx: AgentContext, kind: string | undefined): Promi
   return {
     ok: true,
     data: (data ?? [])
-      .filter((t) => !t.archived && (!kind || t.kind === kind))
+      // An essay template is a person's, used from New essay: the assistant neither lists nor applies one.
+      .filter((t) => !t.archived && t.kind !== 'essay' && (!kind || t.kind === kind))
       .map((t) => {
         const base = { id: t.id, kind: t.kind, name: t.name }
         if (t.kind === 'task_plan') {
@@ -990,6 +991,7 @@ async function proposeApplyTemplate(ctx: AgentContext, input: Record<string, unk
   const { data: template, error } = await ctx.user.from('templates').select('id, kind, name, content, archived').eq('id', templateId).eq('firm_id', ctx.firmId).maybeSingle()
   if (error) return readFailed('propose_apply_template', error)
   if (!template || template.archived) return { ok: false, error: 'That template was not found among the firm’s active templates.' }
+  if (template.kind === 'essay') return { ok: false, error: 'An essay template cannot be proposed. The counselor uses it from New essay on the Essays page.' }
   const date = typeof input.date === 'string' && ISO_DATE.test(input.date) ? input.date : undefined
   const common = { templateId: template.id, templateName: template.name }
   let payload: ApplyTemplatePayload

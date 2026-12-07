@@ -317,8 +317,8 @@ In the preview the plan is built by a stand-in that reads the page line by line,
     Nothing is sent to anyone by any of them. A pending card made in the essay also shows in the assistant panel on Kevin's page, with `Open in the essay`.
 107. **The chat updates while it is open.** Keep the essay's `Chat` tab open on the laptop and the same essay's chat open on Kevin's side. Send a message from each.
     *Afterwards:* Kevin's message shows on the laptop within about 5 seconds, and yours on Kevin's side within about 10, with no reload. With the tab hidden, or another rail tab open, nothing is asked for.
-108. **The queue.** Press `Essays` in the sidebar.
-    *Afterwards:* `/app/essays`, titled `Essays`, with a line such as "3 need you today." and the groups `Read`, `Answer` and `Nudge`, and `Deadlines` beside them. J and K move between rows and Enter opens one. `Read` and `Reply` open the essay on its `Chat` tab. `Set a step` opens the essay on its `Plan` tab. `Draft a reminder` opens `Write a message` with the first line "Hi Kevin, a reminder about “…”, due (date)."; press `Save draft`: Messages opens on Kevin's conversation with the draft, and nothing is sent until you approve it, with the 10-second Undo.
+108. **The Essays home.** Press `Essays` in the sidebar.
+    *Afterwards:* `/app/essays`: every essay of the firm in one list (see "Essays home" below for the whole walk). J and K move between rows and Enter opens one. A `To answer` row opens the essay on its `Chat` tab, a `Follow up` row on its `Plan` tab. `⋮` → `Draft a reminder` opens `Write a message` with the first line "Hi Kevin, a reminder about “…”, due (date)."; press `Save draft`: Messages opens on Kevin's conversation with the draft, and nothing is sent until you approve it, with the 10-second Undo.
 109. **Share a Google Doc essay. (live)** On the essay, More → `Share with Kevin`.
     *Afterwards:* the dialog asks for "Kevin’s Google address" ("The doc is shared with this address so they can edit it. Google will not email them."). Press `Share`: the item reads `Shared with Kevin`. As Kevin on a laptop, the essay is the Google Doc in a frame, with `Back to your essays`, `Saved to Google Docs`, and `Chat` and `Plan` on the right. If the doc does not show, `Having trouble?` gives Platinum's last copy with "Google Docs did not open here." and `Open in Google Docs`.
 110. **Kevin on a phone.** Open Kevin's link on a phone, Essays, then the Google Doc essay (in the preview, the student address above at under 768px).
@@ -438,6 +438,32 @@ In the preview (`npx vite`, then `preview.html?path=…`; add `&theme=dark` for 
     *Afterwards:* "Essays and writing" lists the essays shared with him as links to their pages, with stage and count; "Your files" lists his uploads and shared files by folder, and the shared Google Doc as "Google Doc · Shared with you" with Open (a new tab in Google). No empty folders, no Unsorted, no Lives in; nothing unshared, nothing in an owner-only folder.
 155. **Phone and dark.** The tab and the Documents page at 390 px, light and dark.
     *Afterwards:* Lives in, Shared and Updated fold into the line under each name ("Essay · Drafting · 169 / 650 words · Google Doc · Shared · Nov 28"); every control is a finger's size; nothing scrolls sideways.
+
+## Essays home
+
+156. **The page.** Press `Essays` in the sidebar, at laptop width.
+    *Afterwards:* one line with `Essays`, a wide rounded search box (`Search essays, students and colleges`) and the filled `New essay`. Under it the band `Start a new essay`: `Blank essay`, one small page card for each of the firm's essay templates (the sample has `Personal statement`, `Why this college`, `Activity essay`), and the dashed `New template`. Then one row of controls: `All`, `To read 1`, `To answer 1`, `Follow up 3`, `Finished` (counts as in the sample), `Student`, `College`, `Due`, and at the right `Sort: Last edit` and `List | Grid`. The list's heads are `Essay`, `Student`, `Status`, `Due`, `Last edit`, with the rows under `Today`, `Previous 7 days` and `Earlier`, and `Showing n of m essays` under them.
+157. **A row.** Hover the amber `To read` of a row.
+    *Afterwards:* its title is the queue's line ("New draft …"). The row has the essay's name and its college, the student, the status, the due date (amber when within 14 days or past) and when it was last edited, and only `⋮` as a button. `⋮` has `Open`, `Open the plan`, `Go to the student`, `Rename`, `Save as template`, `Draft a reminder`.
+158. **Filter and sort.** Press `To answer`, then `All`. Choose `Student` → Kevin Zhang, then `Due` → `This month`, then type "piq" in the search. Then `Clear`. Then `Sort` → `Student`, then `Due date`, then `Essay name`.
+    *Afterwards:* each narrows the list and the address holds it (`?status=…&student=…&due=…&q=…`); a set menu shows its value on the accent-soft fill; `Clear` puts every one back. `Student` groups the rows under each student's name; `Due date` and `Essay name` are flat lists. A search that finds nothing says `No essays match.` with `Clear`.
+159. **Grid.** Press `Grid`, then reload the page.
+    *Afterwards:* page-shaped cards (ruled lines, or `No draft yet`), each with the essay's name (an amber dot when it waits on you) and one line with the student and the last edit. After the reload it is still a grid.
+160. **A template.** Press the `Why this college` card, choose a student, give a name, `Create essay`.
+    *Afterwards:* the dialog opened with `Why this college`, its prompt and `250 words` filled in. The essay opens with an empty draft (`0 / 250 words`), and its Plan tab shows the template's two starter lines as the page, not built (no assistant call). Open the plan: the lines are ordinary paragraphs you can edit.
+161. **New template, and Save as template.** Press `New template`, name it "Community essay", `Make template`. Then on any row `⋮` → `Save as template`.
+    *Afterwards:* the form reads `Name`, `Kind`, `Prompt (optional)`, `Limit (optional)`, `Plan page starter (optional)` and "A template never holds essay text. A new essay from it starts with an empty draft." The new card is in the band and on `Templates` (under Essays). `Save as template` opens the same form with the essay's kind, prompt and limit and no name; nothing of the draft, the plan page or the student is in it.
+162. **The assistant and essay templates. (live)** Ask the assistant "Which templates do we have?", then "Use the Why this college template for Kevin".
+    *Afterwards:* no essay template is listed; the second is refused with "An essay template cannot be proposed. The counselor uses it from New essay on the Essays page."
+163. **Phone.** The same page at 390 px.
+    *Afterwards:* the line wraps under the title, the band and the status control scroll sideways, and each row stacks: the name and college, the student, then the status and the due date, with `⋮` on the right. No column heads.
+
+## Wide screen
+
+164. **A laptop.** At 1440 px or narrower, open Essays, Students, Kevin's page, an essay, its plan page, Messages and Settings.
+    *Afterwards:* everything is exactly where it was before this change: the column is 1040 px and starts at the page's left edge.
+165. **A wide display.** Make the window 1920 px wide, then 2560 px.
+    *Afterwards:* the page's column is centred in the page and wider, at most 1360 px at 2560. Lists (Essays, Students, Messages) use the whole column; their flexible column takes the room and the fixed ones keep their size. Settings keeps its narrow measure, centred. An essay and its plan page keep the writing column centred left of the rail, and the rail keeps its width. Type, rows and controls are the same size as on the laptop.
 
 ## If something is off
 

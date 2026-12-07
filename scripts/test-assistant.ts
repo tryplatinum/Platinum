@@ -122,12 +122,14 @@ const PLAN = randomUUID()
 const PLAN_BACK = randomUUID()
 const MESSAGE = randomUUID()
 const HANDOUT = randomUUID()
+const ESSAY_TEMPLATE = randomUUID()
 const template = (id: string, kind: string, name: string, content: unknown, archived = false) => ({ id, firm_id: FIRM, seq: 1, kind, name, content, archived, created_by: COUNSELOR })
 db.table('templates').push(
   template(PLAN, 'task_plan', 'Recommendation requests', { tasks: [{ title: 'Ask a teacher', owner: 'student', due: { from: 'after_assigned', days: 7 } }, { title: 'Send the brag sheet', owner: 'parent', due: { from: 'after_assigned', days: 14 } }] }),
   template(PLAN_BACK, 'task_plan', 'Application countdown', { dateLabel: 'the deadline', tasks: [{ title: 'Final read', owner: 'counselor', due: { from: 'before_date', days: 3 } }] }),
   template(MESSAGE, 'message', 'Deadline heads-up', { to: 'parent', bodies: { en: 'Hello {{parent_name}}, {{student_first_name}} has something due {{due_date}}.' } }),
   template(HANDOUT, 'handout', 'Essay guide', { source: 'text', text: 'Read this.' }),
+  template(ESSAY_TEMPLATE, 'essay', 'Why this college', { promptKind: 'why_college', prompt: 'Why us?', limit: { max: 250, unit: 'words' } }),
   template(randomUUID(), 'message', 'Old one', { to: 'student', bodies: { en: 'Hi' } }, true),
 )
 // "Ask me first" for a late student task, so a reminder waits in the Inbox.
@@ -238,6 +240,7 @@ const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
 
   const templates = (await data(general(), 'list_templates')) as unknown as { id: string; kind: string; needs?: string[]; blanks?: string[] }[]
   check('list_templates gives the active templates by kind', templates.length === 4 && !text(templates).includes('Old one'))
+  check('list_templates never offers an essay template', templates.every((t) => t.kind !== 'essay' && t.id !== ESSAY_TEMPLATE) && ((await data(general(), 'list_templates', { kind: 'essay' })) as unknown as unknown[]).length === 0)
   check('…with what each needs: a date to count back from, or a message’s blanks', templates.find((t) => t.id === PLAN_BACK)?.needs?.length === 1 && templates.find((t) => t.id === PLAN)?.needs?.length === 0 && (templates.find((t) => t.id === MESSAGE)?.blanks?.length ?? 0) === 3 && text(templates.find((t) => t.id === MESSAGE)?.needs).includes('due date'), text(templates))
 
   const off = await data(general(), 'list_calendar')
@@ -318,6 +321,9 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   await data(emily(), 'propose_apply_template', { templateId: MESSAGE, date: day(10), rationale: 'r' })
   const messageRow = proposals().at(-1)!
   check('propose_apply_template for a message names the template and who it is for', messageRow.payload.templateKind === 'message' && messageRow.payload.to === 'parent' && messageRow.payload.dueDate === day(10))
+  const essayRefused = await error(emily(), 'propose_apply_template', { templateId: ESSAY_TEMPLATE, rationale: 'r' })
+  check('an essay template is refused by propose_apply_template, in code', /essay template cannot be proposed/i.test(essayRefused ?? ''), essayRefused)
+  check('…and both tools say so in their descriptions', /Essay templates are not listed/.test(JSON.stringify((AGENT_TOOLS as { name: string }[]).find((t) => t.name === 'list_templates'))) && /essay template cannot be proposed/i.test(JSON.stringify((AGENT_TOOLS as { name: string }[]).find((t) => t.name === 'propose_apply_template'))))
   check('a handout, an archived template, or one that is not the firm’s is refused', Boolean(await error(emily(), 'propose_apply_template', { templateId: HANDOUT, rationale: 'r' })) && Boolean(await error(emily(), 'propose_apply_template', { templateId: randomUUID(), rationale: 'r' })))
 
   // task_change

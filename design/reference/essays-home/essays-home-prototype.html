@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Platinum essays home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@600;700&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a documents home. Search on top, a strip to start a new essay, then every essay in one list or grid with filters. Centred, so it holds on a wide screen. */
+:root{
+  --canvas:#f9f8f6; --surface:#ffffff; --surface-2:#f1f3f6; --paper:#ffffff; --paper-edge:#dfe4ea;
+  --line:#e9edf2; --line-strong:#7f8ca0; --thread:#c9d1dc;
+  --heading:#11284b; --ink:#151e2d; --ink-soft:#23436b; --muted:#53647a;
+  --accent:#355e91; --accent-soft:#e8eff8; --primary:#11284b; --on-primary:#ffffff;
+  --warn:#956118; --warn-soft:#fff3dc; --good:#28765d; --good-soft:#e6f3ec;
+  --sans:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --display:'Manrope','Inter',ui-sans-serif,system-ui,sans-serif;
+  --serif:'Newsreader',Georgia,serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --canvas:#0d1f3a; --surface:#12284b; --surface-2:#1b3660; --paper:#f4f1ea; --paper-edge:#2a4672;
+  --line:#22406b; --line-strong:#6f86a8; --thread:#35527e;
+  --heading:#f2f5fa; --ink:#e4eaf3; --ink-soft:#c5d3e6; --muted:#9fb1c9;
+  --accent:#9cc0ee; --accent-soft:#1d3b68; --primary:#ffffff; --on-primary:#11284b;
+  --warn:#f0c377; --warn-soft:#4a3a17; --good:#7fd0b3; --good-soft:#173f37}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --canvas:#0d1f3a; --surface:#12284b; --surface-2:#1b3660; --paper:#f4f1ea; --paper-edge:#2a4672;
+  --line:#22406b; --line-strong:#6f86a8; --thread:#35527e;
+  --heading:#f2f5fa; --ink:#e4eaf3; --ink-soft:#c5d3e6; --muted:#9fb1c9;
+  --accent:#9cc0ee; --accent-soft:#1d3b68; --primary:#ffffff; --on-primary:#11284b;
+  --warn:#f0c377; --warn-soft:#4a3a17; --good:#7fd0b3; --good-soft:#173f37}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--ink);font:14px/20px var(--sans)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:clamp(1040px,62vw,1360px);margin:0 auto;padding:20px 24px 80px;display:flex;flex-direction:column;gap:20px}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+h1{font:600 18px/26px var(--display);color:var(--heading);margin:0}
+.search{flex:1;min-width:220px;max-width:640px;margin:0 auto;height:40px;border-radius:20px;border:1px solid var(--thread);background:var(--surface-2);padding:0 16px;color:var(--ink)}
+.search::placeholder{color:var(--muted)}
+.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);font-size:13px;font-weight:500;color:var(--heading);white-space:nowrap}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.band{background:var(--canvas);border-radius:12px;padding:12px 16px}
+.cap{font-size:13px;line-height:18px;color:var(--muted)}
+.label{font:500 14px/20px var(--sans);color:var(--heading)}
+.starts{display:flex;gap:16px;overflow-x:auto;padding:10px 2px 2px}
+.start{border:0;background:none;padding:0;text-align:left;width:96px;flex-shrink:0;display:flex;flex-direction:column;gap:6px}
+.sheet{height:112px;border-radius:6px;border:1px solid var(--paper-edge);background:var(--paper);padding:14px 12px;display:flex;flex-direction:column;gap:5px;overflow:hidden}
+.start:hover .sheet,.gcard:hover .sheet{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.sheet i{display:block;height:3px;border-radius:2px;background:#c9d1dc}
+.sheet i.h{height:5px;width:60%;background:#7f8ca0;margin-bottom:4px}
+.sheet.dashed{border-style:dashed;background:none}
+.dlg{position:fixed;inset:0;background:rgb(0 0 0/.45);display:none;place-items:center;z-index:8;padding:16px}
+.dlg.on{display:grid}
+.dlg form{background:var(--surface);border:1px solid var(--thread);border-radius:16px;padding:20px;width:min(460px,100%);display:flex;flex-direction:column;gap:12px}
+.dlg label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.dlg input,.dlg textarea{border:1px solid var(--line-strong);border-radius:8px;padding:7px 10px;background:var(--surface);color:var(--ink);font:14px/20px var(--sans)}
+.dlg textarea{height:72px;resize:vertical}
+.sheet .plus{margin:auto;font-size:34px;line-height:1;color:#355e91}
+.start b{font-weight:500;font-size:13px;color:var(--heading)}
+.needs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{border:1px solid var(--thread);background:var(--surface);border-radius:99px;padding:3px 12px;font-size:13px;font-weight:500;color:var(--heading)}
+.pill[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.pill[disabled]{border-color:transparent;color:var(--muted);font-weight:400;cursor:default}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+select{height:32px;border-radius:8px;border:1px solid var(--thread);background:var(--surface);padding:0 8px;font-size:13px;max-width:128px}
+select.set{border-color:var(--accent);background:var(--accent-soft);color:var(--heading)}
+.sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--thread);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--surface);padding:5px 10px;font-size:13px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--heading)}
+.cols,.row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) 150px 90px 120px 32px;gap:0 16px;align-items:center}
+.cols{height:32px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.group{font:500 13px/18px var(--sans);color:var(--muted);padding:16px 0 4px}
+.row{min-height:52px;border-bottom:1px solid var(--line);cursor:pointer;padding:4px 0}
+.row:hover{background:var(--surface-2)}
+.name{font-weight:500;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who{display:flex;align-items:center;gap:8px;min-width:0}
+.av{width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--ink-soft);font-size:11px;font-weight:600;display:grid;place-items:center;flex-shrink:0}
+.chip{font-size:12px;line-height:18px;padding:0 8px;border-radius:99px;background:var(--surface-2);color:var(--ink-soft);white-space:nowrap;justify-self:start}
+.chip.final{background:var(--good-soft);color:var(--good)}
+.num{font-variant-numeric:tabular-nums;font-size:13px}
+.warn{color:var(--warn)}
+.need{display:flex;align-items:center;gap:8px;min-width:0}
+.need span{font-size:13px;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--heading)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn);flex-shrink:0}
+.more{border:0;background:none;width:32px;height:32px;border-radius:8px;color:var(--muted);font-size:18px}
+.more:hover{background:var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:20px;padding-top:8px}
+.gcard{border:0;background:none;padding:0;text-align:left;display:flex;flex-direction:column;gap:8px;cursor:pointer}
+.gcard .sheet{height:200px;padding:18px 16px}
+.gcard .sheet p{margin:0;font:400 7px/10px var(--serif);color:#53647a}
+.menu{position:fixed;z-index:5;background:var(--surface);border:1px solid var(--thread);border-radius:10px;box-shadow:0 16px 40px rgb(0 0 0/.22);padding:6px;display:none;flex-direction:column;min-width:190px}
+.menu.on{display:flex}
+.menu button{border:0;background:none;text-align:left;padding:7px 10px;border-radius:6px;font-size:14px}
+.menu button:hover{background:var(--surface-2)}
+.empty{padding:48px 0;text-align:center;color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--heading);color:var(--surface);padding:10px 16px;border-radius:8px;font-size:13px;display:none;z-index:9;max-width:calc(100% - 32px)}
+.toast.on{display:block}
+@media (max-width:900px){
+  .cols{display:none}
+  .row{grid-template-columns:minmax(0,1fr) 32px;gap:2px 8px;padding:10px 0}
+  .row>*{grid-column:1}.row>.more{grid-column:2;grid-row:1/span 3}
+  .row>.num{display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Essays</h1>
+    <input class="search" id="q" type="search" placeholder="Search essays, students and colleges" aria-label="Search essays">
+    <button type="button" class="btn primary" data-new="Blank essay">New essay</button>
+  </div>
+
+  <div class="band">
+    <span class="cap">Start a new essay</span>
+    <div class="starts" id="starts"></div>
+  </div>
+
+  <div>
+    <div class="bar">
+      <div class="seg" id="needs" role="group" aria-label="Status"></div>
+      <select id="fStudent" aria-label="Student"></select>
+      <select id="fCollege" aria-label="College"></select>
+      <select id="fDue" aria-label="Due"></select>
+      <button type="button" class="btn" id="clear" style="display:none;border-color:transparent;color:var(--accent)">Clear</button>
+      <span class="sp"></span>
+      <select id="sort" aria-label="Sort"><option value="edit">Sort: last edit</option><option value="due">Due date</option><option value="student">Student</option><option value="name">Essay name</option></select>
+      <div class="seg" role="group" aria-label="View"><button type="button" id="vList" aria-pressed="true">List</button><button type="button" id="vGrid" aria-pressed="false">Grid</button></div>
+    </div>
+    <div id="list"></div>
+    <p class="cap" id="showing" style="margin-top:12px"></p>
+  </div>
+</div>
+<div class="menu" id="menu" role="menu">
+  <button type="button" data-act="Opens the essay">Open</button>
+  <button type="button" data-act="Opens the essay on its plan page">Open the plan</button>
+  <button type="button" data-act="Opens the student's page">Go to the student</button>
+  <button type="button" data-act="Rename, in place">Rename</button>
+  <button type="button" data-act="Saves this essay's prompt and limit as a template; none of its text or plan is copied">Save as template</button>
+  <button type="button" data-act="Opens Write a message with a first line; nothing is sent">Draft a reminder</button>
+</div>
+<div class="dlg" id="dlg"><form id="tplForm">
+  <span class="label">New essay template</span>
+  <label for="tName">Name<input id="tName" required placeholder="Why this college"></label>
+  <label for="tPrompt">Prompt (optional)<textarea id="tPrompt" placeholder="The question the student answers"></textarea></label>
+  <label for="tLimit">Limit (optional)<input id="tLimit" placeholder="250 words"></label>
+  <label for="tPlan">Plan page starter (optional)<textarea id="tPlan" placeholder="Your own questions or notes that every plan page for this essay starts with"></textarea></label>
+  <span class="cap">A template never holds essay text. A new essay from it starts with an empty draft.</span>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="tCancel">Cancel</button><button type="submit" class="btn primary">Save template</button></div>
+</form></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+// Invented sample. edit = days since the last edit; due = days from today (null: no deadline).
+const E = [
+  ['Personal statement','','Aaron Lin','Second draft',612,650,80,0,'read','New draft this morning · 84 words changed','Read'],
+  ['Why Halden','Halden University','Aaron Lin','First draft',188,250,24,1,'follow','No next step since Dec 6','Set a step'],
+  ['Community essay','Marlow College','Aaron Lin','Brainstorm',0,300,31,null,'',''],
+  ['Personal statement','','Priya Raman','Polish',648,650,24,0,'answer','“Is it okay that my ending is a question?”','Reply'],
+  ['Why Westbrook','Westbrook Institute','Priya Raman','Second draft',271,250,6,3,'read','New draft 3 days ago · 21 words over the limit','Read'],
+  ['Activity essay','Westbrook Institute','Priya Raman','Final',149,150,6,9,'',''],
+  ['Personal statement','','Diego Marsh','First draft',702,650,24,5,'',''],
+  ['Why Marlow','Marlow College','Diego Marsh','Brainstorm',64,300,31,12,'follow','No edits in 12 days · step overdue','Draft a reminder'],
+  ['Intellectual curiosity','Halden University','Diego Marsh','First draft',233,300,24,6,'',''],
+  ['Personal statement','','Hana Okoye','Final',641,650,-2,20,'',''],
+  ['Why Halden','Halden University','Hana Okoye','Polish',246,250,24,2,'',''],
+  ['Roommate letter','Stoneleigh College','Hana Okoye','Second draft',203,250,45,4,'','']
+].map((r,i)=>({id:i,name:r[0],college:r[1],student:r[2],stage:r[3],count:r[4],limit:r[5],due:r[6],edit:r[7],need:r[8],line:r[9],action:r[10]}));
+const STARTS=[['Personal statement','650 words',5],['Why this college','250 words',4],['Activity essay','150 words',3],['Community essay','300 words',4]];
+const $=(id)=>document.getElementById(id), esc=(s)=>String(s).replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const st={q:'',student:'',college:'',stage:'open',due:'',need:'',sort:'edit',view:'list'};
+const day=(n)=>{const d=new Date(2026,11,7+n);return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+const editWord=(n)=>n===null?'—':n===0?'Today':n===1?'Yesterday':n+' days ago';
+const lines=(n)=>'<i class="h"></i>'+Array.from({length:n*3},(_, i)=>`<i style="width:${[100,94,88,97,72][i%5]}%"></i>`).join('');
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2600)}
+function opts(id,first,vals){$(id).innerHTML=`<option value="">${first}</option>`+vals.map((v)=>`<option value="${esc(v[0])}">${esc(v[1])}</option>`).join('')}
+opts('fStudent','Student',[...new Set(E.map((e)=>e.student))].map((s)=>[s,s]));
+opts('fCollege','College',[...new Set(E.map((e)=>e.college).filter(Boolean))].map((s)=>[s,s]).concat([['none','No college']]));
+opts('fDue','Due',[['week','This week'],['month','This month'],['past','Past due'],['none','No deadline']]);
+function renderStarts(){$('starts').innerHTML=`<button type="button" class="start" data-new="Blank essay"><span class="sheet"><span class="plus">+</span></span><b>Blank essay</b></button>`+STARTS.map(([n,l,k])=>`<button type="button" class="start" data-new="${esc(n)}"><span class="sheet">${lines(k)}</span><b>${esc(n)}</b></button>`).join('')+`<button type="button" class="start" id="newTpl"><span class="sheet dashed"><span class="plus" style="font-size:22px">+</span></span><b>New template</b></button>`}
+renderStarts();
+
+function passes(e,skipNeed){
+  const q=st.q.toLowerCase();
+  if(q&&!(e.name+' '+e.student+' '+e.college).toLowerCase().includes(q))return false;
+  if(st.student&&e.student!==st.student)return false;
+  if(st.college&&(st.college==='none'?e.college:e.college!==st.college))return false;
+  if(st.stage==='open'?e.stage==='Final':st.stage!=='all'&&e.stage!==st.stage)return false;
+  if(st.due==='week'&&!(e.due!==null&&e.due>=0&&e.due<=7))return false;
+  if(st.due==='month'&&!(e.due!==null&&e.due>=0&&e.due<=31))return false;
+  if(st.due==='past'&&!(e.due!==null&&e.due<0))return false;
+  if(st.due==='none'&&e.due!==null)return false;
+  return true;
+}
+const NEED={read:'To read',answer:'To answer',follow:'Follow up'};
+const SORT={edit:(a,b)=>(a.edit??999)-(b.edit??999),due:(a,b)=>(a.due??999)-(b.due??999),student:(a,b)=>a.student.localeCompare(b.student)||a.name.localeCompare(b.name),name:(a,b)=>a.name.localeCompare(b.name)};
+function rowHtml(e){
+  const over=e.count>e.limit, soon=e.due!==null&&e.due<=7;
+  return `<div class="row" tabindex="0" data-open="${e.id}">
+    <div><div class="name">${esc(e.name)}</div>${e.college?`<div class="sub">${esc(e.college)}</div>`:''}</div>
+    <div class="who"><span class="av">${e.student.split(' ').map((w)=>w[0]).join('')}</span><span class="sub" style="color:var(--ink)">${esc(e.student)}</span></div>
+    ${e.need?`<span class="status" title="${esc(e.line)}"><span class="dot" aria-hidden="true"></span>${NEED[e.need]}</span>`:`<span class="sub">${e.stage}</span>`}
+    <span class="num ${soon?'warn':''}">${e.due===null?'\u2014':day(e.due)}</span>
+    <span class="sub">${editWord(e.edit)}</span>
+    <button type="button" class="more" data-more="${e.id}" aria-label="More for ${esc(e.name)}">⋮</button></div>`;
+}
+function cardHtml(e){
+  return `<button type="button" class="gcard" data-open="${e.id}"><span class="sheet">${e.count?`<p>${'The first lines of the draft show here so the essay is recognisable at a glance. '.repeat(Math.min(9,Math.ceil(e.count/70)))}</p>`:'<p>No draft yet. The plan page is open.</p>'}</span>
+  <span><span class="name" style="display:block">${e.need?'<span class="dot" style="display:inline-block;margin-right:6px"></span>':''}${esc(e.name)}</span><span class="sub" style="display:block">${esc(e.student)} · ${editWord(e.edit)}</span></span></button>`;
+}
+function render(){
+  st.stage=st.need==='final'?'Final':'open';
+  const base=E.filter((e)=>passes(e,true));
+  const n=(k)=>base.filter((e)=>e.need===k).length;
+  $('needs').innerHTML=[['','All'],['read','To read'],['answer','To answer'],['follow','Follow up'],['final','Finished']].map(([k,w])=>`<button type="button" data-need="${k}" aria-pressed="${st.need===k}">${w}${k&&k!=='final'&&n(k)?` <b style="font-weight:600">${n(k)}</b>`:''}</button>`).join('');
+  const rows=base.filter((e)=>!st.need||st.need==='final'||e.need===st.need).sort(SORT[st.sort]);
+  let html='';
+  if(!rows.length)html='<div class="empty">No essays match. <button type="button" class="btn" id="clear2">Clear</button></div>';
+  else if(st.view==='grid')html='<div class="grid">'+rows.map(cardHtml).join('')+'</div>';
+  else{
+    html='<div class="cols"><span>Essay</span><span>Student</span><span>Status</span><span>Due</span><span>Last edit</span><span></span></div>';
+    if(st.sort==='edit'){const G=[['Today',(e)=>e.edit===0],['Previous 7 days',(e)=>e.edit!==null&&e.edit>0&&e.edit<=7],['Earlier',(e)=>e.edit===null||e.edit>7]];G.forEach(([t,f])=>{const g=rows.filter(f);if(g.length)html+=`<div class="group">${t}</div>`+g.map(rowHtml).join('')});}
+    else if(st.sort==='student'){[...new Set(rows.map((e)=>e.student))].forEach((s)=>{html+=`<div class="group">${esc(s)}</div>`+rows.filter((e)=>e.student===s).map(rowHtml).join('')});}
+    else html+=rows.map(rowHtml).join('');
+  }
+  $('list').innerHTML=html;
+  $('showing').textContent=rows.length<E.length&&rows.length?`Showing ${rows.length} of ${E.length} essays`:'';
+  const set=st.q||st.student||st.college||st.due||st.need;
+  $('clear').style.display=set?'':'none';
+  [['fStudent','student'],['fCollege','college'],['fDue','due']].forEach(([id,k])=>$(id).classList.toggle('set',!!st[k]));
+  $('vList').setAttribute('aria-pressed',st.view==='list');$('vGrid').setAttribute('aria-pressed',st.view==='grid');
+}
+function clearAll(){Object.assign(st,{q:'',student:'',college:'',stage:'open',due:'',need:''});$('q').value='';$('fStudent').value='';$('fCollege').value='';$('fDue').value='';render()}
+$('q').addEventListener('input',(e)=>{st.q=e.target.value;render()});
+[['fStudent','student'],['fCollege','college'],['fDue','due'],['sort','sort']].forEach(([id,k])=>$(id).addEventListener('change',(e)=>{st[k]=e.target.value;render()}));
+document.addEventListener('click',(ev)=>{
+  const m=$('menu'),t=ev.target.closest('button,[data-open]');
+  if(!t||!t.dataset.more)m.classList.remove('on');
+  if(!t)return;const d=t.dataset;
+  if(d.more){ev.stopPropagation();const r=t.getBoundingClientRect();m.classList.add('on');m.style.top=Math.min(r.bottom+4,innerHeight-m.offsetHeight-8)+'px';m.style.left=Math.max(8,r.right-m.offsetWidth)+'px'}
+  else if(d.act)toast(d.act+'.');
+  else if(d.need!==undefined){st.need=d.need;render()}
+  else if(t.id==='newTpl'){$('dlg').classList.add('on');$('tName').focus()}
+  else if(t.id==='tCancel')$('dlg').classList.remove('on');
+  else if(d.new)toast(`Opens New essay, set to “${d.new}”. You pick the student there.`);
+  else if(t.id==='clear'||t.id==='clear2')clearAll();
+  else if(t.id==='vList'||t.id==='vGrid'){st.view=t.id==='vGrid'?'grid':'list';render()}
+  else if(d.open!==undefined){const e=E[d.open];toast(`Opens ${e.student}’s “${e.name}”.`)}
+});
+document.addEventListener('keydown',(ev)=>{if(ev.key==='Enter'&&ev.target.dataset&&ev.target.dataset.open!==undefined)ev.target.click()});
+$('tplForm').addEventListener('submit',(ev)=>{ev.preventDefault();STARTS.push([$('tName').value.trim(),$('tLimit').value.trim()||'No limit',$('tPrompt').value.trim()?4:2]);ev.target.reset();$('dlg').classList.remove('on');renderStarts();toast('Template saved. It is also on the Templates page.')});
+render();
+</script>
+</body>
+</html>

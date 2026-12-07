@@ -1,22 +1,26 @@
-// Templates: a firm's own reusable material. Three kinds in one library: a
-// task plan, a message, and a handout. This file is the contract for what a
+// Templates: a firm's own reusable material. Four kinds in one library: a
+// task plan, a message, a handout, and an essay (what a counselor assigns
+// again and again: a prompt kind, a prompt, a limit and a plan page starter,
+// never any essay text). This file is the contract for what a
 // template holds and the pure rules for using one: turning offsets into dates
 // and filling placeholders. Nothing here calls a model, the network or a clock
 // it was not handed. A message template never sends: filling one only makes
 // text for a draft a counselor approves.
 
 import { z } from 'zod'
+import { LIMIT_UNITS, PROMPT_KINDS } from './essayWorkspace.js'
 
-export const TEMPLATE_KINDS = ['task_plan', 'message', 'handout'] as const
+export const TEMPLATE_KINDS = ['task_plan', 'message', 'handout', 'essay'] as const
 export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
 
-export const TEMPLATE_KIND_LABEL: Record<TemplateKind, string> = { task_plan: 'Task plan', message: 'Message', handout: 'Handout' }
+export const TEMPLATE_KIND_LABEL: Record<TemplateKind, string> = { task_plan: 'Task plan', message: 'Message', handout: 'Handout', essay: 'Essay' }
 
 /** What each kind is for, said on the Templates page and in its empty states. */
 export const TEMPLATE_KIND_PURPOSE: Record<TemplateKind, string> = {
   task_plan: 'A named list of tasks with owners and due dates worked out for each student.',
   message: 'A text or email with blanks that are filled in for each student or parent. It becomes a draft you approve; it never sends itself.',
   handout: 'A worksheet or outline a student works from. Giving one makes a task with the handout attached.',
+  essay: 'An essay you assign again and again: its kind, prompt and limit, and the questions every plan page for it starts with. A new essay from it starts with an empty draft.',
 }
 
 export type TemplateLanguage = 'en' | 'zh-Hans' | 'zh-Hant'
@@ -71,9 +75,29 @@ export const handoutContent = z.discriminatedUnion('source', [
 ])
 export type HandoutContent = z.infer<typeof handoutContent>
 
-export type TemplateContent = TaskPlanContent | MessageContent | HandoutContent
+// ── Essay ───────────────────────────────────────────────────────────────────
 
-const CONTENT = { task_plan: taskPlanContent, message: messageContent, handout: handoutContent } as const
+/** The longest prompt and plan page starter an essay template keeps, in characters. */
+export const ESSAY_TEMPLATE_CAPS = { prompt: 2000, planStarter: 4000, limit: 10_000 } as const
+
+/**
+ * What a counselor assigns again and again. Strict: a field that is not one
+ * of these four (a draft, a text, a body, a story) is refused, so a template
+ * never holds essay text and a student's words never travel into it.
+ */
+export const essayContent = z.strictObject({
+  promptKind: z.enum(PROMPT_KINDS),
+  /** The question the student answers. */
+  prompt: z.string().trim().max(ESSAY_TEMPLATE_CAPS.prompt).optional(),
+  limit: z.strictObject({ max: z.number().int().min(1).max(ESSAY_TEMPLATE_CAPS.limit), unit: z.enum(LIMIT_UNITS) }).optional(),
+  /** The counselor's own questions or notes that every plan page for this essay starts with. Plain text, one paragraph a line. */
+  planStarter: z.string().max(ESSAY_TEMPLATE_CAPS.planStarter).optional(),
+})
+export type EssayContent = z.infer<typeof essayContent>
+
+export type TemplateContent = TaskPlanContent | MessageContent | HandoutContent | EssayContent
+
+const CONTENT = { task_plan: taskPlanContent, message: messageContent, handout: handoutContent, essay: essayContent } as const
 
 export type ContentResult<K extends TemplateKind = TemplateKind> = { ok: true; value: z.infer<(typeof CONTENT)[K]> } | { ok: false; message: string }
 

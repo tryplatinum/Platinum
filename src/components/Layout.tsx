@@ -70,7 +70,7 @@ interface Place {
 
 /**
  * An essay or a story open on its own page. The sidebar folds to a 56px strip
- * of icons there, and the page is not held to the 1040px content width: the
+ * of icons there, and the page is not held to the content column (`page-column`): the
  * document gets the room.
  */
 export const isDocumentPage = (pathname: string): boolean => /^\/app\/students\/[^/]+\/(essays|stories)\/[^/]+\/?$/.test(pathname)
@@ -402,7 +402,7 @@ export function CounselorLayout() {
             </div>
           </>
         ) : (
-          <div className="page-content flex max-w-[1040px] flex-col gap-8">
+          <div className="page-content page-column flex flex-col gap-8">
             {/* The meeting recorder: its countdown, then Recording with Pause and Stop, on every page. */}
             <RecorderBar />
             {/* A new page rises in. Filters and tabs change only the query, and do not. */}
