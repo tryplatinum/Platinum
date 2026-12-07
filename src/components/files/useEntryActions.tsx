@@ -1,0 +1,294 @@
+// What can be done to an entry of the documents list (lib/docEntries.ts), one
+// function each, for the student's Documents tab and the sidebar Documents
+// page alike. Each kind goes through its own existing path: a stored file
+// through the store's file actions (browser/ops.ts), an essay through the
+// store's ordinary save, a story through the stories service, a live Google
+// file or a link through move_document and the ordinary save. An invoice is
+// Billing's: here it only opens.
+//
+// The dialogs these open (rename, move, details, the preview window) are
+// drawn by `dialogs`, which the screen puts once at its end.
+
+import { useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import type { CameFrom } from '../../../shared/essayWorkspace'
+import { safeHref } from '../../../shared/safeUrl'
+import { STORIES_STAY, docsMigrated, type DocEntry } from '../../lib/docEntries'
+import { essayDocBackend } from '../../services/essayDoc'
+import { setSharedWithStudent } from '../../services/sharing'
+import { storiesBackend } from '../../services/stories'
+import { useStore } from '../../store/store'
+import type { ID, StudentDocument } from '../../types'
+import { Button, Field, Modal, ModalFooter, inputClass, useConfirm, useToast } from '../ui'
+import { EntryDetails } from './browser/DetailsPanel'
+import type { MenuItem } from './browser/Menu'
+import { MoveDialog } from './browser/MoveDialog'
+import { downloadFile, moveToFolder, reasonOf, remove } from './browser/ops'
+import { PreviewWindow } from './browser/PreviewWindow'
+import { patchStory, reloadDocExtras } from './docs'
+
+const firstOf = (name: string | undefined) => name?.trim().split(/\s+/)[0]
+
+/** Sets a document's folder in memory at once, before the server answers; `undo` puts it back. */
+function placeAt(id: ID, typeId: ID | undefined): void {
+  useStore.setState((s) => ({ data: { ...s.data, documents: s.data.documents.map((d) => (d.id === id ? { ...d, typeId } : d)) } }))
+}
+
+export interface EntryActions {
+  open: (entry: DocEntry, list?: readonly DocEntry[]) => void
+  /** The row menu, in the design's order. */
+  menu: (entry: DocEntry, firstName?: string) => MenuItem[]
+  moveTo: (entries: readonly DocEntry[], typeId: ID) => Promise<void>
+  askMove: (entries: readonly DocEntry[]) => void
+  remove: (entries: readonly DocEntry[]) => Promise<void>
+  download: (entries: readonly DocEntry[]) => Promise<void>
+  share: (entry: DocEntry, on: boolean, firstName?: string) => Promise<void>
+  details: (entry: DocEntry) => void
+  busy: boolean
+  dialogs: ReactNode
+}
+
+export function useEntryActions({ from, studentFirstName }: { /** Where an essay or story opened from here goes back to. */ from: CameFrom; studentFirstName?: (entry: DocEntry) => string | undefined }): EntryActions {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [renaming, setRenaming] = useState<{ entry: DocEntry; title: string }>()
+  const [moving, setMoving] = useState<readonly DocEntry[]>()
+  const [showing, setShowing] = useState<DocEntry>()
+  const [preview, setPreview] = useState<{ ids: ID[]; open: ID }>()
+  const [busy, setBusy] = useState(false)
+  const data = () => useStore.getState().data
+  const nameOf = (entry: DocEntry) => studentFirstName?.(entry) ?? firstOf(data().students.find((s) => s.id === entry.studentId)?.firstName)
+
+  // ── Open ──
+  const open = (entry: DocEntry, list: readonly DocEntry[] = [entry]) => {
+    if (entry.open.how === 'route') return void navigate(entry.open.to, { state: { from } })
+    if (entry.open.how === 'tab') {
+      const href = safeHref(entry.open.href)
+      if (href) window.open(href, '_blank', 'noopener,noreferrer')
+      return
+    }
+    const ids = list.filter((e) => e.open.how === 'preview' && e.doc && e.unsorted !== 'sorting').map((e) => e.id)
+    setPreview({ ids: ids.includes(entry.id) ? ids : [entry.id], open: entry.id })
+  }
+
+  // ── Rename ──
+  const rename = async (entry: DocEntry, title: string) => {
+    const next = title.trim()
+    if (!next || next === entry.title) return
+    const { updateDocument, renameFile } = useStore.getState()
+    if (entry.kind === 'essay') updateDocument(entry.id, { name: next })
+    else if (entry.kind === 'story') {
+      await storiesBackend().edit(entry.id, { title: next })
+      if (entry.studentId) patchStory(entry.studentId, entry.id, { title: next })
+    } else if (entry.kind === 'file') await renameFile(entry.id, next)
+    else updateDocument(entry.id, { name: next, title: next })
+  }
+
+  // ── Move ──
+  const moveOne = async (entry: DocEntry, typeId: ID): Promise<void> => {
+    const doc = entry.doc
+    if (!doc) return
+    const target = data().documentTypes.find((f) => f.id === typeId)
+    if (entry.kind === 'file') return void (await moveToFolder(doc, typeId))
+    if (entry.kind === 'link' && !docsMigrated(data().documentTypes)) return void (await moveToFolder(doc, typeId))
+    // An essay that is a shared Google Doc, going where only an owner can open: the doc's sharing stops first.
+    if (entry.kind === 'essay' && doc.driveFileId && doc.sharedWithStudent && target && target.sensitivity !== 'standard') await essayDocBackend().share(doc.id, '', false)
+    const before = doc.typeId
+    placeAt(doc.id, typeId)
+    try {
+      await useStore.getState().moveDocument(doc.id, typeId)
+    } catch (error) {
+      placeAt(doc.id, before)
+      throw error
+    }
+  }
+  const moveTo = async (entries: readonly DocEntry[], typeId: ID) => {
+    const target = data().documentTypes.find((f) => f.id === typeId)
+    const name = target?.name ?? 'the folder'
+    const todo = entries.filter((e) => e.can.move && e.folderId !== typeId)
+    const skipped = entries.filter((e) => !e.can.move)
+    const stories = skipped.filter((e) => e.kind === 'story').length
+    if (todo.length === 0) return toast(stories ? `${stories === 1 ? 'A story stays' : 'Stories stay'} with the essays.` : entries.length === 1 ? `It is already in ${name}.` : `They are already in ${name}.`)
+    // Moving a shared essay where only an owner can open stops sharing it: said first.
+    const shared = todo.filter((e) => e.kind === 'essay' && e.shared)
+    if (target && target.sensitivity !== 'standard' && shared.length) {
+      const first = nameOf(shared[0]) ?? 'the student'
+      if (!(await confirm({ title: 'Move to an owner-only folder', body: `Moving this to an owner-only folder stops sharing it with ${first}.`, action: 'Move' }))) return
+    }
+    setBusy(true)
+    const failed: string[] = []
+    for (const e of todo) {
+      try {
+        await moveOne(e, typeId)
+      } catch (error) {
+        failed.push(`“${e.title}”: ${gone(error)}`)
+      }
+    }
+    setBusy(false)
+    const done = todo.length - failed.length
+    const skippedLine = stories ? ` ${stories === 1 ? 'One story was' : `${stories} stories were`} skipped: ${STORIES_STAY.toLowerCase()}.` : ''
+    if (failed.length) toast(`${done ? `Moved ${done} to ${name}. ` : ''}${failed.length === 1 ? 'One could not be moved' : `${failed.length} could not be moved`}: ${failed.join(' ')}${skippedLine}`)
+    else toast(`${done === 1 ? `Moved to ${name}.` : `Moved ${done} to ${name}.`}${skippedLine}`)
+  }
+
+  // ── Delete ──
+  const removeAll = async (entries: readonly DocEntry[]) => {
+    const list = entries.filter((e) => e.can.delete)
+    if (list.length === 0) return
+    const one = list.length === 1 ? list[0] : undefined
+    const holder = (e: DocEntry) => {
+      const owner = e.doc?.googleDocOwner
+      const me = useStore.getState().account
+      if (!owner || (me.status === 'ready' && me.userId === owner)) return 'your'
+      const first = firstOf(data().firm.members?.[owner])
+      return first ? `${first}’s` : 'a colleague’s'
+    }
+    const yes = await confirm(
+      one
+        ? one.kind === 'essay'
+          ? { title: 'Delete essay', body: `Delete “${one.title}”? Its drafts in Platinum are removed for good.${one.doc?.driveFileId ? ` The Google Doc stays in ${holder(one)} Drive.` : ''}`, action: 'Delete essay' }
+          : one.kind === 'story'
+            ? { title: 'Delete story', body: `Delete the story “${one.title}”? Essays that use it keep their text.`, action: 'Delete story' }
+            : one.kind === 'file'
+              ? { title: 'Delete file', body: `Delete “${one.title}”? The file is removed for good.`, action: 'Delete file' }
+              : { title: 'Remove from the list', body: `Remove “${one.title}”?${one.kind === 'google' ? ' The file stays in Google Drive.' : ''}`, action: 'Remove' }
+        : { title: `Delete ${list.length} documents`, body: `Delete these ${list.length}? Stored files and essays are removed for good; links and Google files are taken off the list. Nothing in Google Drive is deleted.`, action: `Delete ${list.length}` },
+    )
+    if (!yes) return
+    setBusy(true)
+    const failed: string[] = []
+    for (const e of list) {
+      try {
+        if (e.kind === 'essay') useStore.getState().removeDocument(e.id)
+        else if (e.kind === 'story') {
+          await storiesBackend().drop(e.id)
+          if (e.studentId) patchStory(e.studentId, e.id, 'gone')
+        } else if (e.doc) await remove(e.doc)
+      } catch (error) {
+        failed.push(`“${e.title}”: ${gone(error)}`)
+      }
+    }
+    setBusy(false)
+    const done = list.length - failed.length
+    if (failed.length) toast(`${failed.length === 1 ? 'One could not be deleted' : `${failed.length} could not be deleted`}: ${failed.join(' ')}`)
+    else toast(done === 1 ? 'Deleted.' : `Deleted ${done}.`)
+  }
+
+  // ── Download ──
+  const download = async (entries: readonly DocEntry[]) => {
+    const files = entries.filter((e) => e.can.download && e.doc)
+    for (const e of files) {
+      try {
+        await downloadFile(e.doc!)
+      } catch (error) {
+        toast(`“${e.title}”: ${reasonOf(error)}`)
+      }
+    }
+    if (files.length > 1) toast(`Downloading ${files.length} files.`)
+  }
+
+  // ── Share ──
+  const share = async (entry: DocEntry, on: boolean, firstName = nameOf(entry)) => {
+    const who = firstName ? `with ${firstName}` : 'with the student'
+    try {
+      if (entry.kind === 'story') {
+        await storiesBackend().show(entry.id, on)
+        if (entry.studentId) patchStory(entry.studentId, entry.id, { studentCanSee: on })
+        void reloadDocExtras(entry.studentId!)
+      } else if (entry.kind === 'essay' && entry.doc?.driveFileId) {
+        // An essay that is a Google Doc: stopping takes the doc's access away first, and only then the essay's.
+        if (on) return toast(`This essay is a Google Doc. Share it from the essay’s page, so the doc is shared ${who} too.`)
+        await essayDocBackend().share(entry.id, '', false)
+        await setSharedWithStudent(entry.id, false)
+      } else await setSharedWithStudent(entry.id, on)
+      toast(on ? `Shared ${who}.` : `No longer shared ${who}.`)
+    } catch (error) {
+      toast(gone(error))
+    }
+  }
+
+  // ── The menu ──
+  const menu = (entry: DocEntry, firstName = nameOf(entry)): MenuItem[] => {
+    const doc = entry.doc
+    const why = entry.why ?? {}
+    const openLabel = entry.kind === 'essay' ? 'Open in the essay editor' : entry.kind === 'story' ? 'Open the story' : entry.kind === 'invoice' ? 'Open in Billing' : entry.kind === 'google' ? `Open in ${entry.what === 'Google Doc' ? 'Google Docs' : entry.what === 'Google Sheet' ? 'Google Sheets' : 'Google Slides'}` : 'Open'
+    const shareItem: MenuItem[] =
+      entry.can.share === 'toggle'
+        ? [{ label: entry.shared ? `Stop sharing with ${firstName ?? 'the student'}` : `Share with ${firstName ?? 'the student'}`, onChoose: () => void share(entry, !entry.shared, firstName) }]
+        : why.share
+          ? [{ label: `Share with ${firstName ?? 'the student'}`, disabled: true, hint: why.share }]
+          : []
+    return [
+      { label: openLabel, onChoose: () => open(entry) },
+      { label: 'Rename', disabled: !entry.can.rename, hint: entry.can.rename ? undefined : why.rename, onChoose: () => setRenaming({ entry, title: entry.title }) },
+      { label: 'Move to', disabled: !entry.can.move, hint: entry.can.move ? undefined : why.move, onChoose: () => setMoving([entry]) },
+      ...shareItem,
+      ...(doc?.driveUrl && (entry.livesIn === 'google' || entry.livesIn === 'drive_copy') ? [{ label: 'Open in Drive', href: doc.driveUrl }] : []),
+      { label: 'Download', disabled: !entry.can.download, hint: entry.can.download ? undefined : why.download, onChoose: () => void download([entry]) },
+      { label: 'Details', onChoose: () => setShowing(entry) },
+      { label: entry.kind === 'google' || entry.kind === 'link' ? 'Remove from the list' : 'Delete', danger: true, divide: true, disabled: !entry.can.delete, hint: entry.can.delete ? undefined : why.delete, onChoose: () => void removeAll([entry]) },
+    ]
+  }
+
+  const previewDocs = preview ? preview.ids.flatMap((id) => data().documents.find((d) => d.id === id) ?? []) : []
+  const one = moving?.length === 1 ? moving[0] : undefined
+  const dialogs = (
+    <>
+      {renaming && (
+        <Modal title={`Rename “${renaming.entry.title}”`} onClose={() => setRenaming(undefined)}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const { entry, title } = renaming
+              setRenaming(undefined)
+              rename(entry, title).then(
+                () => toast('Renamed.'),
+                (error) => toast(gone(error)),
+              )
+            }}
+          >
+            <Field label="Title">
+              <input className={inputClass} data-autofocus maxLength={200} value={renaming.title} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} />
+            </Field>
+            <ModalFooter className="mt-2">
+              <Button onClick={() => setRenaming(undefined)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={!renaming.title.trim()}>
+                Save
+              </Button>
+            </ModalFooter>
+          </form>
+        </Modal>
+      )}
+      {moving && moving.length > 0 && (
+        <MoveDialog
+          title={one ? `Move “${one.title}” to` : `Move ${moving.length} documents to`}
+          current={one?.folderId}
+          doc={one?.kind === 'file' ? one.doc : undefined}
+          library={moving.every((e) => e.library)}
+          onClose={() => setMoving(undefined)}
+          onChoose={(typeId) => {
+            const list = moving
+            setMoving(undefined)
+            void moveTo(list, typeId)
+          }}
+        />
+      )}
+      {showing && (
+        <Modal title="Details" onClose={() => setShowing(undefined)}>
+          <EntryDetails entry={showing} studentFirstName={nameOf(showing)} />
+        </Modal>
+      )}
+      {preview && previewDocs.length > 0 && <PreviewWindow list={previewDocs as StudentDocument[]} openId={preview.open} onOpen={(id) => setPreview((p) => p && { ...p, open: id })} onClose={() => setPreview(undefined)} lockStudent goneFromDrive={(d) => d.driveState === 'gone'} />}
+    </>
+  )
+
+  return { open, menu, moveTo, askMove: (entries) => setMoving(entries), remove: removeAll, download, share, details: setShowing, busy, dialogs }
+}
+
+/** A document a colleague deleted or moved away while this screen was open. */
+function gone(error: unknown): string {
+  const text = reasonOf(error)
+  return /not found|no longer there/i.test(text) ? 'That document is no longer there.' : text
+}

@@ -30,6 +30,8 @@ import { FilingRow } from './FilingRow'
 export interface TrayContext {
   studentId?: ID
   folderId?: ID
+  /** Opened inside My files or Firm files: the file is for that library, not a student. */
+  library?: 'mine' | 'firm'
 }
 
 interface Item {

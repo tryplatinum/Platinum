@@ -31,7 +31,13 @@ export interface FileActions {
    * A person files a document: accepts the suggestion, chooses something else, or moves a filed one.
    * `hidden` is true when it went into a folder only the firm's owner can open, and so left this person's lists.
    */
-  fileDocument: (docId: ID, where: { typeId: ID; title: string; studentId?: ID }) => Promise<{ hidden: boolean; folderName: string }>
+  fileDocument: (docId: ID, where: { typeId: ID; title: string; studentId?: ID; library?: 'mine' | 'firm' }) => Promise<{ hidden: boolean; folderName: string }>
+  /** Files a Google Doc, Sheet or Slides file kept in Drive (no stored copy): file_link on the server. */
+  fileLink: (docId: ID, where: { typeId: ID; title: string; studentId?: ID; library?: 'mine' | 'firm' }) => Promise<{ hidden: boolean; folderName: string }>
+  /** Moves any filed document (an essay, a link, a live Google file, a filed stored file) to another folder: move_document on the server. */
+  moveDocument: (docId: ID, typeId: ID) => Promise<{ hidden: boolean; folderName: string }>
+  /** Share with the firm, or Make it only mine. Only the person who added it. */
+  setLibrary: (docId: ID, library: 'mine' | 'firm') => Promise<void>
   renameFile: (docId: ID, title: string) => Promise<void>
   /** A link to view or download the file, good for 60 seconds. Marks the file opened. */
   openFile: (docId: ID, mode: 'view' | 'download') => Promise<string>
@@ -148,10 +154,28 @@ export function fileActions({ get, absorb, change }: Tools): FileActions {
     },
 
     fileDocument: async (docId, where) => {
-      const filed = await callDocuments<Filed>('file', { documentId: docId, typeId: where.typeId, title: where.title, studentId: where.studentId })
+      const filed = await callDocuments<Filed>('file', { documentId: docId, typeId: where.typeId, title: where.title, studentId: where.studentId, ...(where.library ? { library: where.library } : {}) })
       absorb(filed.document ? withRow(filed.document) : without([docId]))
       touch(where.studentId, 'file')
       return { hidden: filed.hidden, folderName: filed.folderName }
+    },
+
+    fileLink: async (docId, where) => {
+      const filed = await callDocuments<Filed>('file_link', { documentId: docId, typeId: where.typeId, title: where.title, studentId: where.studentId, ...(where.library ? { library: where.library } : {}) })
+      absorb(filed.document ? withRow(filed.document) : without([docId]))
+      touch(where.studentId, 'file')
+      return { hidden: filed.hidden, folderName: filed.folderName }
+    },
+
+    moveDocument: async (docId, typeId) => {
+      const filed = await callDocuments<Filed>('move', { documentId: docId, typeId })
+      absorb(filed.document ? withRow(filed.document) : without([docId]))
+      return { hidden: filed.hidden, folderName: filed.folderName }
+    },
+
+    setLibrary: async (docId, library) => {
+      const row = await callDocuments<DocumentRow | null>('library', { documentId: docId, library })
+      absorb(row ? withRow(row) : without([docId]))
     },
 
     renameFile: async (docId, title) => {

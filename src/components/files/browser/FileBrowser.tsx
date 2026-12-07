@@ -35,7 +35,7 @@ import { FileDetails } from './DetailsPanel'
 import { DRAG_TYPE, FileEntries, draggedIds, type FolderEntry } from './FileEntries'
 import { Menu, type MenuItem } from './Menu'
 import { MoveDialog } from './MoveDialog'
-import { NewButton, type NewContext } from './NewMenu'
+import { useNewMenu, type NewContext } from './NewMenu'
 import { PreviewWindow } from './PreviewWindow'
 import { confirmPlace, downloadFile, moveToFolder, reasonOf, remove, rename } from './ops'
 
@@ -279,6 +279,7 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
 
   // ── Files dropped from the desktop: an upload, for the student and folder we are in ──
   const here: NewContext = { studentId: scope ?? fixed?.id, folderId: place === 'folder' ? folderId : undefined }
+  const newMenu = useNewMenu({ student, onLinked: linked.linked })
   const [dropping, setDropping] = useState(false)
   const paneDrop = {
     onDragOver: (e: DragEvent) => {
@@ -431,7 +432,10 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
       <button type="button" aria-pressed={details} aria-label="Details" title="Details" onClick={() => setDetails(!details)} className={cx(ICON_BUTTON, details && 'bg-surface-2 text-heading')}>
         <PanelRight size={16} strokeWidth={1.75} aria-hidden />
       </button>
-      <NewButton context={here} student={student} onLinked={linked.linked} primary={Boolean(header)} />
+      <Button variant={header ? 'primary' : 'quiet'} aria-expanded={newMenu.open} onClick={(e) => newMenu.openAt(e.currentTarget, here, { writing: false })}>
+        New
+      </Button>
+      {newMenu.node}
     </>
   )
 
@@ -588,7 +592,9 @@ export function FileBrowser({ student: fixed, header }: { /** A student's Docume
       {menu && <Menu items={menuItems(menu.doc)} at={menu.at} label={`Actions for ${fileTitle(menu.doc)}`} onClose={() => setMenu(undefined)} />}
       {moving && moving.length > 0 && (
         <MoveDialog
-          docs={moving}
+          title={moving.length === 1 ? `Move “${fileTitle(moving[0])}” to` : `Move ${moving.length} files to`}
+          current={moving.length === 1 ? folderOf(data, moving[0])?.id : undefined}
+          doc={moving.length === 1 ? moving[0] : undefined}
           onClose={() => setMoving(undefined)}
           onChoose={(typeId) => {
             const docs = moving

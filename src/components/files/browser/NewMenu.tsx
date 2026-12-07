@@ -1,7 +1,13 @@
-// The one "Upload" button of the file browser (it was "New"), and what it opens: upload files,
-// add from Google Drive, add a link, a new folder, and, inside a student, link
-// a Drive folder. A folder is the firm's: it is made here with the same form as
-// in Settings, and only by an owner (the database refuses anyone else).
+// The documents screens' one "New" menu, opened from the page's filled button
+// or from a folder's "Add":
+//
+//   on a student      New essay, New story · Upload files, Add from Google Drive, Add a link · Link a Drive folder
+//   on the firm page  Upload files, Add from Google Drive, Add a link · New essay (asks for a student first)
+//
+// New essay and New story are offered only from the top button or the essays
+// folder. Opened from a folder, uploads and links land in that folder; opened
+// inside My files or Firm files, the library is already chosen. Folders are the
+// firm's and are made in Settings, not here.
 //
 // Uploads and Drive files both go to the upload tray (files/Tray.tsx). "Upload
 // files" opens the device's own file chooser; "Add from Google Drive" opens
@@ -13,25 +19,24 @@
 //   * Google needs reconnecting: the entry is shown with the reconnect line, and goes to Settings;
 //   * ready: "Add from Google Drive". Until it has been used once, the one line about what Platinum can open is under it.
 
-import { Upload } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FILE_TYPES_LABEL } from '../../../../shared/files'
 import type { LinkedFolder } from '../../../../shared/google'
 import { personKey } from '../../../lib/deviceData'
 import { fullName } from '../../../lib/derive'
+import { libraryFolderList } from '../../../lib/docEntries'
 import { catchAllFolder, openFolders } from '../../../lib/files'
 import { driveReady, useGoogleStatus } from '../../../services/google'
 import { useData, useStore } from '../../../store/store'
 import type { ID, Student } from '../../../types'
 import { DRIVE_FILES_LINE, DrivePicker, PICKER_READY } from '../../google/DrivePicker'
-import { ModalFooter, Button, Field, Modal, inputClass, useToast } from '../../ui'
+import { ModalFooter, Button, Field, Modal, inputClass } from '../../ui'
 import { StudentPicker } from '../FilingRow'
-import { FolderForm } from '../FolderSettings'
 import { addFromDrive, chooseFiles, type TrayContext } from '../Tray'
-import { Menu, opensMenu, under, type MenuItem } from './Menu'
+import { Menu, under, type MenuItem } from './Menu'
 
-/** Where a new file is for: the student and the folder the browser is in, when it is in one. */
+/** Where a new document is for: the student, the folder and the library the menu was opened in. */
 export type NewContext = TrayContext
 
 // For the person signed in (lib/deviceData.ts).
@@ -45,100 +50,107 @@ const driveUsed = () => {
   }
 }
 
-export function NewButton({ context, student, onLinked, primary }: { context: NewContext; /** The page's one filled button. */ primary?: boolean; /** The student the browser is inside, if it is inside one. */ student?: Student; onLinked: (folder: LinkedFolder) => void }) {
+export interface NewMenuOptions {
+  /** On a student's documents: the student. On the firm page: none. */
+  student?: Student
+  /** New essay: on a student it opens the dialog with the student fixed; on the firm page it asks for a student first. */
+  onNewEssay?: () => void
+  onNewStory?: () => void
+  /** A Drive folder was linked to the student. */
+  onLinked?: (folder: LinkedFolder) => void
+}
+
+/**
+ * The menu and the windows it opens (a link, a Drive folder). `openAt` opens it
+ * under a button with the context it was opened in; `node` is put once in the screen.
+ */
+export function useNewMenu({ student, onNewEssay, onNewStory, onLinked }: NewMenuOptions): { openAt: (el: Element, context: NewContext, options?: { writing?: boolean }) => void; open: boolean; node: ReactNode } {
   const google = useGoogleStatus()
   const navigate = useNavigate()
-  const [at, setAt] = useState<{ x: number; y: number; right?: number }>()
+  const [menu, setMenu] = useState<{ at: { x: number; y: number; right?: number }; context: NewContext; writing: boolean }>()
   const [linkingFolder, setLinkingFolder] = useState(false)
-  const [linking, setLinking] = useState(false)
-  const [makingFolder, setMakingFolder] = useState(false)
-  const folderCount = useStore((s) => s.data.documentTypes.length)
-  const toast = useToast()
-  const owner = useStore((s) => s.account.status === 'ready' && s.account.role === 'owner')
+  const [linking, setLinking] = useState<NewContext>()
   // No Picker in this build: nothing that would open it is offered.
   const ready = PICKER_READY && driveReady(google)
   const toSettings = () => navigate('/app/settings?section=connectors')
 
-  const drive: MenuItem[] = !google?.available || !PICKER_READY
-    ? []
-    : !google.connected || (!google.drive && !google.reconnect)
-      ? [{ label: 'Connect Google Drive…', hint: 'In Settings. Then files can be added from Drive here.', onChoose: toSettings }]
-      : !ready
-        ? [{ label: 'Add from Google Drive', hint: 'Reconnect Google in Settings to add from Drive. Files already imported are not affected.', onChoose: toSettings }]
-        : [
-            {
-              label: 'Add from Google Drive',
-              hint: driveUsed() ? undefined : DRIVE_FILES_LINE,
-              onChoose: () => {
-                try {
-                  const key = driveUsedKey()
-                  if (key) localStorage.setItem(key, '1')
-                } catch {
-                  // Not remembered: the line shows again next time.
-                }
-                void addFromDrive(context, student ? fullName(student) : undefined)
+  const items = (context: NewContext, writing: boolean): MenuItem[] => {
+    const drive: MenuItem[] = !google?.available || !PICKER_READY
+      ? []
+      : !google.connected || (!google.drive && !google.reconnect)
+        ? [{ label: 'Connect Google Drive…', hint: 'In Settings. Then files can be added from Drive here.', onChoose: toSettings }]
+        : !ready
+          ? [{ label: 'Add from Google Drive', hint: 'Reconnect Google in Settings to add from Drive. Files already imported are not affected.', onChoose: toSettings }]
+          : [
+              {
+                label: 'Add from Google Drive',
+                hint: driveUsed() ? undefined : DRIVE_FILES_LINE,
+                onChoose: () => {
+                  try {
+                    const key = driveUsedKey()
+                    if (key) localStorage.setItem(key, '1')
+                  } catch {
+                    // Not remembered: the line shows again next time.
+                  }
+                  void addFromDrive(context, student ? fullName(student) : undefined)
+                },
               },
-            },
-          ]
-  const items: MenuItem[] = [
-    { label: 'Upload files', hint: `${FILE_TYPES_LABEL}. Up to 25 MB each.`, onChoose: () => chooseFiles(context) },
-    ...drive,
-    { label: 'Add a link', hint: 'A name and an address. Nothing is copied from it.', onChoose: () => setLinking(true) },
-    owner
-      ? { label: 'New folder', hint: 'A folder for the whole firm: every student gets it.', onChoose: () => setMakingFolder(true) }
-      : { label: 'New folder', hint: 'Only an owner of the firm can add folders.', disabled: true },
-    ...(ready && student ? [{ label: 'Link a Drive folder', hint: `Brings in ${student.firstName}’s files from a folder in Drive.`, onChoose: () => setLinkingFolder(true) }] : []),
-  ]
+            ]
+    const files: MenuItem[] = [
+      { label: 'Upload files', hint: student || context.library ? `${FILE_TYPES_LABEL}. Up to 25 MB each.` : 'For a student, for the firm, or just for you', onChoose: () => chooseFiles(context) },
+      ...drive,
+      { label: 'Add a link', hint: 'A name and an address. Nothing is copied from it.', onChoose: () => setLinking(context) },
+    ]
+    if (!student) return [...files, ...(onNewEssay && !context.library ? [{ label: 'New essay', hint: 'Choose a student', divide: true, onChoose: onNewEssay }] : [])]
+    const writingItems: MenuItem[] = writing
+      ? [...(onNewEssay ? [{ label: 'New essay', hint: 'Opens in the essay editor', onChoose: onNewEssay }] : []), ...(onNewStory ? [{ label: 'New story', onChoose: onNewStory }] : [])]
+      : []
+    return [
+      ...writingItems,
+      ...files.map((item, i) => (i === 0 && writingItems.length ? { ...item, divide: true } : item)),
+      ...(ready ? [{ label: 'Link a Drive folder', hint: `Brings in ${student.firstName}’s files from a folder in Drive.`, divide: true, onChoose: () => setLinkingFolder(true) }] : []),
+    ]
+  }
 
-  return (
+  const node = (
     <>
-      <Button variant={primary ? 'primary' : 'quiet'} data-upload {...opensMenu((el) => setAt(under(el)))} aria-expanded={Boolean(at)}>
-        <Upload size={16} strokeWidth={1.75} aria-hidden />
-        Upload
-      </Button>
-      {/* "Link another Drive folder" on the linked folders card opens the same picker. */}
+      {menu && <Menu items={items(menu.context, menu.writing)} at={menu.at} label="New" onClose={() => setMenu(undefined)} />}
+      {/* "Link another Drive folder" on the linked folders line opens the same picker. */}
       {ready && student && <button type="button" hidden aria-label="Link a Drive folder" data-new-link-folder onClick={() => setLinkingFolder(true)} />}
-      {at && <Menu items={items} at={at} label="Upload" onClose={() => setAt(undefined)} />}
       {linkingFolder && student && <DrivePicker student={student} onClose={() => setLinkingFolder(false)} onLinked={onLinked} />}
-      {makingFolder && (
-        <Modal title="New folder" onClose={() => setMakingFolder(false)}>
-          <div className="flex flex-col gap-3">
-            <FolderForm
-              modal
-              onDone={() => {
-                // The form closes the same way on Cancel: say so only when a folder was added.
-                const now = useStore.getState().data.documentTypes
-                if (now.length > folderCount) toast(`Added the folder “${now[now.length - 1].name}”. It shows on a student once it holds a file.`)
-                setMakingFolder(false)
-              }}
-            />
-          </div>
-        </Modal>
-      )}
-      {linking && <AddLink context={context} student={student} onClose={() => setLinking(false)} />}
+      {linking && <AddLink context={linking} student={student} onClose={() => setLinking(undefined)} />}
     </>
   )
+  return {
+    openAt: (el, context, options) => setMenu({ at: under(el), context, writing: options?.writing ?? true }),
+    open: Boolean(menu),
+    node,
+  }
 }
 
 /** A link is recorded as it is: a name, an address, a folder. Nothing is fetched or stored. */
 function AddLink({ context, student, onClose }: { context: NewContext; student?: Student; onClose: () => void }) {
   const data = useData()
+  const me = useStore((s) => (s.account.status === 'ready' ? s.account.userId : undefined))
   const { addDocument } = useStore.getState()
-  const other = catchAllFolder(data)
+  const library = context.library
+  const folders = library ? libraryFolderList(data).filter((f) => !f.archivedAt) : openFolders(data)
+  const other = library ? (folders.find((f) => f.name === 'Other') ?? folders.at(-1)) : catchAllFolder(data)
   const [studentId, setStudentId] = useState<ID | undefined>(student?.id ?? context.studentId)
   const [f, setF] = useState({ name: '', url: '', typeId: context.folderId ?? '' })
+  const ok = Boolean(f.name.trim()) && (Boolean(studentId) || Boolean(library))
   return (
-    <Modal title={student ? `Add a link for ${student.firstName}` : 'Add a link'} onClose={onClose}>
+    <Modal title={student ? `Add a link for ${student.firstName}` : library === 'mine' ? 'Add a link to My files' : library === 'firm' ? 'Add a link to Firm files' : 'Add a link'} onClose={onClose}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!f.name.trim() || !studentId) return
-          addDocument({ studentId, name: f.name.trim(), kind: 'other', category: 'other', addedBy: 'counselor', url: f.url.trim() || undefined, typeId: f.typeId || other?.id })
+          if (!ok) return
+          addDocument({ studentId: library ? '' : studentId!, name: f.name.trim(), kind: 'other', category: 'other', addedBy: 'counselor', url: f.url.trim() || undefined, typeId: f.typeId || other?.id, ...(library ? { library, uploadedByUser: me } : {}) })
           onClose()
         }}
       >
-        {!student && <StudentPicker value={studentId} onChange={setStudentId} />}
+        {!student && !library && <StudentPicker value={studentId} onChange={setStudentId} />}
         <Field label="Name">
           <input className={inputClass} data-autofocus required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Name" />
         </Field>
@@ -147,7 +159,7 @@ function AddLink({ context, student, onClose }: { context: NewContext; student?:
         </Field>
         <Field label="Folder">
           <select className={inputClass} value={f.typeId || other?.id || ''} onChange={(e) => setF({ ...f, typeId: e.target.value })}>
-            {openFolders(data).map((t) => (
+            {folders.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -156,7 +168,7 @@ function AddLink({ context, student, onClose }: { context: NewContext; student?:
         </Field>
         <ModalFooter className="mt-2" note="Nothing is copied from a link.">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!f.name.trim() || !studentId}>
+          <Button type="submit" variant="primary" disabled={!ok}>
             Add
           </Button>
         </ModalFooter>

@@ -582,7 +582,7 @@ export interface Filed {
  * also writes the event and lets a counselor file into a folder only the owner
  * can open. Picking a folder other than the AI's is what the correction log reads.
  */
-export async function fileDocument(caller: SignedIn, input: { documentId?: unknown; typeId?: unknown; title?: unknown; studentId?: unknown; schoolYear?: unknown }): Promise<Filed> {
+export async function fileDocument(caller: SignedIn, input: { documentId?: unknown; typeId?: unknown; title?: unknown; studentId?: unknown; schoolYear?: unknown; library?: unknown }): Promise<Filed> {
   const row = await ownRow(caller, input.documentId)
   if (row.file_status === 'uploading') throw new FileError('That file is still uploading.', 409)
   const title = typeof input.title === 'string' ? input.title.trim() : ''
@@ -600,6 +600,8 @@ export async function fileDocument(caller: SignedIn, input: { documentId?: unkno
     student: typeof input.studentId === 'string' && input.studentId ? input.studentId : undefined,
     school_year: typeof input.schoolYear === 'string' && input.schoolYear.trim() ? input.schoolYear.trim().slice(0, 20) : approved ? suggestion?.schoolYear : undefined,
     action: approved ? 'approved' : 'typed',
+    // Only when asked: before 20261215000026 the function has no such argument.
+    ...(input.library === 'mine' || input.library === 'firm' ? { library: input.library } : {}),
   })
   // The function's own messages are written for people ("Choose a student first.").
   // The student this file is being given to already holds the same Drive file: say where, or that only an owner can open it.

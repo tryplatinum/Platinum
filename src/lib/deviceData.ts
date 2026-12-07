@@ -32,6 +32,7 @@ export const DEVICE_KEYS: readonly DeviceKey[] = [
   { key: 'platinum.touches.opened.', prefix: true, storage: 'local', holds: 'Which students were opened today, so each counts once', personal: true },
   { key: 'platinum.collegeMatchesDismissed.', prefix: true, storage: 'local', holds: 'College suggestions turned down', personal: true },
   { key: 'platinum.documents.driveUsed.', prefix: true, storage: 'local', holds: 'This person has used Google Drive here', personal: true },
+  { key: 'platinum.documents.open.', prefix: true, storage: 'local', holds: 'Which folders of each student’s documents this person left open', personal: true },
   { key: 'platinum.idle.', prefix: true, storage: 'local', holds: 'Times only: the last activity in any tab, the last password sign-in, and an automatic sign-out under way, for signing out when idle', personal: true },
   { key: 'platinum.recorder.declined.', prefix: true, storage: 'local', holds: 'Meetings this person chose not to record on this device', personal: true },
   { key: 'platinum.transcripts.dismissed.', prefix: true, storage: 'local', holds: 'Transcripts this person put aside in the Inbox on this device (their ids only)', personal: true },

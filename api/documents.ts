@@ -83,7 +83,7 @@ const BODIES = {
   /** Asks the AI where the file belongs. The file then waits for the counselor. */
   suggest: z.object({ action: z.literal('suggest'), documentId: id }),
   /** A person files it: "Yes, put it there", Save, or a later change of folder. */
-  file: z.object({ action: z.literal('file'), documentId: id, typeId: id.nullish(), title, studentId: id.nullish(), schoolYear: z.string().max(40).nullish() }),
+  file: z.object({ action: z.literal('file'), documentId: id, typeId: id.nullish(), title, studentId: id.nullish(), schoolYear: z.string().max(40).nullish(), library: z.enum(['mine', 'firm']).nullish() }),
   /** A Google file kept in Drive is filed: into a student's folder, My files or Firm files. */
   file_link: z.object({ action: z.literal('file_link'), documentId: id, typeId: id, title, studentId: id.nullish(), library: z.enum(['mine', 'firm']).nullish() }),
   /** Drag to a folder, or Move to…, for anything already filed. */

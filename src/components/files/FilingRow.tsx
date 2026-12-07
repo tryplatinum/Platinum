@@ -10,6 +10,7 @@ import { useEffect, useId, useState } from 'react'
 import { formatBytes } from '../../../shared/files'
 import { activeStudents, fullName } from '../../lib/derive'
 import { catchAllFolder, duplicateOf, fileKind, fileTitle, folderById, openFolders, suggestionLine } from '../../lib/files'
+import { isLiveGoogle } from '../../lib/docEntries'
 import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Pill, Thinking, cx, inputBase, useConfirm, useToast } from '../ui'
@@ -106,7 +107,8 @@ export function FilingRow({
     setBusy(which)
     setError(undefined)
     try {
-      const filed = await fileDocument(doc.id, where)
+      // A Google Doc, Sheet or Slides file kept in Drive has no stored copy: it is filed through file_link.
+      const filed = isLiveGoogle(doc) ? await useStore.getState().fileLink(doc.id, where) : await fileDocument(doc.id, where)
       const student = data.students.find((s) => s.id === where.studentId)
       const note = filed.hidden ? hiddenNote(filed.folderName) : `Filed under ${student ? `${fullName(student)}, ` : ''}${filed.folderName}.`
       toast(note)
