@@ -25,6 +25,7 @@ const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
 const plan = (await vite.ssrLoadModule('/src/components/essays/workspace/PlanPage.tsx')) as typeof import('../src/components/essays/workspace/PlanPage')
 const picker = (await vite.ssrLoadModule('/src/components/essays/workspace/StoryPicker.tsx')) as typeof import('../src/components/essays/workspace/StoryPicker')
+const slash = (await vite.ssrLoadModule('/src/components/essays/workspace/SlashMenu.tsx')) as typeof import('../src/components/essays/workspace/SlashMenu')
 const view = (await vite.ssrLoadModule('/src/components/essays/workspace/StoryView.tsx')) as typeof import('../src/components/essays/workspace/StoryView')
 
 const html = <P extends object>(c: ComponentType<P>, props: P): string => renderToStaticMarkup(createElement(c, props))
@@ -121,6 +122,21 @@ const pickerProps: StoryPickerProps = {
   check('with no stories: one muted line', countOf(empty, /role="option"/g) === 1 && /text-muted">No stories yet</.test(empty))
 }
 
+// ── The `/` menu ─────────────────────────────────────────────────────────────
+{
+  const groups = [
+    { name: 'Exercises', items: [{ id: 'essence', label: 'Essence objects' }, { id: 'values', label: 'Values' }] },
+    { name: 'Assistant', items: [{ id: 'ask', label: 'A question to ask Maya' }] },
+  ]
+  const m = html(slash.SlashMenu, { at: { top: 200, left: 300, bottom: 220 }, groups, active: 'values', onPick: none, onActive: none })
+  const p = html(picker.StoryPicker, pickerProps)
+  const surface = (s: string) => /class="(float motion-menu fixed z-\[60\] max-h-52 w-60 [^"]*)"/.exec(s)?.[1]
+  check('the / menu sits on the story picker’s float surface, at its size (240px, so it fits a 390px screen)', surface(m) !== undefined && surface(m) === surface(p) && m.includes('left:300px;top:224px'))
+  check('…two groups, each a muted caption then its rows, in order', inOrder(m, ['role="group" aria-label="Exercises"', '>Exercises</div>', '>Essence objects<', '>Values<', 'role="group" aria-label="Assistant"', '>Assistant</div>', '>A question to ask Maya<']))
+  check('…rows as the picker’s: 32px, 44px under a coarse pointer, the active one shaded', countOf(m, /role="option"[^>]*class="text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11/g) === 3 && /aria-selected="true" data-slash-option="values" class="[^"]*bg-surface-2/.test(m))
+  check('…and a press on it keeps the caret in the page (it takes no focus)', !/tabindex/i.test(m) && /onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/.test(readFileSync(new URL('../src/components/essays/workspace/SlashMenu.tsx', import.meta.url), 'utf8')))
+}
+
 // ── A story ──────────────────────────────────────────────────────────────────
 const links: LinkGroup[] = [{ name: 'From meeting', items: [{ kind: 'meeting', id: 'm1', title: 'Nov 30 meeting' }] }]
 const story = (over: Partial<StoryViewProps> = {}): StoryViewProps => ({
@@ -198,7 +214,7 @@ const story = (over: Partial<StoryViewProps> = {}): StoryViewProps => ({
 
 // ── The source ───────────────────────────────────────────────────────────────
 {
-  const files = ['PlanPage.tsx', 'StoryPicker.tsx', 'StoryView.tsx'].map((f) => ({ f, src: readFileSync(new URL(`../src/components/essays/workspace/${f}`, import.meta.url), 'utf8') }))
+  const files = ['PlanPage.tsx', 'StoryPicker.tsx', 'StoryView.tsx', 'SlashMenu.tsx'].map((f) => ({ f, src: readFileSync(new URL(`../src/components/essays/workspace/${f}`, import.meta.url), 'utf8') }))
   const code = (src: string) => src.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '')
   const bad = (re: RegExp) => files.filter(({ src }) => re.test(code(src))).map(({ f }) => f).join(' ')
   check('no type under 13px and no uppercase', bad(/text-\[(?:[0-9]|1[0-2])px\]|text-xs|\buppercase\b/) === '')

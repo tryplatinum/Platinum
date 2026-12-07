@@ -11,7 +11,9 @@
 // `Dig deeper` on the selection bar puts one question to ask the student
 // right under the selected line's paragraph, with an empty line for the answer.
 // `She lit up` marks the selected paragraphs (a bar in the margin); the build
-// lists a point from a marked line before the others.
+// lists a point from a marked line before the others. `/` on an empty line
+// opens a menu of exercises (lines to type into, no model call) and of the
+// assistant's items.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
@@ -21,6 +23,7 @@ import { SelectionBar } from '../../../components/essays/editor/SelectionBar'
 import type { Box } from '../../../components/essays/editor/types'
 import { useEssayEditor } from '../../../components/essays/editor/useEssayEditor'
 import { PlanBar, PlanColumn } from '../../../components/essays/workspace/PlanPage'
+import { SlashMenu } from '../../../components/essays/workspace/SlashMenu'
 import { StoryPicker } from '../../../components/essays/workspace/StoryPicker'
 import { useConfirm } from '../../../components/ui'
 import { useLeaveGuard } from '../../../components/unsaved'
@@ -31,6 +34,7 @@ import { readStories } from '../../../services/stories'
 import { useData } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
 import { LinkDialog } from './LinkDialog'
+import { ASK_ITEM, PLAN_EXERCISES, exerciseDoc, filterSlash, slashGroups } from './planTools'
 
 const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the plan page since it was last saved will be lost.', action: 'Leave' }
 const blockId = () => crypto.randomUUID().slice(0, 8)
@@ -102,6 +106,8 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   const [changing, setChanging] = useState(false)
   const [planProblem, setPlanProblem] = useState<string>()
   const [dialog, setDialog] = useState<'link'>()
+  const [slash, setSlash] = useState<{ at: Box; query: string; active?: string }>()
+  const slashKeyRef = useRef<(key: 'ArrowDown' | 'ArrowUp' | 'Enter') => boolean>(() => false)
   /** The page as it was read: what a save is put together with, so someone else's paragraphs saved since are kept. */
   const base = useRef<EssayDoc | undefined>(undefined)
   /** The page as the editor holds it right after a read or a save. */
@@ -119,6 +125,9 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     onStory,
     onLinkKey: () => setDialog('link'),
     onAt: (box) => setAt(box),
+    // `/` on an empty line: the menu at the caret. A student's page has no menu.
+    onSlash: (open) => setSlash((had) => (open ? { ...open, active: had?.active } : undefined)),
+    onSlashKey: (key) => slashKeyRef.current(key),
     // `She lit up` marks are the counselor's: drawn here, never on the student's page.
     drawLit: true,
   })
@@ -259,23 +268,54 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
    * `Dig deeper`: one question about the selected line, as a note right under its paragraph (found by its
    * block id when it lands, so typing elsewhere meanwhile is fine), with an empty paragraph after it for the answer.
    */
-  const dig = async () => {
-    if (busy) return
+  const dig = () => {
     const line = handle.selectedBlock()
     const text = line?.text.trim()
-    if (!line || !text) return
+    if (line && text) void ask(line.id, text, 'after')
+  }
+  /** One question about `line`: under the paragraph `anchor` (`Dig deeper`), or in its place while it is still empty (the `/` menu). */
+  const ask = async (anchor: string, line: string, where: 'after' | 'at') => {
+    if (busy) return
     setBusy('dig')
     setAssistProblem(undefined)
     try {
       // The page as it is now holds the earlier questions, so the next one is a different one.
-      const reply = await callEssayAi('planDig', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000), line: text.slice(0, 600) })
+      const reply = await callEssayAi('planDig', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000), line: line.slice(0, 600) })
       const question = reply.notes[0]
-      if (question) handle.insertAfter(line.id, { blocks: [noteBlock(question.text, `Ask ${student.firstName}`, blockId()), emptyParagraph(blockId())] })
+      const blocks = question ? { blocks: [noteBlock(question.text, `Ask ${student.firstName}`, blockId()), emptyParagraph(blockId())] } : undefined
+      if (blocks) (where === 'after' ? handle.insertAfter : handle.insertAt)(anchor, blocks)
     } catch (e) {
       setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
     } finally {
       setBusy(undefined)
     }
+  }
+  /** A row of the `/` menu was picked: an exercise's lines in place of the `/`, or a question about the nearest line above. */
+  const pickSlash = (id: string) => {
+    if (id === ASK_ITEM && busy) return
+    const took = handle.slashTake()
+    setSlash(undefined)
+    if (!took) return
+    const exercise = PLAN_EXERCISES.find((e) => e.id === id)
+    if (exercise) return handle.insertAt(took.blockId, exerciseDoc(exercise, blockId), exercise.caret + 1)
+    if (id === ASK_ITEM) {
+      // The nearest paragraph above that has words, or the whole page when there is none.
+      const line = took.above ?? handle.cleanText().text.trim()
+      if (line) void ask(took.blockId, line, 'at')
+    }
+  }
+  const slashShown = slash ? filterSlash(slashGroups(student.firstName), slash.query) : []
+  const slashItems = slashShown.flatMap((g) => g.items.map((i) => i.id))
+  const slashActive = slash?.active && slashItems.includes(slash.active) ? slash.active : slashItems[0]
+  slashKeyRef.current = (key) => {
+    if (!slash || !slashActive) return false
+    if (key === 'Enter') pickSlash(slashActive)
+    else {
+      const i = slashItems.indexOf(slashActive)
+      const next = slashItems[(i + (key === 'ArrowDown' ? 1 : -1) + slashItems.length) % slashItems.length]
+      setSlash({ ...slash, active: next })
+    }
+    return true
   }
   const pullStories = () => {
     setAssistProblem(undefined)
@@ -300,6 +340,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
           <EssaySurface editor={editor} groups="page" label={`${essay.name}, the plan`} />
           <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} lit={{ studentFirstName: student.firstName }} />
         </PlanColumn>
+        {slash && slashActive && <SlashMenu at={slash.at} groups={slashShown} active={slashActive} onPick={pickSlash} onActive={(id) => setSlash((had) => had && { ...had, active: id })} />}
         {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} />}
         {dialog === 'link' && <LinkDialog current={now.link} onSet={(href) => handle.setLink(href)} onClose={() => setDialog(undefined)} />}
       </>

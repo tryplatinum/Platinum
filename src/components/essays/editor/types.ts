@@ -122,6 +122,10 @@ export interface EditorHandle {
   selectedBlock: () => { id: string; text: string } | undefined
   /** `She lit up`: marks every paragraph the selection touches, or takes the mark off when all of them have it. Nothing when the editor is not editable. */
   toggleLit: () => void
+  /** The `/` menu's choice: what was typed for it goes, the menu closes, and the paragraph's id is answered with the clean text of the nearest paragraph above it that has words (notes left out). */
+  slashTake: () => { blockId: string; above?: string } | undefined
+  /** Puts the blocks in place of the paragraph with that id while it is still empty, else after it (at the end when it is gone), and the caret at the end of block `caret` (the last when absent). */
+  insertAt: (blockId: string, doc: EssayDoc, caret?: number) => void
   /** Puts the blocks after the paragraph with that id and the caret in the last one; at the end, as `append`, when the id is gone. Nothing when the editor is not editable. */
   insertAfter: (blockId: string, doc: EssayDoc) => void
 }

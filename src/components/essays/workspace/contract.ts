@@ -142,6 +142,18 @@ export interface StoryPickerProps {
   onClose: () => void
 }
 
+/** The plan page's `/` menu, at the caret of an empty paragraph: `Exercises` and `Assistant`. A counselor's page only. */
+export interface SlashMenuProps {
+  /** Where the caret is, in the window. */
+  at: { top: number; left: number; bottom: number }
+  /** Already filtered by what was typed after the `/`. */
+  groups: { name: string; items: { id: string; label: string }[] }[]
+  /** The row the arrow keys are on. */
+  active?: string
+  onPick: (id: string) => void
+  onActive: (id: string) => void
+}
+
 /** A story: its page (`where: 'page'`, with the header row) and the same content in the peek. */
 export interface StoryViewProps {
   where: 'page' | 'peek'
