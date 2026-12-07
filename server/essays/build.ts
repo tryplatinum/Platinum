@@ -44,8 +44,8 @@ import { EssayReadError, readEssayDoc, studentEssayTexts } from './read.js'
 
 type Db = SupabaseClient<Database>
 
-const POINT_COLUMNS = 'id, text, story_id, state, made_by, position, in_draft, marked_by, checked_version_id, removed_at'
-type PointRow = Parameters<typeof pointFrom>[0]
+const POINT_COLUMNS = 'id, text, story_id, state, made_by, position, in_draft, marked_by, checked_version_id, removed_at, source_span'
+type PointRow = Parameters<typeof pointFrom>[0] & { source_span?: string | null }
 
 /** How much of a draft the model is shown. An essay is far shorter; this bounds a pasted book. */
 const ESSAY_SENT = 24_000
@@ -54,6 +54,29 @@ const POINTS_KEPT = 40
 const STEP_DAYS = 7
 
 const failed = (what = 'The plan could not be read.'): PlanError => new PlanError('database', what)
+
+const sameWords = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()
+
+/**
+ * The assistant's lines without the ones that say a thing twice: the same
+ * words, or the same words of the page they came from. The first by place
+ * stays, and a line the counselor marked stays before one nobody did. Two
+ * builds that ran at the same moment once left an essay with every point
+ * twice; the next build is shown each once, and what it does not name again
+ * goes, as any line of the last build does.
+ */
+export function oncePerSource<P extends { text: string; position: number; marked_by: string; source_span?: string | null }>(points: readonly P[]): P[] {
+  const seen = new Set<string>()
+  const out: P[] = []
+  for (const p of [...points].sort((a, b) => Number(b.marked_by === 'counselor') - Number(a.marked_by === 'counselor') || a.position - b.position)) {
+    const keys = [`t:${sameWords(p.text)}`, ...(p.source_span?.trim() ? [`s:${sameWords(p.source_span)}`] : [])]
+    // A line the counselor marked is theirs to keep, whatever else says the same.
+    if (p.marked_by !== 'counselor' && keys.some((k) => seen.has(k))) continue
+    for (const k of keys) seen.add(k)
+    out.push(p)
+  }
+  return out.sort((a, b) => a.position - b.position)
+}
 
 interface Loaded {
   essay: { id: string; studentId: string; prompt: string; currentVersionId?: string }
@@ -122,7 +145,9 @@ export async function buildPlan(who: PlanCaller, documentId: string): Promise<Es
   // Without every essay's text the answer cannot be checked against them, so nothing is built.
   if (stories.error || !essays) throw failed()
   const kept = (stories.data ?? []) as { id: string; title: string }[]
-  const live = points.filter((p) => !p.removed_at)
+  const everyLive = points.filter((p) => !p.removed_at)
+  // What the build is shown and may keep: a counselor's lines, and the assistant's each once.
+  const live = [...everyLive.filter((p) => p.made_by !== 'assistant'), ...oncePerSource(everyLive.filter((p) => p.made_by === 'assistant'))]
 
   if (!(await allowed(who))) return note('allowance')
 
@@ -161,10 +186,22 @@ export async function buildPlan(who: PlanCaller, documentId: string): Promise<Es
   }
   if (result.dropped.length) log.info('essay plan build dropped points', { count: result.dropped.length, why: [...new Set(result.dropped.map((d) => d.why))].join(',') })
 
-  // The assistant's own lines are replaced by this build. A counselor's are not in this write at all.
+  // The essay as it is now, not as it was before the model was asked: another build of it may have
+  // finished in the meantime (the page saved in one place and the essay opened in another).
+  const [nowPlan, nowPoints] = await Promise.all([
+    who.client.from('essay_plans').select('built_from, build_problem').eq('firm_id', who.firmId).eq('id', row.id).maybeSingle(),
+    who.client.from('essay_points').select(POINT_COLUMNS).eq('firm_id', who.firmId).eq('document_id', essay.id).limit(400),
+  ])
+  if (nowPlan.error || nowPoints.error) return note('failed')
+  const settled = nowPlan.data as { built_from: string | null; build_problem: string | null } | null
+  // This build was for a page nobody had read yet, and now somebody has: that build stands, and this one writes nothing.
+  if (row.built_from !== mark && settled?.built_from === mark && !settled.build_problem) return planWithStep(who, essay.id)
+
+  // The assistant's own lines are replaced by this build: every one of them that is there now, so a
+  // line another build wrote meanwhile is not left beside this one's. A counselor's are not in this write at all.
   const mine = result.points.filter((p) => p.madeBy === 'assistant')
   const keptIds = new Set(mine.map((p) => p.id))
-  const old = live.filter((p) => p.made_by === 'assistant')
+  const old = ((nowPoints.data ?? []) as PointRow[]).filter((p) => !p.removed_at && p.made_by === 'assistant')
   // A line the counselor marked stays even when this build no longer names it.
   const gone = old.filter((p) => !keptIds.has(p.id) && p.marked_by !== 'counselor').map((p) => p.id)
   const had = new Map(old.map((p) => [p.id, p]))
