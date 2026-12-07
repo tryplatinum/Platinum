@@ -11,8 +11,8 @@ import { getSchema } from '@tiptap/core'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import type { EssayDoc, ParagraphBlock } from '../shared/essayWorkspace'
 import { blockPos, insertAfterTr, selectedBlockIn, slashOpensIn, slashQuery, wordsAbove } from '../src/components/essays/editor/blocks'
-import { PLAN_EXERCISES, exerciseDoc, filterSlash, ownLines, slashGroups } from '../src/screens/counselor/essay/planTools'
-import { threadTintKey, threadTintPlugin } from '../src/components/essays/editor/schema'
+import { PLAN_EXERCISES, exerciseDoc, filterSlash, ownLines, slashChoice, slashGroups } from '../src/screens/counselor/essay/planTools'
+import { noteHeads, threadTintKey, threadTintPlugin } from '../src/components/essays/editor/schema'
 import { fromEditor, toEditor } from '../src/components/essays/editor/convert'
 import { essayExtensions, newBlockId } from '../src/components/essays/editor/schema'
 
@@ -117,6 +117,22 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   check('a question from the menu lands where the / was typed, the empty line after it', JSON.stringify(ids(asked)) === JSON.stringify(['p1', 'q1', 'a1', 'n1', 'p3']) && caretBlock(asked) === 'a1')
   const tools = readFileSync(new URL('../src/screens/counselor/essay/planTools.ts', import.meta.url), 'utf8')
   check('the exercises make no model call: their file reaches no service', !/from '[^']*(services|aiClient|store)/.test(tools))
+  // Choosing each exercise, with every request watched: nothing reaches /api/ai (or anywhere).
+  const realFetch = globalThis.fetch
+  const requests: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requests.push(String(input instanceof Request ? input.url : input))
+    throw new Error('no request expected')
+  }) as typeof fetch
+  const chosen = PLAN_EXERCISES.map((e) => {
+    const choice = slashChoice(e.id, n2)
+    const at = choice?.kind === 'exercise' ? emptied.apply(insertAfterTr(emptied, 'p2', nodes(choice.doc), { replaceEmpty: true, caret: choice.caret })!) : undefined
+    return choice?.kind === 'exercise' && at !== undefined && texts(at)[1] === e.name
+  })
+  globalThis.fetch = realFetch
+  check('choosing each exercise puts its lines on the page and makes no model call (no request at all)', chosen.length === 4 && chosen.every(Boolean) && requests.length === 0, requests)
+  check('…and the page runs an exercise with insertAt alone, before any ask', /if \(choice\?\.kind === 'exercise'\) return handle\.insertAt\(took\.blockId, choice\.doc, choice\.caret\)/.test(plan) && plan.indexOf("choice?.kind === 'exercise'") < plan.indexOf("choice?.kind === 'ask'"))
+  check('the assistant’s two rows are asks, not exercises', slashChoice('ask', n2)?.kind === 'ask' && slashChoice('threads', n2)?.kind === 'threads' && slashChoice('nope', n2) === undefined)
   const studentPlan = readFileSync(new URL('../src/components/student/StudentPlan.tsx', import.meta.url), 'utf8')
   check('a student’s plan page has no menu: it passes no onSlash and draws no SlashMenu', !/onSlash|SlashMenu/.test(studentPlan))
 }
@@ -144,7 +160,13 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   let n = 0
   const next = () => `m${++n}`
   const both = planDoc.missingBlocks([{ text: 'Neither says what changed afterwards.', from: 'What the plan and the draft do not cover yet' }, { text: 'A competition loss is a common topic. Ask what she did the week after?', from: 'Common topic' }], next)
-  check('the Common topic note comes after the missing notes, an empty line between so its own caption shows', JSON.stringify(both.map((b) => b.noteSource ?? '')) === JSON.stringify(['What the plan and the draft do not cover yet', '', 'Common topic']))
+  check('the Common topic note comes right after the missing notes, no empty line added to the page', JSON.stringify(both.map((b) => b.noteSource ?? '')) === JSON.stringify(['What the plan and the draft do not cover yet', 'Common topic']))
+  const notes = stateOf({ blocks: [para('p1', 'Start at the stall.'), ...both, para('p2', '')] })
+  check('…and its caption is drawn: a note whose source differs from the note before it heads a run', JSON.stringify(noteHeads(notes.doc).map((pos) => notes.doc.nodeAt(pos)?.attrs.noteSource)) === JSON.stringify(['What the plan and the draft do not cover yet', 'Common topic']))
+  const run = stateOf({ blocks: [{ ...para('n1', 'One.'), noteSource: 'Ask Maya' }, { ...para('n2', 'Two.'), noteSource: 'Ask Maya' }, para('x', 'Mine.'), { ...para('n3', 'Three.'), noteSource: 'Ask Maya' }] })
+  check('…notes with the same source one after another are one run with one caption, as before', JSON.stringify(noteHeads(run.doc).map((pos) => run.doc.nodeAt(pos)?.attrs.id)) === JSON.stringify(['n1', 'n3']))
+  const css = readFileSync(new URL('../src/components/essays/editor/editor.css', import.meta.url), 'utf8')
+  check('…the caption follows that mark (a view decoration, never in the document)', css.includes('.essay-text p[data-note][data-note-head]::before') && !css.includes(':not([data-note] + [data-note])') && !JSON.stringify(fromEditor(notes.doc)).includes('note-head'))
   const alone = planDoc.missingBlocks([{ text: 'A move between schools is a common topic. Ask what she kept doing in both?', from: 'Common topic' }], next)
   check('…and alone, it is the one note', alone.length === 1 && alone[0]?.noteSource === 'Common topic')
   const plain = planDoc.missingBlocks([{ text: 'One gap.', from: 'What the plan and the draft do not cover yet' }, { text: 'Two gaps.', from: 'What the plan and the draft do not cover yet' }], next)

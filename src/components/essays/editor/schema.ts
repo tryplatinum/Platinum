@@ -353,6 +353,43 @@ const ThreadTint = Extension.create({
   },
 })
 
+/**
+ * Where a note's caption is drawn: over the first note of a run, a run being
+ * notes one after another with the same source. A view decoration
+ * (`data-note-head`), never part of the document.
+ */
+export function noteHeads(doc: PmNode): number[] {
+  const heads: number[] = []
+  let before: PmNode | null = null
+  doc.forEach((node, pos) => {
+    const from = node.type.name === 'paragraph' ? (node.attrs.noteSource as string | null) : null
+    const prior = before && before.type.name === 'paragraph' ? (before.attrs.noteSource as string | null) : null
+    if (from && from !== prior) heads.push(pos)
+    before = node
+  })
+  return heads
+}
+export const noteHeadsPlugin = () =>
+  new Plugin({
+    key: new PluginKey('essayNoteHeads'),
+    props: {
+      decorations: (state) => {
+        const heads = noteHeads(state.doc)
+        if (!heads.length) return null
+        return DecorationSet.create(
+          state.doc,
+          heads.map((pos) => Decoration.node(pos, pos + state.doc.nodeAt(pos)!.nodeSize, { 'data-note-head': '' })),
+        )
+      },
+    },
+  })
+const NoteHeads = Extension.create({
+  name: 'essayNoteHeads',
+  addProseMirrorPlugins() {
+    return [noteHeadsPlugin()]
+  },
+})
+
 export interface SchemaOptions {
   placeholder?: string
   /** The type unmarked new words take, read on every change. Undefined: they stay unmarked (an essay kept in Platinum). */
@@ -388,6 +425,7 @@ export function essayExtensions(options: SchemaOptions = {}) {
     ...(options.own ? [OwnType.configure({ own: options.own })] : []),
     ...(options.lit ? [LitLines.configure({ draw: options.lit })] : []),
     ThreadTint,
+    NoteHeads,
     ...(options.placeholder ? [Placeholder.configure({ placeholder: options.placeholder, showOnlyWhenEditable: false })] : []),
   ]
 }

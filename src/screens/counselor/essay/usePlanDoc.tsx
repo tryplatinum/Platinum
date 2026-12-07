@@ -17,7 +17,7 @@
 // the page that tint the lines of a thread (never saved).
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { STORY_BODY_MAX, STORY_TITLE_MAX, emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
+import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
 import { angleSources } from '../../../components/essays/aiSources'
 import { EssaySurface } from '../../../components/essays/editor/EssaySurface'
 import { SelectionBar } from '../../../components/essays/editor/SelectionBar'
@@ -35,7 +35,7 @@ import { readStories, storiesBackend } from '../../../services/stories'
 import { useData } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
 import { LinkDialog } from './LinkDialog'
-import { ASK_ITEM, PLAN_EXERCISES, THREADS_ITEM, THREADS_MIN_LINES, exerciseDoc, filterSlash, ownLines, slashGroups } from './planTools'
+import { ASK_ITEM, THREADS_ITEM, THREADS_MIN_LINES, filterSlash, keepWordsAsStory, ownLines, slashChoice, slashGroups } from './planTools'
 
 const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the plan page since it was last saved will be lost.', action: 'Leave' }
 const blockId = () => crypto.randomUUID().slice(0, 8)
@@ -53,15 +53,13 @@ export function noteBlock(text: string, from: string, id: string): ParagraphBloc
 }
 
 /**
- * `What is missing?` as note blocks: the missing notes, then the `Common topic` note when there is one. A
- * caption shows over the first note of a run, so an empty paragraph comes before the common topic's.
+ * `What is missing?` as note blocks: the missing notes, then the `Common topic` note when there is one, right
+ * after them. Its own caption shows because its source differs from the note before it (schema.ts `noteHeads`).
  */
 export function missingBlocks(notes: readonly { text: string; from: string }[], newId: () => string): ParagraphBlock[] {
   const common = notes.filter((n) => n.from === COMMON_TOPIC)
   const rest = notes.filter((n) => n.from !== COMMON_TOPIC)
-  const blocks = rest.map((n) => noteBlock(n.text, n.from, newId()))
-  if (common.length && blocks.length) blocks.push(emptyParagraph(newId()))
-  return [...blocks, ...common.map((n) => noteBlock(n.text, n.from, newId()))]
+  return [...rest, ...common].map((n) => noteBlock(n.text, n.from, newId()))
 }
 
 /** The kept stories as one note: each story's name, linked, on one line. */
@@ -313,14 +311,14 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     const took = handle.slashTake()
     setSlash(undefined)
     if (!took) return
-    const exercise = PLAN_EXERCISES.find((e) => e.id === id)
-    if (exercise) return handle.insertAt(took.blockId, exerciseDoc(exercise, blockId), exercise.caret + 1)
-    if (id === ASK_ITEM) {
+    const choice = slashChoice(id, blockId)
+    if (choice?.kind === 'exercise') return handle.insertAt(took.blockId, choice.doc, choice.caret)
+    if (choice?.kind === 'ask') {
       // The nearest paragraph above that has words, or the whole page when there is none.
       const line = took.above ?? handle.cleanText().text.trim()
       if (line) void ask(took.blockId, line, 'at')
     }
-    if (id === THREADS_ITEM) void findThreads(lines)
+    if (choice?.kind === 'threads') void findThreads(lines)
   }
   /** `Threads in this page`: the strip under the page. Nothing on the page is changed. */
   const findThreads = async (lines: { id: string; text: string }[]) => {
@@ -361,15 +359,23 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
    * The words are a person's own; no model is asked. Answers the service's sentence when it cannot be saved.
    */
   const keepAsStory = async (title: string, words: string): Promise<string | undefined> => {
-    try {
-      const story = await storiesBackend().add(student.id, { title: title.slice(0, STORY_TITLE_MAX), body: words.slice(0, STORY_BODY_MAX) })
-      setStories((had) => [...had, story])
-      setAt(undefined)
-      handle.linkStory({ id: story.id, title: story.title })
-      return undefined
-    } catch (e) {
-      return e instanceof Error && e.message ? e.message : 'The story could not be saved.'
-    }
+    const made = await keepWordsAsStory(
+      {
+        add: async (studentId, story) => {
+          const saved = await storiesBackend().add(studentId, story)
+          setStories((had) => [...had, saved])
+          return saved
+        },
+        link: (story) => {
+          setAt(undefined)
+          handle.linkStory(story)
+        },
+      },
+      student.id,
+      title,
+      words,
+    )
+    return made.problem
   }
   // Words selected when the picker opened from `Link a story`; `@` opens it with none.
   const keepWords = at ? handle.selectedQuote()?.quote.trim() || undefined : undefined

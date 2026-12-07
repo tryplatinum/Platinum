@@ -6,6 +6,7 @@
 //   node --import tsx scripts/test-essay-plan.ts      (part of npm run test:notes)
 
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import type { EssayDoc, ParagraphBlock } from '../shared/essayWorkspace'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase'
@@ -288,18 +289,42 @@ const textOf = (doc: EssayDoc) => doc.blocks.map((b) => (b.type === 'paragraph' 
 }
 
 // ── Keep these words as a new story (the plan page's story picker) ───────────
+// The flow is keepWordsAsStory (planTools.ts), which the page runs with the stories service's `add` (the
+// Stories view's own: services/stories.ts posts `story_add` to /api/documents). Offline, that request is run
+// at the route's own layer: the action's body schema, then WORKSPACE_RUN.story_add, as the signed-in member.
 {
-  // The picker sends the selected words through the Stories view's own add, then the page links them as picking a story does.
+  const { keepWordsAsStory } = await import('../src/screens/counselor/essay/planTools')
+  const { WORKSPACE_BODIES, WORKSPACE_RUN } = await import('../server/essays/workspaceActions')
+  const caller = { firmId: FIRM, userId: ME, client } as unknown as Parameters<typeof WORKSPACE_RUN.story_add>[0]
+  const viaRoute = async (studentId: string, story: { title: string; body: string }) => {
+    const body = WORKSPACE_BODIES.story_add.parse({ action: 'story_add', studentId, ...story })
+    return (await WORKSPACE_RUN.story_add(caller, body)) as { id: string; title: string }
+  }
+  const serviceSrc = readFileSync(new URL('../src/services/stories.ts', import.meta.url), 'utf8')
+  const pageSrc = readFileSync(new URL('../src/screens/counselor/essay/usePlanDoc.tsx', import.meta.url), 'utf8')
+  check('keep as a story goes through the Stories view’s service: storiesBackend().add, which posts story_add', /add: \(studentId, story\) => callDocuments<Story>\('story_add', \{ studentId, \.\.\.story \}\)/.test(serviceSrc) && /keepWordsAsStory\(/.test(pageSrc) && /await storiesBackend\(\)\.add\(studentId, story\)/.test(pageSrc))
+
   const words = 'Her uncle hands her the keys on the first Saturday she runs the stall alone.'
-  const made = await addStory(me, { studentId: KEVIN, title: 'Her uncle hands her the', body: words })
-  const row = stories().find((x) => x.id === made.id) as { status: string; source: string; body: string; student_id: string } | undefined
-  check('keep as a story: a kept story of the student, the words as its body, made as the Stories view makes one', row?.status === 'kept' && row.source === 'counselor' && row.body === words && row.student_id === KEVIN)
+  const linkedTo: { id: string; title: string }[] = []
+  let modelCalls = 0
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input instanceof Request ? input.url : input).includes('/api/ai')) modelCalls++
+    return realFetch(input, init)
+  }) as typeof fetch
+  const kept = await keepWordsAsStory({ add: viaRoute, link: (story) => linkedTo.push(story) }, KEVIN, '  Her uncle hands her the keys  ', words)
+  const row = stories().find((x) => x.id === kept.story?.id) as { status: string; source: string; title: string; body: string; student_id: string } | undefined
+  check('keep as a story: a kept story of the student, the selected words its body, the title as given, made as the Stories view makes one', kept.problem === undefined && row?.status === 'kept' && row.source === 'counselor' && row.title === 'Her uncle hands her the keys' && row.body === words && row.student_id === KEVIN, row)
+  check('…the selection is linked to that story, and no model is asked', linkedTo.length === 1 && linkedTo[0]?.id === kept.story?.id && modelCalls === 0)
   const had = await planFor(me, ESSAY)
-  const linked = page(...had.page.blocks.filter((b): b is ParagraphBlock => b.type === 'paragraph'), para('kp', words, `story:${made.id}`))
+  const linked = page(...had.page.blocks.filter((b): b is ParagraphBlock => b.type === 'paragraph'), para('kp', words, `story:${linkedTo[0]?.id}`))
   await savePlanPage(me, { documentId: ESSAY, page: linked, base: had.page })
-  check('…the selection is linked to it, and saving the page writes the same workspace_links row a linked story gets', links().some((l) => l.from_kind === 'essay' && l.from_id === ESSAY && l.to_kind === 'story' && l.to_id === made.id && l.relation === 'uses'))
+  check('…after Save plan the page has the same workspace_links row a linked story gets (essay uses story)', links().some((l) => l.from_kind === 'essay' && l.from_id === ESSAY && l.to_kind === 'story' && l.to_id === kept.story?.id && l.relation === 'uses'))
+
   const before = stories().length
-  check('…another firm’s student is refused, with the service’s sentence, and nothing is written', (await refusal(() => addStory(me, { studentId: THEIRS, title: 'Theirs', body: words })))?.code === 'not_found' && stories().length === before)
+  const theirs = await keepWordsAsStory({ add: viaRoute, link: (story) => linkedTo.push(story) }, THEIRS, 'Theirs', words)
+  check('…another firm’s student is refused with the service’s own sentence; nothing is written and nothing linked', typeof theirs.problem === 'string' && theirs.problem.length > 0 && theirs.story === undefined && stories().length === before && linkedTo.length === 1, theirs)
+  globalThis.fetch = realFetch
 }
 
 check('nothing tried to leave the machine', left === 0)

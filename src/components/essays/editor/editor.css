@@ -97,8 +97,9 @@
 .essay-text p.essay-thread {
   background: var(--color-accent-soft);
 }
-/* Where it came from, above the first note of a run, as in the reference: 13px, medium. */
-.essay-text p[data-note]:not([data-note] + [data-note])::before {
+/* Where it came from, above the first note of a run (notes one after another with the same source;
+   schema.ts marks it data-note-head), as in the reference: 13px, medium. */
+.essay-text p[data-note][data-note-head]::before {
   content: attr(data-note);
   display: block;
   font-family: var(--font-sans);

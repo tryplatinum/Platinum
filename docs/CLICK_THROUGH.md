@@ -372,19 +372,19 @@ Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well a
 
 On Kevin's personal statement (invented). Nothing here changes the plan page until you select words, type `/` on an empty line, or press a button that was already there; nothing is sent anywhere. Marks: **(model)** needs `ANTHROPIC_API_KEY`. In the preview, add `&docs=off&plan=sample` to the personal statement's address and open the plan page (`Plan` tab → `Edit plan`, or `?doc=plan`): an invented page about a lost robotics final, one line already marked; the assistant answers there with fixed text.
 
-128. **Dig deeper. (model)** On the plan page select a few words of a line and press `Dig deeper` on the bar that appears over them.
+135. **Dig deeper. (model)** On the plan page select a few words of a line and press `Dig deeper` on the bar that appears over them.
     *Afterwards:* the button spins and the Assistant row says `Thinking of a question…`; then a note captioned `Ask Kevin` sits right under that line, one question ending in a question mark, and the caret is on an empty line under it. Type Kevin's answer there. Press `Dig deeper` on the same line again: a different question. Nothing on the page is saved yet. A student's plan page has no `Dig deeper`.
-129. **She lit up.** Select words in another line and press the sparkle beside Highlight (hover: "Kevin lit up here").
+136. **She lit up.** Select words in another line and press the sparkle beside Highlight (hover: "Kevin lit up here").
     *Afterwards:* a thin green bar in the left margin of that paragraph and nothing else; the button shows pressed while words in that line are selected. Press it again to take the mark off, then put it back. Open Kevin's side of the plan (his link): no bar there.
-130. **What is missing? on a common topic. (model)** On a page whose main direction is a lost competition (the sample page is), press `What is missing?`.
+137. **What is missing? on a common topic. (model)** On a page whose main direction is a lost competition (the sample page is), press `What is missing?`.
     *Afterwards:* its notes, then one note captioned `Common topic` that names the topic plainly and ends with one question. On a page about something else, no `Common topic` note.
-131. **The `/` menu.** On an empty line type `/`.
+138. **The `/` menu.** On an empty line type `/`.
     *Afterwards:* a small menu at the caret: `Exercises` (`Essence objects`, `21 details`, `Values`, `Feelings and needs`) and `Assistant` (`A question to ask Kevin`, `Threads in this page`). Type `val`: only `Values`. Press Enter: a `Values` heading and two lines to type into, with no wait (no model call). `/` after words, or any other key, types as usual; Escape closes the menu.
-132. **Threads in this page. (model)** On a page with at least four lines of your own, type `/thr` on an empty line and press Enter.
+139. **Threads in this page. (model)** On a page with at least four lines of your own, type `/thr` on an empty line and press Enter.
     *Afterwards:* under the page, above the Assistant row, up to four pills (a name and a count) and `Close`. Press a pill: its lines are tinted; press it again or type anything and the tint goes. `Close` takes the strip away. Nothing on the page changed. On a page with fewer lines the menu row says "Write a little more first" and nothing is asked.
-133. **Keep these words as a new story.** Select a sentence and press `Link a story`.
+140. **Keep these words as a new story.** Select a sentence and press `Link a story`.
     *Afterwards:* the list's first row is `Keep these words as a new story`. Press it: a title field in the list, filled with the first six words. Press Enter: the words become a link to a new kept story (Stories view lists it).
-134. **Save plan and the Plan tab. (model; a stand-in in the preview)** Press `Save plan`.
+141. **Save plan and the Plan tab. (model; a stand-in in the preview)** Press `Save plan`.
     *Afterwards:* the Plan tab rebuilds; the point from the line you marked `She lit up` comes first in `Progress`. Your own points and marks are unchanged.
 
 ## If something is off

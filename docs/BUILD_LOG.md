@@ -22,7 +22,7 @@ Branch `plan-editor-tools`, from `main` at `af37189`. **No migration** (none wri
 - At 390px the selection bar did not fit on one row with both new buttons, so under 640px `Dig deeper` shows its icon only (the word stays as its accessible name and hover text). Nothing existing was changed.
 - `Dig deeper` icon: lucide `Shovel`.
 - `ToolButton` gained an optional `className` (for the 44px coarse size); existing buttons pass none.
-- The `Common topic` note follows the missing notes with an empty paragraph between, because a note's caption is drawn only over the first note of a run.
+- A note's caption is now drawn over a note whose source differs from the note directly before it (a run is consecutive notes with the same source; a view decoration `data-note-head`, `noteHeads` in `schema.ts`), so the `Common topic` note follows the missing notes directly with its own caption and no empty paragraph is added. Same-source runs draw as before; the page at rest is still pixel-identical to `main`. Consecutive `Ideas from …` notes with different sources now each show their caption.
 - With nothing missing and a common topic, the prompt asks for no notes, so the reply is the one note.
 - `A question to ask {first name}` skips notes when it looks for the nearest paragraph above with words; with none it sends the whole page; with an empty page it asks nothing.
 - `Threads in this page` with fewer than four lines: the menu row shows `Write a little more first` on a line under its label and cannot be picked. `Keep these words as a new story` wraps onto two lines in the 240px picker rather than being cut off. Lines counted are paragraphs with words that are not notes.

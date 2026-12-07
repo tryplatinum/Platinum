@@ -3,7 +3,7 @@
 // to type into) and the assistant's items. The lines are common coaching
 // exercises described in Platinum's own words.
 
-import { cleanText, emptyParagraph, type EssayDoc, type ParagraphBlock } from '../../../../shared/essayWorkspace'
+import { STORY_BODY_MAX, STORY_TITLE_MAX, cleanText, emptyParagraph, type EssayDoc, type ParagraphBlock } from '../../../../shared/essayWorkspace'
 import type { SlashMenuProps } from '../../../components/essays/workspace/contract'
 
 export interface PlanExercise {
@@ -82,4 +82,35 @@ export function slashGroups(studentFirstName: string, ownLineCount: number): Sla
       items: [{ id: ASK_ITEM, label: `A question to ask ${studentFirstName}` }, { id: THREADS_ITEM, label: 'Threads in this page', ...(ownLineCount < THREADS_MIN_LINES ? { note: THREADS_TOO_FEW } : {}) }],
     },
   ]
+}
+
+/** What a row of the `/` menu does: an exercise's lines (no model call), or one of the assistant's two asks. */
+export type SlashChoice = { kind: 'exercise'; doc: EssayDoc; caret: number } | { kind: 'ask' } | { kind: 'threads' } | undefined
+export function slashChoice(id: string, newId: () => string): SlashChoice {
+  const exercise = PLAN_EXERCISES.find((e) => e.id === id)
+  if (exercise) return { kind: 'exercise', doc: exerciseDoc(exercise, newId), caret: exercise.caret + 1 }
+  if (id === ASK_ITEM) return { kind: 'ask' }
+  if (id === THREADS_ITEM) return { kind: 'threads' }
+  return undefined
+}
+
+/**
+ * `Keep these words as a new story`: a kept story with the selected words as its body, through the stories
+ * service the Stories view uses (`add`), then linked as picking a story links it (`link`; the page's link row
+ * is written on `Save plan`). No model is asked. Answers the service's own sentence when it cannot be saved,
+ * and then nothing is linked.
+ */
+export async function keepWordsAsStory(
+  deps: { add: (studentId: string, story: { title: string; body: string }) => Promise<{ id: string; title: string }>; link: (story: { id: string; title: string }) => void },
+  studentId: string,
+  title: string,
+  words: string,
+): Promise<{ story?: { id: string; title: string }; problem?: string }> {
+  try {
+    const story = await deps.add(studentId, { title: title.trim().slice(0, STORY_TITLE_MAX), body: words.slice(0, STORY_BODY_MAX) })
+    deps.link({ id: story.id, title: story.title })
+    return { story }
+  } catch (e) {
+    return { problem: e instanceof Error && e.message ? e.message : 'The story could not be saved.' }
+  }
 }
