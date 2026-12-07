@@ -8,8 +8,18 @@
 // student's Meetings tab. It is never on the student page, /me, or in a
 // message to a family; nothing here drafts or sends.
 // Hidden while recording is off, like every transcript on screen.
+//
+// Phase 5 of meeting promises: once promises can be read, each line is its
+// tracked promise (PromiseRow): how it stands, its task or the task it looks
+// like, and Done, Remind, Link to task…, Make a task, Drop. A promise kept by
+// the counselor from an earlier draft of this meeting has no line of its own
+// in the newest list: it is matched by who and words (decision D10), and any
+// left over are listed under "Kept from an earlier draft".
 
 import { agreementsText, whoText } from '../../../shared/agreements'
+import { promisesForAgreements } from '../../../shared/meetingPromises'
+import { useMeetingPromisesOf } from '../../services/meetingPromises'
+import { PromiseRow, usePromisesReady } from './Promises'
 import { formatDate, formatDateLong } from '../../lib/dates'
 import { meetingName } from '../../lib/meetingName'
 import { copyText } from '../../lib/studentLinks'
@@ -24,7 +34,10 @@ export function WhatWasAgreed({ meeting, student }: { meeting: Meeting; student:
   const status = useRecordingStatus()
   const t = useMeetingTranscript(meeting.id)
   const items = t?.status === 'ready' ? (t.agreements ?? []) : []
-  if (!status?.on || items.length === 0) return null
+  const ready = usePromisesReady()
+  const ofMeeting = useMeetingPromisesOf(meeting.id)
+  const matched = ready ? promisesForAgreements(items, t?.id, ofMeeting) : { lines: [], kept: [] }
+  if (!status?.on || (items.length === 0 && matched.kept.length === 0)) return null
 
   const copy = () => {
     copyText(agreementsText(items, `What was agreed: ${meetingName(meeting)}, ${formatDateLong(meeting.date)}`, formatDate)).then(
@@ -46,22 +59,37 @@ export function WhatWasAgreed({ meeting, student }: { meeting: Meeting; student:
         What was agreed
       </RuledHeading>
       <ul>
-        {items.map((a, i) => (
-          <li key={`${i}-${a.what}`} className="text-body flex gap-3 border-b border-line py-2 max-sm:flex-col max-sm:gap-0.5">
-            <span className="text-caption w-14 shrink-0 pt-0.5 text-muted">{typeof a.at_seconds === 'number' ? <TranscriptTime meeting={meeting} student={student} at={a.at_seconds} /> : '—'}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block">
-                <span className="font-semibold text-heading">{whoText(a)}: </span>
-                {a.what}
+        {items.map((a, i) => {
+          const at = typeof a.at_seconds === 'number' ? <TranscriptTime meeting={meeting} student={student} at={a.at_seconds} /> : '—'
+          const p = matched.lines[i]
+          if (p) return <PromiseRow key={p.id} promise={p} student={student} where="meeting" at={at} quote={a.quote} note={a.decided ? undefined : 'Not decided then'} />
+          return (
+            <li key={`${i}-${a.what}`} className="text-body flex gap-3 border-b border-line py-2 max-sm:flex-col max-sm:gap-0.5">
+              <span className="text-caption w-14 shrink-0 pt-0.5 text-muted">{at}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block">
+                  <span className="font-semibold text-heading">{whoText(a)}: </span>
+                  {a.what}
+                </span>
+                <span className="text-caption block text-muted">
+                  {[a.due ? `By ${formatDate(a.due)}` : 'No date said', a.decided ? '' : 'Still open'].filter(Boolean).join(' · ')}
+                </span>
+                <span className="text-caption block break-words text-muted">“{a.quote}”</span>
               </span>
-              <span className="text-caption block text-muted">
-                {[a.due ? `By ${formatDate(a.due)}` : 'No date said', a.decided ? '' : 'Still open'].filter(Boolean).join(' · ')}
-              </span>
-              <span className="text-caption block break-words text-muted">“{a.quote}”</span>
-            </span>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
+      {matched.kept.length > 0 && (
+        <>
+          <h4 className="text-caption mt-4 border-b border-line pb-2 text-muted">Kept from an earlier draft</h4>
+          <ul data-kept-promises>
+            {matched.kept.map((p) => (
+              <PromiseRow key={p.id} promise={p} student={student} where="meeting" at={typeof p.atSeconds === 'number' ? <TranscriptTime meeting={meeting} student={student} at={p.atSeconds} /> : '—'} />
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   )
 }

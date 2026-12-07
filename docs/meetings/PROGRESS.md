@@ -84,3 +84,34 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 **Questions (recommended answer taken).**
 - Q14. Should History also offer a date range or "only unclaimed" filter? **No** until asked; the student filter and paging cover the brief.
 - Q15. Claim on every seed meeting: firms with meetings from before `counselor_id` see Claim on each. Offer "Claim all of mine" later? **No** for now; one press a row.
+
+## Phase 5: promises on screen (done, commit see below)
+
+**Done.**
+- `shared/meetingPromises.ts`: `promiseWords`, `promisesForAgreements` (by transcript and index, else a kept promise of the meeting with the same who and words; the rest are "kept from an earlier draft"), `PROMISE_STATE_LABEL`, `promiseFacts` (for the assistant), `DUE_SOON_DAYS`, `promisesDue` (my meetings only, open/overdue, overdue first by oldest date, then today to 7 days ahead), `canRemind`.
+- `src/lib/promiseView.ts` (new): state colours, `promiseCaption`, `promiseAsTask` (task-shaped stand-in for Remind on a promise with no task). `src/lib/today.ts`: `promisesDue(data, promises, me)` (active students only).
+- `src/components/meeting/Promises.tsx` (new): `usePromisesReady`, `PromiseRow` (who · what · date and state · Task: X; suggestion line with Link · Not the same; Done/Reopen, Remind (inline composer), Open meeting, More menu: Link to task…, Make a task, Unlink from the task, Drop…), `PromiseList`, `DropDialog` (optional reason ≤ 200), `LinkTaskDialog` (student's tasks not done, suggestion first), `MakeTaskDialog` (title and date editable; a week from today when no date was said).
+- `src/components/today/PromisesDue.tsx` (new) on Today after Follow-ups (laptop and phone); only rendered for a firm with students; hidden when empty or before promises are readable.
+- `src/screens/counselor/student/MeetingsTab.tsx`: "Open promises" (open and overdue, overdue first) at the top of the main column; `data-meeting-card` and `?meeting=` untouched.
+- `src/components/meeting/WhatWasAgreed.tsx`: a line with a promise renders as `PromiseRow` (time column, quote, "Not decided then"); lines without one render as before; "Kept from an earlier draft" list.
+- `src/components/meeting/BriefCard.tsx` and `server/agent/brief.ts` (`lastAgreed`, exported for the check): each line's promise state (Done/Open/Overdue/Dropped), kept ones added; falls back to the task match with no promises.
+- `src/components/ReminderComposer.tsx`: optional `promiseId`; when set the approved message has no `taskId`. Nothing else changes: approval, hold, Undo, allowlist.
+- `server/agent/transcriptTools.ts` `list_meeting_agreements`: reads `meeting_promises` as the counselor in the firm; per line `promise`, `overdue`, `due`, `task` ("<title> (linked…)" or "no task linked"), `droppedReason`; kept promises listed with `from: an earlier draft`; `open: true` keeps open and overdue; description words updated. `docs/access.json` note on `POST /api/agent` (+ ACCESS.md).
+- Checks: `scripts/test-meeting-history.ts` 117 → 161 (matching, due list, Remind rules, stand-in, captions, facts; wiring; Today and the student list rendered with the seed; a guard that the student page, /me, the student link and family-message builders never touch promises). `scripts/test-assistant.ts` +10 (states, linked task, dropped reason, kept, open-only, other firm, read as the counselor and GET only, task done → done, brief lines with and without promises).
+- Typecheck, lint, test:notes, test:outbox, build (ZOOM_FAKE=0), check:bundle pass.
+
+**Decisions.**
+- D26. Today lists only promises of meetings whose `counselorId` is mine (as the brief says); unclaimed meetings' promises are not on Today (they are on the student's tab and in History, where Claim makes them mine).
+- D27. A promise with no date (its own or its task's) is not on Today and cannot be reminded about; Make a task gives it one.
+- D28. Remind uses the linked task when its owner is the student or a parent; otherwise (no task, or a counselor-owned task) it drafts from the promise as a stand-in with `promiseId`, so the outbox row names no task. A parent promise naming no known parent goes to the family's main contact.
+- D29. The promise lists on Today and the student tab are not gated on the recording switch (they are the counselor's tracked work, also made by the notes path); "What was agreed" and the brief keep that gate, as before.
+- D30. `promisesForAgreements` matches index-less (kept) promises by who + normalised words across any transcript of the meeting; anything left over is listed, never hidden.
+- D31. The assistant's answer keeps the old `task` meanings for lines with no promise; with a promise, `task` names the linked task or "no task linked", and `promise` carries the state.
+
+**Left.** Phases 6–7. Phase 6: the timeline replaces the past-meetings list; keep the "Open promises" block on top (`data-open-promises`), `data-meeting-card` and `?meeting=`; reuse `PromiseList`/`PromiseRow` for each card's promises (`where="meeting"`). Phase 7: CLICK_THROUGH steps for Today's promises, the student tab's actions, Remind (approval only), Make a task, Drop; OVERVIEW.
+
+**Not verified.** Not driven in a browser (no offline sign-in; D25): rendered to markup in the checks. Remind's composer was not exercised end to end in a check (it is the existing composer; only the `promiseId` → no `taskId` line is new).
+
+**Questions (recommended answer taken).**
+- Q16. Should Today also show unclaimed meetings' promises (older firms have many unclaimed meetings)? **No** (brief: own meetings); revisit if counselors find Today empty before claiming.
+- Q17. Should a Remind from a promise write an Activity line or mark the promise? **No**: the reminder itself is logged as any reminder; the promise stays as it is.

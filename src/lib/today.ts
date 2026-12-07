@@ -1,7 +1,8 @@
 // What the Today page shows, worked out from data already loaded.
 
 import type { CalendarEvent } from '../../shared/calendar.js'
-import type { AppData, Meeting, OwnerType, Student, Task } from '../types'
+import { promisesDue as duePromises, type DuePromise, type MeetingPromise } from '../../shared/meetingPromises.js'
+import type { AppData, ID, Meeting, OwnerType, Student, Task } from '../types'
 import { addDays, daysBetween, todayISO, type ISODate } from './dates.js'
 import { activeStudents, collegeIsPending, collegeLabel, daysLate, fullName, isOpen, lastReminder, type ApprovalItem, type StudentStatus, type StudentSummary } from './derive.js'
 
@@ -272,4 +273,16 @@ export function tickStops(ticks: SeasonTick[], near = 0.02): SeasonTick[][] {
     else stops.push([tick])
   }
   return stops
+}
+
+/**
+ * "Promises due this week" (docs/meetings/PLAN.md 7.2): promises of the
+ * meetings this member holds, overdue first, then due in the next 7 days, of
+ * students still in the caseload. Empty before promises can be read.
+ */
+export function promisesDue(data: Pick<AppData, 'meetings' | 'tasks' | 'students'>, promises: readonly MeetingPromise[] | undefined, me: ID | undefined, today: ISODate = todayISO()): DuePromise[] {
+  if (!promises?.length) return []
+  const students = new Set(data.students.filter((s) => !s.archived).map((s) => s.id))
+  const tasks = new Map(data.tasks.map((t) => [t.id, t]))
+  return duePromises(promises, data.meetings, students, me, (id) => (id ? tasks.get(id) : undefined), today)
 }

@@ -386,3 +386,112 @@ export function promiseWho(p: Pick<MeetingPromise, 'who' | 'parentId' | 'name'>,
 export const PAGE_FIRST = 5
 export const PAGE_MORE = 20
 export const paged = <T>(list: readonly T[], shown: number): { rows: T[]; left: number } => ({ rows: list.slice(0, shown), left: Math.max(0, list.length - shown) })
+
+// ── Promises beside "what was agreed" (phase 5) ─────────────────────────────
+
+/** Words compared the way the database's sync does: lower case, spaces squashed, end punctuation dropped. */
+export const promiseWords = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\s.,;:!?。，；：！？]+$/u, '')
+
+/** The agreement fields matching reads. */
+export interface PromiseAgreement {
+  who: PromiseWho
+  what: string
+}
+
+/**
+ * The promise each agreement of a transcript stands for, in the agreements'
+ * order: the one made from that line (same transcript and index), else a kept
+ * promise of the same meeting with the same person and words (a promise the
+ * counselor touched before a redraft keeps no index: decision D10). `kept` is
+ * every other promise of the meeting, listed as "from an earlier draft".
+ */
+export function promisesForAgreements(
+  agreements: readonly PromiseAgreement[],
+  transcriptId: string | undefined,
+  meetingPromises: readonly MeetingPromise[],
+): { lines: (MeetingPromise | undefined)[]; kept: MeetingPromise[] } {
+  const used = new Set<string>()
+  const lines = agreements.map((a, i) => {
+    const own = transcriptId ? meetingPromises.find((p) => !used.has(p.id) && p.transcriptId === transcriptId && p.agreementIndex === i) : undefined
+    const found = own ?? meetingPromises.find((p) => !used.has(p.id) && p.agreementIndex === undefined && p.who === a.who && promiseWords(p.what) === promiseWords(a.what))
+    if (found) used.add(found.id)
+    return found
+  })
+  return { lines, kept: meetingPromises.filter((p) => !used.has(p.id)) }
+}
+
+/** State words a counselor reads. */
+export const PROMISE_STATE_LABEL: Record<PromiseState, string> = { open: 'Open', overdue: 'Overdue', done: 'Done', dropped: 'Dropped' }
+
+/** How one promise stands, for the assistant: state, date, overdue, and its task when linked. Read only. */
+export interface PromiseFacts {
+  state: PromiseState
+  due?: string
+  overdue: boolean
+  task?: { id: string; title: string; link: PromiseLinkKind }
+  droppedReason?: string
+}
+
+export function promiseFacts(p: MeetingPromise, task: (PromiseTask & { title: string }) | undefined, today: string): PromiseFacts {
+  const linked = p.taskId && task && task.id === p.taskId ? task : undefined
+  const state = promiseState(p, linked, today)
+  const due = promiseDue(p, linked)
+  return {
+    state,
+    ...(due ? { due } : {}),
+    overdue: state === 'overdue',
+    ...(linked && p.linkKind ? { task: { id: linked.id, title: linked.title, link: p.linkKind } } : {}),
+    ...(state === 'dropped' && p.droppedReason ? { droppedReason: p.droppedReason } : {}),
+  }
+}
+
+/** Days ahead "Promises due this week" looks. */
+export const DUE_SOON_DAYS = 7
+
+/** A promise on Today: its state and the date it is listed by. */
+export interface DuePromise {
+  promise: MeetingPromise
+  state: 'open' | 'overdue'
+  due: string
+}
+
+/**
+ * "Promises due this week": promises of the meetings this member holds
+ * (meetings.counselor_id is theirs), still open, overdue first (oldest date
+ * first), then due from today to 7 days ahead (soonest first). A promise with
+ * no date is not listed; nor one of a student no longer in the caseload.
+ */
+export function promisesDue(
+  promises: readonly MeetingPromise[],
+  meetings: readonly { id: string; counselorId?: string }[],
+  students: ReadonlySet<string>,
+  me: string | undefined,
+  taskOf: (id: string | undefined) => PromiseTask | undefined,
+  today: string,
+): DuePromise[] {
+  if (!me) return []
+  const mine = new Set(meetings.filter((m) => m.counselorId === me).map((m) => m.id))
+  const until = addDays(today, DUE_SOON_DAYS)
+  const out: DuePromise[] = []
+  for (const p of promises) {
+    if (!mine.has(p.meetingId) || !students.has(p.studentId)) continue
+    const task = taskOf(p.taskId)
+    const state = promiseState(p, task, today)
+    if (state !== 'open' && state !== 'overdue') continue
+    const due = promiseDue(p, p.taskId && task?.id === p.taskId ? task : undefined)
+    if (!due || (state === 'open' && due > until)) continue
+    out.push({ promise: p, state, due })
+  }
+  return out.sort((a, b) => (a.state === b.state ? 0 : a.state === 'overdue' ? -1 : 1) || a.due.localeCompare(b.due) || a.promise.createdAt.localeCompare(b.promise.createdAt))
+}
+
+/** Remind is for a student's or a parent's promise with a date to remind about (its own, or its task's). */
+export function canRemind(p: Pick<MeetingPromise, 'who' | 'due' | 'taskId' | 'status'>, task: PromiseTask | undefined): boolean {
+  if (p.status === 'dropped' || (p.who !== 'student' && p.who !== 'parent')) return false
+  return Boolean(p.due || (p.taskId && task?.id === p.taskId && task.dueDate))
+}

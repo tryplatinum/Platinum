@@ -5,12 +5,15 @@
 // Only the counselor reads this, so there is nothing to approve.
 // "Last time you agreed" (transcripts part 2): the previous meeting's
 // agreements from its transcript, done or still open where a task matches
-// (shared/agreements.ts). Counselors only, like the rest of the brief.
+// (shared/agreements.ts). Counselors only, like the rest of the brief. Once
+// promises can be read, each line says how its promise stands (Done, Open,
+// Overdue, Dropped) instead, and a promise kept from an earlier draft is
+// added.
 
 import { CalendarLine } from '../google/CalendarBits'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatDate, formatDateLong, formatRelative, formatTime } from '../../lib/dates'
+import { formatDate, formatDateLong, formatRelative, formatTime, todayISO } from '../../lib/dates'
 import { meetingName } from '../../lib/meetingName'
 import { briefFacts } from '../../lib/facts'
 import { prepareBrief } from '../../services/workflows'
@@ -24,7 +27,10 @@ import { CancelMeetingModal, LogMeetingModal, MeetingFormModal } from '../forms'
 import { JoinLink } from './JoinLink'
 import { RecordingFact, useRecordingStatus } from './Recorder'
 import { TranscriptFact, TranscriptTime } from './Transcript'
-import { lastTimeAgreed } from '../../../shared/agreements'
+import { WHO_LABEL, lastTimeAgreed, type AgreedLine } from '../../../shared/agreements'
+import { PROMISE_STATE_LABEL, promiseDue, promiseState, promisesForAgreements, type PromiseState } from '../../../shared/meetingPromises'
+import { useMeetingPromisesOf } from '../../services/meetingPromises'
+import { usePromisesReady } from './Promises'
 import { useMeetingTranscript } from '../../services/transcripts'
 import { ZoomRecordingFact, useZoomRecordingShown } from './ZoomRecording'
 import { MeetRecordingFact, useMeetRecordingShown } from './MeetRecording'
@@ -80,7 +86,9 @@ export function BriefCard({
   const facts = briefFacts(data, meeting, student)
   const previous = facts.previous
   const lastTranscript = useMeetingTranscript(previous?.id)
-  const agreed =
+  const promisesReady = usePromisesReady()
+  const previousPromises = useMeetingPromisesOf(previous?.id)
+  const agreedLines =
     recording?.on && previous && lastTranscript?.status === 'ready' && lastTranscript.agreements?.length
       ? lastTimeAgreed(
           lastTranscript.agreements,
@@ -88,6 +96,24 @@ export function BriefCard({
           previous,
         )
       : []
+  // With promises: each line's state is its promise's (a linked one follows its task), and kept ones are added.
+  const agreed: (AgreedLine & { promise?: PromiseState })[] = (() => {
+    if (!promisesReady || !previousPromises.length || !recording?.on) return agreedLines
+    const today = todayISO()
+    const taskOf = (id: string | undefined) => (id ? data.tasks.find((t) => t.id === id) : undefined)
+    const matched = promisesForAgreements(lastTranscript?.status === 'ready' ? (lastTranscript.agreements ?? []) : [], lastTranscript?.id, previousPromises)
+    const lines = agreedLines.map((line, i) => {
+      const p = matched.lines[i]
+      if (!p) return line
+      const due = promiseDue(p, taskOf(p.taskId))
+      return { ...line, ...(due ? { due } : {}), promise: promiseState(p, taskOf(p.taskId), today) }
+    })
+    const kept = matched.kept.map((p) => {
+      const due = promiseDue(p, taskOf(p.taskId))
+      return { who: p.name?.trim() || WHO_LABEL[p.who], what: p.what, ...(due ? { due } : {}), decided: true, ...(typeof p.atSeconds === 'number' ? { atSeconds: p.atSeconds } : {}), promise: promiseState(p, taskOf(p.taskId), today) }
+    })
+    return [...lines, ...kept]
+  })()
   const brief = meeting.brief
   const agenda = meeting.agenda ?? brief?.agenda.map((a) => a.topic) ?? []
 
@@ -188,7 +214,18 @@ export function BriefCard({
                     <span className="font-semibold text-heading">{a.who}: </span>
                     {a.what}
                     {a.due && <span className="text-muted"> · by {formatDate(a.due)}</span>}
-                    {a.state === 'done' ? <span className="text-good"> · Done</span> : a.state === 'open' ? <span className="text-warn"> · Still open</span> : !a.decided && <span className="text-muted"> · Not decided then</span>}
+                    {a.promise ? (
+                      <span data-promise-state={a.promise} className={a.promise === 'done' ? 'text-good' : a.promise === 'overdue' ? 'font-semibold text-bad' : a.promise === 'open' ? 'text-warn' : 'text-muted'}>
+                        {' '}
+                        · {PROMISE_STATE_LABEL[a.promise]}
+                      </span>
+                    ) : a.state === 'done' ? (
+                      <span className="text-good"> · Done</span>
+                    ) : a.state === 'open' ? (
+                      <span className="text-warn"> · Still open</span>
+                    ) : (
+                      !a.decided && <span className="text-muted"> · Not decided then</span>
+                    )}
                     {a.atSeconds !== undefined && (
                       <span className="text-caption text-muted">
                         {' '}

@@ -10,8 +10,10 @@ import { profileBlock } from '../profilePrompt.js'
 import { DEFAULT_TIME_ZONE, dayIn } from '../../shared/consent.js'
 import { readFailed, type AgentContext, type ToolResult } from './types.js'
 import { inline } from '../dataText.js'
-import { lastTimeAgreed, type AgreedLine } from '../../shared/agreements.js'
+import { WHO_LABEL, lastTimeAgreed, type AgreedLine } from '../../shared/agreements.js'
+import type { TranscriptAgreement } from '../../shared/transcripts.js'
 import { readAgreements } from '../transcriptDrafts/agreements.js'
+import { PROMISE_COLUMNS, promiseFacts, promisesForAgreements, promisesFromRows, type MeetingPromise, type PromiseState } from '../../shared/meetingPromises.js'
 
 function daysBetween(a: string, b: string): number {
   const ms = Date.parse(b) - Date.parse(a)
@@ -130,15 +132,10 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
   }
   changes.push(...(await essayChangesSince(ctx, studentId, since)))
 
-  // "Last time you agreed": the previous meeting's agreements from its transcript, done or open where a task matches.
+  // "Last time you agreed": the previous meeting's agreements from its transcript, each with its tracked promise's
+  // state (open, overdue, done, dropped) when the meeting has promises, else done or open where a task matches.
   // Read as the counselor; each line is laid in as data (it was said in a meeting, never an instruction).
-  const agreed: AgreedLine[] = previous
-    ? lastTimeAgreed(
-        await readAgreements(ctx.user, previous.id as string),
-        (tasks ?? []).map((t) => ({ title: t.title, status: t.status, meetingId: t.meeting_id, createdOn: t.created_on })),
-        { id: previous.id as string, date: previous.date as string },
-      ).map((line) => ({ ...line, who: inline(line.who, 80), what: inline(line.what, 300) }))
-    : []
+  const agreed: (AgreedLine & { promise?: PromiseState })[] = previous ? await lastAgreed(ctx, { id: previous.id as string, date: previous.date as string }, await readAgreements(ctx.user, previous.id as string), tasks ?? [], today) : []
 
   const lastRecap = previous?.recap as { summary?: string; nextSteps?: string[] } | null
   const lastRecapText = lastRecap?.summary
@@ -178,4 +175,41 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Could not prepare the brief.' }
   }
+}
+
+type TaskRow = { id: string; title: string; status: string; due_date: string | null; meeting_id: string | null; created_on: string | null }
+
+/**
+ * The previous meeting's agreements for the brief. A line that is a tracked
+ * promise (migration 20261215000025) carries its state on the firm's day; a
+ * promise kept from an earlier draft of that meeting is added. Before the
+ * promises table exists, or when it cannot be read, the lines are as before.
+ */
+export async function lastAgreed(ctx: AgentContext, meeting: { id: string; date: string }, agreements: readonly TranscriptAgreement[], tasks: readonly TaskRow[], today: string): Promise<(AgreedLine & { promise?: PromiseState })[]> {
+  const meetingId = meeting.id
+  const lines = lastTimeAgreed(
+    agreements,
+    tasks.map((t) => ({ title: t.title, status: t.status, meetingId: t.meeting_id, createdOn: t.created_on })),
+    meeting,
+  )
+  const read = await ctx.user.from('meeting_promises').select(PROMISE_COLUMNS).eq('firm_id', ctx.firmId).eq('meeting_id', meetingId)
+  const promises: MeetingPromise[] = read.error ? [] : promisesFromRows(read.data ?? [])
+  const byId = new Map(tasks.map((t) => [t.id, { id: t.id, title: t.title, status: t.status, dueDate: t.due_date ?? undefined }]))
+  const stateOf = (p: MeetingPromise) => promiseFacts(p, p.taskId ? byId.get(p.taskId) : undefined, today)
+  const matched = promisesForAgreements(agreements, undefined, promises)
+  // The transcript's own index is not read here (only the agreements column is): a promise from the line at the same
+  // position, of that meeting's newest transcript, is the one with that agreement_index.
+  const indexed = agreements.map((a, i) => promises.find((p) => p.agreementIndex === i && p.who === a.who) ?? matched.lines[i])
+  const used = new Set(indexed.filter(Boolean).map((p) => p!.id))
+  const out: (AgreedLine & { promise?: PromiseState })[] = lines.map((line, i) => {
+    const p = indexed[i]
+    if (!p) return line
+    const f = stateOf(p)
+    return { ...line, ...(f.due ? { due: f.due } : {}), promise: f.state }
+  })
+  for (const p of promises.filter((x) => !used.has(x.id))) {
+    const f = stateOf(p)
+    out.push({ who: p.name?.trim() || WHO_LABEL[p.who], what: p.what, ...(f.due ? { due: f.due } : {}), decided: true, ...(typeof p.atSeconds === 'number' ? { atSeconds: p.atSeconds } : {}), promise: f.state })
+  }
+  return out.map((line) => ({ ...line, who: inline(line.who, 80), what: inline(line.what, 300) }))
 }

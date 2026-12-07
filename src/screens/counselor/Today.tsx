@@ -29,6 +29,7 @@ import { Briefing } from '../../components/today/Briefing'
 import { ALL_FOLLOW_UPS, FollowUpsCard } from '../../components/today/FollowUps'
 import { GettingStarted, useGettingStartedShown } from '../../components/today/GettingStarted'
 import { NoticedLine } from '../../components/today/NoticedLine'
+import { PromisesDueCard } from '../../components/today/PromisesDue'
 import { ScheduleCard } from '../../components/today/Schedule'
 import { SeasonLine } from '../../components/today/SeasonLine'
 import { StatusRing } from '../../components/today/StatusRing'
@@ -86,6 +87,8 @@ export default function Today() {
   const schedule = <ScheduleCard meetings={meetings} onLog={(studentId, meetingId) => setOpen({ kind: 'log', studentId, meetingId })} onSchedule={() => setOpen({ kind: 'schedule' })} />
   const review = <ToReview waiting={waiting} inbox={inbox} />
   const follow = <FollowUpsCard rows={chase} />
+  // What was agreed in my meetings that is overdue or due this week; nothing at all when there is none.
+  const promised = <PromisesDueCard />
   const load = <Caseload all={all} />
   const assistant = <Assistant />
 
@@ -149,6 +152,7 @@ export default function Today() {
               main={
                 <div className="flex min-w-0 flex-col gap-12">
                   {follow}
+                  {promised}
                   {review}
                 </div>
               }
@@ -165,6 +169,7 @@ export default function Today() {
               {schedule}
               {review}
               {follow}
+              {promised}
               {load}
               {assistant}
             </div>

@@ -1,5 +1,6 @@
-// A student's meetings. Main column: the most recent meeting as a full report
-// (or its review, if drafts are waiting), then past meetings. Right column: the
+// A student's meetings. Main column: open promises from past meetings (Done,
+// Remind, Link to task…, Make a task, Drop), then the most recent meeting as a
+// full report (or its review, if drafts are waiting), then past meetings. Right column: the
 // upcoming meeting with its brief. `?meeting=` (from Meetings › History) opens
 // that meeting in place and brings it into view.
 
@@ -9,6 +10,9 @@ import { LogMeetingModal, MeetingFormModal } from '../../../components/forms'
 import { BriefCard, NoMeeting } from '../../../components/meeting/BriefCard'
 import { MeetingReport, meetingHeading } from '../../../components/meeting/MeetingReport'
 import { MeetingReview } from '../../../components/meeting/MeetingReview'
+import { PromiseList, usePromisesReady } from '../../../components/meeting/Promises'
+import { promiseState } from '../../../../shared/meetingPromises'
+import { useStudentPromises } from '../../../services/meetingPromises'
 import { refusedWhileHeld } from '../../../lib/heldGuard'
 import { changeMeeting, removeMeeting } from '../../../lib/meetings'
 import { Line } from '../../../components/Line'
@@ -73,8 +77,28 @@ export default function MeetingsTab({ student }: { student: Student }) {
   const reviewing = recent && (pendingInMeeting(recent) > 0 || (needsDrafting && recent.transcript))
 
   const shown = showAll ? past : past.slice(0, 4)
+  // Open and overdue promises of this student, overdue first: what is still owed from earlier meetings.
+  const promisesReady = usePromisesReady()
+  const studentPromises = useStudentPromises(student.id)
+  const today = todayISO()
+  const openPromises = promisesReady
+    ? studentPromises
+        .map((p) => ({ p, state: promiseState(p, p.taskId ? data.tasks.find((t) => t.id === p.taskId) : undefined, today) }))
+        .filter((x) => x.state === 'open' || x.state === 'overdue')
+        .sort((a, b) => (a.state === b.state ? 0 : a.state === 'overdue' ? -1 : 1))
+        .map((x) => x.p)
+    : []
   const main = (
       <div className="flex min-w-0 flex-col gap-12">
+        {openPromises.length > 0 && (
+          <div data-open-promises>
+            <Section title="Open promises" count={openPromises.length}>
+              <div className="-mt-4 [&>ul]:border-t-0">
+                <PromiseList promises={openPromises} student={() => student} where="student" label={`Open promises of ${student.firstName}`} />
+              </div>
+            </Section>
+          </div>
+        )}
         {recent ? (
           <div data-meeting-card={recent.id} tabIndex={-1} className="focus:outline-none">
           <Section

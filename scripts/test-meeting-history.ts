@@ -7,8 +7,11 @@
 // save_transcript_drafts, replacement, the functions' rules) is in
 // scripts/test-meeting-promises-db.ts. Phase 4: the History tab's decisions
 // (src/lib/meetingHistory.ts: which meetings, captured, follow-up, promises,
-// the chosen student's line, the type-ahead) and the screens' wiring. Only
-// invented people.
+// the chosen student's line, the type-ahead) and the screens' wiring. Phase 5:
+// promises on screen (Today's "Promises due this week", open promises on the
+// student's Meetings tab, "What was agreed" with each promise, the brief's
+// states, Remind through the composer only, Make a task) and that none of it
+// reaches the student side or a family-message builder. Only invented people.
 //
 //   node --import tsx scripts/test-meeting-history.ts      (also run by npm run test:notes)
 
@@ -36,6 +39,9 @@ import {
   type PromiseDraft,
   type PromiseMeeting,
 } from '../shared/meetingPromises.js'
+import { DUE_SOON_DAYS, canRemind, promiseFacts, promiseWords, promisesDue, promisesForAgreements } from '../shared/meetingPromises.js'
+import { promiseAsTask, promiseCaption } from '../src/lib/promiseView.js'
+import { promisesDue as todayPromisesDue } from '../src/lib/today.js'
 import { CAPTURED_LABEL, FOLLOW_UP_LABEL, capturedKind, findStudents, followUpKind, historyMeetings, historyRows, historyStudents, lastMetText, meetingHref, promiseParts, studentLine } from '../src/lib/meetingHistory.js'
 import type { TranscriptSummary } from '../shared/transcriptView.js'
 import type { Meeting, MeetingAI, ParentReport, Student } from '../src/types.js'
@@ -368,6 +374,157 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   }
 }
 
+// ── Promises on screen: the decisions (phase 5) ─────────────────────────────
+{
+  check('words compare as the database does: case, spaces and end punctuation set aside', promiseWords('  Send the  Draft. ') === 'send the draft' && promiseWords('交作文。') === '交作文')
+  const agreements = [
+    { who: 'student' as const, what: 'Send the draft' },
+    { who: 'parent' as const, what: 'Book the visit' },
+    { who: 'counselor' as const, what: 'Share the list' },
+  ]
+  const own = promise('Send the draft', { id: 'own0', transcriptId: 'T-new', agreementIndex: 0 })
+  const keptSame = promise('Book the visit.', { id: 'kept1', who: 'parent', transcriptId: 'T-old', agreementIndex: undefined, touchedAt: 'x' })
+  const keptOther = promise('Call the school', { id: 'kept2', who: 'counselor', transcriptId: 'T-old', agreementIndex: undefined, touchedAt: 'x' })
+  const m = promisesForAgreements(agreements, 'T-new', [keptOther, keptSame, own])
+  check('each agreement finds its promise by transcript and index', m.lines[0]?.id === 'own0')
+  check('…a promise kept from an earlier draft (no index) is matched by who and words (D10)', m.lines[1]?.id === 'kept1' && m.lines[2] === undefined)
+  check('…and one that matches no line is listed as kept from an earlier draft', m.kept.map((p) => p.id).join() === 'kept2')
+  check('…another person with the same words is not the same promise', promisesForAgreements([{ who: 'student', what: 'Book the visit' }], 'T-new', [keptSame]).lines[0] === undefined)
+  check('…an index of another transcript is not this line', promisesForAgreements(agreements, 'T-other', [own]).lines[0] === undefined)
+
+  const ME = 'me'
+  const meetings = [
+    { id: 'mine', counselorId: ME },
+    { id: 'theirs', counselorId: 'colleague' },
+    { id: 'unclaimed' },
+  ]
+  const students = new Set([STUDENT])
+  const tasks: Record<string, { id: string; status: string; dueDate?: string }> = { 't-late': { id: 't-late', status: 'todo', dueDate: '2026-12-02' }, 't-done': { id: 't-done', status: 'done', dueDate: '2026-12-02' } }
+  const taskOf = (id: string | undefined) => (id ? tasks[id] : undefined)
+  const due = (what: string, extra: Partial<MeetingPromise>) => promise(what, { meetingId: 'mine', ...extra })
+  const list = [
+    due('soon', { id: 'soon', due: '2026-12-09' }),
+    due('later', { id: 'later', due: '2026-12-20' }),
+    due('old overdue', { id: 'old', due: '2026-11-20' }),
+    due('new overdue', { id: 'new', due: '2026-12-04' }),
+    due('no date', { id: 'nodate' }),
+    due('linked late', { id: 'linked', taskId: 't-late', linkKind: 'manual' }),
+    due('linked done', { id: 'linkdone', due: '2026-12-01', taskId: 't-done', linkKind: 'auto' }),
+    due('done', { id: 'done', due: '2026-12-01', status: 'done', doneAt: 'x' }),
+    due('dropped', { id: 'dropped', due: '2026-12-01', status: 'dropped' }),
+    due('today', { id: 'today', due: TODAY }),
+    due('edge', { id: 'edge', due: '2026-12-13' }),
+    promise('colleague', { id: 'colleague', meetingId: 'theirs', due: '2026-12-01' }),
+    promise('unclaimed', { id: 'unclaimed', meetingId: 'unclaimed', due: '2026-12-01' }),
+    due('archived', { id: 'gone', studentId: 'student-gone', due: '2026-12-01' }),
+  ]
+  const shown = promisesDue(list, meetings, students, ME, taskOf, TODAY)
+  check('Promises due this week: overdue first (oldest date first), then due today to 7 days ahead (soonest first)', shown.map((r) => r.promise.id).join() === 'old,linked,new,today,soon,edge', shown.map((r) => r.promise.id).join())
+  check('…a linked promise is listed by its task’s date and leaves when its task is done', shown.find((r) => r.promise.id === 'linked')?.due === '2026-12-02' && !shown.some((r) => r.promise.id === 'linkdone'))
+  check('…not one with no date, one further than 7 days, done or dropped', !shown.some((r) => ['nodate', 'later', 'done', 'dropped'].includes(r.promise.id)) && DUE_SOON_DAYS === 7)
+  check('…only my own meetings’ promises: never a colleague’s, nor an unclaimed meeting’s, nor a student out of the caseload', !shown.some((r) => ['colleague', 'unclaimed', 'gone'].includes(r.promise.id)))
+  check('…signed out: nothing', promisesDue(list, meetings, students, undefined, taskOf, TODAY).length === 0)
+  check('…from the store: an archived student is left out, and nothing before promises can be read', todayPromisesDue({ meetings: meetings as never, tasks: [], students: [{ id: STUDENT, archived: true }] as never }, list, ME, TODAY).length === 0 && todayPromisesDue({ meetings: meetings as never, tasks: [], students: [{ id: STUDENT }] as never }, undefined, ME, TODAY).length === 0 && todayPromisesDue({ meetings: meetings as never, tasks: [], students: [{ id: STUDENT }] as never }, list, ME, TODAY).length > 0)
+
+  check('Remind: a student’s or a parent’s promise with a date, its own or its task’s', canRemind({ who: 'student', due: '2026-12-09', status: 'open' }, undefined) && canRemind({ who: 'parent', taskId: 't-late', status: 'open' }, tasks['t-late']) && !canRemind({ who: 'student', status: 'open' }, undefined))
+  check('…never for the counselor’s own or everyone’s, nor a dropped one', !canRemind({ who: 'counselor', due: '2026-12-09', status: 'open' }, undefined) && !canRemind({ who: 'other', due: '2026-12-09', status: 'open' }, undefined) && !canRemind({ who: 'student', due: '2026-12-09', status: 'dropped' }, undefined))
+  const stand = promiseAsTask(promise('Send the scholarship form.', { id: 'pp', who: 'parent', parentId: 'parent-1', due: '2026-12-09' }))
+  check('a promise with no task is reminded about as a task-shaped stand-in: its words, its parent, its date', stand?.title === 'Send the scholarship form' && stand.owner === 'parent' && stand.ownerParentId === 'parent-1' && stand.dueDate === '2026-12-09' && stand.status === 'todo' && stand.id === 'pp')
+  check('…a parent not known by name goes to the family’s main contact; no stand-in without a date or for the counselor', promiseAsTask(promise('x', { who: 'parent', due: '2026-12-09' }), 'primary')?.ownerParentId === 'primary' && promiseAsTask(promise('x', { who: 'student' })) === undefined && promiseAsTask(promise('x', { who: 'counselor', due: '2026-12-09' })) === undefined)
+  check('the words under a promise: date and state, or the drop reason', promiseCaption('overdue', '2026-12-01', undefined, (d) => d) === 'By 2026-12-01 · Overdue' && promiseCaption('open', undefined) === 'No date said · Open' && promiseCaption('dropped', '2026-12-01', 'Moved to summer') === 'Dropped: Moved to summer')
+  const facts = promiseFacts(promise('x', { taskId: 't-late', linkKind: 'confirmed' }), { ...tasks['t-late'], title: 'Late task' }, TODAY)
+  check('for the assistant: state, date, overdue and the linked task', facts.state === 'overdue' && facts.overdue && facts.due === '2026-12-02' && facts.task?.title === 'Late task' && facts.task.link === 'confirmed' && promiseFacts(promise('y', { status: 'dropped', droppedReason: 'r' }), undefined, TODAY).droppedReason === 'r')
+}
+
+// ── Promises on screen: the wiring (phase 5) ────────────────────────────────
+{
+  const read = (f: string) => readFileSync(f, 'utf8')
+  const code = (f: string) => read(f).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rows = code('src/components/meeting/Promises.tsx')
+  check('a promise row: Done or Reopen through the service, Remind, Open meeting, and More with Link to task…, Make a task, Unlink, Drop…', /markPromiseDone\(p\)/.test(rows) && /reopenPromise\(p\)/.test(rows) && />\s*Remind\s*</.test(rows) && />\s*Open meeting\s*</.test(rows) && ["'Link to task…'", "'Make a task'", "'Unlink from the task'", "'Drop…'"].every((w) => rows.includes(w)))
+  check('…Today keeps to Done, Remind and Open meeting', /where === 'today'\s*\?\s*\[\]/.test(rows))
+  check('…the suggestion line: “Looks like the task X.” Link · Not the same', rows.includes('Looks like the task “{suggestion.title}”.') && /linkPromise\(p\.id, suggestion\.id, 'confirmed'\)/.test(rows) && /markNotSame\(p\.id, suggestion\.id\)/.test(rows))
+  check('…Link to task… links by hand, Make a task makes a linked task, Drop takes an optional reason of 200 characters', /linkPromise\(p\.id, chosen, 'manual'\)/.test(rows) && /makeTaskForPromise\(p, \{ title, dueDate \}\)/.test(rows) && /dropPromise\(p\.id, reason\)/.test(rows) && /maxLength=\{PROMISE_REASON_MAX\}/.test(rows))
+  check('Remind opens the reminder composer, and nothing else: no send, no outbox, no queue', /<ReminderComposer student=\{student\} task=\{remindTask\} promiseId=/.test(rows) && !/sendMessage|queue_message|outbox|dispatch/i.test(rows))
+  const composer = code('src/components/ReminderComposer.tsx')
+  check('…the composer sends only on the counselor’s approval, and a promise stand-in names no task in the outbox', /taskId: promiseId \? undefined : task\.id/.test(composer) && /trigger: 'approved'/.test(composer))
+  const today = code('src/screens/counselor/Today.tsx')
+  const card = code('src/components/today/PromisesDue.tsx')
+  check('Today: “Promises due this week” after Follow-ups, on a laptop and a phone, only for a firm with students', (today.match(/\{follow\}\s*\{promised\}/g) ?? []).length === 2 && /none \? \([\s\S]*\) : \([\s\S]*\{promised\}/.test(today))
+  check('…hidden when empty and before promises can be read; my own meetings only', /if \(rows\.length === 0\) return null/.test(card) && /ready \? promisesDue\(data, Object\.values\(byId\), me\)/.test(card) && /where="today"/.test(card))
+  const tab = code('src/screens/counselor/student/MeetingsTab.tsx')
+  check('the student’s Meetings tab: open promises at the top, every action', /data-open-promises[\s\S]*title="Open promises"[\s\S]*where="student"/.test(tab) && tab.indexOf('data-open-promises') < tab.indexOf('data-meeting-card={recent.id}'))
+  check('…and History’s ?meeting= still opens and brings the meeting into view', /params\.get\('meeting'\)/.test(tab) && /data-meeting-card=\{m\.id\}/.test(tab) && /scrollIntoView/.test(tab))
+  const agreed = code('src/components/meeting/WhatWasAgreed.tsx')
+  check('What was agreed: each line with its promise (state, link, actions), kept ones listed, as before without promises', /promisesForAgreements\(items, t\?\.id, ofMeeting\)/.test(agreed) && /<PromiseRow key=\{p\.id\} promise=\{p\} student=\{student\} where="meeting"/.test(agreed) && agreed.includes('Kept from an earlier draft') && agreed.includes("'Still open'"))
+  const brief = code('src/components/meeting/BriefCard.tsx')
+  check('the brief: “Last time you agreed” with each promise’s state', /PROMISE_STATE_LABEL\[a\.promise\]/.test(brief) && /promisesForAgreements\(/.test(brief))
+  const serverBrief = code('server/agent/brief.ts')
+  check('prepare_meeting_brief reads promises as the counselor, inside the firm', /ctx\.user\.from\('meeting_promises'\)\.select\(PROMISE_COLUMNS\)\.eq\('firm_id', ctx\.firmId\)/.test(serverBrief))
+  const tools = code('server/agent/transcriptTools.ts')
+  check('list_meeting_agreements reads promises as the counselor, inside the firm, and writes nothing', /ctx\.user\.from\('meeting_promises'\)\.select\(PROMISE_COLUMNS\)\.eq\('firm_id', ctx\.firmId\)/.test(tools) && !/\.(insert|update|upsert|delete|rpc)\(/.test(tools))
+  const access = read('docs/access.json')
+  check('docs/access.json says the assistant reads promises, read only', /list_meeting_agreements and prepare_meeting_brief also read meeting_promises/.test(access))
+}
+
+// ── Promises rendered with the invented seed (phase 5) ──────────────────────
+{
+  const win = { innerWidth: 1280, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {} }
+  ;(globalThis as { window?: unknown }).window ??= win
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { MemoryRouter } = await import('react-router-dom')
+  const { createServer } = await import('vite')
+  const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
+  try {
+    const { PromisesDueCard } = (await vite.ssrLoadModule('/src/components/today/PromisesDue.tsx')) as typeof import('../src/components/today/PromisesDue')
+    const { PromiseList } = (await vite.ssrLoadModule('/src/components/meeting/Promises.tsx')) as typeof import('../src/components/meeting/Promises')
+    const { useStore } = (await vite.ssrLoadModule('/src/store/store.ts')) as typeof import('../src/store/store')
+    const { useMeetingPromises } = (await vite.ssrLoadModule('/src/services/meetingPromises.ts')) as typeof import('../src/services/meetingPromises')
+    const { todayISO, addDays } = (await vite.ssrLoadModule('/src/lib/dates.ts')) as typeof import('../src/lib/dates')
+    const { buildSeed } = (await vite.ssrLoadModule('/src/data/seed.ts')) as typeof import('../src/data/seed')
+    const seed = buildSeed()
+    const ME = 'member-me'
+    const day = todayISO()
+    const held = seed.meetings.find((m) => m.status === 'completed')!
+    const student = seed.students.find((s) => s.id === held.studentId)!
+    const meetings = seed.meetings.map((m) => (m.id === held.id ? { ...m, counselorId: ME } : m))
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings }, account: { status: 'ready', userId: ME, email: 'me@example.invalid', firmId: 'firm', role: 'counselor' } })
+    const put = (list: MeetingPromise[], ready = true) => Object.assign(useMeetingPromises.getInitialState(), { loaded: ready, available: ready, failed: false, byId: Object.fromEntries(list.map((p) => [p.id, p])) })
+    const mk = (id: string, what: string, extra: Partial<MeetingPromise>) => promise(what, { id, studentId: student.id, meetingId: held.id, ...extra })
+    const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/app'] }, el))
+
+    put([mk('r-soon', 'Send the activity list', { due: addDays(day, 3) }), mk('r-late', 'Upload the transcript', { due: addDays(day, -4) }), mk('r-me', 'Share the scholarship list', { who: 'counselor', due: addDays(day, 1) })])
+    const card = html(createElement(PromisesDueCard))
+    const ids = [...card.matchAll(/data-promise="([^"]+)"/g)].map((x) => x[1])
+    check('rendered Today: “Promises due this week”, overdue first, the student named on each line', card.includes('Promises due this week') && ids.join() === 'r-late,r-me,r-soon' && card.includes(`${student.firstName} ${student.lastName} · `), ids.join())
+    check('…overdue in the alert colour with its word, and a count of overdue', /text-bad font-semibold">By [^<]+ · Overdue</.test(card) && /<span class="text-bad">1 overdue<\/span>/.test(card))
+    check('…Done and Open meeting on each, Remind only for the student’s or a parent’s, and no More menu', (card.match(/>Done</g) ?? []).length === 3 && (card.match(/>Open meeting</g) ?? []).length === 3 && (card.match(/>Remind</g) ?? []).length === 2 && !card.includes('More for:'))
+    check('…Open meeting goes to the meeting on the student’s Meetings tab', card.includes(`href="/app/students/${student.id}?tab=meetings&amp;meeting=${held.id}"`))
+    put([mk('r-far', 'Later', { due: addDays(day, 20) }), mk('r-done', 'Done one', { due: addDays(day, -1), status: 'done', doneAt: 'x' })])
+    check('rendered Today: hidden when nothing is due this week', html(createElement(PromisesDueCard)) === '')
+    put([mk('r-late', 'Upload the transcript', { due: addDays(day, -4) })], false)
+    check('…and before promises can be read', html(createElement(PromisesDueCard)) === '')
+    put([mk('r-late', 'Upload the transcript', { due: addDays(day, -4) })])
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings: seed.meetings } })
+    check('…and for a meeting that is not mine', html(createElement(PromisesDueCard)) === '')
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings } })
+
+    const theirTask = seed.tasks.find((t) => t.studentId === student.id && t.status !== 'done' && t.owner === 'student')
+    const list = [mk('s-open', theirTask ? theirTask.title : 'Upload the transcript', { due: theirTask?.dueDate }), mk('s-parent', 'Book the campus visit', { who: 'parent', due: addDays(day, 2) })]
+    put(list)
+    const tab = html(createElement(PromiseList, { promises: list, student: () => student, where: 'student', label: 'Open promises' }))
+    check('rendered on the student’s tab: More (Link to task…, Make a task, Drop…) on each row', (tab.match(/aria-label="More for: /g) ?? []).length === 2)
+    check('…a promise that looks like an existing task offers “Looks like the task X. Link · Not the same”', theirTask !== undefined && (tab.includes('data-promise-suggestion') && tab.includes(`Looks like the task “${theirTask.title.replace(/&/g, '&amp;')}”.`) && tab.includes('>Not the same<')))
+    const buttons = [...tab.matchAll(/<button [^>]*class="([^"]*)"/g)].map((x) => x[1])
+    const big = /pointer-coarse:min-h-11|pointer-coarse:h-11|(^| )control( |$)/
+    check('…every button is at least 44px under a finger', buttons.length > 0 && buttons.every((c) => big.test(c)), buttons.filter((c) => !big.test(c)).join(' / '))
+    put([], false)
+  } finally {
+    await vite.close()
+  }
+}
+
 // ── Counselors only ──────────────────────────────────────────────────────────
 {
   const service = readFileSync('src/services/meetingPromises.ts', 'utf8')
@@ -376,6 +533,17 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   const transcripts = readFileSync('src/services/transcripts.ts', 'utf8')
   check('promises are read with the transcripts and after a drafting run is shown', /watchPromises\(\)/.test(transcripts) && /reload\(true\)\.then\(\(\) => refreshPromises\(\)\)/.test(transcripts))
   const device = readFileSync('src/lib/deviceData.ts', 'utf8')
+  const own = (dir: string) => {
+    try {
+      return readdirSync(dir, { recursive: true }).map((f) => `${dir}/${f}`).filter((f) => /\.tsx?$/.test(f))
+    } catch {
+      return []
+    }
+  }
+  const PROMISE_TOUCH = /meeting_promises|meetingPromises|promiseView|meeting\/Promises|PromisesDue|promisesForAgreements|list_meeting_agreements/
+  const familySide = [...own('src/screens/student'), ...own('src/components/student'), 'src/lib/reminders.ts', 'src/lib/facts.ts', 'src/lib/templateUse.ts', 'src/lib/reminderEdits.ts', 'shared/templates.ts', 'api/student.ts', 'server/studentLink.ts', ...own('server/student')]
+  const touching = familySide.filter((f) => PROMISE_TOUCH.test(readFileSync(f, 'utf8')))
+  check('promises stay counselors’: the student page, /me, the student link and the family-message builders never read them', familySide.length > 10 && touching.length === 0, touching.join())
   check('"Not the same" is personal device data, cleared on sign-out', /key: 'platinum\.promises\.notSame\.', prefix: true, storage: 'local',[^\n]*personal: true/.test(device))
 }
 
