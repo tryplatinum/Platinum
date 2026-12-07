@@ -76,4 +76,6 @@ Decisions:
 - Times: "this morning/afternoon/evening at 8:02" without AM/PM; before 5 AM keeps "AM".
 - First open on a device holds 3 rows; after the feature answered `off`, none are held next time.
 
+- Commit: `aab4576`.
+
 Left: phase 5 (test:ai cases, CLICK_THROUGH steps incl. the preview `&brief=` flags, OVERVIEW 027 Not pushed, BUILD_LOG, private brief), and a look in a browser at 390 px and desktop, light and dark.
