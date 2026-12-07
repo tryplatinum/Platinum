@@ -121,6 +121,9 @@ A cell is whether the route itself lets that caller through. Where the route pas
 | `POST /api/google calendar_off` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google replies_off` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `POST /api/google replies_check` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
+| `POST /api/google drive_check` | yes | yes | — | — | — | Up to 50 documents of one student, read as the caller (row level security decides which). Only the rows that came through the caller’s own Google connection (uploaded_by_user, or google_doc_owner for an essay) are looked up in Drive; drive_state and drive_checked_at are written with the service client. A colleague’s rows keep their last known state. Nothing in Drive is changed. |
+| `POST /api/google drive_update` | yes | yes | — | — | — | A stored copy from Drive that came through the caller’s own connection: its bytes are replaced in the same row (same id, folder, title and sharing), as a linked folder’s sync does. Nothing in Drive is changed. |
+| `POST /api/google drive_pdf` | yes | yes | — | — | — | A Google Doc, Sheet or Slides file kept in Drive that came through the caller’s own connection: a separate stored PDF in the same folder, with no Drive id. Nothing in Drive is changed. |
 | `POST /api/google import_removed` | yes | yes | — | — | — | The caller’s own Google connection, and their firm’s folders. |
 | `GET /api/google` | yes | yes | yes | yes | yes | Google’s return from the consent screen: only a signed state made for that person and firm, with its cookie, is accepted. |
 | `GET /api/health` | yes | yes | yes | yes | yes | No sign-in. Answers only whether the database can be reached, five yes-or-no settings, and the commit; no name, value or row. |

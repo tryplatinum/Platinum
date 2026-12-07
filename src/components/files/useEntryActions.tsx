@@ -20,6 +20,7 @@ import { storiesBackend } from '../../services/stories'
 import { todayISO } from '../../lib/dates'
 import { catchAllFolder, openFolders } from '../../lib/files'
 import { callDocuments, type DocumentRow } from '../../services/files'
+import { callGoogle } from '../../services/google'
 import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Field, Modal, ModalFooter, inputClass, useConfirm, useToast } from '../ui'
@@ -69,6 +70,13 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
   const open = (entry: DocEntry, list: readonly DocEntry[] = [entry]) => {
     if (entry.open.how === 'route') return void navigate(entry.open.to, { state: { from } })
     if (entry.open.how === 'tab') {
+      // A Google file that has left Drive: said, with the way to take it off the list.
+      if (entry.kind === 'google' && entry.doc?.driveState === 'gone') {
+        void confirm({ title: 'No longer in Google Drive', body: 'This file is no longer in Google Drive.', action: 'Remove from the list' }).then((yes) => {
+          if (yes && entry.doc) void remove(entry.doc).then(() => toast('Removed from the list.'), (error: unknown) => toast(gone(error)))
+        })
+        return
+      }
       const href = safeHref(entry.open.href)
       if (href) window.open(href, '_blank', 'noopener,noreferrer')
       return
@@ -213,6 +221,35 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
     }
   }
 
+  // ── Google Drive: update a copy, save a PDF of a Google file ──
+  const drive = async (entry: DocEntry, action: 'drive_update' | 'drive_pdf') => {
+    setBusy(true)
+    try {
+      const answer = await callGoogle<DocumentRow | { document: DocumentRow | null; folderName: string }>(action, { documentId: entry.id, today: todayISO() }, 75_000)
+      const row = 'document' in answer ? answer.document : answer
+      if (row) useStore.getState().takeFiles([row])
+      toast(action === 'drive_update' ? 'The copy is up to date with Drive.' : `Saved a PDF copy${'folderName' in answer ? ` in ${answer.folderName}` : ''}.`)
+    } catch (error) {
+      toast(gone(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const holderOf = (entry: DocEntry) => {
+    const id = entry.kind === 'essay' ? entry.doc?.googleDocOwner : entry.doc?.uploadedByUser
+    const account = useStore.getState().account
+    return { mine: Boolean(id) && account.status === 'ready' && account.userId === id, name: firstOf(id ? data().firm.members?.[id] : undefined) ?? 'the person who added it' }
+  }
+  const driveItems = (entry: DocEntry): MenuItem[] => {
+    const holder = holderOf(entry)
+    const off = holder.mine ? {} : { disabled: true, hint: `Only ${holder.name}, whose Google connection added it, can do this.` }
+    return [
+      ...(entry.livesIn === 'drive_copy' && entry.doc?.driveState === 'newer' ? [{ label: 'Update the copy from Drive', onChoose: () => void drive(entry, 'drive_update'), ...off }] : []),
+      ...(entry.doc?.driveUrl && (entry.livesIn === 'google' || entry.livesIn === 'drive_copy') ? [{ label: 'Open in Drive', href: entry.doc.driveUrl }] : []),
+      ...(entry.kind === 'google' && !entry.unsorted ? [{ label: 'Save a PDF copy', hint: holder.mine ? 'A separate file here, in the same folder' : undefined, onChoose: () => void drive(entry, 'drive_pdf'), ...off }] : []),
+    ]
+  }
+
   // ── My files and Firm files ──
   const toLibrary = async (entry: DocEntry, library: 'mine' | 'firm') => {
     if (library === 'firm') {
@@ -244,7 +281,7 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
         ? { label: 'Share with the firm', hint: 'Moves it from My files to Firm files', onChoose: () => void toLibrary(entry, 'firm') }
         : { label: 'Make it only mine', disabled: !mine, hint: mine ? 'Back to My files, while no one else has opened it' : `Only ${adder}, who added it, can do this.`, onChoose: () => void toLibrary(entry, 'mine') },
       { label: 'Give a copy to a student', hint: entry.kind === 'google' ? 'The student’s copy opens the same Google file' : 'A copy of its own, in a folder of theirs', onChoose: () => setGiving(entry) },
-      ...(doc?.driveUrl ? [{ label: 'Open in Drive', href: doc.driveUrl }] : []),
+      ...driveItems(entry),
       { label: 'Download', disabled: !entry.can.download, hint: entry.can.download ? undefined : why.download, onChoose: () => void download([entry]) },
       { label: 'Details', onChoose: () => setShowing(entry) },
       { label: entry.kind === 'google' || entry.kind === 'link' ? 'Remove from the list' : 'Delete', danger: true, divide: true, disabled: !entry.can.delete, hint: entry.can.delete ? undefined : why.delete, onChoose: () => void removeAll([entry]) },
@@ -254,7 +291,6 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
   // ── The menu ──
   const menu = (entry: DocEntry, firstName = nameOf(entry)): MenuItem[] => {
     if (entry.library) return libraryMenu(entry)
-    const doc = entry.doc
     const why = entry.why ?? {}
     const openLabel = entry.kind === 'essay' ? 'Open in the essay editor' : entry.kind === 'story' ? 'Open the story' : entry.kind === 'invoice' ? 'Open in Billing' : entry.kind === 'google' ? `Open in ${entry.what === 'Google Doc' ? 'Google Docs' : entry.what === 'Google Sheet' ? 'Google Sheets' : 'Google Slides'}` : 'Open'
     const shareItem: MenuItem[] =
@@ -268,7 +304,7 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
       { label: 'Rename', disabled: !entry.can.rename, hint: entry.can.rename ? undefined : why.rename, onChoose: () => setRenaming({ entry, title: entry.title }) },
       { label: 'Move to', disabled: !entry.can.move, hint: entry.can.move ? undefined : why.move, onChoose: () => setMoving([entry]) },
       ...shareItem,
-      ...(doc?.driveUrl && (entry.livesIn === 'google' || entry.livesIn === 'drive_copy') ? [{ label: 'Open in Drive', href: doc.driveUrl }] : []),
+      ...driveItems(entry),
       { label: 'Download', disabled: !entry.can.download, hint: entry.can.download ? undefined : why.download, onChoose: () => void download([entry]) },
       { label: 'Details', onChoose: () => setShowing(entry) },
       { label: entry.kind === 'google' || entry.kind === 'link' ? 'Remove from the list' : 'Delete', danger: true, divide: true, disabled: !entry.can.delete, hint: entry.can.delete ? undefined : why.delete, onChoose: () => void removeAll([entry]) },

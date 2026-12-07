@@ -100,6 +100,20 @@ export function EntryDetails({ entry, studentFirstName }: { entry: DocEntry; stu
       {line('Lives in', [livesInLabel(entry), entry.livesNote?.text].filter(Boolean).join(' · '))}
       {line('Whose Drive', holder && (entry.livesIn === 'google' || entry.livesIn === 'drive_copy') ? (holder === 'You' ? 'Yours' : holder) : undefined)}
       {line('Last checked', doc?.driveCheckedAt ? formatDate(doc.driveCheckedAt.slice(0, 10)) : entry.livesIn === 'google' || entry.livesIn === 'drive_copy' ? 'Not checked yet' : undefined)}
+      {doc?.driveState === 'no_access' &&
+        line(
+          'Google',
+          holder === 'You' ? (
+            <>
+              Your Google connection can no longer open this.{' '}
+              <Link to="/app/settings?section=connectors" className="tap-link font-medium text-accent underline">
+                Settings, Connectors
+              </Link>
+            </>
+          ) : (
+            `${holder ?? 'A colleague'}’s Google connection can no longer open this.`
+          ),
+        )}
       {entry.kind === 'google' && line('Who can open it', `Opens with Google’s own sharing. ${holder === 'You' ? 'You' : (holder ?? 'A colleague')} added it.`)}
       {line('Shared with', entry.studentId ? (entry.shared ? `${who} can see this on their page` : 'Not shared') : entry.library === 'mine' ? 'Only you' : entry.library === 'firm' ? 'Everyone at the firm' : undefined)}
       {entry.kind === 'essay' &&

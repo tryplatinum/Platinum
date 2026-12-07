@@ -26,6 +26,7 @@ import { GoogleError, calendarOff, pickerTokenFor, clearStateCookie, connectionS
 import { checkReplies } from '../server/google/replies.js'
 import { browseDrive } from '../server/google/drive.js'
 import { importDriveFile, importRemovedAgain, linkFolder, listFolders, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
+import { DRIVE_CHECK_MAX, driveCheck, savePdfCopy, updateCopy } from '../server/google/driveCheck.js'
 import { HttpError, failure, member, ok, route, type Ctx, type Member } from '../server/http.js'
 import { limited } from '../server/rateLimit.js'
 import { log } from '../server/log.js'
@@ -43,6 +44,8 @@ type Answer = { data: unknown; headers?: Record<string, string> }
 /** The body, checked against the action's shape. A body that does not fit, or has a key the action does not take, is refused with nothing echoed back. */
 const checked = <T,>(ctx: Ctx, shape: z.ZodType<T>): T => ctx.body(shape, { also: ['action'], invalid: ['refused', 'That request was not understood.'] })
 const NOTHING = z.object({})
+const driveCheckInput = z.object({ ids: z.array(z.uuid()).min(1).max(DRIVE_CHECK_MAX) })
+const driveDocInput = z.object({ documentId: z.uuid(), today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
 
 /** One function per action. Each gets the verified caller and the request's front door. */
 const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
@@ -108,6 +111,12 @@ const ACTIONS: Record<string, (caller: Member, ctx: Ctx) => Promise<Answer>> = {
     checked(ctx, NOTHING)
     return { data: await checkReplies(caller) }
   },
+  /** How these documents of one student stand against Drive, through the caller's own connection only. Writes drive_state; answers the rows. */
+  drive_check: async (caller, ctx) => ({ data: await driveCheck(caller, checked(ctx, driveCheckInput)) }),
+  /** "Update the copy from Drive": the stored copy's bytes are replaced in the same row. The caller's own connection only. */
+  drive_update: async (caller, ctx) => ({ data: await updateCopy(caller, checked(ctx, driveDocInput)) }),
+  /** "Save a PDF copy" of a Google Doc, Sheet or Slides file kept in Drive: a separate stored file in the same folder. */
+  drive_pdf: async (caller, ctx) => ({ data: await savePdfCopy(caller, checked(ctx, driveDocInput)) }),
   /** Forgets which files were deleted here, so the next sync imports them again. */
   import_removed: async (caller, ctx) => ({ data: await importRemovedAgain(caller, checked(ctx, folderInput).id) }),
 }

@@ -203,7 +203,7 @@ export function FolderRow({ group, shown, narrowed, open, onToggle, onAdd, onDro
  * Updated and the actions. Clicking the row opens it; Shift and Ctrl or Cmd
  * select. Enter opens, Space selects, the context-menu key opens the menu.
  */
-export function EntryRow({ entry, firstName, place, sharedText, selected, onPick, onOpen, onMenu, dragKeys }: {
+export function EntryRow({ entry, firstName, place, sharedText, selected, flash, onPick, onOpen, onMenu, dragKeys }: {
   entry: DocEntry
   /** The student's first name, for the Shared column. */
   firstName?: string
@@ -212,6 +212,8 @@ export function EntryRow({ entry, firstName, place, sharedText, selected, onPick
   /** The Shared column's words when they are not the student's name: "Only you", "Everyone at the firm". */
   sharedText?: string
   selected: boolean
+  /** Marked for a moment: the row a link pointed to. */
+  flash?: boolean
   onPick: (how: 'only' | 'toggle' | 'range') => void
   onOpen: () => void
   onMenu: (at: { x: number; y: number; right?: number }) => void
@@ -264,7 +266,7 @@ export function EntryRow({ entry, firstName, place, sharedText, selected, onPick
         e.preventDefault()
         onMenu({ x: e.clientX, y: e.clientY })
       }}
-      className={cx('group cursor-pointer border-b border-line outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:shadow-[inset_2px_0_0_var(--color-accent)]', selected && 'bg-accent-soft hover:bg-accent-soft')}
+      className={cx('group cursor-pointer border-b border-line outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:shadow-[inset_2px_0_0_var(--color-accent)]', (selected || flash) && 'bg-accent-soft hover:bg-accent-soft')}
     >
       <td className={'relative h-12 py-2 pl-9 pr-3 pointer-coarse:h-14'}>
         <input

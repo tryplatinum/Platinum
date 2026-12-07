@@ -16,6 +16,7 @@ import { create } from 'zustand'
 import { FILE_ACCEPT, FILE_TYPES_LABEL, formatBytes } from '../../../shared/files'
 import { todayISO } from '../../lib/dates'
 import { fullName } from '../../lib/derive'
+import { essaysFolder, isLiveGoogle } from '../../lib/docEntries'
 import { canAcceptSuggestion, duplicateOf, fileTitle, folderOf, isWaiting } from '../../lib/files'
 import { callGoogle } from '../../services/google'
 import { checkFile, hashFile, type DocumentRow } from '../../services/files'
@@ -54,6 +55,8 @@ interface Item {
   docId?: ID
   suggesting?: boolean
   note?: string
+  /** For a file already here: where Open goes. */
+  openTo?: string
 }
 
 interface Tray {
@@ -132,13 +135,34 @@ async function copy(key: string, driveId: string, context: TrayContext): Promise
   const { takeFiles, suggestFile } = useStore.getState()
   patch(key, { stage: 'copying', error: undefined })
   try {
-    const done = await callGoogle<{ document: DocumentRow; already: boolean; sameAs?: string }>('import', { fileId: driveId, ...(context.studentId ? { studentId: context.studentId } : {}), today: todayISO() }, 75_000)
+    const done = await callGoogle<{ document: DocumentRow; already: boolean; sameAs?: string; where?: Where }>('import', { fileId: driveId, ...(context.studentId ? { studentId: context.studentId } : {}), today: todayISO() }, 75_000)
     takeFiles([done.document])
-    if (done.already) return patch(key, { stage: 'already', docId: done.document.id, note: 'Already imported.' })
+    if (done.already) return patch(key, { stage: 'already', docId: done.document.id, ...alreadyAt(done.where, done.document) })
     patch(key, { stage: 'uploaded', docId: done.document.id, suggesting: true, sameAs: done.sameAs })
     void suggestFile(done.document.id).then(() => patch(key, { suggesting: false }))
   } catch (e) {
     patch(key, { stage: 'failed', error: pickerReason(e) })
+  }
+}
+
+/** Where a Drive file Platinum already holds is, as the server says (server/google/driveFiles.ts). */
+type Where =
+  | { kind: 'essay'; essayId: string; studentId: string; studentName?: string; title: string }
+  | { kind: 'file' | 'google'; documentId: string; studentId?: string; studentName?: string; title: string; folderName?: string }
+
+/** "Already in Kevin’s documents: “SAT score report”, in Test scores." and where Open goes. Never a bare "Already imported." */
+function alreadyAt(where: Where | undefined, row: DocumentRow): Pick<Item, 'note' | 'openTo'> {
+  const data = useStore.getState().data
+  const title = where?.title ?? row.title ?? row.name
+  const studentId = where?.studentId ?? row.student_id ?? undefined
+  const first = where?.studentName ?? data.students.find((s) => s.id === studentId)?.firstName
+  const whose = first ? `${first}’s documents` : 'Documents'
+  if (where?.kind === 'essay') return { note: `Already in ${whose}: “${title}”, in ${essaysFolder(data)?.name ?? 'Essays and writing'}.`, openTo: `/app/students/${where.studentId}/essays/${where.essayId}` }
+  const folderName = where?.folderName ?? data.documentTypes.find((f) => f.id === row.type_id)?.name
+  const id = where?.documentId ?? row.id
+  return {
+    note: `Already in ${whose}: “${title}”${folderName ? `, in ${folderName}` : ''}.`,
+    openTo: studentId ? `/app/students/${studentId}?tab=documents${row.type_id ? `&open=${row.type_id}` : ''}&doc=${id}` : '/app/documents',
   }
 }
 
@@ -203,7 +227,7 @@ export function UploadTray() {
     useTray.setState({ busyAll: false })
   }
   const close = () => {
-    if (waiting > 0) toast(`${waiting} ${waiting === 1 ? 'file is' : 'files are'} not filed yet. ${waiting === 1 ? 'It waits' : 'They wait'} under “To file” in Documents, not on any student’s page.`)
+    if (waiting > 0) toast(`${waiting} ${waiting === 1 ? 'file is' : 'files are'} not filed yet. ${waiting === 1 ? 'It waits' : 'They wait'} under “Unsorted” in Documents.`)
     else if (sending > 0) toast('Files still uploading carry on. They will be under “To file” in Documents.')
     // What is still on its way stays in the list, out of sight, and is there if the tray opens again.
     useTray.setState((s) => ({ open: false, problem: undefined, items: s.items.filter(inFlight) }))
@@ -255,6 +279,7 @@ export function UploadTray() {
                 const at = doc && doc.fileStatus === 'filed' && doc.studentId ? folderOf(data, doc) : undefined
                 return (
                   <div key={item.key} className="border-b border-line py-3 last:border-b-0">
+                    {waitingDoc && isLiveGoogle(waitingDoc) && <p className="text-caption mb-2 text-muted">Stays in Google Drive. Opens there.</p>}
                     {waitingDoc ? (
                       <FilingRow doc={waitingDoc} lockStudent={Boolean(item.context.studentId)} presetTypeId={item.context.folderId} presetLibrary={item.context.library} suggesting={item.suggesting} onFiled={(note) => patch(item.key, { stage: 'filed', note })} />
                     ) : (
@@ -299,10 +324,17 @@ export function UploadTray() {
                         {(item.stage === 'filed' || item.stage === 'already' || (item.stage === 'uploaded' && !waitingDoc)) && (
                           <p role="status" className={cx('motion-fade text-caption font-medium', item.stage === 'already' ? 'text-muted' : 'text-good')}>
                             {item.note ?? (doc ? 'Filed.' : 'Removed.')}{' '}
-                            {at && doc && (
-                              <Link to={`/app/documents?student=${doc.studentId}&folder=${at.id}`} className="tap-link font-semibold text-accent underline">
-                                Show it in {at.name}
+                            {item.stage === 'already' && item.openTo ? (
+                              <Link to={item.openTo} className="tap-link font-semibold text-accent underline">
+                                Open
                               </Link>
+                            ) : (
+                              at &&
+                              doc && (
+                                <Link to={`/app/students/${doc.studentId}?tab=documents&open=${at.id}&doc=${doc.id}`} className="tap-link font-semibold text-accent underline">
+                                  Show it in {at.name}
+                                </Link>
+                              )
                             )}
                           </p>
                         )}
@@ -331,7 +363,7 @@ export function UploadTray() {
               {sending > 0
                 ? 'Files still uploading carry on if you close this.'
                 : waiting > 0
-                  ? `${waiting} ${waiting === 1 ? 'file is' : 'files are'} not filed yet. If you close now, ${waiting === 1 ? 'it waits' : 'they wait'} under “To file” in Documents, not on any student’s page.`
+                  ? `${waiting} ${waiting === 1 ? 'file is' : 'files are'} not filed yet. If you close now, ${waiting === 1 ? 'it waits' : 'they wait'} under “Unsorted” in Documents.`
                   : items.length > 0
                     ? 'Everything here is filed.'
                     : `Nothing is shown on a student’s page until you file it. ${FILE_TYPES_LABEL}. Up to 25 MB each.`}

@@ -244,7 +244,7 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /*
     lib('firm', 'Handouts and guides', 'Junior year timeline', 'junior-year-timeline.pdf', { addedOn: day(96) })
     lib('firm', 'Handouts and guides', 'How to ask for a recommendation', 'asking-for-recommendations.pdf', { addedOn: day(108) })
     lib('firm', 'Handouts and guides', 'Financial aid basics for families', 'financial-aid-basics.pdf', { addedOn: day(108) })
-    live(undefined, 'Templates', 'Parent welcome letter', 'application/vnd.google-apps.document', { library: 'firm', uploadedByUser: 'u2', addedOn: day(33) })
+    live(undefined, 'Templates', 'Parent welcome letter', 'application/vnd.google-apps.document', { library: 'firm', uploadedByUser: 'u2', addedOn: day(33), driveState: 'no_access', driveCheckedAt: stamp(2, '08:00') })
     lib('firm', 'Contracts and forms', 'Service agreement, 2026 to 2027', 'service-agreement-2026.pdf', { addedOn: day(145) })
   }
 

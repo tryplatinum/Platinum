@@ -18,7 +18,9 @@ import type { CameFrom } from '../../../shared/essayWorkspace'
 import { personKey } from '../../lib/deviceData'
 import { fullName } from '../../lib/derive'
 import { entriesForStudent, foldersForStudent, matchesFilter, searchEntries, type DocEntry, type DocFilter } from '../../lib/docEntries'
-import { useGoogleStatus } from '../../services/google'
+import { SYNC_STALE_MS } from '../../../shared/google'
+import type { DocumentRow } from '../../services/files'
+import { callGoogle, driveReady, useGoogleStatus } from '../../services/google'
 import { storiesBackend } from '../../services/stories'
 import { useData, useStore } from '../../store/store'
 import type { ID, Student } from '../../types'
@@ -114,6 +116,37 @@ export function StudentDocuments({ student, nested, query: outerQuery = '', filt
     const timer = setInterval(() => void useStore.getState().refreshFiles(), 4000)
     return () => clearInterval(timer)
   }, [sorting])
+
+  // ── How Drive files stand: looked at once when the documents open, in the background, for this member's own
+  // rows not checked in the last 15 minutes. A colleague's rows keep their last known state. ──
+  const me = useStore((st) => (st.account.status === 'ready' ? st.account.userId : undefined))
+  const looked = useRef(false)
+  const canLook = driveReady(google) && extras.migrated !== false
+  useEffect(() => {
+    if (looked.current || !canLook || !me) return
+    looked.current = true
+    const stale = Date.now() - SYNC_STALE_MS
+    const ids = useStore
+      .getState()
+      .data.documents.filter((d) => d.studentId === student.id && d.driveFileId && (d.kind === 'essay' ? d.googleDocOwner === me : d.uploadedByUser === me) && (!d.driveCheckedAt || Date.parse(d.driveCheckedAt) < stale))
+      .map((d) => d.id)
+      .slice(0, 50)
+    if (ids.length) void callGoogle<{ documents: DocumentRow[] }>('drive_check', { ids }, 60_000).then((answer) => useStore.getState().takeFiles(answer.documents), () => undefined)
+  }, [canLook, me, student.id])
+
+  // ── A link to one document (the upload tray's Open): its row is scrolled to and marked for a moment ──
+  const pointed = nested ? null : params.get('doc')
+  const [flash, setFlash] = useState<string>()
+  useEffect(() => {
+    if (!pointed) return
+    const key = `doc:${pointed}`
+    const timer = setTimeout(() => {
+      document.querySelector(`[data-entry="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'center' })
+      setFlash(key)
+    }, 50)
+    const off = setTimeout(() => setFlash(undefined), 2500)
+    return () => (clearTimeout(timer), clearTimeout(off))
+  }, [pointed])
 
   // ── Open folders: the address (tab), else this device's memory, else the essays folder and any with something new ──
   const essaysId = groups[0]?.folder.id
@@ -388,6 +421,7 @@ export function StudentDocuments({ student, nested, query: outerQuery = '', filt
                       entry={e}
                       firstName={first}
                       selected={selected.has(e.key)}
+                      flash={flash === e.key}
                       onPick={(how) => pick(e, how)}
                       onOpen={() => act.open(e, shown)}
                       onMenu={(at) => setMenu({ entry: e, at })}
