@@ -144,3 +144,38 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Q18. Log profile edits made on the Profile tab as activity lines so the timeline can show them? **Yes, later**: a one-line `summary` passed to `updateStudent` from ProfileTab; out of this phase's scope.
 - Q19. Should the summary offer a version without promises for parents? **No** for now: one text, reviewed and trimmed by the counselor before sharing.
 
+
+## Phase 7: cohesion, tests, docs, close-out (done, commit in the next PROGRESS line)
+
+**Done.**
+- **"Sent from this meeting"** (the brief's Phase 4 item "a row opens the meeting … messages sent from it"). Re-checked D23: `MeetingReport` showed the parent updates (from `reports`) and the approved recap's text, but not whether the recap's notice went, nor the meeting notices (Schedule and notify), so it was not really covered. Added `sentFromMeeting` + `SENT_STATE_LABEL` in `src/lib/meetingHistory.ts` and a "Sent from this meeting" block (`data-sent-from-meeting`) at the end of `src/components/meeting/MeetingReport.tsx`: kind, person, channel, state, time, a link to `/app/messages?message=`; never the words. Found exactly, as `src/lib/undoSend.ts` `originOf` finds a message's origin: `outbox.meeting_id` (notices), the recap notice's words (`recapNotice`), an approved parent update's or the meeting's sent report's words for that parent. Cancelled (Undo) rows and a task's reminders are not listed; nothing is guessed from dates. Supersedes D23.
+- **Failure line.** When the promise read fails (`failed`), History says "Promises could not be read just now: each row counts what was agreed instead." and the student's Meetings tab says so above the timeline (`data-promises-failed`); before, promises vanished silently.
+- **Checks.** `scripts/test-meeting-history.ts` 202 → 212: sent from a meeting (exact matches, order, words never shown, states, undone / reminder / other meeting / other student left out, a pending recap finds nothing), the rendered timeline's opened card with its notice linked, History and the timeline when the read failed (and nothing said before the first read), the new screens use theme colour names only (so `check-contrast` covers light and dark), the opened meeting's sections. Audit of the brief against the checks: Phase 3 items (creation, auto-link, suggestions, sync both ways, drop/unlink, replacement, task deletion) in `test-meeting-history` + `test-meeting-promises-db`; Phase 4 (tab, search, line, columns, 5+20, Claim, row opens, Students column, header, empty, 390 px, keyboard/SR, touch) in `test-meeting-history`; Phase 5 (Today, student tab, What was agreed, brief, Remind, Make a task, assistant) in `test-meeting-history` + `test-assistant`; Phase 6 (each change kind, boundaries, empty gaps, summary, counselors-only) in `test-meeting-history`.
+- **Docs.** `docs/CLICK_THROUGH.md` steps 113–127 + one "If something is off" line; `docs/OVERVIEW.md` §5 (three rows), §6 (`prepare_meeting_brief`, `list_meeting_agreements`), §10 (`meeting_promises`, `claim_meeting`, `set_promise_status`/`link_promise`/`unlink_promise`, `save_transcript_drafts`), §14 (`…000025` **Not pushed**); `docs/BUILD_LOG.md` close-out with "For William"; private brief `~/Documents/platinum-private/2026-12-06-meeting-history.md` (not in the repo).
+- Typecheck, lint, test:notes, test:outbox, build (ZOOM_FAKE=0), check:bundle pass.
+
+**Cohesion, with evidence.**
+- Today: "Promises due this week" (`src/components/today/PromisesDue.tsx`; checks "Today: …after Follow-ups…", "rendered Today: …"); hidden on an empty firm and when empty.
+- Inbox: promises are not Inbox rows (nothing to approve); drafts from a meeting are, as before. Approving a drafted task anywhere (Inbox or review) auto-links its promise: `watchPromises` re-runs `autoLinks` on any store task change after `whenSaved()` (`src/services/meetingPromises.ts`; check "automatic links wait for the store's writes").
+- Meetings: History tab (checks "Meetings has a History tab…", "rendered: the table…"); a row opens the meeting with "Sent from this meeting" (new checks).
+- Student page: header "Last met…" (check "the student page header says…"); Meetings tab = open promises + timeline (checks "rendered timeline: …").
+- Students table: "Days since last meeting" (check "Students: a sortable…").
+- Brief: `BriefCard` + `server/agent/brief.ts` `lastAgreed` (checks "the brief: …", `test-assistant` brief lines).
+- Assistant: `list_meeting_agreements` read only as the counselor, in the firm, no new proposal kind (checks "list_meeting_agreements reads promises…", "docs/access.json says the assistant reads promises, read only").
+- Nothing sent without approval: Remind opens `ReminderComposer` only (checks "Remind opens the reminder composer, and nothing else…", "…the composer sends only on the counselor's approval…"); the summary only copies (check "no model is asked and nothing is written or sent…"); `test-undo`'s "Everything that can queue a message" list is unchanged (no new caller); `test:outbox` passes.
+- Roles: any member (owner or counselor) may claim and change promises (`is_firm_member` in all four functions); students and the link get nothing (`test-accounts-db`, `test-meeting-promises-db` RLS/grants); a colleague's meeting never in my History or Today (D21, D26 checks).
+- Export: `promises.csv` (`test-export`). Delete: firm, student, meeting, transcript cascade; task → promise open and unlinked; parent → `parent_id` null (`test-meeting-promises-db`).
+- Empty firm: Today section absent, History "No meetings held yet.", timeline "No meetings yet." (rendered checks). Phone: 390 px History list and 44 px targets (checks "rendered at 390px…", "…every button is at least 44px…"); the new Messages links carry `pointer-coarse:min-h-11 min-w-11` (`test-a11y`).
+- Failures: before the migration (`available` false) every screen falls back to what was agreed (D22, checks "before promises can be read…"); a failed read now says so (new checks); a failed timeline read says so (Phase 6); a refused RPC shows its sentence in place (`Promises.tsx` `setProblem`).
+- Counselors only: check "promises and the timeline stay counselors'…" covers `src/screens/student`, `src/components/student`, the reminder/template builders, `api/student.ts`, `server/studentLink.ts`, `server/student`.
+
+**Decisions.**
+- D40. "Sent from this meeting" lists only messages found exactly (meeting id, recap notice words, parent update/report words), not reminders about the meeting's tasks (those belong to the task and show in Messages and the timeline strips).
+- D41. The failure line is shown on History and the student's Meetings tab only; Today stays quiet (its section simply hides), as Today does for other optional reads.
+- D42. Light/dark is covered by a token-only guard plus the existing `check-contrast` (token pairs in both themes), not by rendering both themes.
+
+**Left.** Nothing in the brief. For William (BUILD_LOG): push `…000025` after review, `db:types`, the live click-through 113–127, the linked `test:isolation` has no promise row yet, the questions below, a pull request.
+
+**Questions (recommended answer taken).**
+- Q20. Should "Sent from this meeting" also list reminders about tasks made from the meeting? **No** (D40); revisit if counselors ask "did the reminder go?" from the meeting.
+- Q21. Should Today show a line when promises could not be read? **No** (D41).

@@ -14,8 +14,10 @@
 // reaches the student side or a family-message builder. Phase 6: the student
 // timeline (src/lib/meetingTimeline.ts): each kind of change between meetings,
 // the boundaries, empty gaps, the cards, the summary text, the screen rendered
-// with the seed, and that none of it reaches anything a family sees. Only
-// invented people.
+// with the seed, and that none of it reaches anything a family sees. Phase 7:
+// the opened meeting's "Sent from this meeting" (found exactly, as Undo finds
+// a message's origin), the line shown when promises could not be read, and
+// theme colours only (light and dark). Only invented people.
 //
 //   node --import tsx scripts/test-meeting-history.ts      (also run by npm run test:notes)
 
@@ -46,7 +48,8 @@ import {
 import { DUE_SOON_DAYS, canRemind, promiseFacts, promiseWords, promisesDue, promisesForAgreements } from '../shared/meetingPromises.js'
 import { promiseAsTask, promiseCaption } from '../src/lib/promiseView.js'
 import { promisesDue as todayPromisesDue } from '../src/lib/today.js'
-import { CAPTURED_LABEL, FOLLOW_UP_LABEL, capturedKind, findStudents, followUpKind, historyMeetings, historyRows, historyStudents, lastMetText, meetingHref, promiseParts, studentLine } from '../src/lib/meetingHistory.js'
+import { CAPTURED_LABEL, FOLLOW_UP_LABEL, SENT_STATE_LABEL, capturedKind, findStudents, followUpKind, historyMeetings, historyRows, historyStudents, lastMetText, meetingHref, promiseParts, sentFromMeeting, studentLine } from '../src/lib/meetingHistory.js'
+import { recapNotice } from '../src/lib/undoSend.js'
 import type { TranscriptSummary } from '../shared/transcriptView.js'
 import type { Meeting, MeetingAI, ParentReport, Student } from '../src/types.js'
 import { PER_KIND_MAX, betweenMeetings, gapAfter, heldBy, heldMeetings, nothingBetween, profileFields, promisesOfMeeting, recapOf, summaryDay, tasksFromText, timelineSummary, type TimelineInputs, type VersionStamp } from '../src/lib/meetingTimeline.js'
@@ -287,6 +290,25 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   check('…nothing typed lists nobody; no match lists nobody; never more than the limit', findStudents(students, '  ').length === 0 && findStudents(students, 'zz').length === 0 && findStudents(students, 'e', 1).length === 1)
   check('…over the students with a row in History, once each, A to Z', historyStudents(rows).map((s) => s.firstName).join() === 'Ava,Emily')
   check('a row opens the meeting on the student’s Meetings tab', meetingHref({ id: 'm-new', studentId: STUDENT }) === `/app/students/${STUDENT}?tab=meetings&meeting=m-new`)
+
+  // Phase 7: the opened meeting lists the messages sent from it, found exactly as Undo finds them.
+  const held = meeting('m-sent', '2026-12-01', { title: 'Fall planning', ai: ai({ parentUpdates: [{ id: 'u1', parentId: 'parent-helen', bodyEn: 'Hello Helen, we met today.', review: 'approved' }] as MeetingAI['parentUpdates'] }), recap: { summary: 'We met.', nextSteps: ['Draft the essay'], review: 'approved' } as Meeting['recap'] })
+  const msg = (id: string, extra: Partial<OutboxMessage>): OutboxMessage => ({ id, sentAt: '2026-12-01T18:00:00Z', studentId: STUDENT, toKind: 'student', toName: 'Emily', channel: 'text', language: 'en', kind: 'reminder_upcoming', body: 'x', trigger: 'approved', status: 'sent', sendAfter: '2026-12-01T18:00:10Z', ...extra }) as OutboxMessage
+  const outbox = [
+    msg('o-recap', { kind: 'meeting_recap', body: recapNotice(emily, held), sentAt: '2026-12-01T18:05:00Z' }),
+    msg('o-parent', { kind: 'parent_report', toKind: 'parent', toName: 'Helen Hart', parentId: 'parent-helen', channel: 'email', body: 'Hello Helen, we met today.', status: 'queued', sentAt: '2026-12-01T18:06:00Z' }),
+    msg('o-notice', { kind: 'meeting_notice', meetingId: 'm-sent', body: 'See you Tuesday.', sentAt: '2026-11-28T10:00:00Z' }),
+    msg('o-undone', { kind: 'meeting_notice', meetingId: 'm-sent', status: 'cancelled' }),
+    msg('o-failed', { kind: 'parent_report', toKind: 'parent', toName: 'Helen Hart', parentId: 'parent-helen', body: 'Old words', status: 'failed', sentAt: '2026-12-01T18:10:00Z' }),
+    msg('o-reminder', { kind: 'reminder_upcoming', taskId: 'task-from-it', body: 'Hi Emily, the essay is due Friday.' }),
+    msg('o-other-recap', { kind: 'meeting_recap', body: recapNotice(emily, meeting('m-else', '2026-11-01', { title: 'Summer check-in', recap: { summary: '', nextSteps: [], review: 'approved' } as Meeting['recap'] })) }),
+    msg('o-other-student', { kind: 'meeting_recap', studentId: 'student-ava', body: recapNotice(emily, held) }),
+  ]
+  const fromIt = sentFromMeeting({ outbox, reports: [{ id: 'r1', meetingId: 'm-sent', parentId: 'parent-helen', status: 'sent', bodyEn: 'Old words' } as ParentReport], students }, held)
+  check('the opened meeting lists what was sent from it: its notice, the recap’s notice, its parent update, oldest first', fromIt.map((m) => m.id).join() === 'o-notice,o-recap,o-parent,o-failed', fromIt.map((m) => m.id).join())
+  check('…by kind, person and channel, never the words, each linking to Messages', fromIt[1].text === 'Meeting recap to Emily (Text)' && fromIt[2].text === 'Parent update to Helen Hart (Email)' && fromIt.every((m) => m.to === `/app/messages?message=${m.id}` && !m.text.includes('Hello') && !m.text.includes('Open Platinum')), fromIt.map((m) => m.text).join(' | '))
+  check('…with how each stands (waiting, sent, not sent); an undone one, a task’s reminder, another meeting’s or student’s recap are not listed', fromIt[0].state === 'sent' && SENT_STATE_LABEL[fromIt[2].state] === 'Waiting to go' && SENT_STATE_LABEL[fromIt[3].state] === 'Not sent' && !fromIt.some((m) => ['o-undone', 'o-reminder', 'o-other-recap', 'o-other-student'].includes(m.id)))
+  check('…a recap still waiting for approval has no notice to find, so nothing is guessed', sentFromMeeting({ outbox, reports: [], students }, { ...held, recap: { ...held.recap!, review: 'pending' }, ai: ai() }).map((m) => m.id).join() === 'o-notice')
 }
 
 // ── History on screen (phase 4) ──────────────────────────────────────────────
@@ -369,7 +391,11 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
     Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: false, byId: { pr1: promise('Send the draft', { id: 'pr1', studentId: first.studentId, meetingId: first.id, due: '2026-12-01' }), pr2: promise('Book the visit', { id: 'pr2', studentId: first.studentId, meetingId: first.id }) } })
     const counted = html('/app/meetings?tab=history')
     check('rendered with promises: “2 agreed · 1 open · 1 overdue”, the overdue part in the alert colour', text(counted).includes('2 agreed · 1 open · 1 overdue') && /<span class="font-semibold text-bad">1 overdue<\/span>/.test(counted))
-    Object.assign(useMeetingPromises.getInitialState(), { loaded: false, available: false, byId: {} })
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: true })
+    const failedRead = html('/app/meetings?tab=history')
+    check('rendered when promises could not be read: a line says so, and rows count what was agreed instead', failedRead.includes('data-promises-failed') && text(failedRead).includes('Promises could not be read just now') && !text(failedRead).includes('1 overdue'))
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: false, available: false, failed: false, byId: {} })
+    check('…and nothing is said before the first read answers', !html('/app/meetings?tab=history').includes('data-promises-failed'))
 
     win.innerWidth = 390
     const phone = html('/app/meetings?tab=history')
@@ -496,7 +522,8 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
     const held = seed.meetings.find((m) => m.status === 'completed')!
     const student = seed.students.find((s) => s.id === held.studentId)!
     const meetings = seed.meetings.map((m) => (m.id === held.id ? { ...m, counselorId: ME } : m))
-    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings }, account: { status: 'ready', userId: ME, email: 'me@example.invalid', firmId: 'firm', role: 'counselor' } })
+    const notice = { id: 'tl-notice', sentAt: `${addDays(todayISO(), -11)}T15:00:00Z`, studentId: student.id, toKind: 'student', toName: student.firstName, channel: 'email', language: 'en', kind: 'meeting_notice', body: 'See you then.', trigger: 'approved', status: 'sent', sendAfter: `${addDays(todayISO(), -11)}T15:00:10Z`, meetingId: 'tl-0' } as OutboxMessage
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings, outbox: [...seed.outbox, notice] }, account: { status: 'ready', userId: ME, email: 'me@example.invalid', firmId: 'firm', role: 'counselor' } })
     const put = (list: MeetingPromise[], ready = true) => Object.assign(useMeetingPromises.getInitialState(), { loaded: ready, available: ready, failed: false, byId: Object.fromEntries(list.map((p) => [p.id, p])) })
     const mk = (id: string, what: string, extra: Partial<MeetingPromise>) => promise(what, { id, studentId: student.id, meetingId: held.id, ...extra })
     const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/app'] }, el))
@@ -668,7 +695,8 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
     // Eight held meetings for this student, a week apart, so More shows.
     const extra = Array.from({ length: 8 }, (_, i): Meeting => ({ id: `tl-${i}`, studentId: student.id, title: `Check-in ${i}`, date: addDays(todayISO(), -10 - i * 7), time: '15:00', durationMin: 40, status: 'completed' }))
     const meetings = [...seed.meetings.filter((m) => m.studentId !== student.id), ...extra]
-    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings }, account: { status: 'ready', userId: 'member-me', email: 'me@example.invalid', firmId: 'firm', role: 'counselor' } })
+    const notice = { id: 'tl-notice', sentAt: `${addDays(todayISO(), -11)}T15:00:00Z`, studentId: student.id, toKind: 'student', toName: student.firstName, channel: 'email', language: 'en', kind: 'meeting_notice', body: 'See you then.', trigger: 'approved', status: 'sent', sendAfter: `${addDays(todayISO(), -11)}T15:00:10Z`, meetingId: 'tl-0' } as OutboxMessage
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings, outbox: [...seed.outbox, notice] }, account: { status: 'ready', userId: 'member-me', email: 'me@example.invalid', firmId: 'firm', role: 'counselor' } })
     const open = promise('Upload the transcript', { id: 'tl-p', studentId: student.id, meetingId: 'tl-1', due: addDays(todayISO(), -2) })
     Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: false, byId: { 'tl-p': open } })
     const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/app/students/${student.id}?tab=meetings`] }, createElement(MeetingTimeline, { student, held: () => null, onLog() {}, onSchedule() {}, canSchedule: true })))
@@ -677,15 +705,30 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
     const strips = [...html.matchAll(/data-between="([^"]+)"/g)].map((x) => x[1])
     check('…a strip above the newest and one between each pair shown', strips.join() === 'tl-0,tl-1,tl-2,tl-3,tl-4' && html.includes('Since the last meeting') && html.includes('Between meetings') && /data-change="task_(done|added)"/.test(html), [html.includes('Since the last meeting'), html.includes('Between meetings'), /data-change="task_(done|added)"/.test(html)].join())
     check('…the card for tl-1 lists its promise, the overdue one in the alert colour', /^data-meeting-card="tl-1"[^]*?data-promise="tl-p" data-promise-state="overdue"[^]*?text-bad/.test(html.slice(html.indexOf('data-meeting-card="tl-1"'), html.indexOf('data-meeting-card="tl-2"'))) && html.includes('No recap.'))
+    const newest = html.slice(html.indexOf('data-meeting-card="tl-0"'), html.indexOf('data-meeting-card="tl-1"'))
+    check('…the opened newest card says what was sent from it, linking to the message in Messages', newest.includes('data-sent-from-meeting') && newest.includes('Sent from this meeting') && newest.includes('href="/app/messages?message=tl-notice"') && newest.includes(`Meeting notice to ${student.firstName} (Email)`) && !newest.includes('See you then.'))
     check('…the summary button is there, and no summary is built until it is pressed', html.includes('Summary for a handover or a parent question') && !html.includes('data-timeline-summary'))
     Object.assign(useStore.getInitialState(), { data: { ...seed, meetings: seed.meetings.filter((m) => m.studentId !== student.id) } })
     Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: false, byId: {} })
     const none = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/app'] }, createElement(MeetingTimeline, { student, held: () => null, onLog() {}, onSchedule() {}, canSchedule: true })))
     check('…with no meetings: “No meetings yet.”, Log a meeting and Schedule, no strip, no summary', none.includes('No meetings yet.') && none.includes('>Log a meeting<') && none.includes('>Schedule<') && !none.includes('data-between') && !none.includes('Summary for'))
+    Object.assign(useStore.getInitialState(), { data: { ...seed, meetings } })
+    Object.assign(useMeetingPromises.getInitialState(), { loaded: true, available: true, failed: true, byId: { 'tl-p': open } })
+    const failedTl = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/app/students/${student.id}?tab=meetings`] }, createElement(MeetingTimeline, { student, held: () => null, onLog() {}, onSchedule() {}, canSchedule: true })))
+    check('rendered timeline when promises could not be read: a line says so, no open promises, the cards still drawn', failedTl.includes('data-promises-failed') && !failedTl.includes('data-open-promises') && (failedTl.match(/data-meeting-card=/g) ?? []).length === 5)
     Object.assign(useMeetingPromises.getInitialState(), { loaded: false, available: false, failed: false, byId: {} })
   } finally {
     await vite.close()
   }
+}
+
+// ── Light and dark, and the opened meeting (phase 7) ─────────────────────────
+{
+  const files = ['src/screens/counselor/meetings/History.tsx', 'src/components/meeting/Promises.tsx', 'src/components/today/PromisesDue.tsx', 'src/screens/counselor/student/MeetingTimeline.tsx', 'src/components/meeting/TimelineSummary.tsx', 'src/components/meeting/MeetingReport.tsx', 'src/lib/promiseView.ts']
+  const fixed = files.filter((f) => /#[0-9a-fA-F]{3,8}\b|(?:text|bg|border)-\[(?!\d)|rgb\(|(?:text|bg|border)-(?:red|green|blue|gray|slate|zinc|amber|yellow|white|black)\b/.test(readFileSync(f, 'utf8')))
+  check('the new screens use the theme’s colour names only, so light and dark are both covered by check-contrast', fixed.length === 0, fixed.join())
+  const report = readFileSync('src/components/meeting/MeetingReport.tsx', 'utf8')
+  check('the opened meeting (MeetingReport) shows its transcript line, what was agreed, tasks, parent updates, the recap and “Sent from this meeting”', ['<TranscriptLine', '<WhatWasAgreed', 'Tasks', 'Parent update', 'Recap for', 'Sent from this meeting', 'sentFromMeeting(data, meeting)'].every((w) => report.includes(w)))
 }
 
 // ── Counselors only ──────────────────────────────────────────────────────────

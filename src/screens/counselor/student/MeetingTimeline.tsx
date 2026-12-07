@@ -23,7 +23,7 @@ import { formatDate, formatDateLong, formatTime, todayISO } from '../../../lib/d
 import { pendingInMeeting } from '../../../lib/derive'
 import { meetingName } from '../../../lib/meetingName'
 import { CHANGE_LABEL, betweenMeetings, gapAfter, heldBy, heldMeetings, nothingBetween, promisesOfMeeting, recapOf, tasksFromText, timelineInputs, timelineSummary, type Gap, type TimelineInputs } from '../../../lib/meetingTimeline'
-import { useStudentPromises } from '../../../services/meetingPromises'
+import { useMeetingPromises, useStudentPromises } from '../../../services/meetingPromises'
 import { useTimelineReads } from '../../../services/timelineReads'
 import { useData, useStore } from '../../../store/store'
 import type { Meeting, Student } from '../../../types'
@@ -66,6 +66,7 @@ export function MeetingTimeline({ student, held: heldActions, onLog, onSchedule,
 
   // Open and overdue promises of this student, overdue first: what is still owed from earlier meetings.
   const promisesReady = usePromisesReady()
+  const promisesFailed = useMeetingPromises((s) => s.loaded && s.failed)
   const studentPromises = useStudentPromises(student.id)
   const taskOf = useMemo(() => new Map(data.tasks.map((t) => [t.id, t])), [data.tasks])
   const openPromises = promisesReady
@@ -84,6 +85,11 @@ export function MeetingTimeline({ student, held: heldActions, onLog, onSchedule,
 
   return (
     <div className="flex min-w-0 flex-col gap-12">
+      {promisesFailed && (
+        <p role="status" data-promises-failed className="text-caption -mb-8 text-muted">
+          Promises could not be read just now. What was agreed shows as before; they come back when the page is opened again.
+        </p>
+      )}
       {openPromises.length > 0 && (
         <div data-open-promises>
           <Section title="Open promises" count={openPromises.length}>

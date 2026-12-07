@@ -7,9 +7,12 @@
 
 import { countsText, promiseCounts, type MeetingPromise, type PromiseCounts, type PromiseTask } from '../../shared/meetingPromises.js'
 import type { TranscriptSummary } from '../../shared/transcriptView.js'
+import { kindLabelOf } from './conversations.js'
 import { daysBetween, type ISODate } from './dates.js'
 import { fullName, pendingInMeeting } from './derive.js'
-import type { AppData, ID, Meeting, Student } from '../types.js'
+import { CHANNEL_LABEL } from './language.js'
+import { recapNotice } from './undoSend.js'
+import type { AppData, ID, Meeting, OutboxMessage, OutboxStatus, Student } from '../types.js'
 
 // ── Which meetings ──────────────────────────────────────────────────────────
 
@@ -204,3 +207,55 @@ export function historyStudents(rows: readonly HistoryRow[]): Student[] {
 
 /** Where a row opens: the meeting on the student's Meetings tab. */
 export const meetingHref = (m: Pick<Meeting, 'id' | 'studentId'>): string => `/app/students/${m.studentId}?tab=meetings&meeting=${m.id}`
+
+// ── Sent from one meeting ───────────────────────────────────────────────────
+
+/** How a message from a meeting stands, in words. A cancelled one (Undo) is not listed. */
+export const SENT_STATE_LABEL: Record<Exclude<OutboxStatus, 'cancelled'>, string> = {
+  queued: 'Waiting to go',
+  sending: 'Sending',
+  sent: 'Sent',
+  failed: 'Not sent',
+}
+
+export interface SentFromMeeting {
+  id: ID
+  /** "Meeting recap to Ava (Text)". Never the message's words. */
+  text: string
+  state: Exclude<OutboxStatus, 'cancelled'>
+  at: string
+  to: string
+}
+
+/**
+ * The messages that went out from this meeting, oldest first, found exactly as
+ * Undo finds them (src/lib/undoSend.ts): a meeting notice carries the meeting's
+ * id; the recap's notice to the student is its known words; a parent update is
+ * the words of an update approved in this meeting, or of a report made from it.
+ * A reminder about a task from the meeting is the task's, not the meeting's, and
+ * is not listed. Cancelled ones (Undo) are left out. Nothing is guessed from dates.
+ */
+export function sentFromMeeting(data: Pick<AppData, 'outbox' | 'reports' | 'students'>, meeting: Meeting): SentFromMeeting[] {
+  const student = data.students.find((s) => s.id === meeting.studentId)
+  const recap = meeting.recap?.review === 'approved' && student ? recapNotice(student, meeting) : undefined
+  const parentWords = new Set<string>()
+  for (const u of meeting.ai?.parentUpdates ?? []) if (u.review === 'approved') parentWords.add(`${u.parentId ?? ''}\u0000${u.bodyLocal ?? u.bodyEn}`)
+  for (const r of data.reports) if (r.meetingId === meeting.id && r.status === 'sent') parentWords.add(`${r.parentId ?? ''}\u0000${r.bodyLocal ?? r.bodyEn}`)
+  const fromIt = (m: OutboxMessage): boolean => {
+    if (m.meetingId === meeting.id) return true
+    if (m.studentId !== meeting.studentId) return false
+    if (m.kind === 'meeting_recap') return m.toKind === 'student' && recap !== undefined && m.body === recap
+    if (m.kind === 'parent_report') return m.toKind === 'parent' && parentWords.has(`${m.parentId ?? ''}\u0000${m.body}`)
+    return false
+  }
+  return data.outbox
+    .filter((m) => m.status !== 'cancelled' && fromIt(m))
+    .sort((a, b) => a.sentAt.localeCompare(b.sentAt))
+    .map((m) => ({
+      id: m.id,
+      text: `${kindLabelOf(m)} to ${m.toName} (${CHANNEL_LABEL[m.channel] ?? m.channel})`,
+      state: m.status as Exclude<OutboxStatus, 'cancelled'>,
+      at: m.sentAt,
+      to: `/app/messages?message=${encodeURIComponent(m.id)}`,
+    }))
+}

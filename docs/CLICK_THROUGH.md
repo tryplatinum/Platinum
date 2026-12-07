@@ -333,6 +333,41 @@ With `RECORDING=on`. Follows step 69; numbered after the essay workspace's steps
 112. **Safari or Firefox.** Start a recording on a meeting with a video link in Safari, then in Firefox.
     *Afterwards:* no "Add the call's audio" banner; the bar says "Use Chrome or Edge to record the call’s audio." and the microphone records as before. Brave or another Chromium browser gets the Chrome banner.
 
+## Meeting history and promises
+
+Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well as `…000021` and `…000022`. Without it History, the Students column and the timeline still work; promise counts read "N agreed" from the transcript, and no promise rows, Today section or actions appear. Kevin Zhang (invented) is the student, with an invented parent. Nothing in these steps sends anything until you approve it, with the 10-second Undo.
+
+113. **History.** Meetings › History (`?tab=history`).
+    *Afterwards:* a "Find a student…" box over a table: Date and time, Student, Length, Captured, Follow-up, Promises; your past meetings and those with no counselor, newest first, 5 rows then More (adds 20, says how many are left). A meeting made before counselors were recorded says "No counselor set" with Claim.
+114. **Find a student.** Type "kev", press the down arrow and Enter.
+    *Afterwards:* a chip "Kevin Zhang ×", the address has `&student=`, a line "Last met N days ago · M meetings · K promises open", and only Kevin's rows. Press ×: every row is back. Type a name nobody has: "No student matches …".
+115. **Claim.** Press Claim on a "No counselor set" row.
+    *Afterwards:* the row loses Claim and stays in your History; a colleague signed in elsewhere no longer sees it in theirs. Claim on a row a colleague just claimed says it is already theirs.
+116. **A row opens the meeting.** Press a row's date.
+    *Afterwards:* Kevin's Meetings tab with that meeting's card open and in view: notes or transcript line, What was agreed with times, Tasks, Parent update, Recap, and "Sent from this meeting" (each message by kind, person and channel, with Sent / Waiting to go / Not sent and its time; pressing one opens it in Messages; "Nothing yet." when none).
+117. **Students table and header.** Open Students; sort by "Days since last meeting". Open Kevin.
+    *Afterwards:* the column reads "Last met" with "12 days ago" and the like, more than 30 days in red; Kevin's header ends with "Last met N days ago" (or "No meetings yet").
+118. **Promises from a drafting run. (live)** Record or upload a meeting with Kevin saying a task with a date for Kevin, one for his parent, and a decision with no date (Kevin will apply early to an invented college; the agreement should read like "Apply early to …"). Open the review and approve the drafted task for Kevin.
+    *Afterwards:* What was agreed shows each line with its state: the decision Done, the others Open; the line of the approved task says "Task: …" (linked by itself within a few seconds). A line resembling one of Kevin's existing tasks says "Looks like the task X. Link · Not the same".
+119. **Today.** Open Today with a promise of your meeting due in the next 7 days, and one past its date.
+    *Afterwards:* "Promises due this week" after Follow-ups: the overdue one first in red, then the rest by date; each with who, what, when, Kevin's name, Done, Open meeting, and Remind on a student's or parent's promise. On an empty firm, or with nothing due, the section is absent.
+120. **Remind.** Press Remind on the parent's promise.
+    *Afterwards:* the reminder composer with the promise's words, to the parent on their channel and language. Close it: nothing is in Messages. Open it again and press Send: the message waits 10 seconds with Undo, goes only to an allowlisted address, and the promise stays as it was.
+121. **The student's Meetings tab.** Open Kevin's Meetings tab.
+    *Afterwards:* "Open promises" at the top, overdue first. On one: More › Link to task… (Kevin's open tasks, a suggested one first) links it; More › Unlink from the task undoes it. On another: More › Make a task (title and date editable; a week from today if no date was said) makes a linked task. Mark that task done on the Overview: the promise reads Done; reopen the task: Open again (Overdue if its date passed). More › Drop… with a reason: it leaves Open promises and its task stays.
+122. **The timeline.** Under Open promises, "Meetings": cards newest first, 5 then More.
+    *Afterwards:* each card has its day, length, "Held by you" (or a colleague), a two-line recap (a draft one marked Draft), "N of M tasks from it done", and its promises with states. Between cards, "Between meetings" lists tasks done and added, colleges, essay versions, profile fields and messages sent, each a link; "Nothing recorded between these meetings." when empty. Above the newest, "Since the last meeting".
+123. **Summary.** Press "Summary for a handover or a parent question".
+    *Afterwards:* a dialog with plain text (meetings, what was agreed and how it stands, what changed), "Review before sharing", Copy, and "Nothing is sent". No draft recap, no transcript words, no message text appear in it. Copy, then close: Messages is unchanged.
+124. **The brief and the assistant.** Schedule Kevin's next meeting and press Prepare the brief; then ask the assistant "What did we agree last time with Kevin, and what is still open?"
+    *Afterwards:* the brief's "Last time you agreed" has Done, Open, Overdue or Dropped per line. The assistant lists the promises with their state, date and linked task, and proposes nothing.
+125. **Nothing for the family.** Open Kevin's secret link (or `/me` as Kevin).
+    *Afterwards:* no promises, no What was agreed, no timeline, no summary.
+126. **Phone.** History, Today and Kevin's Meetings tab at 390 px.
+    *Afterwards:* History is two lines a meeting with no table; every button is a finger's size; nothing scrolls sideways.
+127. **Delete and download.** Delete a task linked to a promise; then Download my data.
+    *Afterwards:* the promise is Open with no task. The zip has `promises.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Shown as, Dropped reason, Linked task, Link, Done at, Created) and a read-me line about it.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.
@@ -345,5 +380,6 @@ With `RECORDING=on`. Follows step 69; numbered after the essay workspace's steps
 - "Something went wrong on this page." with Reload: write down the page's name and what you pressed just before. A failed request's sentence ends with "(ref …)": write that down too; it finds the line in the server's log.
 - A meeting card says Failed: the reason is under it. A transcript left on Transcribing may be waiting for Groq's hourly limit and goes on by itself; a failed transcription keeps its audio 24 hours for Retry, then removes it. With `RECORDING` not `on` no transcript screen shows at all.
 - An Inbox row "Drafting follow-ups…" that never changes: drafting runs only while someone in the firm has Platinum open (it is driven by the page, every 15 seconds while one waits). A run cut short is taken over after 3 minutes. "Couldn't draft" says why; Try again starts it over without paying twice for parts already condensed.
+- History's rows say "N agreed" and no promise rows or Today section appear: migration `20261215000025_meeting_promises` is not pushed. "Promises could not be read just now" means the read failed; reopen the page.
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.
 - An essay page that says "This is Platinum’s last copy" is a Google Doc essay that cannot be written from here: Google is not connected (reconnect it in Settings), the doc is in another counselor's Drive, Google cannot open the doc, or `ESSAY_DOCS` is off. The save line says `Read only` or `Reconnect Google`. "This change could not be written to the Google Doc. It is kept on this device, and Platinum keeps trying." means Google kept refusing a write; nothing typed is lost.

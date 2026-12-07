@@ -44,6 +44,7 @@ export function History() {
   const transcripts = useTranscripts((s) => s.byMeeting)
   const promisesById = useMeetingPromises((s) => s.byId)
   const promisesReadable = useMeetingPromises((s) => s.available && s.loaded && !s.failed)
+  const promisesFailed = useMeetingPromises((s) => s.loaded && s.failed)
   const [params, setParams] = useSearchParams()
   const today = todayISO()
   const tasks = new Map(data.tasks.map((t) => [t.id, t]))
@@ -71,6 +72,11 @@ export function History() {
       {student && (
         <p data-history-student-line className="nums text-body -mt-2 text-muted">
           {studentLine(rows, today)}
+        </p>
+      )}
+      {promisesFailed && (
+        <p role="status" data-promises-failed className="text-caption -mt-2 text-muted">
+          Promises could not be read just now: each row counts what was agreed instead.
         </p>
       )}
       <div ref={box} className="min-w-0">
