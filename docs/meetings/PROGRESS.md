@@ -145,7 +145,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Q19. Should the summary offer a version without promises for parents? **No** for now: one text, reviewed and trimmed by the counselor before sharing.
 
 
-## Phase 7: cohesion, tests, docs, close-out (done, commit in the next PROGRESS line)
+## Phase 7: cohesion, tests, docs, close-out (done, commit 283805b)
 
 **Done.**
 - **"Sent from this meeting"** (the brief's Phase 4 item "a row opens the meeting … messages sent from it"). Re-checked D23: `MeetingReport` showed the parent updates (from `reports`) and the approved recap's text, but not whether the recap's notice went, nor the meeting notices (Schedule and notify), so it was not really covered. Added `sentFromMeeting` + `SENT_STATE_LABEL` in `src/lib/meetingHistory.ts` and a "Sent from this meeting" block (`data-sent-from-meeting`) at the end of `src/components/meeting/MeetingReport.tsx`: kind, person, channel, state, time, a link to `/app/messages?message=`; never the words. Found exactly, as `src/lib/undoSend.ts` `originOf` finds a message's origin: `outbox.meeting_id` (notices), the recap notice's words (`recapNotice`), an approved parent update's or the meeting's sent report's words for that parent. Cancelled (Undo) rows and a task's reminders are not listed; nothing is guessed from dates. Supersedes D23.
