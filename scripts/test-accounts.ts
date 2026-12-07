@@ -472,6 +472,8 @@ const LINK_TOKEN = 'L'.repeat(43)
     ['POST /api/ai', () => aiPost(asStudent('/api/ai', { feature: 'readNotes', input: {} }))],
     // The essay AI features: no AI on the student side, whatever the student sends.
     ...ESSAY_AI_FEATURES.map((feature): [string, () => Promise<Response>] => [`POST /api/ai (${feature})`, () => aiPost(asStudent('/api/ai', { feature, input: { documentId: STUDENT } }))]),
+    // `Dig deeper` with a whole, valid request: still refused, so no student action can start it.
+    ['POST /api/ai (planDig, a valid request)', () => aiPost(asStudent('/api/ai', { feature: 'planDig', input: { documentId: STUDENT, page: 'Start at the stall.', line: 'She ran the stall alone.' } }))],
     ['POST /api/agent', () => agentPost(asStudent('/api/agent', { message: 'What is overdue?' }))],
     ['GET /api/agent', () => agentGet(asStudent('/api/agent?studentId=' + STUDENT))],
     ['POST /api/translate', () => translatePost(asStudent('/api/translate', { proposalId: STUDENT }))],

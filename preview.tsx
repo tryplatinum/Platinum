@@ -71,7 +71,7 @@ import { STARTING_COMMENTS, setSavedCommentsBackend } from './src/services/saved
 import { previewEssayDocs } from './preview.essayDocs'
 import { previewActivityReads, previewEssayGrowth, previewQuietDay, type ActivityMode } from './preview.activity'
 import { setActivityReadsBackend } from './src/services/activityReads'
-import { previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
+import { previewEssayAi, previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
 import { setEssayFactsBackend } from './src/services/essayFacts'
 import { essayReply } from './src/services/agentClient.mock'
 import { setReviewsBackend } from './src/services/essayReviews'
@@ -483,7 +483,7 @@ if (profileMode !== 'off') {
       let space = spaces.get(studentId)
       if (!space) {
         const student = useStore.getState().data.students.find((x) => x.id === studentId)
-        space = previewWorkspace({ studentId, studentFirstName: student?.firstName ?? 'Sample', counselorFirstName: 'Ms. Alvarez', essays: () => essaysOf(studentId), empty: params.get('stories') === 'none' })
+        space = previewWorkspace({ studentId, studentFirstName: student?.firstName ?? 'Sample', counselorFirstName: 'Ms. Alvarez', essays: () => essaysOf(studentId), empty: params.get('stories') === 'none', samplePlan: params.get('plan') === 'sample' })
         spaces.set(studentId, space)
       }
       return space
@@ -663,6 +663,10 @@ window.fetch = async (input, init) => {
     if (params.get('drafthang')) return new Promise<Response>(() => {})
     const fail = params.get('draftfail')
     if (fail === 'all' || (fail && ++draftRequests === 1)) return new Response(JSON.stringify({ ok: false, code: 'upstream', message: 'The AI service is busy.' }), { headers: { 'content-type': 'application/json' } })
+    // The plan page's assistant features: fixed answers with no model (preview.workspace.ts).
+    const asked = JSON.parse(String(init?.body ?? '{}')) as { feature?: string; input?: Record<string, unknown> }
+    const draft = asked.feature ? await previewEssayAi(asked.feature, asked.input ?? {}) : undefined
+    if (draft) return new Response(JSON.stringify({ ok: true, feature: asked.feature, draft, model: 'preview' }), { headers: { 'content-type': 'application/json' } })
   }
   // Saving, sending and the hold: answered in memory (preview.backend.ts). Nothing reaches a database or a transport.
   // Stored files and Google Drive: answered in memory (preview.files.ts).

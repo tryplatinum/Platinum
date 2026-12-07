@@ -1,10 +1,13 @@
-// The plan page's two assistant buttons, reached through /api/ai (api/ai.ts)
+// The plan page's assistant features, reached through /api/ai (api/ai.ts)
 // inside the firm's daily AI allowance, and the guarded ask every essay model
 // call goes through (the build and the scan in build.ts, the assistant's
 // checks in server/agent/essayMode.ts):
 //
 //   planIdeas      short notes from the student's record and kept stories.
-//   planMissing    what the plan page and the draft do not cover yet.
+//   planMissing    what the plan page and the draft do not cover yet, and a
+//                  `Common topic` note when the page's direction is a widely used topic.
+//   planDig        `Dig deeper`: one question to ask the student about one line.
+//   planThreads    `Threads in this page`: what lines of the page have in common.
 //
 // Every model answer is checked before anything is shown or saved: the word
 // caps, and the guard (essayEcho) against all the student's essays. On a
@@ -33,7 +36,7 @@ import {
   type EssayModelOutput,
 } from '../../shared/essayAi.js'
 import { essayEcho, guardWords } from '../../shared/essayGuard.js'
-import { PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, RETRY_NOTE, planIdeasUser, planMissingUser } from './prompts.js'
+import { PLAN_DIG_SYSTEM, PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, PLAN_THREADS_SYSTEM, RETRY_NOTE, planDigUser, planIdeasUser, planMissingUser, planThreadsUser } from './prompts.js'
 import { EssayReadError, readEssayDoc, readVersion, studentEssayTexts } from './read.js'
 
 type Db = SupabaseClient<Database>
@@ -76,6 +79,10 @@ export async function runEssayAi<F extends EssayAiFeature>(caller: EssayCaller, 
     switch (feature) {
       case 'planIdeas':
         return (await planIdeas(caller, parsed.data as EssayAiInput<'planIdeas'>)) as EssayAiReply<F>
+      case 'planDig':
+        return (await planDig(caller, parsed.data as EssayAiInput<'planDig'>)) as EssayAiReply<F>
+      case 'planThreads':
+        return (await planThreads(caller, parsed.data as EssayAiInput<'planThreads'>)) as EssayAiReply<F>
       default:
         return (await planMissing(caller, parsed.data as EssayAiInput<'planMissing'>)) as EssayAiReply<F>
     }
@@ -114,11 +121,11 @@ export async function askChecked<F extends EssayModelFeature, T>(
 const within = (text: string, cap: number) => text.trim().length > 0 && guardWords(text) <= cap
 const echoes = (texts: readonly string[], essays: readonly string[]) => texts.some((t) => essayEcho(t, essays) !== undefined)
 
-// ── The plan page's two buttons ─────────────────────────────────────────────
-// Both answer note blocks for the end of the counselor's plan page. Neither
+// ── The plan page's assistant features ──────────────────────────────────────
+// Each answers note blocks for the counselor's plan page. None
 // saves anything: the page is the counselor's, and a note is theirs to keep,
 // change or delete before they save it. A student's session never reaches
-// /api/ai, so neither can be started by a student.
+// /api/ai, so none can be started by a student.
 
 const STORY_TEXT_SENT = 800
 const STORIES_SENT = 20
@@ -164,11 +171,61 @@ async function planMissing(caller: EssayCaller, input: EssayAiInput<'planMissing
   return askChecked('planMissing', PLAN_MISSING_SYSTEM, planMissingUser({ prompt: doc.prompt ?? '', page: input.page, essay }), 600, (out) => checkPlanMissing(out, essays))
 }
 
-/** One to three notes, or the rule they broke. Exported for the checks. */
+/** The caption of the `Common topic` note `What is missing?` can add after its own. */
+export const COMMON_FROM = 'Common topic'
+
+/** One to three notes and, when the page's direction is a widely used topic, one `Common topic` note after them; or the rule they broke. Exported for the checks. */
 export function checkPlanMissing(out: EssayModelOutput<'planMissing'>, essays: readonly string[]): { problem?: Problem; value?: EssayAiReply<'planMissing'> } {
   const list = out.notes.map((n) => n.trim()).filter(Boolean).slice(0, ESSAY_AI_COUNTS.planMissing)
-  if (!list.length) return {}
-  if (list.some((n) => !within(n, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
-  if (echoes(list, essays)) return { problem: 'echo' }
-  return { value: { notes: list.map((text) => ({ text, from: 'What the plan and the draft do not cover yet' })) } }
+  const common = out.common?.trim() || undefined
+  // A page with nothing missing and a common topic: the one note.
+  if (!list.length && !common) return {}
+  const all = common ? [...list, common] : list
+  if (all.some((n) => !within(n, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
+  if (echoes(all, essays)) return { problem: 'echo' }
+  return { value: { notes: [...list.map((text) => ({ text, from: 'What the plan and the draft do not cover yet' })), ...(common ? [{ text: common, from: COMMON_FROM }] : [])] } }
+}
+
+/** The caption of a `Dig deeper` note as the server answers it. The browser shows `Ask {first name}` in its place. */
+export const DIG_FROM = 'A question to ask'
+
+async function planDig(caller: EssayCaller, input: EssayAiInput<'planDig'>): Promise<EssayAiReply<'planDig'>> {
+  const doc = await readEssayDoc(caller.client, caller.firmId, input.documentId)
+  const essays = await studentEssayTexts(caller.client, caller.firmId, doc.studentId)
+  await essayAiDeps.spend(caller.firmId, caller.userId)
+  return askChecked('planDig', PLAN_DIG_SYSTEM, planDigUser({ prompt: doc.prompt ?? '', page: input.page, line: input.line }), 300, (out) => checkPlanDig(out, essays))
+}
+
+const ASKS = /[?？]$/
+
+/** One question as one note, or the rule it broke: empty, over the cap or not a question is `caps`; repeating an essay is `echo`. Exported for the checks. */
+export function checkPlanDig(out: EssayModelOutput<'planDig'>, essays: readonly string[]): { problem?: Problem; value?: EssayAiReply<'planDig'> } {
+  const question = out.question.trim()
+  if (!within(question, ESSAY_AI_CAPS.planNote) || !ASKS.test(question)) return { problem: 'caps' }
+  if (echoes([question], essays)) return { problem: 'echo' }
+  return { value: { notes: [{ text: question, from: DIG_FROM }] } }
+}
+
+async function planThreads(caller: EssayCaller, input: EssayAiInput<'planThreads'>): Promise<EssayAiReply<'planThreads'>> {
+  const doc = await readEssayDoc(caller.client, caller.firmId, input.documentId)
+  const essays = await studentEssayTexts(caller.client, caller.firmId, doc.studentId)
+  await essayAiDeps.spend(caller.firmId, caller.userId)
+  const sent = new Set(input.lines.map((l) => l.id))
+  return askChecked('planThreads', PLAN_THREADS_SYSTEM, planThreadsUser({ prompt: doc.prompt ?? '', lines: input.lines }), 600, (out) => checkPlanThreads(out, essays, sent))
+}
+
+/**
+ * The threads as the browser shows them, or the rule a name broke. An id that
+ * was not sent is dropped, then a thread with fewer than two lines, then any
+ * past the fourth. Every name kept is held to the word cap and the guard.
+ * Exported for the checks.
+ */
+export function checkPlanThreads(out: EssayModelOutput<'planThreads'>, essays: readonly string[], sent: ReadonlySet<string>): { problem?: Problem; value?: EssayAiReply<'planThreads'> } {
+  const threads = out.threads
+    .map((t) => ({ name: t.name.trim(), lineIds: [...new Set(t.lineIds)].filter((id) => sent.has(id)) }))
+    .filter((t) => t.lineIds.length >= 2)
+    .slice(0, ESSAY_AI_COUNTS.planThreads)
+  if (threads.some((t) => !within(t.name, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
+  if (echoes(threads.map((t) => t.name), essays)) return { problem: 'echo' }
+  return { value: { threads } }
 }

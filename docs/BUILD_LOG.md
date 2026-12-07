@@ -1,5 +1,40 @@
 # Build log
 
+## Plan editor tools: Dig deeper, She lit up, Common topic check (branch `plan-editor-tools`, Dec 7, 2026)
+
+Branch `plan-editor-tools`, from `main` at `af37189`. **No migration** (none written, none needed), no new route, no new Vercel function, no new dependency, no new Google scope. Nothing pushed. One commit a sub-part, C1 to C7.
+
+**Migrations, as found (read only, Dec 7).** `npx supabase migration list --remote` shows local and remote identical through `20261215000026`: `…000025_meeting_promises` and `…000026_documents_unified` ARE applied remotely. This branch adds none.
+
+**What was built.** All of it on a counselor's plan page only; the page at rest is unchanged (no new control until words are selected, `/` is typed on an empty line, or an existing button is pressed).
+- **C1 Dig deeper.** A worded button after `Link a story` on the selection bar. New `/api/ai` essay feature `planDig` (`shared/essayAi.ts`, `PLAN_DIG_SYSTEM`/`planDigUser` in `server/essays/prompts.ts`, `planDig`/`checkPlanDig` in `server/essays/ai.ts`): one question, at most 30 words, ending in `?` or `？`, echo-checked, one retry, 300 tokens, one allowance unit. The note (`Ask {first name}`) lands under the selected paragraph by block id (`EditorHandle.selectedBlock`/`insertAfter`, `src/components/essays/editor/blocks.ts`), with an empty paragraph for the answer; `Thinking of a question…` (`role="status"`) in the Assistant row meanwhile.
+- **C2 She lit up.** An icon `ToolButton` beside Highlight; `lit?: boolean` on `ParagraphBlock` and the editor's paragraph (`rendered: false`, `parseHTML: () => false`, `keepOnSplit: false`); drawn as a 2px `--color-good` bar in the left margin by a view decoration (`essay-lit`). `essayMerge` compares it. The student never gets it (`pageForStudent` strips it) and a student's save keeps it as stored (`litAsStored` in `server/essays/plan.ts`). The build passes the marked lines as `lit_lines` and `PLAN_BUILD_SYSTEM` has one sentence about them; `applyBuild` is unchanged. **The plan page is stored whole as JSON** (`essay_plans.body_rich jsonb`), so no migration; no path sends the plan page to Google.
+- **C3 Common topic.** `planMissing`'s model output gains `common: string | null`; `checkPlanMissing` caps and guards it and adds a `Common topic` note after the missing notes.
+- **C4 `/` menu.** `SlashMenu.tsx` on the story picker's surface; the editor reports `/` typed as the first character of an empty paragraph (`onSlash`, `onSlashKey`, `slashTake`, `insertAt`). Exercises (`src/screens/counselor/essay/planTools.ts`) put lines under a heading, no model call. `A question to ask {first name}` is `planDig` on the nearest paragraph above with words.
+- **C5 Threads in this page.** New feature `planThreads`; the strip under the page tints a thread's paragraphs with a view decoration (`threadTintPlugin`), never saved, gone on any edit.
+- **C6 Keep these words as a new story.** A first row in the story picker when words are selected; title asked in the picker; `storiesBackend().add` then `handle.linkStory`; the `workspace_links` row is written on `Save plan` as for any linked story.
+- **C7.** `npm run eval:plan-tools` (`scripts/eval-plan-tools.ts`, written, **not run**). Preview: `&plan=sample` seeds an invented plan page (a lost robotics final, one line marked); the preview answers `planDig`, `planMissing` (with a common topic when the page names a lost final or competition) and `planThreads` with fixed text (`previewEssayAi` in `preview.workspace.ts`).
+
+**Checks.** `scripts/test-essay-ai.ts` (planDig, common, planThreads, exact lists), `scripts/test-essay-plan-tools.ts` (new, in `test:notes`: insertAfter, lit round trip, the `/` rules and exercises, the tint, the common-topic blocks, the eval's rules), `test-essay-plan-ui.ts`, `test-essay-chrome.ts`, `test-essay-plan-build.ts`, `test-essay-plan.ts`, `test-accounts.ts` (a student's valid `planDig` is refused). `docs/access.json` names the four plan page features on `POST /api/ai`.
+
+**Decisions made without asking** (also under "Open questions" in the PR body).
+- The prototype HTML was not available; new pieces copy the nearest neighbour: Dig deeper uses `LAST` plus 44px under a coarse pointer, She lit up a `ToolButton`, the `/` menu and its rows the story picker's classes, the thread pills the saved-comment chip with the toolbar's pressed colours, the strip's Close `QUIET_SM`, the title field the link picker's.
+- At 390px the selection bar did not fit on one row with both new buttons, so under 640px `Dig deeper` shows its icon only (the word stays as its accessible name and hover text). Nothing existing was changed.
+- `Dig deeper` icon: lucide `Shovel`.
+- `ToolButton` gained an optional `className` (for the 44px coarse size); existing buttons pass none.
+- A note's caption is now drawn over a note whose source differs from the note directly before it (a run is consecutive notes with the same source; a view decoration `data-note-head`, `noteHeads` in `schema.ts`), so the `Common topic` note follows the missing notes directly with its own caption and no empty paragraph is added. Same-source runs draw as before; the page at rest is still pixel-identical to `main`. Consecutive `Ideas from …` notes with different sources now each show their caption.
+- With nothing missing and a common topic, the prompt asks for no notes, so the reply is the one note.
+- `A question to ask {first name}` skips notes when it looks for the nearest paragraph above with words; with none it sends the whole page; with an empty page it asks nothing.
+- `Threads in this page` with fewer than four lines: the menu row shows `Write a little more first` on a line under its label and cannot be picked. `Keep these words as a new story` wraps onto two lines in the 240px picker rather than being cut off. Lines counted are paragraphs with words that are not notes.
+- A thread's name is held to the existing 30-word cap (`ESSAY_AI_CAPS.planNote`); six words is the prompt's instruction. While threads are found the two model buttons wait, with no caption (none is named). No threads: the problem line says "No threads stood out on this page yet."
+- The `/` menu's accessible name is "Add to the page"; the title field's is "Title of the new story".
+- The firm's brainstorm templates are **left out of the `/` menu**: the Templates feature cannot tell a brainstorm sheet from another handout (`tpl-brainstorm` and `tpl-brag-sheet` are both `kind: 'handout'`) without a schema change.
+- In the preview, the plan's stand-in build lists a marked line's point first.
+
+**Seen in the preview.** Every new state was driven in headless Chromium at 1440 and 390 (coarse pointer at 390), light and dark at 1440: the selection bar with both new buttons (one row at 390), a question note with an answer typed under it, a marked line, the `/` menu (filtered, an exercise inserted, the too-few row), the threads strip with a pill pressed, the picker's new row and its title field, and `What is missing?` with a `Common topic` note. The plan page at rest is pixel-identical to `main` at `af37189` at 1440 light, 1440 dark and 390.
+
+**Not verified.** Not run against the real model (`eval:plan-tools` is for the owner), the live database, real Google or the live site. Driven in the preview with headless Chromium at 1440 and 390 (screenshots outside the repo). On this Windows machine 13 `test:notes` steps cannot run as written (`new URL(...).pathname` gives `/C:/…`; `sharp` has no native build here); they fail the same way on `main` at `af37189`. With a local path shim, `test-notes`, `test-assistant`, `test-front-door`, `test-part-d`, `test-log` and `test-reliability` pass on this branch; `test-transcripts`, `test-replies`, `test-undo`, `test-links`, `test-device-data`, `test-idle` and one source check of `test-billing` still cannot run here, on `main` too. CI (Linux) runs them all.
+
 ## Student activity: one model for Today's briefing and the assistant (Dec 7, 2026)
 
 Branch `student-activity`, from `main` at `af37189`. **No migration**, no new route action, no new Vercel function, no new dependency. Nothing pushed.
