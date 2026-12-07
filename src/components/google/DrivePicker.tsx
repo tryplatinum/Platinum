@@ -26,7 +26,7 @@ export const pickerReason = (error: unknown) => (error instanceof GoogleFailure 
 class PickerFailure extends Error {}
 
 /** What the one sentence about Drive says, wherever files are chosen from it. */
-export const DRIVE_FILES_LINE = 'You choose the files. Platinum can open only those. Google Docs, Sheets and Slides are saved as PDFs. Nothing in Drive is changed.'
+export const DRIVE_FILES_LINE = 'You choose the files. Platinum can open only those. Google Docs, Sheets and Slides stay in Drive and open there. Other files are copied. Nothing in Drive is changed.'
 /** What a linked folder can and cannot bring in, under the permission Platinum asks for. The card and the folder picker say the same. */
 export const DRIVE_FOLDER_LINE = 'Platinum can only see files in a linked folder that you also picked, or that Platinum created. It does not read the rest of the folder, and it never changes Drive.'
 const PICKER_KEY = (import.meta.env.VITE_GOOGLE_PICKER_KEY as string | undefined)?.trim()

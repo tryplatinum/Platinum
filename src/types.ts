@@ -422,7 +422,8 @@ export interface FileSuggestion {
   at: ISODateTime
 }
 
-export type DocumentAction = 'uploaded' | 'auto_sorted' | 'suggested' | 'approved' | 'typed' | 'renamed' | 'viewed' | 'downloaded' | 'deleted'
+/** The last four from 20261215000026. */
+export type DocumentAction = 'uploaded' | 'auto_sorted' | 'suggested' | 'approved' | 'typed' | 'renamed' | 'viewed' | 'downloaded' | 'deleted' | 'moved' | 'filed_link' | 'copy_updated' | 'drive_checked'
 
 /** One line of a document's log. Insert only. */
 export interface DocumentEvent {
