@@ -4,6 +4,7 @@
 // proposal. Nothing is sent from here.
 //
 //   GET  ?studentId=     this counselor's thread for one student, or the general one
+//   GET  ?studentId=&day= only one day of it ("today" or 2026-12-06, the firm's date), with the earlier days listed
 //   GET  ?progress=      what the running request is doing, for the panel
 //   POST { studentId, message, requestId?, page?, noticed? }
 //
@@ -12,7 +13,7 @@
 // every refusal.
 
 import { z } from 'zod'
-import { AgentRequestSchema, type AgentErrorCode } from '../shared/agent.js'
+import { AgentDaySchema, AgentRequestSchema, type AgentErrorCode } from '../shared/agent.js'
 import { loadAgentThread } from '../server/agent/history.js'
 import { readProgress } from '../server/agent/progress.js'
 import { AGENT_SERVER_MESSAGE, AgentHttpError, runAgent } from '../server/agent/run.js'
@@ -33,6 +34,7 @@ const NOT_CONFIGURED: [string, string] = ['not_configured', 'The server has no S
 const QUERY = z.object({
   studentId: z.string().max(64).optional(),
   progress: z.uuid().optional(),
+  day: AgentDaySchema.optional(),
 })
 
 /** This counselor's thread for one student, or the general thread when studentId is null. */
@@ -43,7 +45,7 @@ export const GET = route(
     query: QUERY,
     limit: { address: MAX_READS_PER_USER * 2, key: 'agent-read-addr' },
     needs: ['auth'],
-    messages: { notConfigured: NOT_CONFIGURED, invalid: ['bad_request', 'Invalid request: studentId.'], server: ['server', AGENT_SERVER_MESSAGE] },
+    messages: { notConfigured: NOT_CONFIGURED, invalid: ['bad_request', 'Invalid request: studentId or day.'], server: ['server', AGENT_SERVER_MESSAGE] },
     errors,
   },
   async (ctx) => {
@@ -56,7 +58,7 @@ export const GET = route(
       if (!parsed.success || parsed.data === null) throw new HttpError(400, 'bad_request', 'Invalid request: studentId.')
       studentId = parsed.data
     }
-    return ok(await loadAgentThread(caller.client, caller.firmId, caller.userId, studentId))
+    return ok(await loadAgentThread(caller.client, caller.firmId, caller.userId, studentId, ctx.query.day))
   },
 )
 

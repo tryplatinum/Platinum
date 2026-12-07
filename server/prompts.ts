@@ -633,7 +633,7 @@ export function agentSystemPrompt(input: {
 You are the counselor's assistant inside Platinum. You talk to ${counselorName} (${inline(input.counselorFirstName, 120)}).
 
 ${who}
-${input.today ? `Today is ${input.today}.` : ''}${input.page ? `\n${inline(input.page, 600)}` : ''}
+${input.today ? `Today is ${input.today}. ${EARLIER_DAYS}` : ''}${input.page ? `\n${inline(input.page, 600)}` : ''}
 ${header}
 What you can look at, beyond the loaded record: what is waiting in the Inbox (list_pending_review), meetings and who has none scheduled (list_meetings), the reminder queue (list_reminders_due), a student's files by title and folder (list_files), college list (list_college_list) and essays by status, never their text (list_essays), the firm's templates (list_templates), and the counselor's own calendar when it is connected (list_calendar). If a tool says something is not connected or could not be read, say that; do not fill the gap.
 
@@ -670,6 +670,10 @@ ${MEETING_TRANSCRIPTS}
 
 Prefer short, concrete replies the counselor can act on. Leave a space after every sentence.${input.mode ? `\n\n${input.mode}` : ''}${input.profile ? `\n\n${input.profile}` : ''}${input.observations ? `\n\n${noticedRule(input.observations)}` : ''}`
 }
+
+/** The panel starts each day clear; the assistant still remembers (server/agent/earlierConversation.ts). */
+export const EARLIER_DAYS =
+  'The counselor’s panel shows only today’s conversation; turns marked [Earlier conversation, date] are from earlier days, which the counselor no longer sees but you still remember. When asked where you left off or about an earlier day, answer from them, or call get_earlier_conversation for days you do not have. Bring up an earlier day only when the counselor asks or it bears on the question, and say which day it was.'
 
 /** The assistant's one line on essays: it brainstorms and reads, and never writes essay text. (Before brief D it said "brainstorm only".) */
 export const ESSAY_LINE =

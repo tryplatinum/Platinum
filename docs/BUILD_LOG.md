@@ -1,5 +1,14 @@
 # Build log
 
+## The assistant panel starts clear each day (Dec 7, 2026)
+
+Branch `fix/assistant-daily-chat`, from `main` at `fe15f1d`. No migration, no new route action, no new dependency. Nothing is deleted.
+
+- **Panel** (`src/components/agent/AgentPanel.tsx`): opens on today's conversation only (the firm's date). When the thread has earlier days, the header shows **Earlier**: a list of days ("Yesterday", "Tue, Dec 1"), each opening that day read only, with **Today** to go back; typing from an earlier day goes on today's conversation. With nothing yet today, "Where did we leave off?" is the first suggestion.
+- **Server**: `GET /api/agent?studentId=&day=today|YYYY-MM-DD` returns that day's turns and proposals plus `today` and `earlierDays` (`server/agent/history.ts`, `server/agent/days.ts`). Without `day` it reads as before (the essay's Assistant tab uses that). Proposals from earlier days stay in the Inbox as before.
+- **The assistant still remembers**: its history is unchanged (the newest 80 rows, across days), with each earlier day's question marked `[Earlier conversation, date]` in the request only (`withDayMark` in `run.ts`). A system-prompt line (`EARLIER_DAYS` in `server/prompts.ts`) says the counselor sees only today's. New read-only tool `get_earlier_conversation` (`server/agent/earlierConversation.ts`): the earlier days with their first question, or one day's questions and answers, this thread only, with the counselor's client.
+- Checks: `scripts/test-assistant.ts` (the day views, the tool, the date mark, the prompt line), `scripts/test-part-d.ts` (prompt golden allows the new line), `docs/access.json` notes. **Not verified:** not opened in a browser, not run with the real model or the linked database.
+
 ## Documents: one list for essays, stories, files, Drive and firm files (branch `documents-unified`, in progress)
 
 **Where it stands.** Working from the build prompt "one document system for Platinum". Steps 1 and 2 of 7 are committed (`506bee8`, `19abc07`). Nothing is pushed: not the branch, not migration `20261215000026_documents_unified.sql`.

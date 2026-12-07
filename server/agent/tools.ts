@@ -29,6 +29,7 @@ import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
 import { listStudentMessages, proposeStudentReply } from './studentThread.js'
+import { getEarlierConversation } from './earlierConversation.js'
 import { getTranscriptExcerpt, listMeetingAgreements, searchTranscripts, transcriptTextRefusal } from './transcriptTools.js'
 import { draftTooLong, signMessage } from './text.js'
 import { AGENT_TOOLS } from './toolDefinitions.js'
@@ -128,6 +129,8 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
         return await getTranscriptExcerpt(ctx, input)
       case 'list_meeting_agreements':
         return await listMeetingAgreements(ctx, input)
+      case 'get_earlier_conversation':
+        return await getEarlierConversation(ctx, input)
       case 'prepare_meeting_brief':
         return await prepareMeetingBrief(ctx, String(input.meetingId ?? ''))
       case 'essay_brainstorm': {

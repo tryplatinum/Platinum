@@ -4,7 +4,7 @@
 
 import { AGENT_ENDPOINT } from '../../shared/constants'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract'
-import { AgentHistorySchema, AgentResponseSchema, type AgentHistory, type AgentResponse, type AgentPage } from '../../shared/agent'
+import { AgentHistorySchema, AgentResponseSchema, type AgentDay, type AgentHistory, type AgentResponse, type AgentPage } from '../../shared/agent'
 import { z } from 'zod'
 import { accessToken } from '../store/session'
 import { mockAgentClient } from './agentClient.mock'
@@ -39,7 +39,8 @@ export interface AgentClient {
   /** Send one counselor message. `studentId` null is the general thread. `requestId` lets the panel poll progress. */
   send(studentId: string | null, message: string, requestId?: string, page?: AgentPage, /** Ids of the counselor's own observations the assistant may know of (at most three). */ noticed?: string[], /** Essay mode: the essay the Assistant tab is on, and what is selected in it. The server checks the essay. */ essay?: EssayModeOptions): Promise<AgentResponse>
   /** The saved thread for this page. Empty when this counselor has not written here yet. */
-  loadThread(studentId: string | null): Promise<AgentHistory>
+  /** With `day`, only that day of the thread ("today" or a date in the firm's zone) and the earlier days it has. */
+  loadThread(studentId: string | null, day?: AgentDay): Promise<AgentHistory>
   /** The step label for a request still running, or null. */
   progress(requestId: string): Promise<string | null>
 }
@@ -117,8 +118,8 @@ const realAgentClient: AgentClient = {
     return body.step
   },
 
-  async loadThread(studentId) {
-    const query = `studentId=${encodeURIComponent(studentId ?? 'null')}`
+  async loadThread(studentId, day) {
+    const query = `studentId=${encodeURIComponent(studentId ?? 'null')}${day ? `&day=${encodeURIComponent(day)}` : ''}`
     const response = await withToken((token) =>
       fetch(`${AGENT_ENDPOINT}?${query}`, {
         headers: { accept: 'application/json', authorization: `Bearer ${token}` },

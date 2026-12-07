@@ -169,14 +169,26 @@ export const AgentHistoryMessageSchema = z.object({
   proposals: z.array(AgentHistoryProposalSchema),
   /** The essay the turn was sent in, when it was sent in essay mode: the history's caption "In Personal statement". */
   essay: z.object({ id: z.string().uuid(), name: z.string() }).optional(),
+  /** When it was said (ISO), for the time shown in an earlier day's conversation. */
+  at: z.string().optional(),
 })
 export type AgentHistoryMessage = z.infer<typeof AgentHistoryMessageSchema>
+
+/** A day in the firm's time zone, as "2026-12-06", or "today". */
+export const AgentDaySchema = z.union([z.literal('today'), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((day) => !Number.isNaN(Date.parse(`${day}T00:00:00Z`)), 'Not a date.')])
+export type AgentDay = z.infer<typeof AgentDaySchema>
 
 /** GET /api/agent — this counselor's thread for one student, or the general thread. */
 export const AgentHistorySchema = z.object({
   ok: z.literal(true),
   threadId: z.string().uuid().nullable(),
   messages: z.array(AgentHistoryMessageSchema),
+  /** Asked for one day (?day=): the day shown, as "2026-12-06" in the firm's time zone. */
+  day: z.string().optional(),
+  /** Asked for one day: the firm's today. */
+  today: z.string().optional(),
+  /** Asked for one day: the days before today with a conversation in this thread, newest first. */
+  earlierDays: z.array(z.string()).optional(),
 })
 export type AgentHistory = z.infer<typeof AgentHistorySchema>
 
