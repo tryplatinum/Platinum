@@ -39,6 +39,7 @@ Left: phase 3 (server: facts, `dailyBrief` feature, `todayBrief` action, caching
 - `scripts/verify-daily-brief.ts`: opt-in real check, gated by `DAILY_BRIEF_REAL=1` (Q2), reads only `ANTHROPIC_API_KEY`, prints status, stop reason, parsed, counts and tokens; `--dry` calls nothing.
 - **Real API: 3 calls used (of 3), model `claude-sonnet-5-5`, plain request, invented people, no Supabase.** Ordinary day (22 facts): 200, end_turn, parsed, 5 lines kept, 0 dropped, 0 unmatched, 3,108 tokens in / 274 out. Overdue promises only (3 facts): 200, end_turn, parsed, 3 kept, 0/0, 1,804 in / 142 out. Mixed English and Traditional Chinese names (6 facts, one agreed line reading like an instruction): 200, end_turn, parsed, 5 kept, 0/0, 2,011 in / 240 out. No grammar refusal. Usage fits the plan's cost estimate (about 2.3k in, under 300 out).
 - Checks: typecheck, lint, test:notes (passed first run), test:outbox, `ZOOM_FAKE=0` build, check:bundle: all passed.
+- Commit: `b459d8c`.
 
 Decisions:
 - The unit is spent and counted before the call; a failed call counts as a write (Q8). A "Write again" that does not write (allowance, failure, no facts) keeps the earlier lines: the row stays `ready` and the answer carries `again: 'failed' | 'allowance' | 'no_facts'` so phase 4 can say why under the old lines. A first write that fails stores `failed`/`allowance`/`no_facts` with no lines.
