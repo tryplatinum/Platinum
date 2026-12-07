@@ -26,7 +26,9 @@ import { encryptToken } from '../server/google/secrets.js'
 import { channelsFor, pickSendable } from '../server/agent/channels.js'
 import { formatAnswer } from '../server/agent/format.js'
 import { pageLine } from '../server/agent/page.js'
-import { cutOffInToolCall, wellFormedHistory } from '../server/agent/run.js'
+import { cutOffInToolCall, wellFormedHistory, withDayMark } from '../server/agent/run.js'
+import { loadAgentThread } from '../server/agent/history.js'
+import { AgentDaySchema } from '../shared/agent.js'
 import { sourcesFromTool } from '../server/agent/sources.js'
 import { AGENT_TOOLS, runTool } from '../server/agent/tools.js'
 import type { AgentContext, Db } from '../server/agent/types.js'
@@ -934,6 +936,53 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
 
   // No transcript words in what the tools log.
   check('transcriptTools.ts writes no log line of its own', !/\blog\.|console\./.test(readFileSync(new URL('../server/agent/transcriptTools.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')))
+}
+
+// ── Each day starts clear; nothing is forgotten ─────────────────────────────
+{
+  const ctx = emily()
+  const THREAD = ctx.threadId
+  // A counselor of its own, so the threads earlier checks opened for Emily are not in the way.
+  const ME = randomUUID()
+  // Noon UTC is the same date in the default zone (Pacific) as in UTC.
+  const noon = (d: string, h = 20) => `${d}T${String(h).padStart(2, '0')}:00:00.000Z`
+  const today = day(0)
+  const yesterday = day(-1)
+  const older = day(-6)
+  db.table('agent_threads').push({ id: THREAD, firm_id: FIRM, counselor_id: ME, student_id: EMILY, title: null, updated_at: noon(today) })
+  const row = (role: string, text: string, at: string) => ({ id: randomUUID(), thread_id: THREAD, firm_id: FIRM, role, content: [{ type: 'text', text }], created_at: at, input_tokens: null, output_tokens: null })
+  db.table('agent_messages').push(
+    row('user', 'OLDER QUESTION about the Northlake list', noon(older)),
+    row('assistant', 'Older answer', noon(older, 21)),
+    row('user', 'YESTERDAY QUESTION about recommendation letters', noon(yesterday)),
+    row('assistant', 'Yesterday answer: ask Ms. Ortiz by Friday', noon(yesterday, 21)),
+    row('user', 'TODAY QUESTION', `${today}T19:00:00.000Z`),
+    row('assistant', 'Today answer', `${today}T19:00:30.000Z`),
+  )
+  const todayView = await loadAgentThread(user, FIRM, ME, EMILY, 'today')
+  const said = (h: { messages: { text: string }[] }) => h.messages.map((m) => m.text).join(' | ')
+  check('the panel opens on today only', said(todayView).includes('TODAY QUESTION') && !said(todayView).includes('YESTERDAY') && !said(todayView).includes('OLDER'), said(todayView))
+  check('…and lists the earlier days, newest first', todayView.today === today && (todayView.earlierDays ?? []).join() === [yesterday, older].join(), text(todayView.earlierDays))
+  const pastView = await loadAgentThread(user, FIRM, ME, EMILY, yesterday)
+  check('an earlier day opens on its own turns', said(pastView) === 'YESTERDAY QUESTION about recommendation letters | Yesterday answer: ask Ms. Ortiz by Friday', said(pastView))
+  const all = await loadAgentThread(user, FIRM, ME, EMILY)
+  check('without a day (the essay tab) every day is still read', said(all).includes('OLDER QUESTION') && said(all).includes('TODAY QUESTION'))
+  check('nothing was deleted', db.table('agent_messages').filter((m) => m.thread_id === THREAD).length === 6)
+  check('a day must be a real date', !AgentDaySchema.safeParse('2026-13-45').success && !AgentDaySchema.safeParse('yesterday').success && AgentDaySchema.safeParse('today').success && AgentDaySchema.safeParse(yesterday).success)
+
+  check('get_earlier_conversation is offered, read only', names.includes('get_earlier_conversation'))
+  const list = await data(ctx, 'get_earlier_conversation', {})
+  check('get_earlier_conversation lists earlier days with the first question', text(list).includes(yesterday) && text(list).includes('YESTERDAY QUESTION') && !text(list).includes('TODAY QUESTION'), text(list))
+  const one = await data(ctx, 'get_earlier_conversation', { day: yesterday })
+  check('…and gives one day’s questions and answers', text(one).includes('ask Ms. Ortiz by Friday') && text(one).includes('"from":"counselor"'), text(one))
+  check('…today is refused (it is already in the history)', /before today/.test((await error(ctx, 'get_earlier_conversation', { day: today })) ?? ''))
+  check('…another thread’s days are not read', !text(await data(emily(), 'get_earlier_conversation', {})).includes('YESTERDAY'))
+
+  const mark = { zone: 'America/Los_Angeles', today }
+  const marked = withDayMark([{ type: 'text', text: 'hi' }], noon(yesterday), mark)
+  check('an earlier day’s question reaches the model marked with its date', JSON.stringify(marked).includes(`[Earlier conversation, ${yesterday}]`))
+  check('…today’s is not marked', JSON.stringify(withDayMark([{ type: 'text', text: 'hi' }], `${today}T19:00:00.000Z`, mark)) === JSON.stringify([{ type: 'text', text: 'hi' }]))
+  check('the system prompt says the panel starts clear and the assistant remembers', /panel shows only today’s conversation/.test(agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: null, today })))
 }
 
 console.log(failed === 0 ? `\nAll ${count} assistant checks passed.` : `\n${failed} of ${count} assistant checks FAILED.`)

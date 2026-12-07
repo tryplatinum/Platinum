@@ -8,10 +8,11 @@
 // the window and is a dialog: the page behind it is out of reach, Escape closes
 // it, and focus goes back to the Assistant button.
 
-import { ArrowUp, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, History, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { assistantPrompts } from '../../lib/assistantPrompts'
+import { addDays, formatDateLong } from '../../lib/dates'
 import { agentItemFor, agentRouteFor, isEssayProposal, proposalSummary, type AgentHistoryMessage, type AgentPage, type AgentProposalKind, type AgentProposalOut, type AgentProposalStatus, type AgentTurnSource } from '../../../shared/agent'
 import { useApprovalSends } from '../../lib/approvalSends'
 import { findStudent, fullName, proposalApproval } from '../../lib/derive'
@@ -81,9 +82,24 @@ type ThreadUi = {
   hydrated: boolean
   /** When the counselor last sent. A history load that started earlier must not wipe that reply. */
   touchedAt: number
+  /** The days before today with a conversation in this thread, newest first. The panel shows only today's. */
+  earlierDays: string[]
+  /** The firm's today, from the server. */
+  today?: string
 }
 
-const EMPTY_THREAD: ThreadUi = { threadId: null, messages: [], pending: false, draft: '', hydrated: false, touchedAt: 0 }
+const EMPTY_THREAD: ThreadUi = { threadId: null, messages: [], pending: false, draft: '', hydrated: false, touchedAt: 0, earlierDays: [] }
+
+/** Today's conversation (the panel starts each day clear), the list of earlier days, or one earlier day, read only. */
+type View = { kind: 'today' } | { kind: 'days' } | { kind: 'day'; day: string }
+type PastDay = { key: string; day: string; messages: Bubble[] | null; error?: string }
+
+/** "Yesterday", or "Tue, Dec 1" (with the year when it is not this year). */
+function dayLabel(day: string, today?: string): string {
+  if (today && addDays(today, -1) === day) return 'Yesterday'
+  const sameYear = !today || today.slice(0, 4) === day.slice(0, 4)
+  return sameYear ? formatDateLong(day) : `${formatDateLong(day)}, ${day.slice(0, 4)}`
+}
 
 function emptyThread(): ThreadUi {
   return { ...EMPTY_THREAD, messages: [] }
@@ -252,6 +268,12 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
 
   const [threads, setThreads] = useState<Record<string, ThreadUi>>({})
   const thread = threads[threadKey] ?? EMPTY_THREAD
+  const [view, setView] = useState<View>({ kind: 'today' })
+  const [past, setPast] = useState<PastDay | null>(null)
+  // Opening the panel, or another student's thread, always starts on today.
+  useEffect(() => {
+    setView({ kind: 'today' })
+  }, [open, threadKey])
   const pendingGuard = useRef<Record<string, boolean>>({})
   /** What the panel shows now, for a reply that arrives later. */
   const showing = useRef({ open, threadKey })
@@ -274,7 +296,8 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
     const scope = studentId
     const started = Date.now()
     let cancel = false
-    void agentClient.loadThread(scope).then((loaded) => {
+    // Only today's turns: each day starts clear. Earlier days stay stored and are listed under Earlier.
+    void agentClient.loadThread(scope, 'today').then((loaded) => {
       if (cancel) return
       setThreads((prev) => {
         const existing = prev[key]
@@ -288,6 +311,8 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
             draft: existing?.draft ?? '',
             hydrated: true,
             touchedAt: existing?.touchedAt ?? 0,
+            earlierDays: loaded.earlierDays ?? [],
+            today: loaded.today,
           },
         }
       })
@@ -306,6 +331,8 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
             draft: existing?.draft ?? '',
             hydrated: true,
             touchedAt: 0,
+            earlierDays: existing?.earlierDays ?? [],
+            today: existing?.today,
           },
         }
       })
@@ -314,6 +341,27 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       cancel = true
     }
   }, [open, studentId])
+
+  // One earlier day, read only, when the counselor picks it under Earlier.
+  const pastDay = view.kind === 'day' ? view.day : null
+  useEffect(() => {
+    if (!open || !pastDay) return
+    const key = threadKey
+    let cancel = false
+    setPast({ key, day: pastDay, messages: null })
+    agentClient
+      .loadThread(studentId, pastDay)
+      .then((loaded) => {
+        if (!cancel) setPast({ key, day: pastDay, messages: loaded.messages.map(fromTranscript) })
+      })
+      .catch((error: unknown) => {
+        const text = error instanceof AgentRequestError || error instanceof AgentNetworkError ? error.message : 'That day could not be loaded.'
+        if (!cancel) setPast({ key, day: pastDay, messages: [], error: text })
+      })
+    return () => {
+      cancel = true
+    }
+  }, [open, pastDay, studentId, threadKey])
 
   // The browser keeps only pending proposals, so a decided one leaves `data` at the
   // next reload. Its status is copied onto the card while the row is still there.
@@ -342,7 +390,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       void useStore
         .getState()
         .reload(true)
-        .then(() => agentClient.loadThread(studentId))
+        .then(() => agentClient.loadThread(studentId, 'today'))
         .then((loaded) => {
           if (cancel) return
           const status = new Map<string, AgentProposalStatus>(loaded.messages.flatMap((m) => m.proposals.map((p) => [p.id, p.status] as const)))
@@ -443,6 +491,8 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
   const submit = (text: string, retry = false) => {
     const body = text.trim()
     if (!body) return
+    // Asking from an earlier day goes on today's conversation.
+    setView({ kind: 'today' })
     const key = threadKey
     const scope = studentId
     if (pendingGuard.current[key]) return
@@ -518,7 +568,11 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
       })
   }
 
-  const showSuggestions = thread.hydrated && thread.messages.length === 0 && !thread.pending
+  const onToday = view.kind === 'today'
+  const showSuggestions = onToday && thread.hydrated && thread.messages.length === 0 && !thread.pending
+  // With earlier days and nothing yet today, the first request offered picks up where they left off.
+  const offered = thread.earlierDays.length > 0 ? ['Where did we leave off?', ...prompts.filter((p) => p !== 'Where did we leave off?')] : prompts
+  const shownPast = view.kind === 'day' && past?.key === threadKey && past.day === view.day ? past : null
   const elapsed = thread.pending && startedAt.current ? Math.floor((Date.now() - startedAt.current) / 1000) : 0
   void tick
   const base = progress || 'Thinking…'
@@ -547,13 +601,60 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
               {title}
             </h2>
           </div>
+          <div className="flex shrink-0 items-center gap-1">
+          {onToday && thread.earlierDays.length > 0 && (
+            <button type="button" data-assistant-earlier onClick={() => setView({ kind: 'days' })} title="Earlier conversations" className="text-label flex min-h-10 items-center gap-1.5 rounded-control px-2 text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+              <History size={14} strokeWidth={1.75} aria-hidden />
+              Earlier
+            </button>
+          )}
+          {!onToday && (
+            <button type="button" data-assistant-today onClick={() => setView({ kind: 'today' })} className="text-label flex min-h-10 items-center gap-1.5 rounded-control px-2 text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+              <ArrowLeft size={14} strokeWidth={1.75} aria-hidden />
+              Today
+            </button>
+          )}
           <button type="button" onClick={onClose} aria-label="Close assistant" className="-mr-2 flex h-10 w-10 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:h-11 pointer-coarse:w-11">
             <X size={16} strokeWidth={1.75} aria-hidden />
           </button>
+          </div>
         </header>
 
         <div ref={logRef} className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-6 py-4" role="log" aria-label="Conversation" tabIndex={0}>
-          {!thread.hydrated && !thread.pending && (
+          {view.kind === 'days' && (
+            <div data-assistant-days className="flex flex-col gap-2">
+              <p className="text-lede text-muted">Each day starts clear here. Earlier conversations are kept, and the assistant still remembers them.</p>
+              <div className="flex w-full flex-col">
+                {thread.earlierDays.map((day) => (
+                  <button key={day} type="button" onClick={() => setView({ kind: 'day', day })} className="row text-body flex min-h-12 items-center border-b border-line py-2 text-left text-heading">
+                    {dayLabel(day, thread.today)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {view.kind === 'day' && (
+            <div data-assistant-past={view.day} className="flex flex-col gap-6">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-caption text-muted">{dayLabel(view.day, thread.today)}</p>
+                <button type="button" onClick={() => setView({ kind: 'days' })} className="text-label text-accent hover:underline">
+                  All earlier days
+                </button>
+              </div>
+              {!shownPast?.messages && (
+                <div className="flex flex-col gap-3" role="status" aria-label="Opening that day">
+                  <Skeleton className="ml-auto h-10 w-2/3" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              )}
+              {shownPast?.error && <p className="text-body text-bad">{shownPast.error}</p>}
+              {shownPast?.messages && !shownPast.error && shownPast.messages.length === 0 && <p className="text-body text-muted">Nothing was said that day in this conversation.</p>}
+              {shownPast?.messages?.map((message) => (
+                <BubbleView key={message.id} message={message} studentId={studentId} pending={thread.pending} onRetry={(text) => submit(text, true)} />
+              ))}
+            </div>
+          )}
+          {onToday && !thread.hydrated && !thread.pending && (
             <div className="flex flex-col gap-3" role="status" aria-label="Opening this conversation">
               <Skeleton className="ml-auto h-10 w-2/3" />
               <Skeleton className="h-4 w-full" />
@@ -578,7 +679,7 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
             <div data-assistant-start className="flex flex-col gap-2">
               <p className="text-lede text-muted">{student ? `Ask about ${student.firstName}.` : 'Ask about your students.'}</p>
               <div className="flex w-full flex-col">
-                {prompts.map((prompt) => (
+                {offered.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -597,10 +698,11 @@ export function AgentPanel({ open, onClose }: { open: boolean; onClose: () => vo
               </div>
             </div>
           )}
-          {thread.messages.map((message) => (
-            <BubbleView key={message.id} message={message} studentId={studentId} pending={thread.pending} onRetry={(text) => submit(text, true)} />
-          ))}
-          {thread.pending && <Thinking inline label={thinking} />}
+          {onToday &&
+            thread.messages.map((message) => (
+              <BubbleView key={message.id} message={message} studentId={studentId} pending={thread.pending} onRetry={(text) => submit(text, true)} />
+            ))}
+          {onToday && thread.pending && <Thinking inline label={thinking} />}
         </div>
 
         <form

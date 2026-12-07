@@ -158,13 +158,17 @@ export const mockAgentClient: AgentClient = {
     return null
   },
 
-  async loadThread(studentId) {
+  async loadThread(studentId, day) {
+    // The canned threads live for this tab only, so everything in them is today's.
+    const today = new Date().toLocaleDateString('en-CA')
+    const days = day ? { day: day === 'today' ? today : day, today, earlierDays: [] } : {}
     const thread = threads.get(keyOf(studentId))
-    if (!thread) return { ok: true, threadId: null, messages: [] }
+    if (!thread || (day && day !== 'today' && day !== today)) return { ok: true, threadId: thread?.threadId ?? null, messages: [], ...days }
     return {
       ok: true,
       threadId: thread.threadId,
       messages: thread.messages.map((message) => ({ ...message, proposals: message.proposals.map((item) => ({ ...item })) })),
+      ...days,
     }
   },
 

@@ -115,14 +115,14 @@ async function ensureThread(service: Db, firmId: string, counselorId: string, st
 /** How many stored rows of a thread a turn is given. */
 const HISTORY_ROWS = 80
 
-async function loadHistory(service: Db, threadId: string): Promise<Anthropic.MessageParam[]> {
+async function loadHistory(service: Db, threadId: string, day?: { zone: string; today: string }): Promise<Anthropic.MessageParam[]> {
   // The newest rows, then put back in order. Taking the oldest instead meant a
   // long thread stopped at its 80th row for good: the assistant never saw
   // anything later, and when that row was a tool call whose result was the
   // 81st, every later turn was refused by the API.
   const { data, error } = await service
     .from('agent_messages')
-    .select('role, content')
+    .select('role, content, created_at')
     .eq('thread_id', threadId)
     .order('created_at', { ascending: false })
     .limit(HISTORY_ROWS)
@@ -132,13 +132,25 @@ async function loadHistory(service: Db, threadId: string): Promise<Anthropic.Mes
     const content = row.content as Anthropic.MessageParam['content']
     // Tool rows are stored separately. The API expects them as the next user message.
     if (row.role === 'tool') messages.push({ role: 'user', content })
-    else if (row.role === 'user') messages.push({ role: 'user', content })
+    else if (row.role === 'user') messages.push({ role: 'user', content: day ? withDayMark(content, row.created_at, day) : content })
     else if (row.role === 'assistant') {
       const kept = withoutThinking(content)
       if (typeof kept === 'string' ? kept : kept.length > 0) messages.push({ role: 'assistant', content: kept })
     }
   }
   return wellFormedHistory(messages)
+}
+
+/**
+ * A question from an earlier day, marked with its date. The panel shows the
+ * counselor only today's conversation, so the assistant must know which turns
+ * the counselor no longer sees. Only the request is marked; nothing stored changes.
+ */
+export function withDayMark(content: Anthropic.MessageParam['content'], at: string, day: { zone: string; today: string }): Anthropic.MessageParam['content'] {
+  const on = dayIn(day.zone, new Date(at))
+  if (on >= day.today) return content
+  const mark = { type: 'text' as const, text: `[Earlier conversation, ${on}]` }
+  return typeof content === 'string' ? [mark, { type: 'text', text: content }] : [mark, ...content]
 }
 
 const blocksOf = (message: Anthropic.MessageParam) => (Array.isArray(message.content) ? message.content : [])
@@ -363,7 +375,7 @@ export async function runAgent(args: {
   ctx.profile = profile
   const caller = { client: args.user, firmId: args.firmId, userId: args.counselorId }
   const [history, noticed] = await Promise.all([
-    loadHistory(args.service, threadId),
+    loadHistory(args.service, threadId, { zone: firm.timeZone, today }),
     noticedFor(caller, args.noticed, ctx.profile),
     saveMessage(args.service, {
       threadId,
