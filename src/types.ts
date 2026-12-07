@@ -262,6 +262,8 @@ export interface CollegeApp {
   /** Why it has the band it has, in words. */
   fitReason?: string
   fitSetBy?: 'rule' | 'counselor'
+  /** When it was put on the list (colleges.created_at). Read only: the database sets it. Used by the meeting timeline. */
+  addedAt?: string
 }
 
 export type CollegeFit = 'Reach' | 'Target' | 'Likely'

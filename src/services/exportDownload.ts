@@ -13,6 +13,7 @@ import { consentsForExport } from './consent'
 import { essayBackend } from './essays'
 import { useBilling } from './billing'
 import { agreementsForExport, transcriptsForExport } from './transcripts'
+import { promisesForExport } from './meetingPromises'
 import { callDocuments } from './files'
 import { useStore } from '../store/store'
 import { stopValue } from '../../shared/consent'
@@ -41,6 +42,9 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
   const transcripts = firmId ? await transcriptsForExport(firmId, options.studentId) : undefined
   // "What was agreed" in each meeting, from its transcript (counselors' records; never sent to a family).
   const agreements = firmId ? await agreementsForExport(firmId, options.studentId) : undefined
+  // Promises made from what was agreed, and where each stands (counselors' records; never sent to a family).
+  const promises = firmId ? await promisesForExport(firmId, options.studentId) : undefined
+  const today = todayISO()
   // The member's own profile, in the firm's download only: it is theirs, not the student's.
   const profile = !options.studentId && useProfileStore.getState().status === 'ready' ? useProfileStore.getState().profile : undefined
   // The firm's billing as the database answered it for this member: written for an owner only (billingFiles), never a counselor's.
@@ -58,7 +62,7 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
 
   const entries: ZipEntry[] = [
     ...exportFiles(data),
-    ...exportMoreFiles(data, { consents: consent?.consents, stops: consent ? stopsOfStudent(consent.stops) : undefined, profile: profile ? { stated: profile.stated, learned: profile.learned } : undefined, essays, billing, transcripts, agreements }),
+    ...exportMoreFiles(data, { consents: consent?.consents, stops: consent ? stopsOfStudent(consent.stops) : undefined, profile: profile ? { stated: profile.stated, learned: profile.learned } : undefined, essays, billing, transcripts, agreements, promises: promises ? { list: promises, today } : undefined }),
   ]
   const missing: string[] = []
   for (const doc of storedFilesForExport(data)) {
@@ -83,13 +87,13 @@ export async function downloadExport(options: { studentId?: string } = {}): Prom
         isOwner && !billing && useBilling.getState().status !== 'off' ? 'Billing could not be read, so it is not in this zip.' : '',
         transcripts ? 'transcripts.csv holds meeting transcripts as text. Recordings are deleted once transcribed, so no audio is kept.' : 'Meeting transcripts could not be read, so they are not in this zip.',
         agreements ? 'agreements.csv holds what was agreed in each meeting, as drafted from its transcript.' : 'What was agreed in meetings could not be read, so it is not in this zip.',
+        promises ? 'promises.csv holds what was agreed in meetings and where each stands.' : 'Promises from meetings could not be read, so they are not in this zip.',
         missing.length ? `These files could not be added. Download them one by one from Documents:\n${missing.map((m) => `- ${m}`).join('\n')}` : '',
       ]
         .filter(Boolean)
         .join('\n\n') + '\n',
   })
 
-  const today = todayISO()
   const name = options.studentId && data.students[0] ? studentExportFileName(data.students[0], today) : exportFileName(all.firm.name, today)
   const bytes = zipFiles(entries)
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }))

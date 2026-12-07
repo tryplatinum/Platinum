@@ -55,14 +55,14 @@ delete process.env.GOOGLE_FAKE
 
 const db = fakeSupabase()
 /** Every request made to the stand-in, so a check can say which client asked for what. */
-const asked: { as: 'user' | 'service'; url: URL }[] = []
+const asked: { as: 'user' | 'service'; url: URL; method?: string }[] = []
 /** When set, a read of a matching table fails, as a database error would. */
 let failReads: RegExp | undefined
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input))
   const key = new Headers(input instanceof Request ? input.headers : init?.headers).get('apikey')
-  if (url.origin === FAKE_SUPABASE_URL) asked.push({ as: key === 'service' ? 'service' : 'user', url })
   const method = (input instanceof Request ? input.method : init?.method) ?? 'GET'
+  if (url.origin === FAKE_SUPABASE_URL) asked.push({ as: key === 'service' ? 'service' : 'user', url, method })
   if (url.origin === FAKE_SUPABASE_URL && method === 'GET' && failReads?.test(url.pathname)) return new Response(JSON.stringify({ code: 'XX000', message: 'stand-in read failure' }), { status: 500, headers: { 'content-type': 'application/json' } })
   const answer = await db.fetch(input, init)
   if (answer) return answer
@@ -809,6 +809,47 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   check('list_meeting_agreements: done or still open from the matching task, decided or open, the time, and "No date said"', agreed[0].task === 'still open' && agreed[1].task === 'done' && agreed[0].decided === 'decided' && agreed[1].decided === 'still open' && agreed[0].at === '1:05' && agreed[1].due === 'No date said', text(agreed))
   const openOnly = await data(emily(), 'list_meeting_agreements', { open: true })
   check('…open: true leaves out what is done', text(openOnly).includes('Upload the November transcript copy') && !text(openOnly).includes('campus visits'))
+
+  // Meeting promises (docs/meetings/PLAN.md 6): each line says how its promise stands, read only, as the counselor.
+  {
+    const LINKED_TASK = randomUUID()
+    db.table('tasks').push(task(LINKED_TASK, EMILY, 'Upload the transcript copy to the portal', day(-2), { meeting_id: MEETING_PAST, created_on: day(-9) }))
+    const promiseRow = (extra: Record<string, unknown>) => ({ id: randomUUID(), firm_id: FIRM, student_id: EMILY, meeting_id: MEETING_PAST, transcript_id: EMILY_T, agreement_index: null, who: 'student', parent_id: null, name: null, what: 'x', due: null, status: 'open', dropped_reason: null, task_id: null, link_kind: null, at_seconds: null, touched_at: null, created_at: at(-9), updated_at: at(-9), done_at: null, created_by: null, ...extra })
+    const rows = [
+      promiseRow({ agreement_index: 0, what: 'Upload the November transcript copy', due: null, task_id: LINKED_TASK, link_kind: 'auto', at_seconds: 65 }),
+      promiseRow({ agreement_index: 1, who: 'parent', name: 'Chen Chih-hao', what: 'Book two campus visits for spring', status: 'dropped', dropped_reason: 'Visits moved to summer', touched_at: at(-2), at_seconds: 245 }),
+      promiseRow({ who: 'counselor', what: 'Send the scholarship list', due: day(-3), touched_at: at(-5), at_seconds: 400 }),
+      { ...promiseRow({ what: 'OTHER-FIRM-PROMISE' }), firm_id: OTHER_FIRM, student_id: randomUUID(), meeting_id: OTHER_MEETING, transcript_id: OTHER_T },
+    ]
+    db.table('meeting_promises').push(...rows)
+    asked.length = 0
+    const proposalsBefore = proposals().length
+    const withPromises = await data(emily(), 'list_meeting_agreements')
+    const lines = ((withPromises?.meetings ?? []) as { agreements: Record<string, unknown>[] }[])[0]?.agreements ?? []
+    check('list_meeting_agreements with promises: a linked promise with no date of its own follows its task (open, overdue by the task’s date), with the task named', lines[0]?.promise === 'overdue' && lines[0]?.overdue === true && lines[0]?.due === day(-2) && /Upload the transcript copy to the portal \(linked when drafted\)/.test(String(lines[0]?.task)), text(lines[0]))
+    check('…a dropped promise says so, with its reason, and no task', lines[1]?.promise === 'dropped' && lines[1]?.droppedReason === 'Visits moved to summer' && lines[1]?.task === 'no task linked', text(lines[1]))
+    check('…a promise kept from an earlier draft is listed after the lines, overdue by its own date', lines.length === 3 && lines[2]?.what === 'Send the scholarship list' && lines[2]?.promise === 'overdue' && lines[2]?.who === 'Counselor' && /earlier draft/.test(String(lines[2]?.from)) && lines[2]?.quote === undefined, text(lines[2]))
+    check('…the quotes stay wrapped as data', String(lines[0]?.quote).startsWith(`<${T.QUOTE_TAG}>`))
+    check('…promises are read as the counselor, inside the firm, and never written', asked.some((a) => a.url.pathname.endsWith('/meeting_promises')) && asked.filter((a) => a.url.pathname.endsWith('/meeting_promises')).every((a) => a.as === 'user' && a.url.searchParams.get('firm_id') === `eq.${FIRM}`) && asked.every((a) => !a.url.pathname.endsWith('/meeting_promises') || (a.method ?? 'GET') === 'GET'))
+    const openPromises = await data(emily(), 'list_meeting_agreements', { open: true })
+    check('…open: true keeps open and overdue promises, leaves out the dropped one', text(openPromises).includes('Upload the November transcript copy') && text(openPromises).includes('scholarship list') && !text(openPromises).includes('campus visits'))
+    const generalPromises = await data(general(), 'list_meeting_agreements')
+    check('…never another firm’s promise', !/OTHER-FIRM-PROMISE/.test(text(generalPromises)))
+    // Linked task done: the promise is done.
+    const linked = db.table('tasks').find((t) => t.id === LINKED_TASK)!
+    linked.status = 'done'
+    const doneNow = ((await data(emily(), 'list_meeting_agreements'))?.meetings as { agreements: Record<string, unknown>[] }[])[0].agreements[0]
+    check('…its task done: the promise is done', doneNow.promise === 'done' && doneNow.overdue === false, text(doneNow))
+    check('…and no proposal was made by any of it', proposals().length === proposalsBefore)
+    // The brief's "Last time you agreed" uses the same states.
+    const B = await import('../server/agent/brief.js')
+    const last = await B.lastAgreed(emily(), { id: MEETING_PAST, date: day(-9) }, (db.table('meeting_transcripts').find((r) => r.id === EMILY_T)!.agreements as never), db.table('tasks').filter((t) => t.student_id === EMILY) as never, day(0))
+    check('prepare_meeting_brief’s “Last time you agreed”: each line with its promise’s state, kept ones added', last.length === 3 && last[0].promise === 'done' && last[1].promise === 'dropped' && last[2].promise === 'overdue' && last[2].who === 'Counselor', text(last))
+    db.table('meeting_promises').length = 0
+    db.table('tasks').splice(db.table('tasks').indexOf(linked), 1)
+    const fallback = await B.lastAgreed(emily(), { id: MEETING_PAST, date: day(-9) }, (db.table('meeting_transcripts').find((r) => r.id === EMILY_T)!.agreements as never), db.table('tasks').filter((t) => t.student_id === EMILY) as never, day(0))
+    check('…with no promises it is as before: done or still open from the matching task', fallback.length === 2 && fallback.every((l) => l.promise === undefined) && fallback[0].state === 'open' && fallback[1].state === 'done', text(fallback))
+  }
 
   // The 12-word guard on propose_message and propose_parent_update.
   const before = { allow: process.env.ALLOW_LOG_TRANSPORT, email: process.env.TRANSPORT_EMAIL }

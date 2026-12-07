@@ -1,12 +1,15 @@
 // The record of a completed meeting once its drafts are settled: what was
 // decided, how its tasks are going now, what went to the parents and to the
-// student, and what changed in the profile. Read-only.
+// student, what changed in the profile, and the messages sent from it (each
+// linking to Messages). Read-only.
 
 import { useState } from 'react'
-import { formatDate, formatDateLong } from '../../lib/dates'
+import { Link } from 'react-router-dom'
+import { formatDate, formatDateLong, formatTimestamp } from '../../lib/dates'
 import { untitled } from '../../lib/meetingName'
 import { findParent, taskProgress, tasksFromMeeting } from '../../lib/derive'
 import { CHANNEL_LABEL, LANGUAGE_LABEL } from '../../lib/language'
+import { SENT_STATE_LABEL, sentFromMeeting } from '../../lib/meetingHistory'
 import { reportSendState } from '../../lib/undoSend'
 import { useData } from '../../store/store'
 import type { Meeting, Student } from '../../types'
@@ -24,6 +27,7 @@ export function MeetingReport({ meeting, student }: { meeting: Meeting; student:
   const sent = data.reports.filter((r) => r.meetingId === meeting.id && r.status === 'sent')
   const applied = meeting.ai?.profileChanges.filter((c) => c.review === 'approved') ?? []
   const notesApproved = meeting.ai?.notesReview === 'approved'
+  const fromIt = sentFromMeeting(data, meeting)
 
   return (
     <div className="flex flex-col gap-8">
@@ -117,6 +121,26 @@ export function MeetingReport({ meeting, student }: { meeting: Meeting; student:
           <Paper to={`To ${student.firstName}`}>{meeting.recap.summary}</Paper>
         </div>
       )}
+
+      <div data-sent-from-meeting>
+        <RuledHeading level={3}>Sent from this meeting</RuledHeading>
+        {fromIt.length === 0 ? (
+          <p className="text-body mt-3 text-muted">Nothing yet.</p>
+        ) : (
+          <ul className="mt-2">
+            {fromIt.map((m) => (
+              <li key={m.id} className="text-body flex flex-wrap items-baseline gap-x-2">
+                <Link to={m.to} className="inline-flex min-h-8 items-center text-ink hover:text-accent hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                  {m.text}
+                </Link>
+                <span className={m.state === 'failed' ? 'text-caption text-bad' : 'text-caption text-muted'}>
+                  {SENT_STATE_LABEL[m.state]}, {formatTimestamp(m.at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   )
 }

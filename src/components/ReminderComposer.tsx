@@ -7,6 +7,12 @@
 // draft to the primary parent, sent (or not) on its own. Whether "Also tell
 // parent" starts ticked follows the student's setting (see parentCopyChoice in
 // lib/derive.ts).
+//
+// A meeting promise with no task (components/meeting/Promises.tsx) is reminded
+// about through this same composer: it passes the promise as a task-shaped
+// stand-in and `promiseId`, so the approved message carries no task id (the
+// outbox only links real tasks). It drafts and waits for approval like any
+// reminder; nothing is sent by opening it.
 
 import { useEffect, useState } from 'react'
 import { findParent, parentCopyChoice } from '../lib/derive'
@@ -35,7 +41,7 @@ export function reminderRecipient(student: Student, task: Task): ReminderRecipie
 type Draft = ReminderMessage & { sent?: boolean }
 const sameRecipient = (a: Pick<Draft, 'toKind' | 'parentId'>, b: Pick<Draft, 'toKind' | 'parentId'>) => a.toKind === b.toKind && a.parentId === b.parentId
 
-export function ReminderComposer({ student, task, onDone }: { student: Student; task: Task; onDone: () => void }) {
+export function ReminderComposer({ student, task, onDone, promiseId }: { student: Student; task: Task; onDone: () => void; /** Set when `task` stands in for a meeting promise with no task: the message then names no task. */ promiseId?: string }) {
   const data = useData()
   const sendMessage = useStore((s) => s.sendMessage)
   const toast = useToast()
@@ -93,7 +99,7 @@ export function ReminderComposer({ student, task, onDone }: { student: Student; 
       body: d.body,
       bodyEn: d.bodyEn,
       trigger: 'approved',
-      taskId: task.id,
+      taskId: promiseId ? undefined : task.id,
       note: d.toKind === 'parent' && to.kind === 'student' ? 'Parent copy of a reminder' : undefined,
     }, d.toKind === 'student' ? d.usedNote : undefined)
     // One that Platinum sends says so itself, with its countdown and Undo.

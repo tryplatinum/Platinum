@@ -130,7 +130,7 @@ const KNOWN_FILES = [
   // docSync.ts and workspace/held.ts keep an essay's unsent changes and unsent comments under the essay draft's own key (essayDraftKey + '.doc', '.held').
   'components/agent/AgentPanel.tsx', 'components/essays/docSync.ts', 'components/essays/essayDraft.ts', 'components/essays/workspace/held.ts', 'components/student/StudentEssayEditor.tsx', 'components/files/browser/FileBrowser.tsx', 'components/files/browser/NewMenu.tsx', 'lib/deviceData.ts', 'lib/drafting.ts', 'lib/gettingStarted.ts',
   'lib/reminderEdits.ts', 'lib/unsaved.ts', 'main.tsx', 'screens/student/StudentLinkLayout.tsx', 'services/colleges.ts', 'services/draftNotices.ts', 'services/idle.ts', 'services/idleClock.ts', 'services/noticing.ts',
-  'services/touches.ts', 'services/recorder.ts', 'services/transcripts.ts', 'services/transcriptDrafts.ts', 'store/session.ts', 'store/store.ts', 'theme.ts',
+  'services/touches.ts', 'services/recorder.ts', 'services/transcripts.ts', 'services/meetingPromises.ts', 'services/transcriptDrafts.ts', 'store/session.ts', 'store/store.ts', 'theme.ts',
 ]
 const strays = users.map((f) => f.split('/src/')[1]).filter((f) => !KNOWN_FILES.includes(f))
 check('every file that keeps something in this browser is one whose keys are in the inventory', strays.length === 0, strays)

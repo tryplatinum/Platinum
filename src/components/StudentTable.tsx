@@ -50,14 +50,14 @@ export const SORT_WORDS: Record<StudentSortKey, [asc: string, desc: string]> = {
 }
 
 /**
- * The columns: the tick box, the student, then four facts and the button. The
- * name takes 280px at most; what is left is shared by the four facts, so "Next
- * deadline" is never pressed against "Progress". The minimums and gaps add up to 782px.
+ * The columns: the tick box, the student, then five facts and the button. The
+ * name takes 280px at most; what is left is shared by the five facts, so "Next
+ * deadline" is never pressed against "Progress". The minimums and gaps add up to 890px.
  */
-const GRID = 'grid grid-cols-[40px_minmax(160px,280px)_minmax(110px,1.4fr)_minmax(96px,1fr)_minmax(128px,1fr)_minmax(88px,1fr)_88px] items-center gap-x-3'
+const GRID = 'grid grid-cols-[40px_minmax(160px,280px)_minmax(110px,1.4fr)_minmax(96px,1fr)_minmax(128px,1fr)_minmax(96px,1fr)_minmax(88px,1fr)_88px] items-center gap-x-3'
 
 /** The least room the columns need. Narrower than this the rows stack. */
-const ROSTER_MIN = 784
+const ROSTER_MIN = 892
 
 /**
  * The button on a row that is not late: it keeps its place and its turn in the
@@ -160,12 +160,20 @@ function Act({ s, open, onToggle }: { s: StudentSummary; open: boolean; onToggle
 
 // ── The roster ──────────────────────────────────────────────────────────────
 
-/** A column heading. With `sort` it is a button: press to sort by the column, press again to reverse. */
-function Heading({ id, label, sort }: { id: StudentSortKey; label: string; sort?: Sorting }) {
+/** A column heading. With `sort` it is a button: press to sort by the column, press again to reverse. `short` is the words drawn when the label is long; the label is still what is read. */
+function Heading({ id, label, short, sort }: { id: StudentSortKey; label: string; short?: string; sort?: Sorting }) {
+  const words = short ? (
+    <>
+      <span aria-hidden>{short}</span>
+      <span className="sr-only">{label}</span>
+    </>
+  ) : (
+    label
+  )
   if (!sort)
     return (
-      <span role="columnheader" className="text-caption text-muted">
-        {label}
+      <span role="columnheader" className="text-caption text-muted" title={short ? label : undefined}>
+        {words}
       </span>
     )
   const mine = sort.key === id
@@ -178,7 +186,7 @@ function Heading({ id, label, sort }: { id: StudentSortKey; label: string; sort?
         onClick={() => sort.onSort(id, mine ? (sort.dir === 'asc' ? 'desc' : 'asc') : firstDir(id))}
         className={cx('text-caption inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-control pointer-coarse:min-h-11 pointer-coarse:min-w-11', mine ? 'text-heading' : 'text-muted hover:text-heading')}
       >
-        {label}
+        {words}
         {mine && <Icon size={14} strokeWidth={1.75} aria-hidden />}
       </button>
     </span>
@@ -199,6 +207,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
         <Heading id="waiting" label="Waiting on" sort={sort} />
         <Heading id="deadline" label="Next deadline" sort={sort} />
         <Heading id="progress" label="Progress" sort={sort} />
+        <Heading id="meeting" label="Days since last meeting" short="Last met" sort={sort} />
         <Heading id="status" label="Status" sort={sort} />
         <span role="columnheader">
           <span className="sr-only">Remind or open</span>
@@ -208,7 +217,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
         const id = s.student.id
         const name = fullName(s.student)
         const open = reminding === id
-        const { text: met } = lastMeetingText(s.lastMeeting?.date)
+        const met = lastMeetingText(s.lastMeeting?.date)
         return (
           <div key={id} role="rowgroup" className="border-b border-line">
             <div
@@ -216,7 +225,7 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
               tabIndex={0}
               data-student-row={id}
               data-selected={peek.id === id}
-              title={`Last meeting: ${met.toLowerCase()} · ${s.pendingApprovalCount} to review`}
+              title={`${s.pendingApprovalCount} to review`}
               className={cx(GRID, 'group/row row min-h-[60px] cursor-pointer focus-visible:outline-offset-[-2px]')}
               onClick={() => peek.open(id)}
               onKeyDown={(e) => {
@@ -253,6 +262,9 @@ function Roster({ rows, select, sort }: { rows: StudentSummary[]; select?: Selec
               </span>
               <span role="cell">
                 <Progress s={s} />
+              </span>
+              <span role="cell" data-last-met>
+                <span className={cx('nums text-caption whitespace-nowrap', met.alert ? 'text-bad' : s.lastMeeting ? 'text-ink' : 'text-muted')}>{met.text}</span>
               </span>
               <span role="cell">
                 <Status status={s.status} />

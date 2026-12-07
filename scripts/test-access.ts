@@ -202,6 +202,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   recordings_to_remove: () => ({ prefix: `${firm}/${randomUUID()}/${randomUUID()}/` }),
   // A transcript being recorded holds no text yet.
   meeting_transcripts: () => ({ source: 'recorder', status: 'recording', capture: 'mic', body: null, ready_at: null, failed_at: null, error_code: null }),
+  // A parent's promise (parent_id from the firm's parent row), linked by hand to the firm's task (20261215000025).
+  meeting_promises: () => ({ who: 'parent', status: 'open', link_kind: 'manual', agreement_index: null, dropped_reason: null, done_at: null }),
 }
 function referenced(fk: Fk): Record<string, unknown> | undefined {
   if (fk.refSchema === 'auth') return { id: owner }
@@ -497,6 +499,11 @@ const CALL: Record<string, (who: Who) => Promise<Outcome<unknown>>> = {
   }),
   revoke_invoice_link: (w) => q1(w, `select public.revoke_invoice_link($1) v`, [seeded.invoices.id]),
   transcript_ai_units_week: (w) => q1(w, `select public.transcript_ai_units_week($1) v`, [firm]),
+  // Meeting history and promises (20261215000025). A meeting with no counselor yet; an unlinked promise to mark done.
+  claim_meeting: (w) => q1(w, `select public.claim_meeting($1) v`, [seeded.meetings.id], (tx) => tx.query(`update public.meetings set counselor_id = null where id = $1`, [seeded.meetings.id])),
+  set_promise_status: (w) => q1(w, `select public.set_promise_status($1, 'done') v`, [seeded.meeting_promises.id], (tx) => tx.query(`update public.meeting_promises set task_id = null where id = $1`, [seeded.meeting_promises.id])),
+  link_promise: (w) => q1(w, `select public.link_promise($1, $2, 'confirmed') v`, [seeded.meeting_promises.id, seeded.tasks.id]),
+  unlink_promise: (w) => q1(w, `select public.unlink_promise($1) v`, [seeded.meeting_promises.id]),
 }
 /** "refused" also covers a call that runs and changes nothing (answers false, or no row). */
 const nothing = (o: Outcome<unknown>) => !o.ok || o.value === undefined || o.value === null || (typeof o.value === 'object' && Object.values(o.value as object).every((v) => v === false || v === null || v === 0))

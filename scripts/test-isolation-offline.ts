@@ -147,6 +147,9 @@ const OVERRIDES: Record<string, (f: Firm) => Record<string, unknown>> = {
   essay_comments: () => ({ review_id: null }),
   student_stories: () => ({ source: 'counselor', meeting_id: null }),
   saved_comments: (f) => ({ user_id: f.owner }),
+  // Meeting promises (20261215000025): a parent's promise (its parent_id is filled from the firm's parent row),
+  // linked by hand to the firm's task, from the seeded transcript's first line.
+  meeting_promises: () => ({ who: 'parent', status: 'open', link_kind: 'manual', agreement_index: 0, dropped_reason: null, done_at: null }),
 }
 
 /** The row a foreign key points at, for this firm (or the shared row). */
@@ -363,6 +366,8 @@ const SHARED_WITH_A_USER_COLUMN = new Set([
   'firm_members', 'student_accounts', 'invitations', 'documents', 'document_events', 'activity', 'outbox', 'templates',
   'student_links', 'student_drive_folders', 'reminder_skips', 'agent_proposals', 'college_list_drafts', 'inbound_messages',
   'student_account_consents', 'time_entries', 'billing_rates', 'meeting_counselors', 'meeting_transcripts',
+  // created_by is empty when the database made it from a transcript; every member of the firm reads and works on it.
+  'meeting_promises',
   // counselor_id names who scheduled the meeting; every member of the firm reads and works on it.
   'meetings',
 ])
@@ -598,6 +603,23 @@ const CALLS: Record<string, Call> = {
   record_payment: async ({ other }) => [fails('record_payment refuses another firm’s invoice', await one(asOwner(A), `select public.record_payment($1, '{"cents": 1, "paidOn": "2026-12-01", "method": "cash"}'::jsonb)`, [other.rows.invoices.id]))],
   revoke_invoice_link: async ({ other }) => [fails('revoke_invoice_link refuses another firm’s invoice', await one(asOwner(A), `select public.revoke_invoice_link($1)`, [other.rows.invoices.id]))],
   transcript_ai_units_week: async ({ other }) => [fails('transcript_ai_units_week refuses another firm', await one(asOwner(A), `select public.transcript_ai_units_week($1)`, [other.id]))],
+  // Meeting history and promises (20261215000025).
+  claim_meeting: async ({ other }) => {
+    const r = await as(asOwner(A), async (tx) => {
+      await tx.exec('reset role')
+      await tx.query(`update public.meetings set counselor_id = null where id = $1`, [other.rows.meetings.id])
+      await tx.exec('set local role authenticated')
+      const claimed = await tx.query(`select public.claim_meeting($1)`, [other.rows.meetings.id]).then(() => true, () => false)
+      return claimed
+    })
+    return [{ name: 'claim_meeting refuses another firm’s meeting, even one with no counselor', pass: !r.ok || r.value === false, detail: r.ok ? String(r.value) : '' }]
+  },
+  set_promise_status: async ({ other }) => [fails('set_promise_status refuses another firm’s promise', await one(asOwner(A), `select public.set_promise_status($1, 'dropped', 'x')`, [other.rows.meeting_promises.id]))],
+  link_promise: async ({ me, other }) => [
+    fails('link_promise refuses another firm’s promise', await one(asOwner(A), `select public.link_promise($1, $2, 'manual')`, [other.rows.meeting_promises.id, me.rows.tasks.id])),
+    fails('…and another firm’s task for the caller’s own promise', await one(asOwner(A), `select public.link_promise($1, $2, 'manual')`, [me.rows.meeting_promises.id, other.rows.tasks.id])),
+  ],
+  unlink_promise: async ({ other }) => [fails('unlink_promise refuses another firm’s promise', await one(asOwner(A), `select public.unlink_promise($1)`, [other.rows.meeting_promises.id]))],
 }
 
 {

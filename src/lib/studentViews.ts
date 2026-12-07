@@ -43,7 +43,7 @@ export const STUDENT_SORTS: { key: StudentSortKey; label: string }[] = [
   { key: 'progress', label: 'Progress' },
   { key: 'deadline', label: 'Next deadline' },
   { key: 'waiting', label: 'Waiting on' },
-  { key: 'meeting', label: 'Last meeting' },
+  { key: 'meeting', label: 'Days since last meeting' },
   { key: 'review', label: 'To review' },
 ]
 
