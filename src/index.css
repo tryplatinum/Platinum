@@ -476,6 +476,20 @@ table {
   }
 }
 
+/*
+ * The page's column, in one place. Up to a 1440px window it is 1040px wide, held to the left of
+ * the page, exactly as before. Wider, it is centred in the page and its cap grows with the window,
+ * to 1360px at most. Nothing inside it scales: a list's flexible column takes the room, and a
+ * page for reading keeps its own narrower measure.
+ */
+@utility page-column {
+  max-width: 1040px;
+  @media (width > 90rem) {
+    max-width: clamp(1040px, 62vw, 1360px);
+    margin-inline: auto;
+  }
+}
+
 /* The compact tier, for the essay workspace only: 32px with a mouse, 44px under a finger. */
 @utility control-sm {
   min-height: 32px;

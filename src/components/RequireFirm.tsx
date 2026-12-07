@@ -76,19 +76,19 @@ function WorkspaceLoading({ path }: { path: string }) {
         </span>
       </div>
       <div className="page flex min-h-dvh flex-1 flex-col gap-8 px-5 pt-6 max-lg:rounded-none max-lg:shadow-none lg:my-3 lg:mr-3 lg:min-h-[calc(100dvh-24px)] lg:px-8 lg:pt-12 xl:px-14">
-        <div className="flex max-w-[1040px] items-center justify-between gap-4">
+        <div className="flex page-column items-center justify-between gap-4">
           <Skeleton className={shape === 'today' ? 'h-10 w-72 max-w-[60%]' : 'h-8 w-48'} />
           <Skeleton className="h-10 w-28" />
         </div>
         {shape === 'today' ? (
-          <div className="grid max-w-[1040px] gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid page-column gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]">
             <SkeletonRows rows={5} />
             <div className="max-lg:hidden">
               <SkeletonRows rows={3} portrait={false} />
             </div>
           </div>
         ) : shape === 'split' ? (
-          <div className="grid max-w-[1040px] gap-x-8 gap-y-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="grid page-column gap-x-8 gap-y-8 lg:grid-cols-[320px_minmax(0,1fr)]">
             <SkeletonRows rows={6} />
             <div className="flex flex-col gap-4 max-lg:hidden">
               <Skeleton className="h-6 w-1/2" />
@@ -96,7 +96,7 @@ function WorkspaceLoading({ path }: { path: string }) {
             </div>
           </div>
         ) : (
-          <div className="max-w-[1040px]">
+          <div className="page-column">
             <SkeletonRows rows={6} />
           </div>
         )}

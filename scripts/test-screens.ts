@@ -566,6 +566,13 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const ui = read('components/ui.tsx')
   check('there is no floating New button: New is an icon beside Search at the top of the page', !layout.includes('data-new-round') && !read('index.css').includes('data-new-round') && /data-page-quick[\s\S]{0,400}label="New"[\s\S]{0,400}label="Search"/.test(layout))
   check('the dot beside "Assistant" says what it means, on hover and to a screen reader', /role="img" aria-label=\{AI_OFF\} title=\{AI_OFF\}/.test(layout))
+  {
+    // The page's column: 1040px and held left up to a 1440px window (nothing moves there); wider, centred, its cap growing with the window to 1360px.
+    const css = read('index.css')
+    const column = css.slice(css.indexOf('@utility page-column {'), css.indexOf('}', css.indexOf('@media (width > 90rem)', css.indexOf('@utility page-column {'))) + 1)
+    check('the page column is one class: 1040px up to 1440px, then centred with the cap clamp(1040px, 62vw, 1360px)', /max-width: 1040px;\s*@media \(width > 90rem\) \{\s*max-width: clamp\(1040px, 62vw, 1360px\);\s*margin-inline: auto;/.test(column))
+    check('…the layout’s page column carries it, and no page repeats 1040px for its width', /className="page-content page-column flex flex-col gap-8"/.test(layout) && !/max-w-\[1040px\]|max-w-260\b/.test(layout + read('components/RequireFirm.tsx') + read('screens/counselor/EssayQueue.tsx') + read('components/essays/workspace/EssayHomeView.tsx')) && read('components/RequireFirm.tsx').includes('page-column'))
+  }
   check('tabs, the Settings sections, the Documents places and the Messages filters scroll in the same row', ui.includes('<ScrollRow listRef={list}') && read('screens/counselor/Settings.tsx').includes('<ScrollRow') && read('components/files/browser/FileBrowser.tsx').includes('<ScrollRow') && read('components/messages/ConversationList.tsx').includes('<ScrollRow'))
   check('a page header folds its buttons through one component, on Today and the student page too', ui.includes('<HeaderActions help={help} menu={menu}') && read('screens/counselor/Today.tsx').includes('<HeaderActions') && read('screens/counselor/StudentPage.tsx').includes('<HeaderActions'))
 }
