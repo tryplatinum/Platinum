@@ -116,7 +116,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Q16. Should Today also show unclaimed meetings' promises (older firms have many unclaimed meetings)? **No** (brief: own meetings); revisit if counselors find Today empty before claiming.
 - Q17. Should a Remind from a promise write an Activity line or mark the promise? **No**: the reminder itself is logged as any reminder; the promise stays as it is.
 
-## Phase 6: the student timeline (done, commit see below)
+## Phase 6: the student timeline (done, commit cf6e656)
 
 **Done.**
 - `src/lib/meetingTimeline.ts` (new, pure): `heldMeetings` (completed, newest first), `meetingStartMs`/`meetingEndMs`, `gapAfter` (`Gap`), `betweenMeetings(gap, inputs)` → `Change[]` (`task_done`, `task_added`, `college`, `essay`, `profile`, `message`; each with a link; kinds in one order; `PER_KIND_MAX` = 5 then "and N more"), `profileFields` (field names from the three profile activity lines; never values), `nothingBetween`, `recapOf`, `heldBy`, `tasksFromText`, `promisesOfMeeting`, `summaryDay`, `timelineSummary(meetings, promises | undefined, inputs, today, nowMs)`, `timelineInputs`.
