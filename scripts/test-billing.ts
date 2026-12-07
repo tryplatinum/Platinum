@@ -513,7 +513,12 @@ async function setRate(f: Firm, target: { counselor: string } | { service: strin
   else await must(f.owner, `insert into public.billing_rates (firm_id, service_id, rate_cents) values ($1, $2, $3)`, [f.id, f.service[target.service], cents])
 }
 async function log(f: Firm, who: string, studentId: string, service: string, date: string, minutes: number, note = ''): Promise<TimeEntry> {
-  return v1<TimeEntry>(who, 'select public.log_time($1::jsonb) v', [JSON.stringify({ studentId, serviceId: f.service[service], date, minutes, note })])
+  const entry = await v1<TimeEntry>(who, 'select public.log_time($1::jsonb) v', [JSON.stringify({ studentId, serviceId: f.service[service], date, minutes, note })])
+  // PGlite's clock moves in whole milliseconds (Postgres's in microseconds), so two entries logged back to back can share
+  // created_at, and invoice lines on one day with no start time would then fall back to the random id for their order.
+  // Waiting past the millisecond keeps "logged first, listed first", as on the real database.
+  await new Promise((resolve) => setTimeout(resolve, 2))
+  return entry
 }
 /** A meeting saved by `who` (so it is theirs), as the browser saves one. */
 async function meeting(f: Firm, who: string, studentId: string, date: string, time: string, minutes: number, title = 'Check-in'): Promise<string> {

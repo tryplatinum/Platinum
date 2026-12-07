@@ -1073,7 +1073,13 @@ const runSrcOf = () => readFileSync(new URL('../server/transcriptDrafts/run.ts',
 
 {
   const words = [nameOf(5), nameOf(800), numberOf(17), ...CN, 'Okafor', 'Tamsin', 'padding line', 'Calloway', 'activity list', 'campus visit', 'Ravenmoor', 'Hollinsworth', '財務表格']
-  check('no log line holds transcript words or a name', !logged.some((l) => words.some((w) => l.includes(w))), logged.find((l) => words.some((w) => l.includes(w))) ?? '')
+  // Lines carry random ids (UUIDs) and times in ms, which can hold a number of the transcript ("1119") by chance: those
+  // are masked first, and a number is matched as a whole number. Words and names are matched anywhere, as before.
+  const quiet = (line: string) => line.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>').replace(/"(ms|[A-Za-z]+Ms)":\d+/g, '"$1":0')
+  const holds = (line: string) => words.some((w) => (/^\d+$/.test(w) ? new RegExp(`(?<![0-9A-Za-z])${w}(?![0-9A-Za-z])`).test(quiet(line)) : line.includes(w)))
+  check('…the log check: an id or a time with 1119 in it is not the transcript', !holds('{"level":"info","requestId":"2f1119aa-1119-4abc-8def-001119001119","jobId":"a1119b","ms":1119}'))
+  check('…the log check still sees a number, a name and a Chinese word of the transcript', holds('{"error":"bad row 1119 here"}') && holds('{"level":"info","requestId":"2f1119aa-1119-4abc-8def-001119001119","count":1119}') && holds('Okafor') && holds(`x ${CN[0]}`))
+  check('no log line holds transcript words or a name', !logged.some(holds), logged.find(holds) ?? '')
 }
 
 // ── The output schema's size (Dec 2026 incident) ────────────────────────────

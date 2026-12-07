@@ -108,3 +108,12 @@ Questions (with recommended answers):
 
 Left: a look in a browser (CLICK_THROUGH 128 to 133), pushing migration 027 (by one person, numbered at push time), the linked `test:isolation` seeding a `daily_briefs` row, one `npm run test:ai -- dailyBrief` run, the live steps 134 to 138, and the pull request. Nothing pushed.
 - Commit: `25c355e`.
+
+## Fix: test:notes flakes (test-only)
+
+Four pre-existing checks failed at random in the orchestrator's runs after phase 5. Causes and fixes (no app code changed):
+- `scripts/test-billing-student-hours.ts` "nothing about hours reaches a log line" and `scripts/test-transcript-drafts.ts` "no log line holds transcript words or a name" (Q11): they matched `195` / `1119` with a plain search over whole log lines, which carry random request ids (UUIDs) and times in ms. Now UUIDs and `ms`/`…Ms` values are masked first and those numbers are matched as whole numbers (not inside a longer run of letters or digits); words and names are matched as before. Each check got two self-checks: a noisy line with the number inside ids and times passes, and a real leak (the number in another field or an error, `leftMinutes`, `hours…`, a name, a Chinese word) is still caught.
+- `scripts/test-billing.ts` "hourly: Ava's lines, as written": Essay review and Family call are logged on the same day with no start time, so `draft_invoice` orders them by `created_at`, then `id`. PGlite's clock moves in whole milliseconds (checked: 193 of 200 back-to-back `clock_timestamp()` pairs were equal), so the two often share `created_at` and the random id decides. The test's `log()` helper now waits 2 ms after each entry, so entries logged one after another have distinct times, as on real Postgres (microseconds). Not an app bug: the tie-break by id is deterministic, and two entries a person logs never share a microsecond.
+- `scripts/test-billing-link.ts` "a second send (a retry) revokes the earlier link and keeps the new one": the two links are made in the same PGlite millisecond and read `order by created_at, id`. The check now compares the rows sorted by hash (still exactly two rows: the first revoked, the second live).
+- Verification: test:notes passed 6 of 6 runs in a row; typecheck, lint, test:outbox, `ZOOM_FAKE=0` build and check:bundle passed. Q11 is answered by this fix.
+- Commit: HASH_PLACEHOLDER.
