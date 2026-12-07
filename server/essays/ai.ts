@@ -7,6 +7,7 @@
 //   planMissing    what the plan page and the draft do not cover yet, and a
 //                  `Common topic` note when the page's direction is a widely used topic.
 //   planDig        `Dig deeper`: one question to ask the student about one line.
+//   planThreads    `Threads in this page`: what lines of the page have in common.
 //
 // Every model answer is checked before anything is shown or saved: the word
 // caps, and the guard (essayEcho) against all the student's essays. On a
@@ -35,7 +36,7 @@ import {
   type EssayModelOutput,
 } from '../../shared/essayAi.js'
 import { essayEcho, guardWords } from '../../shared/essayGuard.js'
-import { PLAN_DIG_SYSTEM, PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, RETRY_NOTE, planDigUser, planIdeasUser, planMissingUser } from './prompts.js'
+import { PLAN_DIG_SYSTEM, PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, PLAN_THREADS_SYSTEM, RETRY_NOTE, planDigUser, planIdeasUser, planMissingUser, planThreadsUser } from './prompts.js'
 import { EssayReadError, readEssayDoc, readVersion, studentEssayTexts } from './read.js'
 
 type Db = SupabaseClient<Database>
@@ -80,6 +81,8 @@ export async function runEssayAi<F extends EssayAiFeature>(caller: EssayCaller, 
         return (await planIdeas(caller, parsed.data as EssayAiInput<'planIdeas'>)) as EssayAiReply<F>
       case 'planDig':
         return (await planDig(caller, parsed.data as EssayAiInput<'planDig'>)) as EssayAiReply<F>
+      case 'planThreads':
+        return (await planThreads(caller, parsed.data as EssayAiInput<'planThreads'>)) as EssayAiReply<F>
       default:
         return (await planMissing(caller, parsed.data as EssayAiInput<'planMissing'>)) as EssayAiReply<F>
     }
@@ -201,4 +204,28 @@ export function checkPlanDig(out: EssayModelOutput<'planDig'>, essays: readonly 
   if (!within(question, ESSAY_AI_CAPS.planNote) || !ASKS.test(question)) return { problem: 'caps' }
   if (echoes([question], essays)) return { problem: 'echo' }
   return { value: { notes: [{ text: question, from: DIG_FROM }] } }
+}
+
+async function planThreads(caller: EssayCaller, input: EssayAiInput<'planThreads'>): Promise<EssayAiReply<'planThreads'>> {
+  const doc = await readEssayDoc(caller.client, caller.firmId, input.documentId)
+  const essays = await studentEssayTexts(caller.client, caller.firmId, doc.studentId)
+  await essayAiDeps.spend(caller.firmId, caller.userId)
+  const sent = new Set(input.lines.map((l) => l.id))
+  return askChecked('planThreads', PLAN_THREADS_SYSTEM, planThreadsUser({ prompt: doc.prompt ?? '', lines: input.lines }), 600, (out) => checkPlanThreads(out, essays, sent))
+}
+
+/**
+ * The threads as the browser shows them, or the rule a name broke. An id that
+ * was not sent is dropped, then a thread with fewer than two lines, then any
+ * past the fourth. Every name kept is held to the word cap and the guard.
+ * Exported for the checks.
+ */
+export function checkPlanThreads(out: EssayModelOutput<'planThreads'>, essays: readonly string[], sent: ReadonlySet<string>): { problem?: Problem; value?: EssayAiReply<'planThreads'> } {
+  const threads = out.threads
+    .map((t) => ({ name: t.name.trim(), lineIds: [...new Set(t.lineIds)].filter((id) => sent.has(id)) }))
+    .filter((t) => t.lineIds.length >= 2)
+    .slice(0, ESSAY_AI_COUNTS.planThreads)
+  if (threads.some((t) => !within(t.name, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
+  if (echoes(threads.map((t) => t.name), essays)) return { problem: 'echo' }
+  return { value: { threads } }
 }

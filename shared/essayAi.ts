@@ -20,7 +20,7 @@ const id = z.string().regex(/^[0-9a-f-]{36}$/i)
 /** Word caps on what the model says. Chinese counts two characters as one word (guardWords). */
 export const ESSAY_AI_CAPS = { planNote: 30 } as const
 /** At most this many of each. */
-export const ESSAY_AI_COUNTS = { planIdeas: 5, planMissing: 3 } as const
+export const ESSAY_AI_COUNTS = { planIdeas: 5, planMissing: 3, planThreads: 4 } as const
 
 /** Said when the model's answer repeats the essay, twice. */
 export const ESSAY_ECHO_MESSAGE = 'The AI couldn’t give feedback without rewriting. Try again.'
@@ -48,6 +48,8 @@ export const ESSAY_AI_INPUTS = {
   planMissing: z.object({ documentId: id, page: z.string().max(12_000) }),
   /** The plan page's `Dig deeper`: one question to ask the student about one line. `line` is the selected words widened to their whole paragraph, as clean text. */
   planDig: z.object({ documentId: id, page: z.string().max(12_000), line: z.string().min(1).max(600) }),
+  /** `Threads in this page`: the page's paragraphs by block id, notes left out. */
+  planThreads: z.object({ documentId: id, lines: z.array(z.object({ id: z.string().min(1).max(80), text: z.string().min(1).max(600) })).max(80) }),
 } as const
 
 export type EssayAiFeature = keyof typeof ESSAY_AI_INPUTS
@@ -78,6 +80,8 @@ export const ESSAY_MODEL_OUTPUTS = {
   }),
   /** `Dig deeper`: one question, at most 30 words, for the counselor to ask the student. Never an answer, never wording. */
   planDig: z.object({ question: z.string() }),
+  /** `Threads in this page`: what lines of the page have in common. A name is six words or fewer, like a heading; the ids exactly as given. */
+  planThreads: z.object({ threads: z.array(z.object({ name: z.string(), lineIds: z.array(z.string()) })) }),
   /**
    * The build of the Plan tab from a saved plan page (server/essays/build.ts).
    * `buildOutput` of shared/essayWorkspace.ts with every field present (a
@@ -123,6 +127,8 @@ export const ESSAY_AI_REPLIES = {
   planMissing: z.object({ notes: z.array(z.object({ text: z.string(), from: z.string() })) }),
   /** Exactly one note; `from` is `A question to ask`. The browser writes the caption `Ask {first name}` itself. */
   planDig: z.object({ notes: z.array(z.object({ text: z.string(), from: z.string() })).length(1) }),
+  /** At most four threads, each with two or more of the lines sent. Nothing on the page is changed: the browser tints the lines. */
+  planThreads: z.object({ threads: z.array(z.object({ name: z.string(), lineIds: z.array(z.string()) })).max(4) }),
 } as const
 export type EssayAiReply<F extends EssayAiFeature> = z.infer<(typeof ESSAY_AI_REPLIES)[F]>
 

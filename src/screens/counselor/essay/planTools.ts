@@ -3,7 +3,7 @@
 // to type into) and the assistant's items. The lines are common coaching
 // exercises described in Platinum's own words.
 
-import { emptyParagraph, type EssayDoc, type ParagraphBlock } from '../../../../shared/essayWorkspace'
+import { cleanText, emptyParagraph, type EssayDoc, type ParagraphBlock } from '../../../../shared/essayWorkspace'
 import type { SlashMenuProps } from '../../../components/essays/workspace/contract'
 
 export interface PlanExercise {
@@ -51,6 +51,20 @@ export function exerciseDoc(exercise: PlanExercise, newId: () => string): EssayD
 
 /** The menu's item ids for the assistant. */
 export const ASK_ITEM = 'ask'
+export const THREADS_ITEM = 'threads'
+/** `Threads in this page` needs this many paragraphs of the counselor's own words. */
+export const THREADS_MIN_LINES = 4
+/** What the item says when the page has fewer. */
+export const THREADS_TOO_FEW = 'Write a little more first'
+
+/** The page's paragraphs of the counselor's own words, by block id: notes and empty lines left out, at most 80 of 600 characters, as `planThreads` takes them. */
+export function ownLines(doc: EssayDoc): { id: string; text: string }[] {
+  return doc.blocks
+    .flatMap((b) => (b.type === 'paragraph' && !b.noteSource ? [{ id: b.id, text: cleanText({ blocks: [b] }).trim() }] : []))
+    .filter((l) => l.text)
+    .slice(0, 80)
+    .map((l) => ({ id: l.id, text: l.text.slice(0, 600) }))
+}
 
 /** The groups' items whose label holds what was typed after the `/`, ignoring case; a group with none is left out. */
 export function filterSlash(groups: SlashMenuProps['groups'], query: string): SlashMenuProps['groups'] {
@@ -59,10 +73,13 @@ export function filterSlash(groups: SlashMenuProps['groups'], query: string): Sl
   return groups.map((g) => ({ ...g, items: g.items.filter((i) => i.label.toLowerCase().includes(q)) })).filter((g) => g.items.length > 0)
 }
 
-/** The `/` menu's two groups. */
-export function slashGroups(studentFirstName: string): SlashMenuProps['groups'] {
+/** The `/` menu's two groups. `ownLineCount`: the page's paragraphs of the counselor's own words, for `Threads in this page`. */
+export function slashGroups(studentFirstName: string, ownLineCount: number): SlashMenuProps['groups'] {
   return [
     { name: 'Exercises', items: PLAN_EXERCISES.map((e) => ({ id: e.id, label: e.name })) },
-    { name: 'Assistant', items: [{ id: ASK_ITEM, label: `A question to ask ${studentFirstName}` }] },
+    {
+      name: 'Assistant',
+      items: [{ id: ASK_ITEM, label: `A question to ask ${studentFirstName}` }, { id: THREADS_ITEM, label: 'Threads in this page', ...(ownLineCount < THREADS_MIN_LINES ? { note: THREADS_TOO_FEW } : {}) }],
+    },
   ]
 }

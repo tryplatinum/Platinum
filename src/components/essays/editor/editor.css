@@ -93,6 +93,10 @@
   width: 2px;
   background: var(--color-good);
 }
+/* `Threads in this page`: the pressed thread's paragraphs, tinted. A view decoration (essay-thread), never saved. */
+.essay-text p.essay-thread {
+  background: var(--color-accent-soft);
+}
 /* Where it came from, above the first note of a run, as in the reference: 13px, medium. */
 .essay-text p[data-note]:not([data-note] + [data-note])::before {
   content: attr(data-note);

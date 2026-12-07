@@ -321,6 +321,38 @@ const LitLines = Extension.create<{ draw: () => boolean }>({
   },
 })
 
+/** `Threads in this page`: the paragraphs of the pressed thread, tinted. A view decoration only: never in the document, never saved, and gone with any edit. */
+export const threadTintKey = new PluginKey<ReadonlySet<string>>('essayThreadTint')
+export const threadTintPlugin = () =>
+  new Plugin<ReadonlySet<string>>({
+    key: threadTintKey,
+    state: {
+      init: () => new Set<string>(),
+      apply: (tr, had) => {
+        const set = tr.getMeta(threadTintKey) as ReadonlySet<string> | undefined
+        if (set) return set
+        return tr.docChanged && had.size ? new Set<string>() : had
+      },
+    },
+    props: {
+      decorations: (state) => {
+        const ids = threadTintKey.getState(state)
+        if (!ids?.size) return null
+        const marks: Decoration[] = []
+        state.doc.forEach((node, pos) => {
+          if (node.type.name === 'paragraph' && ids.has(node.attrs.id as string)) marks.push(Decoration.node(pos, pos + node.nodeSize, { class: 'essay-thread' }))
+        })
+        return DecorationSet.create(state.doc, marks)
+      },
+    },
+  })
+const ThreadTint = Extension.create({
+  name: 'essayThreadTint',
+  addProseMirrorPlugins() {
+    return [threadTintPlugin()]
+  },
+})
+
 export interface SchemaOptions {
   placeholder?: string
   /** The type unmarked new words take, read on every change. Undefined: they stay unmarked (an essay kept in Platinum). */
@@ -355,6 +387,7 @@ export function essayExtensions(options: SchemaOptions = {}) {
     KeepLocked,
     ...(options.own ? [OwnType.configure({ own: options.own })] : []),
     ...(options.lit ? [LitLines.configure({ draw: options.lit })] : []),
+    ThreadTint,
     ...(options.placeholder ? [Placeholder.configure({ placeholder: options.placeholder, showOnlyWhenEditable: false })] : []),
   ]
 }

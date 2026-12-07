@@ -24,6 +24,9 @@ export const QUIET_SM = 'text-caption control-sm inline-flex shrink-0 items-cent
  */
 export const UNFILLED_SM = 'text-caption control-sm inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control border border-line-strong bg-surface px-2.5 font-medium text-heading hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-45'
 
+/** A thread's pill: the saved-comment chip's look (CommentBox), pressed as the toolbar's buttons are. */
+const PILL = 'text-caption h-6 max-w-full truncate rounded-full border border-line-strong bg-surface px-2.5 text-heading hover:bg-surface-2 aria-pressed:bg-accent-soft aria-pressed:text-accent pointer-coarse:h-11 pointer-coarse:min-w-11'
+
 /** The Assistant row's buttons: unfilled, 28px, normal weight, muted text (reference line 112). */
 const ASSIST = 'text-caption inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control border border-line-strong bg-surface px-2.5 text-muted hover:bg-surface-2 hover:text-heading disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
@@ -80,6 +83,18 @@ export function PlanColumn({ prompt, limit, children, assistant }: PlanColumnPro
         <div data-plan-page className="min-h-55">
           {children}
         </div>
+        {assistant?.threads && (
+          <div role="group" aria-label="Threads in this page" data-threads className="flex flex-wrap items-center gap-2">
+            {assistant.threads.items.map((t, i) => (
+              <button key={`${i}-${t.name}`} type="button" data-thread aria-pressed={assistant.threads?.pressed === i} className={PILL} onClick={() => assistant.threads?.onPress(i)}>
+                {`${t.name} · ${t.count}`}
+              </button>
+            ))}
+            <button type="button" className={`${QUIET_SM} pointer-coarse:min-h-11`} onClick={assistant.threads.onClose}>
+              Close
+            </button>
+          </div>
+        )}
         {assistant && (
           <>
             <div role="group" aria-label="Assistant" data-assistant-row className="flex flex-wrap items-center gap-2 border-t border-line pt-3">

@@ -58,6 +58,7 @@ export function SlashMenu({ at, groups, active, onPick, onActive }: SlashMenuPro
               onClick={() => onPick(item.id)}
             >
               <span className="min-w-0 truncate">{item.label}</span>
+              {item.note && <span className="text-caption ml-auto shrink-0 pl-2 text-muted">{item.note}</span>}
             </div>
           ))}
         </div>

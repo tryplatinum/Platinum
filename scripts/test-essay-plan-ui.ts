@@ -97,6 +97,13 @@ const FIXED = 'What the assistant adds lands on the page as notes you can edit o
   check('…the two model buttons wait meanwhile, neither spinning; Pull in stays pressable', / disabled=""/.test(d1 ?? '') && / disabled=""/.test(d3 ?? '') && !digging.includes('motion-spin') && !/ disabled=""/.test(d2 ?? ''))
   check('a student’s column has no status caption either', !html(plan.PlanColumn, { children: PAGE }).includes('role="status"'))
 
+  // Threads in this page: a quiet strip under the page, above the Assistant row, only while it is open.
+  check('at rest there is no threads strip', !c.includes('data-threads'))
+  const threads = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ threads: { items: [{ name: 'Saturdays at the stall', count: 3 }, { name: 'Closing time', count: 2 }], pressed: 1, onPress: none, onClose: none } }) })
+  check('the threads strip sits under the page and above the Assistant row: the pills, then a small Close', inOrder(threads, ['the-page', 'data-threads', '>Saturdays at the stall · 3</button>', '>Closing time · 2</button>', '>Close</button>', 'data-assistant-row']))
+  check('…each pill the saved-comment chip’s look, pressed as the toolbar’s are, 44px under a coarse pointer; one pressed', countOf(threads, /data-thread="true" aria-pressed="(?:true|false)" class="text-caption h-6 [^"]*rounded-full border border-line-strong bg-surface[^"]*aria-pressed:bg-accent-soft[^"]*pointer-coarse:h-11/g) === 2 && countOf(threads, /aria-pressed="true"/g) === 1)
+  check('…and still no filled button, the three Assistant buttons unchanged', filled(threads) === 0 && countOf(threads, /data-assist="true"/g) === 3)
+
   const problem = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ problem: 'The assistant could not be reached. Try again in a minute.' }) })
   check('a problem is one warn caption with role=alert, above the fixed line', /<div role="alert" class="text-caption text-warn">The assistant could not be reached/.test(problem) && inOrder(problem, ['role="alert"', FIXED]))
 }
@@ -134,6 +141,8 @@ const pickerProps: StoryPickerProps = {
   check('the / menu sits on the story picker’s float surface, at its size (240px, so it fits a 390px screen)', surface(m) !== undefined && surface(m) === surface(p) && m.includes('left:300px;top:224px'))
   check('…two groups, each a muted caption then its rows, in order', inOrder(m, ['role="group" aria-label="Exercises"', '>Exercises</div>', '>Essence objects<', '>Values<', 'role="group" aria-label="Assistant"', '>Assistant</div>', '>A question to ask Maya<']))
   check('…rows as the picker’s: 32px, 44px under a coarse pointer, the active one shaded', countOf(m, /role="option"[^>]*class="text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11/g) === 3 && /aria-selected="true" data-slash-option="values" class="[^"]*bg-surface-2/.test(m))
+  const few = html(slash.SlashMenu, { at: { top: 200, left: 300, bottom: 220 }, groups: [{ name: 'Assistant', items: [{ id: 'threads', label: 'Threads in this page', note: 'Write a little more first' }] }], active: 'threads', onPick: none, onActive: none })
+  check('a row that cannot be picked yet says why at its end, muted', /Threads in this page<\/span><span class="text-caption ml-auto shrink-0 pl-2 text-muted">Write a little more first<\/span>/.test(few))
   check('…and a press on it keeps the caret in the page (it takes no focus)', !/tabindex/i.test(m) && /onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/.test(readFileSync(new URL('../src/components/essays/workspace/SlashMenu.tsx', import.meta.url), 'utf8')))
 }
 

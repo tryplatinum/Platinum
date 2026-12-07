@@ -126,6 +126,8 @@ export interface EditorHandle {
   slashTake: () => { blockId: string; above?: string } | undefined
   /** Puts the blocks in place of the paragraph with that id while it is still empty, else after it (at the end when it is gone), and the caret at the end of block `caret` (the last when absent). */
   insertAt: (blockId: string, doc: EssayDoc, caret?: number) => void
+  /** Tints the paragraphs with these ids (`Threads in this page`); nothing or an empty list takes the tint off. Never part of the document; any edit takes it off. */
+  tint: (blockIds?: readonly string[]) => void
   /** Puts the blocks after the paragraph with that id and the caret in the last one; at the end, as `append`, when the id is gone. Nothing when the editor is not editable. */
   insertAfter: (blockId: string, doc: EssayDoc) => void
 }

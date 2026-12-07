@@ -11,7 +11,8 @@ import { getSchema } from '@tiptap/core'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import type { EssayDoc, ParagraphBlock } from '../shared/essayWorkspace'
 import { blockPos, insertAfterTr, selectedBlockIn, slashOpensIn, slashQuery, wordsAbove } from '../src/components/essays/editor/blocks'
-import { PLAN_EXERCISES, exerciseDoc, filterSlash, slashGroups } from '../src/screens/counselor/essay/planTools'
+import { PLAN_EXERCISES, exerciseDoc, filterSlash, ownLines, slashGroups } from '../src/screens/counselor/essay/planTools'
+import { threadTintKey, threadTintPlugin } from '../src/components/essays/editor/schema'
 import { fromEditor, toEditor } from '../src/components/essays/editor/convert'
 import { essayExtensions, newBlockId } from '../src/components/essays/editor/schema'
 
@@ -90,8 +91,13 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   check('…and the menu closes when the caret leaves the line or the / is gone', slashQuery(moved, 'p2') === undefined && slashQuery(unslashed, 'p2') === undefined)
   check('the line for a question: the nearest paragraph above with words, a note left out', wordsAbove(page.doc, 'p3') === 'Start at the stall.' && wordsAbove(page.doc, 'p1') === undefined)
 
-  const groups = slashGroups('Maya')
-  check('two groups: Exercises (the four, in order) and Assistant (A question to ask Maya)', JSON.stringify(groups.map((g) => [g.name, g.items.map((i) => i.label)])) === JSON.stringify([['Exercises', ['Essence objects', '21 details', 'Values', 'Feelings and needs']], ['Assistant', ['A question to ask Maya']]]))
+  const groups = slashGroups('Maya', 4)
+  check('two groups: Exercises (the four, in order) and Assistant (A question to ask Maya, Threads in this page)', JSON.stringify(groups.map((g) => [g.name, g.items.map((i) => i.label)])) === JSON.stringify([['Exercises', ['Essence objects', '21 details', 'Values', 'Feelings and needs']], ['Assistant', ['A question to ask Maya', 'Threads in this page']]]) && groups[1].items.every((i) => i.note === undefined))
+  check('with fewer than four lines of the counselor’s own words, Threads in this page says “Write a little more first”', slashGroups('Maya', 3)[1].items[1]?.note === 'Write a little more first')
+  const own = ownLines({ blocks: [para('o1', 'Start at the stall.'), { ...para('o2', 'A question?'), noteSource: 'Ask Maya' }, para('o3', '   '), para('o4', 'x'.repeat(700))] })
+  check('the lines sent for threads: own paragraphs by block id, notes and empty lines left out, 600 characters each at most', JSON.stringify(own.map((l) => [l.id, l.text.length])) === JSON.stringify([['o1', 19], ['o4', 600]]) && ownLines({ blocks: Array.from({ length: 90 }, (_, i) => para(`l${i}`, `Line ${i}.`)) }).length === 80)
+  const plan = readFileSync(new URL('../src/screens/counselor/essay/usePlanDoc.tsx', import.meta.url), 'utf8')
+  check('…and the page asks nothing then: the threads call comes after the line count', /if \(id === THREADS_ITEM && lines\.length < THREADS_MIN_LINES\) return/.test(plan) && plan.indexOf('lines.length < THREADS_MIN_LINES') < plan.indexOf("callEssayAi('planThreads'"))
   check('filtering keeps the matching rows and drops an empty group', JSON.stringify(filterSlash(groups, 'VAL').map((g) => g.items.map((i) => i.id))) === JSON.stringify([['values']]) && filterSlash(groups, 'zzz').length === 0 && filterSlash(groups, '  ').length === 2)
   const n2 = (() => {
     let n = 0
@@ -113,6 +119,20 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   check('the exercises make no model call: their file reaches no service', !/from '[^']*(services|aiClient|store)/.test(tools))
   const studentPlan = readFileSync(new URL('../src/components/student/StudentPlan.tsx', import.meta.url), 'utf8')
   check('a student’s plan page has no menu: it passes no onSlash and draws no SlashMenu', !/onSlash|SlashMenu/.test(studentPlan))
+}
+
+// ── Threads in this page: the tint ───────────────────────────────────────────
+{
+  const doc: EssayDoc = { blocks: [para('t1', 'The stall on Saturdays.'), para('t2', 'Her uncle hands her the keys.'), para('t3', 'The bell at closing.')] }
+  const page = EditorState.create({ schema, doc: schema.nodeFromJSON(toEditor(doc, newBlockId)), plugins: [threadTintPlugin()] })
+  const before = JSON.stringify(fromEditor(page.doc))
+  const tinted = page.apply(page.tr.setMeta(threadTintKey, new Set(['t1', 't3'])))
+  const deco = threadTintKey.getState(tinted)
+  check('a pressed thread tints its paragraphs, by block id', deco?.size === 2 && deco.has('t1') && deco.has('t3'))
+  check('…and the tint is not in getDoc: the document is unchanged', JSON.stringify(fromEditor(tinted.doc)) === before)
+  const edited = tinted.apply(tinted.tr.insertText('!', blockPos(tinted.doc, 't2')!.pos + 2))
+  check('…it is gone when the page is edited', threadTintKey.getState(edited)?.size === 0)
+  check('…and when the strip closes (an empty set)', threadTintKey.getState(tinted.apply(tinted.tr.setMeta(threadTintKey, new Set())))?.size === 0)
 }
 
 // ── What is missing? with a common topic ─────────────────────────────────────

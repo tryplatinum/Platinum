@@ -123,13 +123,22 @@ export interface PlanColumnProps {
     /** For the buttons' words: "Ideas from Maya’s notes and profile", "Pull in Maya’s stories". */
     studentFirstName: string
     /** Which model-backed ask is at work: the two buttons, or `Dig deeper` from the selection bar (one status caption in the row). */
-    busy?: 'ideas' | 'missing' | 'dig'
+    busy?: 'ideas' | 'missing' | 'dig' | 'threads'
     /** Why the last press brought nothing, in words. */
     problem?: string
     onIdeas: () => void
     /** No model call: lists the kept stories as links. */
     onStories: () => void
     onMissing: () => void
+    /** `Threads in this page`, chosen from the `/` menu: the strip under the page, while it is open. */
+    threads?: {
+      /** Up to four: a thread's name and how many lines belong to it. */
+      items: { name: string; count: number }[]
+      /** The pill whose lines are tinted. */
+      pressed?: number
+      onPress: (index: number) => void
+      onClose: () => void
+    }
   }
 }
 
@@ -146,8 +155,8 @@ export interface StoryPickerProps {
 export interface SlashMenuProps {
   /** Where the caret is, in the window. */
   at: { top: number; left: number; bottom: number }
-  /** Already filtered by what was typed after the `/`. */
-  groups: { name: string; items: { id: string; label: string }[] }[]
+  /** Already filtered by what was typed after the `/`. `note`: a muted word at the row's end, for a row that cannot be picked yet. */
+  groups: { name: string; items: { id: string; label: string; note?: string }[] }[]
   /** The row the arrow keys are on. */
   active?: string
   onPick: (id: string) => void

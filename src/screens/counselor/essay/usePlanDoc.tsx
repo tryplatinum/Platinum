@@ -13,7 +13,8 @@
 // `She lit up` marks the selected paragraphs (a bar in the margin); the build
 // lists a point from a marked line before the others. `/` on an empty line
 // opens a menu of exercises (lines to type into, no model call) and of the
-// assistant's items.
+// assistant's items, among them `Threads in this page`: a strip of pills under
+// the page that tint the lines of a thread (never saved).
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
@@ -34,7 +35,7 @@ import { readStories } from '../../../services/stories'
 import { useData } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
 import { LinkDialog } from './LinkDialog'
-import { ASK_ITEM, PLAN_EXERCISES, exerciseDoc, filterSlash, slashGroups } from './planTools'
+import { ASK_ITEM, PLAN_EXERCISES, THREADS_ITEM, THREADS_MIN_LINES, exerciseDoc, filterSlash, ownLines, slashGroups } from './planTools'
 
 const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the plan page since it was last saved will be lost.', action: 'Leave' }
 const blockId = () => crypto.randomUUID().slice(0, 8)
@@ -98,7 +99,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string>()
-  const [busy, setBusy] = useState<'ideas' | 'missing' | 'dig'>()
+  const [busy, setBusy] = useState<'ideas' | 'missing' | 'dig' | 'threads'>()
   const [assistProblem, setAssistProblem] = useState<string>()
   const [at, setAt] = useState<Box>()
   const [reading, setReading] = useState(true)
@@ -107,6 +108,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   const [planProblem, setPlanProblem] = useState<string>()
   const [dialog, setDialog] = useState<'link'>()
   const [slash, setSlash] = useState<{ at: Box; query: string; active?: string }>()
+  const [threads, setThreads] = useState<{ list: { name: string; lineIds: string[] }[]; pressed?: number }>()
   const slashKeyRef = useRef<(key: 'ArrowDown' | 'ArrowUp' | 'Enter') => boolean>(() => false)
   /** The page as it was read: what a save is put together with, so someone else's paragraphs saved since are kept. */
   const base = useRef<EssayDoc | undefined>(undefined)
@@ -121,7 +123,11 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     editable: active && plan !== undefined && !saving && !reading,
     placeholder: `Write whatever you are thinking. What should this essay say about ${student.firstName}? Which stories, what to avoid, how it could end. No format needed: when you save, the assistant turns this into a summary and a checklist, and tracks it against the draft.`,
     // Only words that differ from the page as read or saved are a change: opening the page leaves it clean.
-    onChange: (doc) => setDirty(JSON.stringify(doc.blocks) !== clean.current),
+    onChange: (doc) => {
+      setDirty(JSON.stringify(doc.blocks) !== clean.current)
+      // An edit takes the threads' tint off (the editor drops it); no pill stays pressed.
+      setThreads((had) => (had?.pressed === undefined ? had : { ...had, pressed: undefined }))
+    },
     onStory,
     onLinkKey: () => setDialog('link'),
     onAt: (box) => setAt(box),
@@ -227,12 +233,17 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       // Saving was the yes: the assistant reads the page and the draft, and the tab shows the built plan.
       // Started before the page is left, so the read that leaving sets off does not start a second build.
       build()
+      closeThreads()
       onLeave(true)
     } catch (error) {
       setProblem(error instanceof Error && error.message ? error.message : 'The plan could not be saved. Your words are still here; try again in a moment.')
     } finally {
       setSaving(false)
     }
+  }
+  const closeThreads = () => {
+    setThreads(undefined)
+    handle.tint(undefined)
   }
   const cancel = async () => {
     if (dirty) {
@@ -241,6 +252,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       if (base.current) setDoc(base.current)
       setDirty(false)
     }
+    closeThreads()
     onLeave(false)
   }
 
@@ -292,7 +304,10 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   }
   /** A row of the `/` menu was picked: an exercise's lines in place of the `/`, or a question about the nearest line above. */
   const pickSlash = (id: string) => {
-    if (id === ASK_ITEM && busy) return
+    if ((id === ASK_ITEM || id === THREADS_ITEM) && busy) return
+    // `Threads in this page` with too few lines of the counselor's own: the row says so, and nothing is asked.
+    const lines = id === THREADS_ITEM ? ownLines(handle.getDoc()) : []
+    if (id === THREADS_ITEM && lines.length < THREADS_MIN_LINES) return
     const took = handle.slashTake()
     setSlash(undefined)
     if (!took) return
@@ -303,8 +318,29 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       const line = took.above ?? handle.cleanText().text.trim()
       if (line) void ask(took.blockId, line, 'at')
     }
+    if (id === THREADS_ITEM) void findThreads(lines)
   }
-  const slashShown = slash ? filterSlash(slashGroups(student.firstName), slash.query) : []
+  /** `Threads in this page`: the strip under the page. Nothing on the page is changed. */
+  const findThreads = async (lines: { id: string; text: string }[]) => {
+    setBusy('threads')
+    setAssistProblem(undefined)
+    closeThreads()
+    try {
+      const reply = await callEssayAi('planThreads', { documentId: essay.id, lines })
+      if (reply.threads.length === 0) setAssistProblem('No threads stood out on this page yet.')
+      else setThreads({ list: reply.threads })
+    } catch (e) {
+      setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  const pressThread = (i: number) => {
+    const next = threads?.pressed === i ? undefined : i
+    setThreads((had) => had && { ...had, pressed: next })
+    handle.tint(next === undefined ? undefined : threads?.list[next]?.lineIds)
+  }
+  const slashShown = slash ? filterSlash(slashGroups(student.firstName, ownLines(handle.getDoc()).length), slash.query) : []
   const slashItems = slashShown.flatMap((g) => g.items.map((i) => i.id))
   const slashActive = slash?.active && slashItems.includes(slash.active) ? slash.active : slashItems[0]
   slashKeyRef.current = (key) => {
@@ -336,7 +372,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     bar: <PlanBar essayName={essay.name} sharedLine={essay.sharedWithStudent ? `${student.firstName} can read and add to this` : undefined} save={problem ? 'Not saved' : state} busy={saving} onCancel={() => void cancel()} onSave={() => void save()} />,
     middle: (
       <>
-        <PlanColumn prompt={essay.essayPrompt} limit={limit} assistant={{ studentFirstName: student.firstName, busy, problem: assistProblem ?? problem, onIdeas: () => void assist('ideas'), onStories: pullStories, onMissing: () => void assist('missing') }}>
+        <PlanColumn prompt={essay.essayPrompt} limit={limit} assistant={{ studentFirstName: student.firstName, busy, problem: assistProblem ?? problem, onIdeas: () => void assist('ideas'), onStories: pullStories, onMissing: () => void assist('missing'), ...(threads ? { threads: { items: threads.list.map((t) => ({ name: t.name, count: t.lineIds.length })), pressed: threads.pressed, onPress: pressThread, onClose: closeThreads } } : {}) }}>
           <EssaySurface editor={editor} groups="page" label={`${essay.name}, the plan`} />
           <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} lit={{ studentFirstName: student.firstName }} />
         </PlanColumn>

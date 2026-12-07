@@ -20,7 +20,7 @@ import { blockPos, insertAfterTr, selectedBlockIn, slashOpensIn, slashQuery, wor
 import { blockOf, fromEditor, toEditor } from './convert'
 import { DrawnMarks, cleanIndex, countCharacters, countIn, countWords, drawnKey, findAll, overOffset, type Drawn } from './marks'
 import { cleanPastedHtml, safeHref } from './paste'
-import { FROM_DOC, essayExtensions, newBlockId } from './schema'
+import { FROM_DOC, essayExtensions, newBlockId, threadTintKey } from './schema'
 import { Suggesting, dropHeld, type EditorMode } from './suggesting'
 import type { Box, EditorHandle, EditorNow, HighlightColor, ListKind, ParagraphStyle, ToolbarGroups, Zoom } from './types'
 
@@ -777,6 +777,10 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
         for (const { node, pos } of touched) tr.setNodeMarkup(pos, undefined, { ...node.attrs, lit: on })
         e.view.dispatch(tr)
         e.view.focus()
+      },
+      tint: (blockIds) => {
+        const e = ed()
+        if (e) e.view.dispatch(e.state.tr.setMeta(threadTintKey, new Set(blockIds ?? [])).setMeta('addToHistory', false))
       },
       slashTake: () => {
         const e = ed()
