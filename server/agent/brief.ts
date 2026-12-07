@@ -1,7 +1,7 @@
 // Pre-meeting brief for the assistant tool. Reuses the same Claude feature as
 // the meeting screen; facts are assembled here from live firm rows.
 
-import { essayChangesSince } from './essayTools.js'
+import { changesSinceMeeting } from './activity.js'
 import type { StudentFacts } from '../../shared/contract.js'
 import { fastModelName, runFeature } from '../claude.js'
 import { takeAi } from '../aiBudget.js'
@@ -130,7 +130,8 @@ export async function prepareMeetingBrief(ctx: AgentContext, meetingId: string):
     if (t.status === 'done' && t.completed_on && t.completed_on >= since) changes.push(`Completed: ${t.title}`)
     if ((t.status === 'todo' || t.status === 'in_progress') && t.created_on >= since) changes.push(`New task for ${t.owner}: ${t.title}`)
   }
-  changes.push(...(await essayChangesSince(ctx, studentId, since)))
+  // Everything else since the last meeting, from the one activity model (the same words as Today and student_activity).
+  changes.push(...(await changesSinceMeeting(ctx, studentId, since)))
 
   // "Last time you agreed": the previous meeting's agreements from its transcript, each with its tracked promise's
   // state (open, overdue, done, dropped) when the meeting has promises, else done or open where a task matches.

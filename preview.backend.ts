@@ -31,7 +31,9 @@ let inApp: Row[] | undefined
 function inAppRows(): Row[] {
   if (inApp) return inApp
   const student = useStore.getState().data.students[0]
-  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  // `&activity=none`: a day with nothing since the last working day, so the messages are from four days before.
+  const shift = new URLSearchParams(location.search).get('activity') === 'none' ? 4 * 24 * 60 : 0
+  const ago = (min: number) => new Date(Date.now() - (min + shift) * 60_000).toISOString()
   const row = (body: string, min: number, kind: 'student' | 'counselor'): Row => ({ id: crypto.randomUUID(), firm_id: 'f', student_id: student?.id, author_kind: kind, author_user: kind === 'counselor' ? 'u' : null, body, created_at: ago(min), read_by_student_at: kind === 'counselor' ? ago(min - 5) : null, read_by_firm_at: null })
   inApp = student ? [row('I uploaded my activities list. Is the order right?', 180, 'student'), row('Thanks, I will look tonight.', 150, 'counselor'), row('I also started the second draft of my main essay.', 25, 'student')] : []
   return inApp

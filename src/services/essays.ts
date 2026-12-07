@@ -94,18 +94,18 @@ export const databaseEssays: EssayBackend = {
   },
   async threadActivity(firmId, userId, since) {
     try {
-      // Who and when only: no body, no quote.
+      // Who and when only (and a version's word count): no body, no quote.
       const [v, c, seen] = await Promise.all([
-        supabase.from('essay_versions').select('document_id, student_id, source, author_user, created_at').eq('firm_id', firmId).gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS),
+        supabase.from('essay_versions').select('document_id, student_id, source, author_user, word_count, created_at').eq('firm_id', firmId).gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS),
         supabase.from('essay_comments').select('document_id, student_id, kind, author_user, created_at').eq('firm_id', firmId).neq('kind', 'ai').gte('created_at', since).order('created_at', { ascending: false }).limit(EXPORT_ROWS),
         supabase.from('essay_views').select('document_id, last_seen_at').eq('firm_id', firmId).eq('viewer_user', userId).limit(EXPORT_ROWS),
       ])
       if (v.error || c.error || seen.error) return undefined
-      type V = { document_id: string; student_id: string; source: string; author_user: string | null; created_at: string }
+      type V = { document_id: string; student_id: string; source: string; author_user: string | null; word_count: number | null; created_at: string }
       type C = { document_id: string; student_id: string; kind: string; author_user: string | null; created_at: string }
       return {
         events: [
-          ...((v.data ?? []) as V[]).map((r): ThreadEvent => ({ documentId: r.document_id, studentId: r.student_id, what: 'version', byStudent: r.source === 'student', authorUser: r.author_user ?? undefined, createdAt: r.created_at })),
+          ...((v.data ?? []) as V[]).map((r): ThreadEvent => ({ documentId: r.document_id, studentId: r.student_id, what: 'version', byStudent: r.source === 'student', authorUser: r.author_user ?? undefined, createdAt: r.created_at, source: r.source, ...(typeof r.word_count === 'number' ? { wordCount: r.word_count } : {}) })),
           ...((c.data ?? []) as C[]).map((r): ThreadEvent => ({ documentId: r.document_id, studentId: r.student_id, what: 'comment', byStudent: r.kind === 'student', authorUser: r.author_user ?? undefined, createdAt: r.created_at })),
         ],
         seen: ((seen.data ?? []) as { document_id: string; last_seen_at: string }[]).map((r) => ({ documentId: r.document_id, lastSeenAt: r.last_seen_at })),
