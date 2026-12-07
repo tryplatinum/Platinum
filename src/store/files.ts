@@ -261,14 +261,18 @@ export function fileActions({ get, absorb, change }: Tools): FileActions {
 
     moveFolder: (id, by) =>
       change((data) => {
-        const order = folders(data)
+        // Within its own list: a student folder among student folders, a library folder among library folders.
+        const scope = (f: DocumentType) => (f.scope === 'library' ? 'library' : 'student')
+        const moving = data.documentTypes.find((f) => f.id === id)
+        if (!moving) return data
+        const order = folders(data).filter((f) => scope(f) === scope(moving))
         const from = order.findIndex((f) => f.id === id)
         const to = from + by
         if (from < 0 || to < 0 || to >= order.length) return data
         ;[order[from], order[to]] = [order[to], order[from]]
         // Positions are renumbered 1..n; only folders whose place changed are saved.
         const place = new Map(order.map((f, i) => [f.id, i + 1]))
-        return { ...data, documentTypes: order.map((f) => (f.position === place.get(f.id) ? f : { ...f, position: place.get(f.id)! })) }
+        return { ...data, documentTypes: data.documentTypes.map((f) => (!place.has(f.id) || f.position === place.get(f.id) ? f : { ...f, position: place.get(f.id)! })) }
       }),
 
     archiveFolder: (id, archived) =>

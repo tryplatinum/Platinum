@@ -94,7 +94,7 @@ export function useGoogleStatus(): GoogleStatus | undefined {
     status = undefined
     loading = undefined
   }
-  const value = useSyncExternalStore(subscribe, () => status)
+  const value = useSyncExternalStore(subscribe, () => status, () => status)
   if (me && !loading) void loadGoogleStatus()
   return value
 }

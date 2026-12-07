@@ -368,6 +368,39 @@ Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well a
 127. **Delete and download.** Delete a task linked to a promise; then Download my data.
     *Afterwards:* the promise is Open with no task. The zip has `promises.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Shown as, Dropped reason, Linked task, Link, Done at, Created) and a read-me line about it.
 
+## Documents: one list
+
+In the preview (`npx vite`, then `preview.html?path=…`; add `&theme=dark` for dark, and start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to use the stand-in Picker) or on a firm with `20261215000026`. Kevin Zhang and Emily Chen are invented. `&docs=old` shows a database without `…000026`: no My files or Firm files, essays found by folder name, and Move to for essays and Google files says "Not available until the database is updated."
+
+128. **The bug's reproduction.** Open Kevin, Documents. Press New › Add from Google Drive and pick the Google Doc of his newest essay (on a real firm: an essay that is a Google Doc in your Drive).
+    *Afterwards:* the tray says "Already in Kevin’s documents: “…”, in Essays and writing." with Open, which goes to the essay's page. No second row, nothing downloaded. Pick it from another student's tab: "This is Kevin’s essay “…”. An essay belongs to one student." From the Documents page with no student: the same "Already in Kevin’s documents" answer.
+129. **The tab.** Kevin, Documents (`/app/students/<id>?tab=documents`).
+    *Afterwards:* Requested, not received; then one control row (Search Kevin’s documents, All · Essays and stories · Google Drive · Shared with Kevin with counts, the one filled New); Unsorted (an upload with "Suggested: Test scores, as …" with Accept and Choose a folder; IMG_2291 with "The assistant put this in Other and was not sure." and Keep in Other) and the linked Drive folder on one line with Sync now; then one table: Essays and writing first and open, with essays (Google Doc, In your Drive) and stories, then every folder in the firm's order, empty ones saying Empty, owner-only ones with a lock. No "Essay drafts: In Essays" line.
+130. **Create an essay from each entry point.** New › New essay here; then the sidebar Essays page's New essay; then Kevin's Essays tab's New essay.
+    *Afterwards:* each opens the new essay on its page; Back returns where it started. Each essay is listed at once, without a reload, on the Documents tab (Essays and writing), on the Essays tab and in the Essays queue.
+131. **Upload to Unsorted and Accept.** Drop a file named `sat-scores.pdf` anywhere on the tab.
+    *Afterwards:* it appears under Unsorted; when the suggestion arrives, Accept files it in Test scores, which opens with the row in it. Accept all suggestions shows when two or more can be accepted.
+132. **Drag to a folder.** Drag a file row onto the Recommendations header; select two rows with Ctrl and use the toolbar's Move to; select a story and a file together and Move to.
+    *Afterwards:* the row is in Recommendations at once; the toast says where it went; with the story selected, "One story was skipped: stories stay with the essays." A refusal puts the row back and says why.
+133. **The row menu.** Press ⋯ on an essay, a story, a stored file and the Google Doc "Activities list, working copy".
+    *Afterwards:* Open (worded "Open in the essay editor", "Open the story", "Open in Google Docs"), Rename, Move to, Share or Stop sharing with Kevin, Open in Drive (Drive rows), Save a PDF copy (the Google Doc), Download (stored files; otherwise off with the reason), Details, then Delete or Remove from the list. A story's Move to is off: "Stories stay with the essays".
+134. **Share an essay that is a Google Doc, from the row.** On an essay that is a Google Doc in your Drive, ⋯ › Share with Kevin.
+    *Afterwards:* the essay page's own dialog asks for Kevin’s Google address; Share shares the doc first, then the essay; the Shared column shows Kevin. ⋯ › Stop sharing stops the doc's sharing first. On an essay in a colleague's Drive the item is off: "Only Dana, whose Drive holds this doc, can share it." A Google Doc kept in Drive (not an essay): "Kevin will see this in their list. To let them open it, share the file with them in Google Drive." with Open in Drive.
+135. **A Drive copy that is newer.** Filter Google Drive. "SAT score report" reads Copy from Drive, "Newer in Drive" in the warn colour.
+    *Afterwards:* ⋯ › Update the copy from Drive replaces the copy in the same row (same folder, same sharing) and it reads Up to date. Sophia's ACT copy reads "No longer in Drive"; a Google Doc kept in Drive in that state answers Open with "This file is no longer in Google Drive." and Remove from the list. On a real firm the tab checks Drive once when it opens (rows not checked in 15 minutes, through your own connection only).
+136. **The sidebar Documents page.** Documents in the sidebar.
+    *Afterwards:* Unsorted across the firm (with the student's name in each line; an upload with no student has "no student yet" and Choose a student, whose fields ask "Who is this for?": a student, Just me (My files) or The firm (Firm files)); My files ("Only you can see these"); Firm files ("Everyone at the firm"); Students. Recent, Essays and stories, Google Drive or a search give one flat list naming each row's student or library and folder.
+137. **A student opens in place.** Press Kevin's row; then press it again; then open Kevin and Emily and reload.
+    *Afterwards:* Kevin's documents open under the row behind a left rule (Unsorted for him, then the same folder table), with Add and Profile at the row's right; the page does not move away. A second press closes them. The address has `?open=` with both ids, and a reload or Back restores them. An essay opened from here has "Back to Documents", which returns with the same students open.
+138. **My files and Firm files.** ⋯ on "Brag sheet for recommenders, blank" › Share with the firm; ⋯ on "Junior year timeline" › Give a copy to a student, choose Kevin and his folder Other.
+    *Afterwards:* the confirm names who will see it; the row moves to Firm files. The copy is Kevin's own file in his Other folder; the handout is unchanged. Make it only mine is off for a row someone else added, with the reason.
+139. **Invoices in the billing folder.** On Kevin's tab open Firm paperwork (as an owner, or with "Counselors see prices" on).
+    *Afterwards:* "Invoice INV-…, …" rows reading "Invoice · Sent … · due …" or "Invoice · Paid …", Lives in Billing, no amount anywhere; Open goes to Billing with that invoice open; Rename, Move to, Share and Delete are off with "Managed in Billing". A counselor without prices sees the folder locked as before.
+140. **The student's page.** Open Kevin's secret link (or `/me`), Files.
+    *Afterwards:* "Essays and writing" lists the essays shared with him as links to their pages, with stage and count; "Your files" lists his uploads and shared files by folder, and the shared Google Doc as "Google Doc · Shared with you" with Open (a new tab in Google). No empty folders, no Unsorted, no Lives in; nothing unshared, nothing in an owner-only folder.
+141. **Phone and dark.** The tab and the Documents page at 390 px, light and dark.
+    *Afterwards:* Lives in, Shared and Updated fold into the line under each name ("Essay · Drafting · 169 / 650 words · Google Doc · Shared · Nov 28"); every control is a finger's size; nothing scrolls sideways.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.

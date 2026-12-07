@@ -286,10 +286,12 @@ export function EntryRow({ entry, firstName, place, sharedText, selected, flash,
             </div>
             <p className="nums text-caption text-muted">
               {[entry.what, place].filter(Boolean).join(' · ')}
-              <span className="@2xl:hidden">
-                {' · '}
-                <span className={entry.livesNote?.tone === 'warn' ? 'text-warn' : undefined}>{entry.livesNote?.tone === 'warn' ? entry.livesNote.text : livesInLabel(entry)}</span>
-              </span>
+              {(entry.livesNote?.tone === 'warn' || livesInLabel(entry) !== entry.what) && (
+                <span className="@2xl:hidden">
+                  {' · '}
+                  <span className={entry.livesNote?.tone === 'warn' ? 'text-warn' : undefined}>{entry.livesNote?.tone === 'warn' ? entry.livesNote.text : livesInLabel(entry)}</span>
+                </span>
+              )}
               {sharedWords && <span className="@xl:hidden"> · {sharedText ?? 'Shared'}</span>}
               {entry.updatedAt && <span className="@md:hidden"> · {day(entry.updatedAt)}</span>}
             </p>
@@ -354,7 +356,7 @@ export function UnsortedRow({ entry, line, primary, onPrimary, chooseLabel = 'Ch
     <li data-entry={entry.key} className="border-b border-line">
       <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 py-2">
         <EntryIcon entry={entry} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           {onOpen ? (
             <button type="button" className="text-row min-w-0 break-words text-left hover:underline" onClick={onOpen}>
               {name}
@@ -362,16 +364,16 @@ export function UnsortedRow({ entry, line, primary, onPrimary, chooseLabel = 'Ch
           ) : (
             <span className="text-row break-words">{name}</span>
           )}
-          <p className="text-caption flex flex-wrap items-center gap-1 text-muted">
-            {sorting ? (
+          {sorting ? (
+            <p className="text-caption text-muted">
               <Thinking inline label="Sorting…" />
-            ) : (
-              <>
-                <Sparkles size={12} strokeWidth={1.75} className="text-accent" aria-hidden />
-                <span>{line}</span>
-              </>
-            )}
-          </p>
+            </p>
+          ) : (
+            <p className="text-caption text-muted">
+              <Sparkles size={12} strokeWidth={1.75} className="mr-1 inline align-[-1px] text-accent" aria-hidden />
+              {line}
+            </p>
+          )}
         </div>
         {!sorting && primary && (
           <Button busy={busy} onClick={onPrimary}>
