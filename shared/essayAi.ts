@@ -73,6 +73,8 @@ export const ESSAY_MODEL_OUTPUTS = {
   planMissing: z.object({
     /** One to three notes, each at most 30 words: something the prompt asks for that neither the page nor the draft covers. */
     notes: z.array(z.string()),
+    /** Only when the page's main direction is a widely used topic: names it plainly and ends with one question. At most 30 words. Else null. */
+    common: z.string().nullable(),
   }),
   /** `Dig deeper`: one question, at most 30 words, for the counselor to ask the student. Never an answer, never wording. */
   planDig: z.object({ question: z.string() }),

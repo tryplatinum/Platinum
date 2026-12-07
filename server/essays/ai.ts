@@ -4,7 +4,8 @@
 // checks in server/agent/essayMode.ts):
 //
 //   planIdeas      short notes from the student's record and kept stories.
-//   planMissing    what the plan page and the draft do not cover yet.
+//   planMissing    what the plan page and the draft do not cover yet, and a
+//                  `Common topic` note when the page's direction is a widely used topic.
 //   planDig        `Dig deeper`: one question to ask the student about one line.
 //
 // Every model answer is checked before anything is shown or saved: the word
@@ -167,13 +168,19 @@ async function planMissing(caller: EssayCaller, input: EssayAiInput<'planMissing
   return askChecked('planMissing', PLAN_MISSING_SYSTEM, planMissingUser({ prompt: doc.prompt ?? '', page: input.page, essay }), 600, (out) => checkPlanMissing(out, essays))
 }
 
-/** One to three notes, or the rule they broke. Exported for the checks. */
+/** The caption of the `Common topic` note `What is missing?` can add after its own. */
+export const COMMON_FROM = 'Common topic'
+
+/** One to three notes and, when the page's direction is a widely used topic, one `Common topic` note after them; or the rule they broke. Exported for the checks. */
 export function checkPlanMissing(out: EssayModelOutput<'planMissing'>, essays: readonly string[]): { problem?: Problem; value?: EssayAiReply<'planMissing'> } {
   const list = out.notes.map((n) => n.trim()).filter(Boolean).slice(0, ESSAY_AI_COUNTS.planMissing)
-  if (!list.length) return {}
-  if (list.some((n) => !within(n, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
-  if (echoes(list, essays)) return { problem: 'echo' }
-  return { value: { notes: list.map((text) => ({ text, from: 'What the plan and the draft do not cover yet' })) } }
+  const common = out.common?.trim() || undefined
+  // A page with nothing missing and a common topic: the one note.
+  if (!list.length && !common) return {}
+  const all = common ? [...list, common] : list
+  if (all.some((n) => !within(n, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
+  if (echoes(all, essays)) return { problem: 'echo' }
+  return { value: { notes: [...list.map((text) => ({ text, from: 'What the plan and the draft do not cover yet' })), ...(common ? [{ text: common, from: COMMON_FROM }] : [])] } }
 }
 
 /** The caption of a `Dig deeper` note as the server answers it. The browser shows `Ask {first name}` in its place. */

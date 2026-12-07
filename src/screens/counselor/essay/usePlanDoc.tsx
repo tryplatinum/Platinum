@@ -36,11 +36,25 @@ const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the p
 const blockId = () => crypto.randomUUID().slice(0, 8)
 // As the mock has it: an empty paragraph follows the notes, so the next words typed are the person's own and not part of a note.
 const afterNotes = (blocks: ParagraphBlock[]): ParagraphBlock[] => (blocks.length ? [...blocks, emptyParagraph(blockId())] : blocks)
+/** The caption of the note `What is missing?` adds when the page's direction is a widely used topic. */
+const COMMON_TOPIC = 'Common topic'
 const said = (e: unknown, fallback: string) => (e instanceof AiFailure || e instanceof AiUnavailable ? e.message : e instanceof Error && e.message ? e.message : fallback)
 
 /** One note the assistant returned, as a paragraph of the page with where it came from. */
 export function noteBlock(text: string, from: string, id: string): ParagraphBlock {
   return { ...emptyParagraph(id), noteSource: from.slice(0, 200), runs: [{ text }] } as ParagraphBlock
+}
+
+/**
+ * `What is missing?` as note blocks: the missing notes, then the `Common topic` note when there is one. A
+ * caption shows over the first note of a run, so an empty paragraph comes before the common topic's.
+ */
+export function missingBlocks(notes: readonly { text: string; from: string }[], newId: () => string): ParagraphBlock[] {
+  const common = notes.filter((n) => n.from === COMMON_TOPIC)
+  const rest = notes.filter((n) => n.from !== COMMON_TOPIC)
+  const blocks = rest.map((n) => noteBlock(n.text, n.from, newId()))
+  if (common.length && blocks.length) blocks.push(emptyParagraph(newId()))
+  return [...blocks, ...common.map((n) => noteBlock(n.text, n.from, newId()))]
 }
 
 /** The kept stories as one note: each story's name, linked, on one line. */
@@ -233,7 +247,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       } else {
         const reply = await callEssayAi('planMissing', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000) })
         if (reply.notes.length === 0) setAssistProblem('Nothing the prompt asks for looks missing.')
-        else handle.append({ blocks: afterNotes(reply.notes.map((n) => noteBlock(n.text, n.from, blockId()))) })
+        else handle.append({ blocks: afterNotes(missingBlocks(reply.notes, blockId)) })
       }
     } catch (e) {
       setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))

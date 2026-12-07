@@ -75,5 +75,22 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   check('…and the bar is a view decoration, drawn only when the page asks for it', /Decoration\.node\(pos, pos \+ node\.nodeSize, \{ class: 'essay-lit' \}\)/.test(source) && /if \(!options\.draw\(\)\) return null/.test(source))
 }
 
+// ── What is missing? with a common topic ─────────────────────────────────────
+{
+  // usePlanDoc reaches the store, which reads the build's settings (import.meta.env), which only Vite supplies.
+  const { createServer } = await import('vite')
+  const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
+  const planDoc = (await vite.ssrLoadModule('/src/screens/counselor/essay/usePlanDoc.tsx')) as typeof import('../src/screens/counselor/essay/usePlanDoc')
+  let n = 0
+  const next = () => `m${++n}`
+  const both = planDoc.missingBlocks([{ text: 'Neither says what changed afterwards.', from: 'What the plan and the draft do not cover yet' }, { text: 'A competition loss is a common topic. Ask what she did the week after?', from: 'Common topic' }], next)
+  check('the Common topic note comes after the missing notes, an empty line between so its own caption shows', JSON.stringify(both.map((b) => b.noteSource ?? '')) === JSON.stringify(['What the plan and the draft do not cover yet', '', 'Common topic']))
+  const alone = planDoc.missingBlocks([{ text: 'A move between schools is a common topic. Ask what she kept doing in both?', from: 'Common topic' }], next)
+  check('…and alone, it is the one note', alone.length === 1 && alone[0]?.noteSource === 'Common topic')
+  const plain = planDoc.missingBlocks([{ text: 'One gap.', from: 'What the plan and the draft do not cover yet' }, { text: 'Two gaps.', from: 'What the plan and the draft do not cover yet' }], next)
+  check('…with no common topic the notes are as before, one run', plain.length === 2 && plain.every((b) => b.noteSource === 'What the plan and the draft do not cover yet'))
+  await vite.close()
+}
+
 console.log(failed === 0 ? `\nAll ${count} plan editor tool checks passed.` : `\n${failed} of ${count} plan editor tool checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
