@@ -1,17 +1,25 @@
-// The firm's essay-thread activity as the signed-in member reads it (who and
-// when, never text), for the Inbox's Students tab, Today's briefing and the
-// Students list (lib/studentActivity.ts). Held outside the store, like the
-// in-app messages: read on load, every minute while the tab is looked at, and
-// again when an essay is opened. A read that fails keeps what was there.
+// The firm's essay-thread activity as the signed-in member reads it (who,
+// when and word counts, never text), for the Inbox's Students tab, Today's
+// briefing and the Students list (lib/studentActivity.ts). Held outside the
+// store, like the in-app messages: read on load, every minute while the tab is
+// looked at, and again when an essay is opened. A read that fails keeps what
+// was there.
+//
+// useActivityRecords is the one set of records the three places compute from
+// (shared/studentActivity.ts): the store, the in-app messages, these threads,
+// the meeting promises, and, where a screen asks for them, the extra reads.
 
 import { useMemo, useSyncExternalStore } from 'react'
-import { studentActivity, type StudentActivityRow } from '../lib/studentActivity'
+import { LOOKBACK_DAYS } from '../../shared/studentActivity'
+import { activityRecords } from '../lib/activityRecords'
+import { newRows, type ActivityExtras, type BrowserRecords, type StudentActivityRow } from '../lib/studentActivity'
 import { useData, useStore } from '../store/store'
 import { essayBackend, type ThreadActivity } from './essays'
 import { useInAppMessages } from './inAppMessages'
+import { useMeetingPromises } from './meetingPromises'
 
-/** How far back thread activity is read. */
-export const ACTIVITY_DAYS = 30
+/** How far back thread activity is read: far enough for the quiet group (the Inbox keeps to its own 30 days). */
+export const ACTIVITY_DAYS = LOOKBACK_DAYS
 const EVERY_MS = 60_000
 
 let activity: ThreadActivity | undefined
@@ -59,12 +67,21 @@ export function sawEssay(documentId: string): void {
   for (const l of listeners) l()
 }
 
-/** What is new from students for the signed-in member: unread messages and essay threads that moved. */
+/** The activity records for the signed-in member, from everything the page holds; `extras` from src/services/activityReads.ts when a screen read them. */
+export function useActivityRecords(extras?: Partial<ActivityExtras>): BrowserRecords {
+  const data = useData()
+  const inApp = useInAppMessages()
+  const thread = useEssayActivity()
+  const byId = useMeetingPromises((s) => s.byId)
+  return useMemo(() => activityRecords({ data, inApp, thread, extras, promises: Object.values(byId) }), [data, inApp, thread, extras, byId])
+}
+
+/** What is new from students for the signed-in member: unread messages and essay threads that moved, from the same records. */
 export function useStudentActivity(): StudentActivityRow[] {
   const data = useData()
   const account = useStore((s) => s.account)
-  const inApp = useInAppMessages()
+  const records = useActivityRecords()
   const thread = useEssayActivity()
   const me = account.status === 'ready' ? account.userId : ''
-  return useMemo(() => studentActivity({ data, inApp, thread, me }), [data, inApp, thread, me])
+  return useMemo(() => newRows({ data, records, seen: thread?.seen, me, now: Date.now() }), [data, records, thread, me])
 }

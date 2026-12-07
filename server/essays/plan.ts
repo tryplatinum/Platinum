@@ -178,6 +178,23 @@ export function pageToStore(stored: EssayDoc | undefined, input: { page: EssayDo
   return mergeIncoming({ base: input.base, mine: input.page, theirs: stored }).doc
 }
 
+/**
+ * `She lit up` as the stored page has it, paragraph by paragraph (by block id):
+ * what a student's save stores, so a student can neither set nor clear the
+ * counselor's mark, and a paragraph they edited keeps it.
+ */
+export function litAsStored(stored: EssayDoc | undefined, page: EssayDoc): EssayDoc {
+  const lit = new Set((stored?.blocks ?? []).flatMap((b) => (b.type === 'paragraph' && b.lit ? [b.id] : [])))
+  return {
+    ...page,
+    blocks: page.blocks.map((b) => {
+      if (b.type !== 'paragraph') return b
+      const { lit: _lit, ...rest } = b
+      return lit.has(b.id) ? { ...rest, lit: true } : rest
+    }),
+  }
+}
+
 export interface PlanWriter {
   firmId: string
   studentId: string
@@ -204,6 +221,8 @@ export async function writePlanPage(service: Db, writer: PlanWriter, input: { pa
     if (had.error) throw failed()
     const old = (had.data as PlanRow | null) ?? null
     page = pageToStore(old ? pageOf(old) : undefined, input)
+    // The counselor's `She lit up` marks are theirs: a student's save keeps them as they were.
+    if (writer.student) page = litAsStored(old ? pageOf(old) : undefined, page)
     const body = cleanText(page)
     if (body.length > PLAN_BODY_MAX) throw new PlanError('refused', `A plan page is kept up to ${PLAN_BODY_MAX.toLocaleString('en-US')} characters.`)
     const patch = { body_rich: page, body, saved_by_user: writer.user ?? null, saved_by_student_id: writer.student ?? null, saved_at: new Date().toISOString() }

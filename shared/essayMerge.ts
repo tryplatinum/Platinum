@@ -32,7 +32,7 @@ function docRuns(p: ParagraphBlock): Run[] {
 }
 
 const sameAttributes = (a: ParagraphBlock, b: ParagraphBlock): boolean =>
-  a.style === b.style && a.align === b.align && a.lineSpacing === b.lineSpacing && a.spaceAfter === b.spaceAfter && a.indentFirstLine === b.indentFirstLine && a.indentStart === b.indentStart && a.list === b.list && a.noteSource === b.noteSource
+  a.style === b.style && a.align === b.align && a.lineSpacing === b.lineSpacing && a.spaceAfter === b.spaceAfter && a.indentFirstLine === b.indentFirstLine && a.indentStart === b.indentStart && a.list === b.list && a.noteSource === b.noteSource && (a.lit ?? false) === (b.lit ?? false)
 
 /**
  * Two blocks with the same doc content. This is the one meaning of "not
@@ -61,7 +61,7 @@ function noAnchors(b: Block): Block {
 export function fingerprint(b: Block): string {
   if (b.type === 'locked') return `locked:${b.what}`
   const runs = docRuns(b).map((r) => [r.text, r.bold ?? false, r.italic ?? false, r.underline ?? false, r.strike ?? false, r.highlight ?? '', r.link ?? '', r.font ?? '', r.size ?? 0, [...(r.comments ?? [])].sort(), r.suggestion ? [r.suggestion.id, r.suggestion.kind] : null, r.note ?? ''])
-  return JSON.stringify([b.style, b.align, b.lineSpacing, b.spaceAfter, b.indentFirstLine, b.indentStart, b.list ?? '', b.noteSource ?? '', runs])
+  return JSON.stringify([b.style, b.align, b.lineSpacing, b.spaceAfter, b.indentFirstLine, b.indentStart, b.list ?? '', b.noteSource ?? '', b.lit ?? false, runs])
 }
 
 /** The text of a paragraph as the doc holds it. */

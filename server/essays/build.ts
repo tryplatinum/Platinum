@@ -35,10 +35,10 @@ import { firmToday } from '../firmTime.js'
 import { log } from '../log.js'
 import { applyBuild } from '../../shared/essayBuild.js'
 import { ESSAY_MODEL_OUTPUTS } from '../../shared/essayAi.js'
-import { POINT_TEXT_MAX, type EssayPlan, type NextStep } from '../../shared/essayWorkspace.js'
+import { POINT_TEXT_MAX, cleanText, type EssayPlan, type NextStep } from '../../shared/essayWorkspace.js'
 import type { Database } from '../../src/lib/database.types.js'
 import { essayAiDeps } from './ai.js'
-import { PLAN_COLUMNS, PlanError, pageMark, planFor, pointFrom, type PlanCaller, type PlanRow } from './plan.js'
+import { PLAN_COLUMNS, PlanError, pageMark, pageOf, planFor, pointFrom, type PlanCaller, type PlanRow } from './plan.js'
 import { PLAN_BUILD_SYSTEM, PLAN_SCAN_SYSTEM, planBuildUser, planScanUser } from './prompts.js'
 import { EssayReadError, readEssayDoc, studentEssayTexts } from './read.js'
 
@@ -122,6 +122,11 @@ async function allowed(who: PlanCaller): Promise<boolean> {
 
 // ── The build ────────────────────────────────────────────────────────────────
 
+/** The clean text of the paragraphs the counselor marked `She lit up`, for the build's `lit_lines`. */
+export function litLines(row: Pick<PlanRow, 'body' | 'body_rich'>): string[] {
+  return pageOf(row).blocks.flatMap((b) => (b.type === 'paragraph' && b.lit ? [cleanText({ blocks: [b] }).trim()].filter(Boolean) : []))
+}
+
 /**
  * Builds the Plan tab from the saved page. Always answers the plan as it now
  * stands: built, or with `buildProblem` saying why nothing was built. The page
@@ -158,7 +163,7 @@ export async function buildPlan(who: PlanCaller, documentId: string): Promise<Es
     output = await essayAiDeps.ask({
       feature: 'planBuild',
       system: PLAN_BUILD_SYSTEM,
-      user: planBuildUser({ today: await firmToday(who.firmId), prompt: essay.prompt, page, stories: kept, points: live.map((p) => ({ text: p.text, by: p.made_by })), essay: draft }),
+      user: planBuildUser({ today: await firmToday(who.firmId), prompt: essay.prompt, page, lit: litLines(row), stories: kept, points: live.map((p) => ({ text: p.text, by: p.made_by })), essay: draft }),
       maxTokens: 1600,
     })
   } catch (error) {

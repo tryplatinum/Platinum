@@ -8,6 +8,13 @@
 // where it came from; it is never a sentence for the essay. A person can edit
 // or delete a note like any other text. `Pull in stories` makes no model call:
 // it lists the kept stories as links. Saving the page calls no model either.
+// `Dig deeper` on the selection bar puts one question to ask the student
+// right under the selected line's paragraph, with an empty line for the answer.
+// `She lit up` marks the selected paragraphs (a bar in the margin); the build
+// lists a point from a marked line before the others. `/` on an empty line
+// opens a menu of exercises (lines to type into, no model call) and of the
+// assistant's items, among them `Threads in this page`: a strip of pills under
+// the page that tint the lines of a thread (never saved).
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
@@ -17,26 +24,42 @@ import { SelectionBar } from '../../../components/essays/editor/SelectionBar'
 import type { Box } from '../../../components/essays/editor/types'
 import { useEssayEditor } from '../../../components/essays/editor/useEssayEditor'
 import { PlanBar, PlanColumn } from '../../../components/essays/workspace/PlanPage'
+import { SlashMenu } from '../../../components/essays/workspace/SlashMenu'
 import { StoryPicker } from '../../../components/essays/workspace/StoryPicker'
 import { useConfirm } from '../../../components/ui'
 import { useLeaveGuard } from '../../../components/unsaved'
 import { editWhen } from '../../../lib/essayProgress'
 import { AiFailure, AiUnavailable, callEssayAi } from '../../../services/aiClient'
 import { planBackend } from '../../../services/essayPlan'
-import { readStories } from '../../../services/stories'
+import { readStories, storiesBackend } from '../../../services/stories'
 import { useData } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
 import { LinkDialog } from './LinkDialog'
+import { ASK_ITEM, THREADS_ITEM, THREADS_MIN_LINES, filterSlash, keepWordsAsStory, ownLines, slashChoice, slashGroups } from './planTools'
 
 const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the plan page since it was last saved will be lost.', action: 'Leave' }
 const blockId = () => crypto.randomUUID().slice(0, 8)
+/** The first `n` words, for a title. */
+export const firstWords = (text: string, n: number) => text.trim().split(/\s+/).slice(0, n).join(' ')
 // As the mock has it: an empty paragraph follows the notes, so the next words typed are the person's own and not part of a note.
 const afterNotes = (blocks: ParagraphBlock[]): ParagraphBlock[] => (blocks.length ? [...blocks, emptyParagraph(blockId())] : blocks)
+/** The caption of the note `What is missing?` adds when the page's direction is a widely used topic. */
+const COMMON_TOPIC = 'Common topic'
 const said = (e: unknown, fallback: string) => (e instanceof AiFailure || e instanceof AiUnavailable ? e.message : e instanceof Error && e.message ? e.message : fallback)
 
 /** One note the assistant returned, as a paragraph of the page with where it came from. */
 export function noteBlock(text: string, from: string, id: string): ParagraphBlock {
   return { ...emptyParagraph(id), noteSource: from.slice(0, 200), runs: [{ text }] } as ParagraphBlock
+}
+
+/**
+ * `What is missing?` as note blocks: the missing notes, then the `Common topic` note when there is one, right
+ * after them. Its own caption shows because its source differs from the note before it (schema.ts `noteHeads`).
+ */
+export function missingBlocks(notes: readonly { text: string; from: string }[], newId: () => string): ParagraphBlock[] {
+  const common = notes.filter((n) => n.from === COMMON_TOPIC)
+  const rest = notes.filter((n) => n.from !== COMMON_TOPIC)
+  return [...rest, ...common].map((n) => noteBlock(n.text, n.from, newId()))
 }
 
 /** The kept stories as one note: each story's name, linked, on one line. */
@@ -76,7 +99,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string>()
-  const [busy, setBusy] = useState<'ideas' | 'missing'>()
+  const [busy, setBusy] = useState<'ideas' | 'missing' | 'dig' | 'threads'>()
   const [assistProblem, setAssistProblem] = useState<string>()
   const [at, setAt] = useState<Box>()
   const [reading, setReading] = useState(true)
@@ -84,6 +107,9 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
   const [changing, setChanging] = useState(false)
   const [planProblem, setPlanProblem] = useState<string>()
   const [dialog, setDialog] = useState<'link'>()
+  const [slash, setSlash] = useState<{ at: Box; query: string; active?: string }>()
+  const [threads, setThreads] = useState<{ list: { name: string; lineIds: string[] }[]; pressed?: number }>()
+  const slashKeyRef = useRef<(key: 'ArrowDown' | 'ArrowUp' | 'Enter') => boolean>(() => false)
   /** The page as it was read: what a save is put together with, so someone else's paragraphs saved since are kept. */
   const base = useRef<EssayDoc | undefined>(undefined)
   /** The page as the editor holds it right after a read or a save. */
@@ -97,10 +123,19 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
     editable: active && plan !== undefined && !saving && !reading,
     placeholder: `Write whatever you are thinking. What should this essay say about ${student.firstName}? Which stories, what to avoid, how it could end. No format needed: when you save, the assistant turns this into a summary and a checklist, and tracks it against the draft.`,
     // Only words that differ from the page as read or saved are a change: opening the page leaves it clean.
-    onChange: (doc) => setDirty(JSON.stringify(doc.blocks) !== clean.current),
+    onChange: (doc) => {
+      setDirty(JSON.stringify(doc.blocks) !== clean.current)
+      // An edit takes the threads' tint off (the editor drops it); no pill stays pressed.
+      setThreads((had) => (had?.pressed === undefined ? had : { ...had, pressed: undefined }))
+    },
     onStory,
     onLinkKey: () => setDialog('link'),
     onAt: (box) => setAt(box),
+    // `/` on an empty line: the menu at the caret. A student's page has no menu.
+    onSlash: (open) => setSlash((had) => (open ? { ...open, active: had?.active } : undefined)),
+    onSlashKey: (key) => slashKeyRef.current(key),
+    // `She lit up` marks are the counselor's: drawn here, never on the student's page.
+    drawLit: true,
   })
 
   // A just-made essay is not refreshed on opening: making an essay starts no build.
@@ -199,12 +234,17 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
       // Saving was the yes: the assistant reads the page and the draft, and the tab shows the built plan.
       // Started before the page is left, so the read that leaving sets off does not start a second build.
       build()
+      closeThreads()
       onLeave(true)
     } catch (error) {
       setProblem(error instanceof Error && error.message ? error.message : 'The plan could not be saved. Your words are still here; try again in a moment.')
     } finally {
       setSaving(false)
     }
+  }
+  const closeThreads = () => {
+    setThreads(undefined)
+    handle.tint(undefined)
   }
   const cancel = async () => {
     if (dirty) {
@@ -213,6 +253,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
       if (base.current) setDoc(base.current)
       setDirty(false)
     }
+    closeThreads()
     onLeave(false)
   }
 
@@ -228,7 +269,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
       } else {
         const reply = await callEssayAi('planMissing', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000) })
         if (reply.notes.length === 0) setAssistProblem('Nothing the prompt asks for looks missing.')
-        else handle.append({ blocks: afterNotes(reply.notes.map((n) => noteBlock(n.text, n.from, blockId()))) })
+        else handle.append({ blocks: afterNotes(missingBlocks(reply.notes, blockId)) })
       }
     } catch (e) {
       setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
@@ -236,6 +277,109 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
       setBusy(undefined)
     }
   }
+  /**
+   * `Dig deeper`: one question about the selected line, as a note right under its paragraph (found by its
+   * block id when it lands, so typing elsewhere meanwhile is fine), with an empty paragraph after it for the answer.
+   */
+  const dig = () => {
+    const line = handle.selectedBlock()
+    const text = line?.text.trim()
+    if (line && text) void ask(line.id, text, 'after')
+  }
+  /** One question about `line`: under the paragraph `anchor` (`Dig deeper`), or in its place while it is still empty (the `/` menu). */
+  const ask = async (anchor: string, line: string, where: 'after' | 'at') => {
+    if (busy) return
+    setBusy('dig')
+    setAssistProblem(undefined)
+    try {
+      // The page as it is now holds the earlier questions, so the next one is a different one.
+      const reply = await callEssayAi('planDig', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000), line: line.slice(0, 600) })
+      const question = reply.notes[0]
+      const blocks = question ? { blocks: [noteBlock(question.text, `Ask ${student.firstName}`, blockId()), emptyParagraph(blockId())] } : undefined
+      if (blocks) (where === 'after' ? handle.insertAfter : handle.insertAt)(anchor, blocks)
+    } catch (e) {
+      setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  /** A row of the `/` menu was picked: an exercise's lines in place of the `/`, or a question about the nearest line above. */
+  const pickSlash = (id: string) => {
+    if ((id === ASK_ITEM || id === THREADS_ITEM) && busy) return
+    // `Threads in this page` with too few lines of the counselor's own: the row says so, and nothing is asked.
+    const lines = id === THREADS_ITEM ? ownLines(handle.getDoc()) : []
+    if (id === THREADS_ITEM && lines.length < THREADS_MIN_LINES) return
+    const took = handle.slashTake()
+    setSlash(undefined)
+    if (!took) return
+    const choice = slashChoice(id, blockId)
+    if (choice?.kind === 'exercise') return handle.insertAt(took.blockId, choice.doc, choice.caret)
+    if (choice?.kind === 'ask') {
+      // The nearest paragraph above that has words, or the whole page when there is none.
+      const line = took.above ?? handle.cleanText().text.trim()
+      if (line) void ask(took.blockId, line, 'at')
+    }
+    if (choice?.kind === 'threads') void findThreads(lines)
+  }
+  /** `Threads in this page`: the strip under the page. Nothing on the page is changed. */
+  const findThreads = async (lines: { id: string; text: string }[]) => {
+    setBusy('threads')
+    setAssistProblem(undefined)
+    closeThreads()
+    try {
+      const reply = await callEssayAi('planThreads', { documentId: essay.id, lines })
+      if (reply.threads.length === 0) setAssistProblem('No threads stood out on this page yet.')
+      else setThreads({ list: reply.threads })
+    } catch (e) {
+      setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  const pressThread = (i: number) => {
+    const next = threads?.pressed === i ? undefined : i
+    setThreads((had) => had && { ...had, pressed: next })
+    handle.tint(next === undefined ? undefined : threads?.list[next]?.lineIds)
+  }
+  const slashShown = slash ? filterSlash(slashGroups(student.firstName, ownLines(handle.getDoc()).length), slash.query) : []
+  const slashItems = slashShown.flatMap((g) => g.items.map((i) => i.id))
+  const slashActive = slash?.active && slashItems.includes(slash.active) ? slash.active : slashItems[0]
+  slashKeyRef.current = (key) => {
+    if (!slash || !slashActive) return false
+    if (key === 'Enter') pickSlash(slashActive)
+    else {
+      const i = slashItems.indexOf(slashActive)
+      const next = slashItems[(i + (key === 'ArrowDown' ? 1 : -1) + slashItems.length) % slashItems.length]
+      setSlash({ ...slash, active: next })
+    }
+    return true
+  }
+  /**
+   * `Keep these words as a new story`: a kept story with the selected words as its body, through the same
+   * service as the Stories view, then linked as picking a story links it (the link row is written on `Save plan`).
+   * The words are a person's own; no model is asked. Answers the service's sentence when it cannot be saved.
+   */
+  const keepAsStory = async (title: string, words: string): Promise<string | undefined> => {
+    const made = await keepWordsAsStory(
+      {
+        add: async (studentId, story) => {
+          const saved = await storiesBackend().add(studentId, story)
+          setStories((had) => [...had, saved])
+          return saved
+        },
+        link: (story) => {
+          setAt(undefined)
+          handle.linkStory(story)
+        },
+      },
+      student.id,
+      title,
+      words,
+    )
+    return made.problem
+  }
+  // Words selected when the picker opened from `Link a story`; `@` opens it with none.
+  const keepWords = at ? handle.selectedQuote()?.quote.trim() || undefined : undefined
   const pullStories = () => {
     setAssistProblem(undefined)
     if (kept.length === 0) return setAssistProblem(`${student.firstName} has no kept stories yet. Add one from the Stories view.`)
@@ -255,11 +399,12 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved, 
     bar: <PlanBar essayName={essay.name} sharedLine={essay.sharedWithStudent ? `${student.firstName} can read and add to this` : undefined} save={problem ? 'Not saved' : state} busy={saving} onCancel={() => void cancel()} onSave={() => void save()} />,
     middle: (
       <>
-        <PlanColumn prompt={essay.essayPrompt} limit={limit} assistant={{ studentFirstName: student.firstName, busy, problem: assistProblem ?? problem, onIdeas: () => void assist('ideas'), onStories: pullStories, onMissing: () => void assist('missing') }}>
+        <PlanColumn prompt={essay.essayPrompt} limit={limit} assistant={{ studentFirstName: student.firstName, busy, problem: assistProblem ?? problem, onIdeas: () => void assist('ideas'), onStories: pullStories, onMissing: () => void assist('missing'), ...(threads ? { threads: { items: threads.list.map((t) => ({ name: t.name, count: t.lineIds.length })), pressed: threads.pressed, onPress: pressThread, onClose: closeThreads } } : {}) }}>
           <EssaySurface editor={editor} groups="page" label={`${essay.name}, the plan`} />
-          <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} />
+          <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} lit={{ studentFirstName: student.firstName }} />
         </PlanColumn>
-        {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} />}
+        {slash && slashActive && <SlashMenu at={slash.at} groups={slashShown} active={slashActive} onPick={pickSlash} onActive={(id) => setSlash((had) => had && { ...had, active: id })} />}
+        {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} {...(keepWords ? { keep: { title: firstWords(keepWords, 6), onKeep: (title: string) => keepAsStory(title, keepWords) } } : {})} />}
         {dialog === 'link' && <LinkDialog current={now.link} onSet={(href) => handle.setLink(href)} onClose={() => setDialog(undefined)} />}
       </>
     ),

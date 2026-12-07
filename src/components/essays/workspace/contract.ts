@@ -122,14 +122,23 @@ export interface PlanColumnProps {
   assistant?: {
     /** For the buttons' words: "Ideas from Maya’s notes and profile", "Pull in Maya’s stories". */
     studentFirstName: string
-    /** Which of the two model-backed buttons is at work. */
-    busy?: 'ideas' | 'missing'
+    /** Which model-backed ask is at work: the two buttons, or `Dig deeper` from the selection bar (one status caption in the row). */
+    busy?: 'ideas' | 'missing' | 'dig' | 'threads'
     /** Why the last press brought nothing, in words. */
     problem?: string
     onIdeas: () => void
     /** No model call: lists the kept stories as links. */
     onStories: () => void
     onMissing: () => void
+    /** `Threads in this page`, chosen from the `/` menu: the strip under the page, while it is open. */
+    threads?: {
+      /** Up to four: a thread's name and how many lines belong to it. */
+      items: { name: string; count: number }[]
+      /** The pill whose lines are tinted. */
+      pressed?: number
+      onPress: (index: number) => void
+      onClose: () => void
+    }
   }
 }
 
@@ -140,6 +149,23 @@ export interface StoryPickerProps {
   stories: { id: string; title: string }[]
   onPick: (story: { id: string; title: string }) => void
   onClose: () => void
+  /**
+   * A counselor's plan page with words selected: a first row, `Keep these words as a new story`, that asks for a
+   * title in the picker (prefilled) and makes the story. `onKeep` answers the service's sentence when it cannot.
+   */
+  keep?: { title: string; onKeep: (title: string) => Promise<string | undefined> }
+}
+
+/** The plan page's `/` menu, at the caret of an empty paragraph: `Exercises` and `Assistant`. A counselor's page only. */
+export interface SlashMenuProps {
+  /** Where the caret is, in the window. */
+  at: { top: number; left: number; bottom: number }
+  /** Already filtered by what was typed after the `/`. `note`: a muted word at the row's end, for a row that cannot be picked yet. */
+  groups: { name: string; items: { id: string; label: string; note?: string }[] }[]
+  /** The row the arrow keys are on. */
+  active?: string
+  onPick: (id: string) => void
+  onActive: (id: string) => void
 }
 
 /** A story: its page (`where: 'page'`, with the header row) and the same content in the peek. */
