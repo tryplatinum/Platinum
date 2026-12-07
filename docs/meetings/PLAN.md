@@ -29,7 +29,7 @@ File: `supabase/migrations/20261215000025_meeting_promises.sql` (local files end
 | `firm_id` | uuid not null → `firms(id)` on delete cascade |
 | `student_id` | uuid not null; FK `(firm_id, student_id)` → `students(firm_id, id)` on delete cascade |
 | `meeting_id` | uuid not null; FK `(firm_id, student_id, meeting_id)` → `meetings(firm_id, student_id, id)` on delete cascade |
-| `transcript_id` | uuid null; FK `(firm_id, transcript_id)` → `meeting_transcripts(firm_id, id)` on delete cascade (Q3) |
+| `transcript_id` | uuid null; FK `(firm_id, transcript_id)` → `meeting_transcripts(firm_id, id)` on delete set null (Q3, decided Dec 6: a trigger deletes the untouched ones first; touched ones stay with no transcript) |
 | `agreement_index` | int null, `between 0 and 39` |
 | `who` | text not null check in (`student`,`parent`,`counselor`,`other`) |
 | `parent_id` | uuid null; FK `(firm_id, student_id, parent_id)` → `parents(firm_id, student_id, id)` on delete set null (`parent_id`); check `parent_id is null or who = 'parent'` |
@@ -186,7 +186,7 @@ No AI call, nothing from another counselor's private data (counselor profiles, p
 ## 9. Export, deletion, isolation
 
 - "Download my data": `src/lib/exportData.ts` `promisesCsv` → `promises.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Shown as, Dropped reason, Linked task, Link, Done at, Created); `src/services/exportDownload.ts` reads `promisesForExport`, read-me line "promises.csv holds what was agreed in meetings and where each stands." (or "could not be read"); both the firm and the one-student download. `scripts/test-export.ts`.
-- Deletion: cascades from firm, student, meeting and transcript (FKs); a deleted task leaves the promise open and unlinked (FK `set null` + trigger); a deleted parent clears `parent_id`. Nothing in `delete_firm` lists tables, so nothing to add there; `scripts/test-deletion.ts` and `test-consent-db` check each.
+- Deletion: cascades from firm, student and meeting (FKs); a deleted transcript deletes only its untouched promises, the touched ones stay with no transcript (Q3, decided); a deleted task leaves the promise open and unlinked (FK `set null` + trigger); a deleted parent clears `parent_id`. Nothing in `delete_firm` lists tables, so nothing to add there; `scripts/test-deletion.ts` and `test-consent-db` check each.
 - Isolation: `scripts/test-isolation-offline.ts` seeds a `meeting_promises` row per firm (map at :139, list at :365); `scripts/test-accounts-db.ts` adds the table to the filled list (:559) and checks a student account and a student link read none and cannot call the four functions; `scripts/test-access.ts` passes once `access.json` has them.
 - Counselors only: never on `/me`, the student page, `server/student*`, `api/student.ts`, or a family-message builder. `scripts/test-transcripts.ts`' student-side guard gains `meeting_promises`/`meetingPromises` (not the bare word "promise", which the student side may use).
 
@@ -217,7 +217,7 @@ No AI call, nothing from another counselor's private data (counselor profiles, p
 
 - Q1. Should a linked promise's stored `status` copy its task's? **No**: computed (section 3), so no trigger on `tasks` and one truth.
 - Q2. Done on a linked promise: refuse, or mark the task done? **Mark the task done** from the screen; the function refuses `done` for a linked row so nothing disagrees.
-- Q3. Deleting a transcript: keep its promises? **Delete them (cascade)**: deleting a transcript is a privacy act; touched promises go too. Alternative: keep touched ones with `transcript_id` null.
+- Q3. Deleting a transcript: keep its promises? ~~Delete them (cascade)~~ **Decided by Aaron, Dec 6:** delete only the untouched ones; touched ones (status changed, linked or unlinked by hand) stay with `transcript_id` null.
 - Q4. Should `claim_meeting` also fill billing's `meeting_counselors`? **No**: hours are billing's; out of scope.
 - Q5. Should an undecided agreement ("still open") be a promise at all? **Yes, open**, with its "Not decided then" note kept in the row's words on screen ("Still open in the meeting").
 - Q6. "Days since last meeting" in the Students table: a new column, or rename the hidden `meeting` sort? **Add the column** with that sort key; the text stays "12 days ago".

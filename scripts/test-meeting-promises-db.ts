@@ -3,7 +3,7 @@
 // section 1): the backfill, the decision rule (the same answers as
 // isDecision in shared/meetingPromises.ts), promises made and replaced by
 // save_transcript_drafts, claim_meeting, set_promise_status, link_promise,
-// unlink_promise, who reads what, and what deleting a task, parent,
+// unlink_promise, the Activity lines they write, who reads what, and what deleting a task, parent,
 // transcript, meeting, student or firm does to a promise.
 // Offline: the whole migration chain runs in PGlite (see scripts/pgliteChain.ts).
 // Only invented people.
@@ -294,12 +294,68 @@ const rowOf = async (id: string) => (await service<Row>(`select status, task_id,
   check('dropping the linked promise unlinks it; its task stays as it was', dropped?.task_id === null && dropped.status === 'dropped' && (await n(`select count(*)::int n from public.tasks where id = $1 and status = 'todo'`, [approved])) === 1)
 }
 
+// ── Activity lines ───────────────────────────────────────────────────────────
+{
+  type Line = { actor: string; actor_user: string | null; student_id: string; text: string; kind: string | null }
+  const lines = async () => (await service<Line>(`select actor, actor_user, student_id, text, kind from public.activity where student_id = $1 order by seq`, [sibling])).rows
+  const last = async () => (await lines()).at(-1)
+  const m = await meeting(sibling)
+  const claim = (await as<{ v: { activity?: { text: string } } }>(counselor, `select public.claim_meeting($1) v`, [m])).rows[0]?.v
+  const claimed = await last()
+  check('claiming a meeting writes a counselor line naming who and the student, as the caller', claimed?.text === 'Dana claimed the meeting with Ava Chen on Dec 1, 2026.' && claimed.actor === 'counselor' && claimed.actor_user === counselor && claimed.kind === null && claim?.activity?.text === claimed.text, JSON.stringify(claimed))
+  const count = (await lines()).length
+  await as(counselor, `select public.claim_meeting($1)`, [m])
+  check('claiming it again (already theirs) writes nothing', (await lines()).length === count)
+
+  const long = 'Write the second supplemental essay about the robotics team and send it by Friday evening'
+  const t = await transcript(m, [agreed('Send the essay draft', { name: 'Ava' }), agreed(long, { name: 'Ava' })], sibling)
+  await db.query(`select public.meeting_promises_from_transcript_($1)`, [t])
+  const a = await promiseOf(t, 0)
+  const b = await promiseOf(t, 1)
+  const quoted = `“${long.slice(0, 60).trimEnd()}…”`
+
+  const done = (await as<{ v: { status: string; activity?: { text: string } } }>(counselor, `select public.set_promise_status($1, 'done') v`, [b])).rows[0]?.v
+  const doneLine = await last()
+  check('marking a promise done writes a line: who, the student, the promise’s first 60 characters', doneLine?.text === `Dana marked a promise done for Ava Chen: ${quoted}.` && doneLine.actor_user === counselor && done?.status === 'done' && done.activity?.text === doneLine.text, doneLine?.text)
+  check('…never more of the promise than its first 60 characters', !doneLine?.text.includes(long.slice(61)))
+  await as(owner, `select public.set_promise_status($1, 'open') v`, [b])
+  check('reopening it writes a line as the one who did it', (await last())?.text === `Avery reopened a promise for Ava Chen: ${quoted}.` && (await last())?.actor_user === owner)
+  await as(counselor, `select public.set_promise_status($1, 'dropped', 'A private reason the family must not read.')`, [b])
+  const dropLine = await last()
+  check('dropping it writes a line without the reason', dropLine?.text === `Dana dropped a promise for Ava Chen: ${quoted}.` && !dropLine.text.includes('private reason'), dropLine?.text)
+  const before = (await lines()).length
+  await as(counselor, `select public.set_promise_status($1, 'dropped', 'Another reason.')`, [b])
+  check('the same status again (a new reason) writes nothing', (await lines()).length === before)
+
+  const k = randomUUID()
+  await service(`insert into public.tasks (id, firm_id, student_id, title, category, owner, due_date, status, source) values ($1, $2, $3, 'Send the essay draft to Ms. Rivera', 'essay', 'student', '2026-12-11', 'todo', 'counselor')`, [k, firm, sibling])
+  const auto = (await as<{ v: { activity?: unknown } }>(counselor, `select public.link_promise($1, $2, 'auto') v`, [a, k])).rows[0]?.v
+  check('an automatic link writes no line', (await lines()).length === before && auto?.activity === undefined)
+  await as(counselor, `select public.unlink_promise($1)`, [a])
+  const unlinkLine = await last()
+  check('unlinking writes a line', unlinkLine?.text === 'Dana unlinked a promise for Ava Chen from its task: “Send the essay draft”.', unlinkLine?.text)
+  const linked = (await as<{ v: { activity?: { text: string } } }>(counselor, `select public.link_promise($1, $2, 'manual') v`, [a, k])).rows[0]?.v
+  const linkLine = await last()
+  check('linking by hand writes a line naming the task', linkLine?.text === 'Dana linked a promise for Ava Chen to the task “Send the essay draft to Ms. Rivera”: “Send the essay draft”.' && linked?.activity?.text === linkLine.text, linkLine?.text)
+  const n1 = (await lines()).length
+  await as(counselor, `select public.link_promise($1, $2, 'confirmed')`, [a, k])
+  check('linking to the task it already has writes nothing', (await lines()).length === n1)
+  await as(counselor, `select public.unlink_promise($1)`, [a])
+  const n2 = (await lines()).length
+  await as(counselor, `select public.unlink_promise($1)`, [a])
+  check('unlinking one that has no task writes nothing', (await lines()).length === n2)
+  const refusedLine = await refused(counselor, `select public.set_promise_status($1, 'overdue')`, [a])
+  check('a refused change writes nothing', refusedLine?.code === '22023' && (await lines()).length === n2)
+  check('every line is a counselor’s, with no kind, about the student', (await lines()).every((l) => l.actor === 'counselor' && l.kind === null && l.student_id === sibling))
+  check('a student reads none of these lines', (await as(studentUser, `select id from public.activity where student_id = $1`, [sibling])).rows.length === 0)
+}
+
 // ── What deleting does ───────────────────────────────────────────────────────
 {
   const m = await meeting()
   const t = await transcript(m, null)
   await service(`update public.meeting_transcripts set draft_status = 'drafting', drafted_at = now() where id = $1`, [t])
-  await service(`select public.save_transcript_drafts($1, null, null, null, $2::jsonb, false)`, [t, JSON.stringify([agreed('Send the essay draft'), agreed('Book the campus visit', { who: 'parent', name: 'Helen' })])])
+  await service(`select public.save_transcript_drafts($1, null, null, null, $2::jsonb, false)`, [t, JSON.stringify([agreed('Send the essay draft'), agreed('Book the campus visit', { who: 'parent', name: 'Helen' }), agreed('Draft the activities list'), agreed('Ask for the second letter'), agreed('Visit the library')])])
   const linkedTask = randomUUID()
   await service(`insert into public.tasks (id, firm_id, student_id, title, category, owner, due_date, status, source) values ($1, $2, $3, 'Send the essay draft', 'essay', 'student', '2026-12-11', 'todo', 'counselor')`, [linkedTask, firm, student])
   const p = await promiseOf(t, 0)
@@ -311,8 +367,28 @@ const rowOf = async (id: string) => (await service<Row>(`select status, task_id,
   check('a parent’s promise names the parent', (await n(`select count(*)::int n from public.meeting_promises where id = $1 and parent_id = $2`, [parentPromise, mother])) === 1)
   await service(`delete from public.parents where id = $1`, [mother])
   check('deleting the parent keeps the promise without them (the name said stays)', (await n(`select count(*)::int n from public.meeting_promises where id = $1 and parent_id is null and who = 'parent' and name = 'Helen'`, [parentPromise])) === 1)
+  // Before the transcript goes: one promise marked done by hand, one unlinked by hand, one linked automatically (not a touch), one left alone.
+  const doneByHand = await promiseOf(t, 2)
+  await as(counselor, `select public.set_promise_status($1, 'done')`, [doneByHand])
+  const autoTask = randomUUID()
+  await service(`insert into public.tasks (id, firm_id, student_id, title, category, owner, due_date, status, source) values ($1, $2, $3, 'Ask for the second letter', 'planning', 'student', '2026-12-11', 'todo', 'counselor')`, [autoTask, firm, student])
+  const autoLinked = await promiseOf(t, 3)
+  await as(counselor, `select public.link_promise($1, $2, 'auto')`, [autoLinked, autoTask])
+  const untouched = await promiseOf(t, 4)
   await service(`delete from public.meeting_transcripts where id = $1`, [t])
-  check('deleting the transcript deletes its promises', (await n(`select count(*)::int n from public.meeting_promises where meeting_id = $1`, [m])) === 0)
+  const stayed = (await service<{ id: string; transcript_id: string | null; agreement_index: number | null; status: string }>(`select id, transcript_id, agreement_index, status from public.meeting_promises where meeting_id = $1 order by id`, [m])).rows
+  const ids = new Set(stayed.map((r) => r.id))
+  check('deleting the transcript keeps the promises a counselor touched (linked then left unlinked by the task’s deletion, marked done by hand)', ids.has(p) && ids.has(doneByHand) && stayed.find((r) => r.id === doneByHand)?.status === 'done', JSON.stringify(stayed))
+  check('…with no transcript and no place in its agreements', stayed.length > 0 && stayed.every((r) => r.transcript_id === null && r.agreement_index === null))
+  check('…and deletes its untouched ones: never handled, and linked only automatically (its task stays)', !ids.has(parentPromise) && !ids.has(untouched) && !ids.has(autoLinked) && stayed.length === 2 && (await n(`select count(*)::int n from public.tasks where id = $1`, [autoTask])) === 1)
+  const t3 = await transcript(m, [agreed('Send the résumé')])
+  await db.query(`select public.meeting_promises_from_transcript_($1)`, [t3])
+  const hand = await promiseOf(t3, 0)
+  await as(counselor, `select public.link_promise($1, $2, 'manual')`, [hand, autoTask])
+  await as(counselor, `select public.unlink_promise($1)`, [hand])
+  await service(`delete from public.meeting_transcripts where id = $1`, [t3])
+  check('a promise unlinked by hand stays when its transcript is deleted', (await n(`select count(*)::int n from public.meeting_promises where id = $1 and transcript_id is null and task_id is null`, [hand])) === 1)
+  check('a kept promise is still the counselor’s to change: drop it', (await refused(counselor, `select public.set_promise_status($1, 'dropped')`, [hand])) === undefined)
 
   const m2 = await meeting()
   const t2 = await transcript(m2, null)
@@ -337,7 +413,7 @@ const rowOf = async (id: string) => (await service<Row>(`select status, task_id,
   await transcript(mm, [agreed('Our line')], s)
   await db.query(`select public.meeting_promises_from_transcript_(id) from public.meeting_transcripts where meeting_id = $1`, [mm])
   const theirs = await n(`select count(*)::int n from public.meeting_promises where firm_id = $1`, [otherFirm])
-  check('both firms hold promises before the firm is deleted', theirs === 1 && (await n(`select count(*)::int n from public.meeting_promises where firm_id = $1`, [firm])) === 1)
+  check('both firms hold promises before the firm is deleted', theirs === 1 && (await n(`select count(*)::int n from public.meeting_promises where firm_id = $1`, [firm])) >= 1)
   await service(`delete from public.firm_members where firm_id = $1 and user_id = $2`, [firm, counselor])
   const deleted = await refused(owner, `select public.delete_firm('Northgate College Counseling')`)
   check('deleting the firm deletes its promises; another firm’s stay', deleted === undefined && (await n(`select count(*)::int n from public.meeting_promises where firm_id = $1`, [firm])) === 0 && (await n(`select count(*)::int n from public.meeting_promises where firm_id = $1`, [otherFirm])) === theirs, deleted?.message)

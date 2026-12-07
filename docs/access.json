@@ -3551,7 +3551,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Makes a meeting of the caller’s firm that has no counselor (made before meetings had one, or its counselor left) the caller’s own. A meeting already the caller’s answers as it is; one with another counselor is refused (PT409)."
+      "note": "Makes a meeting of the caller’s firm that has no counselor (made before meetings had one, or its counselor left) the caller’s own. A meeting already the caller’s answers as it is; one with another counselor is refused (PT409). A claim writes an Activity line naming who and the student."
     },
     "set_promise_status": {
       "owner": "allowed",
@@ -3559,7 +3559,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Marks a promise of the caller’s firm open, done or dropped (with an optional reason of at most 200 characters). Done is refused on a linked promise (its task is marked done instead); dropped unlinks it."
+      "note": "Marks a promise of the caller’s firm open, done or dropped (with an optional reason of at most 200 characters). Done is refused on a linked promise (its task is marked done instead); dropped unlinks it. A change of status writes an Activity line (who, the student, at most the promise’s first 60 characters, never the reason)."
     },
     "link_promise": {
       "owner": "allowed",
@@ -3567,7 +3567,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Links a promise of the caller’s firm to a task of the same student: auto (a drafted task from the same moment, approved), confirmed (a suggestion accepted) or manual. A dropped promise is refused until reopened."
+      "note": "Links a promise of the caller’s firm to a task of the same student: auto (a drafted task from the same moment, approved), confirmed (a suggestion accepted) or manual. A dropped promise is refused until reopened. A confirmed or manual link to a different task writes an Activity line; an automatic one does not."
     },
     "unlink_promise": {
       "owner": "allowed",
@@ -3575,7 +3575,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Takes a promise of the caller’s firm off its task; the promise stays open."
+      "note": "Takes a promise of the caller’s firm off its task; the promise stays open. Writes an Activity line when it was linked."
     },
     "meeting_promises_written_": {
       "owner": "internal",
@@ -3600,6 +3600,30 @@
       "student_link": "internal",
       "anonymous": "refused",
       "note": "Makes a ready transcript’s promises from its agreements: replaces the meeting’s promises nobody touched, keeps the ones a counselor handled. Called by save_transcript_drafts and the migration’s backfill."
+    },
+    "meeting_transcripts_deleting_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Deleting a transcript deletes only its untouched promises (never one whose status a counselor changed, or that they linked or unlinked by hand); the others stay with no transcript (a trigger)."
+    },
+    "meeting_line_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "Writes the Activity line for a claimed meeting or a promise changed by hand, as the caller: who did it (their first name) and the student. Called by claim_meeting, set_promise_status, link_promise and unlink_promise."
+    },
+    "meeting_promise_quote_": {
+      "owner": "internal",
+      "counselor": "internal",
+      "student_account": "internal",
+      "student_link": "internal",
+      "anonymous": "refused",
+      "note": "A promise’s words as an Activity line quotes them: at most the first 60 characters."
     }
   },
   "routes": {

@@ -34,7 +34,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 **Left.** Phases 3–7 as in PLAN section 10. For Phase 3: `src/services/meetingPromises.ts` is the place for `useMeetingPromises`, the RPC wrappers and `makeTaskForPromise`; the RPCs answer `to_jsonb(row)` (read with `promiseFrom`), `claim_meeting` answers `{ counselor_id, updated_at }`.
 
 **Questions (recommended answer taken).**
-- Q10. Should `claim_meeting` write an Activity line? **No** for now; the meeting row shows the counselor.
+- Q10. Should `claim_meeting` write an Activity line? ~~No for now~~ **Decided by Aaron, Dec 6: yes**, and promise changes too (see "After phase 7").
 - Q11. A decision-word line like "Keep working on the essay" is made done. Narrow the list (drop "keep")? **No** until real lines show it; the counselor reopens with one press (R1).
 
 ## Phase 3: promises from drafting (done, commit df941ad)
@@ -164,7 +164,7 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 - Assistant: `list_meeting_agreements` read only as the counselor, in the firm, no new proposal kind (checks "list_meeting_agreements reads promises…", "docs/access.json says the assistant reads promises, read only").
 - Nothing sent without approval: Remind opens `ReminderComposer` only (checks "Remind opens the reminder composer, and nothing else…", "…the composer sends only on the counselor's approval…"); the summary only copies (check "no model is asked and nothing is written or sent…"); `test-undo`'s "Everything that can queue a message" list is unchanged (no new caller); `test:outbox` passes.
 - Roles: any member (owner or counselor) may claim and change promises (`is_firm_member` in all four functions); students and the link get nothing (`test-accounts-db`, `test-meeting-promises-db` RLS/grants); a colleague's meeting never in my History or Today (D21, D26 checks).
-- Export: `promises.csv` (`test-export`). Delete: firm, student, meeting, transcript cascade; task → promise open and unlinked; parent → `parent_id` null (`test-meeting-promises-db`).
+- Export: `promises.csv` (`test-export`). Delete: firm, student, meeting cascade; a transcript takes only its untouched promises (after phase 7); task → promise open and unlinked; parent → `parent_id` null (`test-meeting-promises-db`).
 - Empty firm: Today section absent, History "No meetings held yet.", timeline "No meetings yet." (rendered checks). Phone: 390 px History list and 44 px targets (checks "rendered at 390px…", "…every button is at least 44px…"); the new Messages links carry `pointer-coarse:min-h-11 min-w-11` (`test-a11y`).
 - Failures: before the migration (`available` false) every screen falls back to what was agreed (D22, checks "before promises can be read…"); a failed read now says so (new checks); a failed timeline read says so (Phase 6); a refused RPC shows its sentence in place (`Promises.tsx` `setProblem`).
 - Counselors only: check "promises and the timeline stay counselors'…" covers `src/screens/student`, `src/components/student`, the reminder/template builders, `api/student.ts`, `server/studentLink.ts`, `server/student`.
@@ -179,3 +179,20 @@ Branch: feat/meeting-history (from origin/main 9977cca). Brief: ~/Documents/plat
 **Questions (recommended answer taken).**
 - Q20. Should "Sent from this meeting" also list reminders about tasks made from the meeting? **No** (D40); revisit if counselors ask "did the reminder go?" from the meeting.
 - Q21. Should Today show a line when promises could not be read? **No** (D41).
+
+## After phase 7: Activity lines and transcript deletion (Aaron's Q10 and Q3, Dec 6)
+
+**Done** (migration `…025` edited in place: it is not pushed).
+- Q10. `claim_meeting`, `set_promise_status`, `link_promise` and `unlink_promise` write an Activity line as the caller (actor `counselor`, `actor_user` the caller, no kind), through the internal `meeting_line_` and `meeting_promise_quote_`: "Dana claimed the meeting with Ava Chen on Dec 1, 2026." / "Dana marked a promise done for Ava Chen: “…”." / "reopened" / "dropped" / "linked a promise for Ava Chen to the task “…”: “…”." / "unlinked a promise for Ava Chen from its task: “…”." Who is the member's first name (as the browser's own lines), the student is the full name, the promise at most its first 60 characters (then …), never a drop reason. Each function returns the line as `activity` in its answer; `src/services/meetingPromises.ts` (`showLine`) puts it into the store at once (already saved, so never written again). Claim already reloads.
+- Q3. A `before delete` trigger on `meeting_transcripts` (`meeting_transcripts_deleting_`) deletes the transcript's promises with `touched_at` null; the foreign key is now `on delete set null (transcript_id)`, and `meeting_promises_written_` empties `agreement_index` with it (and allows only that change of transcript). `deleteTranscript` in `src/services/transcripts.ts` refreshes promises.
+- Checks: `scripts/test-meeting-promises-db.ts` 79 → 98 (lines for each change with exact words, 60-character cut, no reason, nothing for an auto link, the same status, the same task, an unlink of nothing or a refusal; a student reads none; transcript deletion keeps done-by-hand, unlinked-by-hand and linked-then-task-deleted promises with transcript and index null, deletes the untouched and the auto-linked; firm/student/meeting deletion unchanged). `scripts/test-meeting-history.ts` 212 → 214 (Activity shows the stored lines unchanged; the SQL quotes ≤ 60 and no reason). `docs/access.json` + `docs/ACCESS.md`: the three internal functions, notes on the four member functions. OVERVIEW sections 10 and the table row, PLAN Q3.
+- Six checks passed (typecheck, lint, test:notes, test:outbox, build with ZOOM_FAKE=0, check:bundle).
+
+**Decisions.**
+- D43. No line for an automatic link (not the counselor's act; the approved task already has its own line), for a status set to what it already is, for a link to the task it already has, or for an unlink of a promise with no task.
+- D44. Done or reopen on a *linked* promise changes its task, not the promise, so the line is the task's own ("Dana marked “…” done"); no second promise line.
+- D45. "Untouched" is `touched_at` null, so a promise linked only automatically is deleted with its transcript (its task stays), as the rule "never status-changed, linked or unlinked by hand" reads. This differs from the redraft rule, which also keeps auto-linked promises.
+- D46. A kept promise has no transcript; it still belongs to its meeting and shows in Open promises, the timeline card and Today. "What was agreed" no longer shows (the transcript is gone).
+
+**Question.** Q22. Should an automatically linked promise survive transcript deletion like the redraft rule keeps it? Recommended: no (as built), since it was never handled by hand and its task carries the work.
+

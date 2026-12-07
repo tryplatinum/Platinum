@@ -34,6 +34,8 @@ import {
   type PromiseStatus,
   type PromiseStep,
 } from '../../shared/meetingPromises'
+import { ACTIVITY_LIMIT, activityFrom } from '../../shared/caseload'
+import { ROW_CONTRACTS } from '../../shared/rowContracts'
 
 /** The most promises one download holds. */
 const EXPORT_ROWS = 5_000
@@ -182,6 +184,19 @@ const sentence = (error: { message?: string } | null, fallback: string): Error =
 
 type RpcAnswer = PromiseLike<{ data: unknown; error: { message?: string } | null }>
 
+/**
+ * The Activity line the database wrote with a change (a claim, a status, a
+ * link or an unlink by hand), shown at once. It is already saved, so it goes
+ * straight into the store and is never written again.
+ */
+function showLine(answer: unknown): void {
+  const row = answer && typeof answer === 'object' ? (answer as { activity?: unknown }).activity : undefined
+  const parsed = ROW_CONTRACTS.activity.safeParse(row)
+  if (!parsed.success) return
+  const entry = activityFrom(row as Parameters<typeof activityFrom>[0])
+  useStore.setState((s) => (s.data.activity.some((e) => e.id === entry.id) ? s : { data: { ...s.data, activity: [entry, ...s.data.activity].slice(0, ACTIVITY_LIMIT) } }))
+}
+
 async function call(run: () => RpcAnswer, fallback: string): Promise<MeetingPromise> {
   signedIn()
   const { data, error } = await run()
@@ -189,6 +204,7 @@ async function call(run: () => RpcAnswer, fallback: string): Promise<MeetingProm
   const p = promiseFrom(data)
   if (!p) throw new Error(fallback)
   put(p)
+  showLine(data)
   return p
 }
 

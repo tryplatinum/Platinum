@@ -1,5 +1,13 @@
 # Build log
 
+## Meeting history and promises: Activity lines and transcript deletion (branch `feat/meeting-history`, after phase 7)
+
+**What changed** (Aaron's answers to Q10 and Q3, Dec 6; migration `20261215000025_meeting_promises.sql` edited in place, still **not pushed**). Claiming a meeting, and marking a promise done, dropped or reopened, linking it to a task by hand (confirmed or manual) or unlinking it, now writes an Activity line as the counselor who did it, naming them and the student and quoting at most the promise's first 60 characters (never a drop reason): `meeting_line_` and `meeting_promise_quote_` in the migration; the functions return the line as `activity`, and `showLine` in `src/services/meetingPromises.ts` puts it on screen at once. No line for an automatic link, a status or link that does not change, or a refused call; Done on a linked promise is its task's own line. Deleting a transcript now deletes only its untouched promises (`touched_at` null, so an auto-linked untouched promise goes too); the ones a counselor changed, linked or unlinked by hand stay, with `transcript_id` and `agreement_index` null (trigger `meeting_transcripts_deleting_`, foreign key `on delete set null (transcript_id)`). `deleteTranscript` refreshes promises. Details and decisions D43 to D46, Q22: `docs/meetings/PROGRESS.md` "After phase 7".
+
+**How to verify.** `npm run typecheck`, `npm run lint`, `npm run test:notes` (`test-meeting-promises-db` 98 checks, `test-meeting-history` 214), `npm run test:outbox`, `ZOOM_FAKE=0 npm run build`, `npm run check:bundle`. All passed.
+
+**For William.** Same list as the phase 7 entry below; when walking CLICK_THROUGH, also check that a claim and each promise change shows a line in the student's Activity, and that deleting a transcript keeps a promise you marked done.
+
 ## Meeting history, promises and the student timeline: phase 7, close-out (branch `feat/meeting-history`)
 
 **Where it stands.** All seven phases are done and committed on `feat/meeting-history` (phases 1 to 7: `35660e3`, `01e1315`, `df941ad`, `64702b9`, `b07b7e3`, `cf6e656`, `283805b`). Nothing is pushed: not the branch, not migration `20261215000025_meeting_promises.sql`. Everything a next agent needs is in `docs/meetings/PLAN.md` (the design) and `docs/meetings/PROGRESS.md` (per phase: what was done, decisions D1 to D39 and later, questions Q1 to Q19 with the answer taken, what is left).

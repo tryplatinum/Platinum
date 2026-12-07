@@ -283,4 +283,6 @@ export async function deleteTranscript(id: string): Promise<void> {
   const { byMeeting: shown } = useTranscripts.getState()
   useTranscripts.setState({ byMeeting: Object.fromEntries(Object.entries(shown).filter(([, t]) => t.id !== id)) })
   void refreshTranscripts()
+  // Its untouched promises went with it; the ones a counselor handled stay, with no transcript.
+  void refreshPromises()
 }

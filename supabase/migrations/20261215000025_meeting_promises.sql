@@ -15,8 +15,9 @@
 --   tasks, meetings       a unique (firm_id, student_id, id), so a promise's
 --                         meeting and task are tied to its own student.
 --   meeting_promises_written_  a trigger: a promise never moves to another
---                         firm, student, meeting or transcript, never changes
---                         who made it; updated_at and done_at are kept here;
+--                         firm, student, meeting or transcript (it only
+--                         loses its transcript when that is deleted), never
+--                         changes who made it; updated_at and done_at are kept here;
 --                         a promise whose task goes (deleted) is left open and
 --                         unlinked.
 --   meeting_promise_is_decision_()  whether one agreement is a decision
@@ -29,6 +30,12 @@
 --   save_transcript_drafts()  replaced, same six arguments, same body, plus
 --                         the meeting's promises made from the agreements it
 --                         saves.
+--   meeting_transcripts_deleting_()  a trigger: deleting a transcript deletes
+--                         its untouched promises; the ones a counselor handled
+--                         stay, with no transcript.
+--   meeting_line_(), meeting_promise_quote_()  the Activity line a claim or a
+--                         promise change writes (who, the student, at most
+--                         the promise's first 60 characters).
 --   claim_meeting()       a member makes a meeting with no counselor theirs.
 --   set_promise_status(), link_promise(), unlink_promise()  a member's only
 --                         writes to a promise.
@@ -36,9 +43,10 @@
 --
 -- Promises are counselors' records: never on the student page, /me, the
 -- student link or in a family message unless a counselor writes it there
--- through approval. Deletion: a promise goes with its firm, student, meeting
--- or transcript; a deleted task leaves its promise open and unlinked; a
--- deleted parent leaves the promise without that parent.
+-- through approval. Deletion: a promise goes with its firm, student or
+-- meeting; a deleted transcript takes only its untouched promises (the
+-- others stay, with no transcript); a deleted task leaves its promise open
+-- and unlinked; a deleted parent leaves the promise without that parent.
 --
 -- Named one after the latest version in either list on Dec 6, 2026: remote
 -- (`npx supabase migration list --remote`, project Platinum) and local files
@@ -90,7 +98,10 @@ create table public.meeting_promises (
   check ((status = 'done') = (done_at is not null)),
   foreign key (firm_id, student_id) references public.students (firm_id, id) on delete cascade,
   foreign key (firm_id, student_id, meeting_id) references public.meetings (firm_id, student_id, id) on delete cascade,
-  foreign key (firm_id, transcript_id) references public.meeting_transcripts (firm_id, id) on delete cascade,
+  -- A deleted transcript: its untouched promises go with it (the trigger
+  -- meeting_transcripts_deleting below); the ones a counselor handled stay,
+  -- with no transcript and no place in its agreements.
+  foreign key (firm_id, transcript_id) references public.meeting_transcripts (firm_id, id) on delete set null (transcript_id),
   foreign key (firm_id, student_id, parent_id) references public.parents (firm_id, student_id, id) on delete set null (parent_id),
   foreign key (firm_id, student_id, task_id) references public.tasks (firm_id, student_id, id) on delete set null (task_id)
 );
@@ -116,12 +127,17 @@ as $$
 begin
   if tg_op = 'UPDATE' then
     if new.firm_id is distinct from old.firm_id or new.student_id is distinct from old.student_id
-       or new.meeting_id is distinct from old.meeting_id or new.transcript_id is distinct from old.transcript_id
+       or new.meeting_id is distinct from old.meeting_id
+       or (new.transcript_id is distinct from old.transcript_id and new.transcript_id is not null)
        or new.created_by is distinct from old.created_by or new.created_at is distinct from old.created_at then
       raise exception 'A promise stays with its meeting, transcript and maker.' using errcode = '42501';
     end if;
     if new.agreement_index is distinct from old.agreement_index and new.agreement_index is not null and old.agreement_index is not null then
       raise exception 'A promise keeps its place in what was agreed.' using errcode = '42501';
+    end if;
+    -- Its transcript deleted: the promise stays, with no place in its agreements.
+    if new.transcript_id is null and old.transcript_id is not null then
+      new.agreement_index := null;
     end if;
   end if;
   if new.transcript_id is not null and (tg_op = 'INSERT' or new.agreement_index is distinct from old.agreement_index) and not exists (
@@ -146,6 +162,77 @@ revoke all on function public.meeting_promises_written_() from public, anon, aut
 
 create trigger meeting_promises_written before insert or update on public.meeting_promises
   for each row execute function public.meeting_promises_written_();
+
+-- Deleting a transcript deletes only its untouched promises: never one a
+-- counselor changed by hand (its status, a link they made or confirmed, an
+-- unlink; touched_at is set). Those stay, and the foreign key empties their
+-- transcript_id (the trigger above empties agreement_index with it). An
+-- automatic link is not a touch, so an untouched promise linked automatically
+-- goes too; its task stays.
+create function public.meeting_transcripts_deleting_()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.meeting_promises p
+   where p.firm_id = old.firm_id and p.transcript_id = old.id and p.touched_at is null;
+  return old;
+end
+$$;
+
+revoke all on function public.meeting_transcripts_deleting_() from public, anon, authenticated;
+
+create trigger meeting_transcripts_deleting before delete on public.meeting_transcripts
+  for each row execute function public.meeting_transcripts_deleting_();
+
+-- ── Activity lines ─────────────────────────────────────────────────────────
+
+-- A counselor's line about a promise or a claimed meeting, written as the
+-- caller: "Sarah marked a promise done for Emily Chen: “Send the essay
+-- draft”." It names who did it (the member's first name) and the student,
+-- and quotes at most the promise's first 60 characters; never a drop reason.
+-- Activity is read by the firm's members only (a student's page, /me and the
+-- student link never show it). The line is who, then p_did, then the
+-- student, then p_tail. Answers the line.
+create function public.meeting_line_(p_firm uuid, p_student uuid, p_did text, p_tail text)
+returns public.activity
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller uuid := (select auth.uid());
+  who text;
+  student_name text;
+  entry public.activity;
+begin
+  select nullif(split_part(btrim(m.display_name), ' ', 1), '') into who
+    from public.firm_members m where m.firm_id = p_firm and m.user_id = caller;
+  select btrim(s.first_name || ' ' || s.last_name) into student_name
+    from public.students s where s.firm_id = p_firm and s.id = p_student;
+  insert into public.activity (firm_id, student_id, actor, actor_user, text)
+  values (p_firm, p_student, 'counselor', caller,
+          coalesce(who, 'A counselor') || ' ' || p_did || ' ' || coalesce(student_name, 'a student') || p_tail)
+  returning * into entry;
+  return entry;
+end
+$$;
+
+revoke all on function public.meeting_line_(uuid, uuid, text, text) from public, anon, authenticated;
+
+-- The words of a promise as a line quotes them: its first 60 characters.
+create function public.meeting_promise_quote_(p_what text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select '“' || case when char_length(btrim(p_what)) > 60 then rtrim(left(btrim(p_what), 60)) || '…' else btrim(p_what) end || '”'
+$$;
+
+revoke all on function public.meeting_promise_quote_(text) from public, anon, authenticated;
 
 alter table public.meeting_promises enable row level security;
 revoke all on table public.meeting_promises from public, anon, authenticated;
@@ -361,7 +448,9 @@ grant execute on function public.save_transcript_drafts(uuid, timestamptz, jsonb
 -- A member of the meeting's firm makes a meeting with no counselor (made
 -- before counselor_id existed, or its counselor left) their own. A meeting
 -- already theirs answers as it is; one with another counselor is refused
--- with PT409. Answers { counselor_id, updated_at }.
+-- with PT409. A claim writes an Activity line naming who claimed it and the
+-- student. Answers { counselor_id, updated_at, activity } (activity only when
+-- this call claimed it).
 create function public.claim_meeting(p_meeting uuid)
 returns jsonb
 language plpgsql
@@ -372,11 +461,12 @@ declare
   caller uuid := (select auth.uid());
   m record;
   answer jsonb;
+  entry public.activity;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  select x.id, x.firm_id, x.counselor_id, x.updated_at into m from public.meetings x where x.id = p_meeting for update;
+  select x.id, x.firm_id, x.student_id, x.date, x.counselor_id, x.updated_at into m from public.meetings x where x.id = p_meeting for update;
   if m.id is null or not public.is_firm_member(m.firm_id) then
     raise exception 'That meeting is not in your firm.' using errcode = '42501';
   end if;
@@ -392,7 +482,8 @@ begin
   if answer is null then
     raise exception 'This meeting already has a counselor.' using errcode = 'PT409';
   end if;
-  return answer;
+  entry := public.meeting_line_(m.firm_id, m.student_id, 'claimed the meeting with', ' on ' || to_char(m.date, 'FMMon FMDD, YYYY') || '.');
+  return answer || jsonb_build_object('activity', to_jsonb(entry));
 end
 $$;
 
@@ -406,7 +497,10 @@ grant execute on function public.claim_meeting(uuid) to authenticated, service_r
 
 -- Open, done or dropped. Done is refused on a linked promise (its task is
 -- what gets marked done). Dropped unlinks it and keeps an optional reason of
--- at most 200 characters; open and done clear the reason.
+-- at most 200 characters; open and done clear the reason. A change of status
+-- writes an Activity line (marked done, dropped, reopened) naming who and the
+-- student, quoting the promise's first 60 characters, never the reason; the
+-- answer then carries it as "activity".
 create function public.set_promise_status(p_promise uuid, p_status text, p_reason text default null)
 returns jsonb
 language plpgsql
@@ -418,11 +512,12 @@ declare
   p record;
   reason text := nullif(btrim(coalesce(p_reason, '')), '');
   answer jsonb;
+  entry public.activity;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  select x.id, x.firm_id, x.task_id into p from public.meeting_promises x where x.id = p_promise for update;
+  select x.id, x.firm_id, x.student_id, x.task_id, x.status, x.what into p from public.meeting_promises x where x.id = p_promise for update;
   if p.id is null or not public.is_firm_member(p.firm_id) then
     raise exception 'That promise is not in your firm.' using errcode = '42501';
   end if;
@@ -443,6 +538,12 @@ begin
          touched_at = now()
    where x.id = p.id
   returning to_jsonb(x) into answer;
+  if p_status <> p.status then
+    entry := public.meeting_line_(p.firm_id, p.student_id,
+      case p_status when 'done' then 'marked a promise done for' when 'dropped' then 'dropped a promise for' else 'reopened a promise for' end,
+      ': ' || public.meeting_promise_quote_(p.what) || '.');
+    answer := answer || jsonb_build_object('activity', to_jsonb(entry));
+  end if;
   return answer;
 end
 $$;
@@ -454,7 +555,9 @@ grant execute on function public.set_promise_status(uuid, text, text) to authent
 -- drafted task from the same moment is approved), 'confirmed' (a suggestion
 -- the counselor accepted) or 'manual'. The promise becomes open (it follows
 -- its task from now on). A dropped promise is reopened first. An automatic
--- link does not count as the counselor's touch.
+-- link does not count as the counselor's touch and writes no Activity line;
+-- a confirmed or manual one to a different task does (who, the student, the
+-- task's and the promise's first 60 characters), carried as "activity".
 create function public.link_promise(p_promise uuid, p_task uuid, p_kind text)
 returns jsonb
 language plpgsql
@@ -465,11 +568,13 @@ declare
   caller uuid := (select auth.uid());
   p record;
   answer jsonb;
+  entry public.activity;
+  task_title text;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  select x.id, x.firm_id, x.student_id, x.status into p from public.meeting_promises x where x.id = p_promise for update;
+  select x.id, x.firm_id, x.student_id, x.status, x.task_id, x.what into p from public.meeting_promises x where x.id = p_promise for update;
   if p.id is null or not public.is_firm_member(p.firm_id) then
     raise exception 'That promise is not in your firm.' using errcode = '42501';
   end if;
@@ -489,6 +594,12 @@ begin
          touched_at = case when p_kind = 'auto' then x.touched_at else now() end
    where x.id = p.id
   returning to_jsonb(x) into answer;
+  if p_kind <> 'auto' and p.task_id is distinct from p_task then
+    select k.title into task_title from public.tasks k where k.id = p_task;
+    entry := public.meeting_line_(p.firm_id, p.student_id, 'linked a promise for',
+      ' to the task ' || public.meeting_promise_quote_(task_title) || ': ' || public.meeting_promise_quote_(p.what) || '.');
+    answer := answer || jsonb_build_object('activity', to_jsonb(entry));
+  end if;
   return answer;
 end
 $$;
@@ -496,7 +607,9 @@ $$;
 revoke all on function public.link_promise(uuid, uuid, text) from public, anon;
 grant execute on function public.link_promise(uuid, uuid, text) to authenticated, service_role;
 
--- Takes a promise off its task; the promise keeps its status (open).
+-- Takes a promise off its task; the promise keeps its status (open). When it
+-- was linked, writes an Activity line (who, the student, the promise's first
+-- 60 characters), carried as "activity".
 create function public.unlink_promise(p_promise uuid)
 returns jsonb
 language plpgsql
@@ -507,11 +620,12 @@ declare
   caller uuid := (select auth.uid());
   p record;
   answer jsonb;
+  entry public.activity;
 begin
   if caller is null then
     raise exception 'Sign in first.' using errcode = '42501';
   end if;
-  select x.id, x.firm_id into p from public.meeting_promises x where x.id = p_promise for update;
+  select x.id, x.firm_id, x.student_id, x.task_id, x.what into p from public.meeting_promises x where x.id = p_promise for update;
   if p.id is null or not public.is_firm_member(p.firm_id) then
     raise exception 'That promise is not in your firm.' using errcode = '42501';
   end if;
@@ -519,6 +633,10 @@ begin
      set task_id = null, link_kind = null, touched_at = now()
    where x.id = p.id
   returning to_jsonb(x) into answer;
+  if p.task_id is not null then
+    entry := public.meeting_line_(p.firm_id, p.student_id, 'unlinked a promise for', ' from its task: ' || public.meeting_promise_quote_(p.what) || '.');
+    answer := answer || jsonb_build_object('activity', to_jsonb(entry));
+  end if;
   return answer;
 end
 $$;

@@ -53,6 +53,7 @@ import { recapNotice } from '../src/lib/undoSend.js'
 import type { TranscriptSummary } from '../shared/transcriptView.js'
 import type { Meeting, MeetingAI, ParentReport, Student } from '../src/types.js'
 import { PER_KIND_MAX, betweenMeetings, gapAfter, heldBy, heldMeetings, nothingBetween, profileFields, promisesOfMeeting, recapOf, summaryDay, tasksFromText, timelineSummary, type TimelineInputs, type VersionStamp } from '../src/lib/meetingTimeline.js'
+import { activityLine } from '../src/lib/activityLine.js'
 import type { ActivityEvent, CollegeApp, CollegeListDraft, OutboxMessage, StudentDocument, Task } from '../src/types.js'
 
 let failed = 0
@@ -751,6 +752,23 @@ const task = (title: string, extra: Partial<LinkTask> = {}): LinkTask => ({ id: 
   const touching = familySide.filter((f) => PROMISE_TOUCH.test(readFileSync(f, 'utf8')))
   check('promises and the timeline stay counselors’: the student page, /me, the student link and the family-message builders never read them', familySide.length > 10 && touching.length === 0, touching.join())
   check('"Not the same" is personal device data, cleared on sign-out', /key: 'platinum\.promises\.notSame\.', prefix: true, storage: 'local',[^\n]*personal: true/.test(device))
+}
+
+// ── Activity lines from a claim or a promise change (written by the database) ─
+{
+  const members = { 'user-dana': 'Dana Whitlock', 'user-avery': 'Avery Stone' }
+  const ctx = { counselorName: 'Avery Stone', counselorFirstName: 'Avery', members }
+  const stored = [
+    'Dana claimed the meeting with Ava Chen on Dec 1, 2026.',
+    'Dana marked a promise done for Ava Chen: “Write the second supplemental essay about the robotics team…”.',
+    'Dana reopened a promise for Ava Chen: “Send the essay draft”.',
+    'Dana dropped a promise for Ava Chen: “Send the essay draft”.',
+    'Dana linked a promise for Ava Chen to the task “Send the essay draft to Ms. Rivera”: “Send the essay draft”.',
+    'Dana unlinked a promise for Ava Chen from its task: “Send the essay draft”.',
+  ]
+  check('Activity shows each claim and promise line as the database wrote it, under the member who did it', stored.every((text) => activityLine({ actor: 'counselor', text, studentId: 's1', at: '2026-12-06T16:00:00Z', actorUser: 'user-dana' }, ctx) === text))
+  const sql = readFileSync('supabase/migrations/20261215000025_meeting_promises.sql', 'utf8')
+  check('the lines quote at most a promise’s first 60 characters and never a drop reason', /left\(btrim\(p_what\), 60\)/.test(sql) && !/meeting_line_\([^;]*reason/.test(sql))
 }
 
 console.log(failed === 0 ? `\nAll ${count} meeting history checks passed.` : `\n${failed} of ${count} meeting history checks FAILED.`)
