@@ -125,6 +125,15 @@ const pickerProps: StoryPickerProps = {
   check('…240px wide, six 32px rows then it scrolls, in the menu’s float', /class="float motion-menu fixed z-\[60\] max-h-52 w-60 overflow-y-auto/.test(p))
   check('…one option per story, 32px each, the first active', countOf(p, /role="option"/g) === 3 && countOf(p, /min-h-8/g) === 3 && /aria-selected="true"[^>]*>.*?Saturdays at the repair stall/.test(p))
   check('…placed just under the caret', p.includes('left:300px;top:224px'))
+  // Keep these words as a new story: only with words selected on a counselor's page.
+  check('without words selected there is no keep row', !p.includes('Keep these words as a new story'))
+  const keep = html(picker.StoryPicker, { ...pickerProps, keep: { title: 'Her uncle hands her the keys', onKeep: async () => undefined } })
+  check('with words selected the first row is “Keep these words as a new story”, active, a row like the others', inOrder(keep, ['data-keep-option', 'Keep these words as a new story', 'Saturdays at the repair stall']) && /aria-selected="true" data-keep-option="true" class="text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-surface-2"/.test(keep) && countOf(keep, /role="option"/g) === 4)
+  const pickerSrc = readFileSync(new URL('../src/components/essays/workspace/StoryPicker.tsx', import.meta.url), 'utf8')
+  check('…pressing it asks for a title in the picker itself, prefilled, and saves on Enter', /if \(keep && i === 0\) return setTitle\(keep\.title\)/.test(pickerSrc) && /aria-label="Title of the new story"/.test(pickerSrc) && /void save\(\)/.test(pickerSrc))
+  check('…a refusal shows the service’s own sentence in the picker', /if \(said\) setProblem\(said\)/.test(pickerSrc) && /role="alert" className="text-caption px-1 text-warn"/.test(pickerSrc))
+  const studentPlan = readFileSync(new URL('../src/components/student/StudentPlan.tsx', import.meta.url), 'utf8')
+  check('a student’s picker has no keep row', !/keep=|keep: \{/.test(studentPlan))
   const empty = html(picker.StoryPicker, { ...pickerProps, stories: [] })
   check('with no stories: one muted line', countOf(empty, /role="option"/g) === 1 && /text-muted">No stories yet</.test(empty))
 }

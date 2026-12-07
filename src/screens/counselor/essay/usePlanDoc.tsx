@@ -17,7 +17,7 @@
 // the page that tint the lines of a thread (never saved).
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
+import { STORY_BODY_MAX, STORY_TITLE_MAX, emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
 import { angleSources } from '../../../components/essays/aiSources'
 import { EssaySurface } from '../../../components/essays/editor/EssaySurface'
 import { SelectionBar } from '../../../components/essays/editor/SelectionBar'
@@ -31,7 +31,7 @@ import { useLeaveGuard } from '../../../components/unsaved'
 import { editWhen } from '../../../lib/essayProgress'
 import { AiFailure, AiUnavailable, callEssayAi } from '../../../services/aiClient'
 import { planBackend } from '../../../services/essayPlan'
-import { readStories } from '../../../services/stories'
+import { readStories, storiesBackend } from '../../../services/stories'
 import { useData } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
 import { LinkDialog } from './LinkDialog'
@@ -39,6 +39,8 @@ import { ASK_ITEM, PLAN_EXERCISES, THREADS_ITEM, THREADS_MIN_LINES, exerciseDoc,
 
 const LEAVE = { title: 'Leave without saving?', body: 'What you changed on the plan page since it was last saved will be lost.', action: 'Leave' }
 const blockId = () => crypto.randomUUID().slice(0, 8)
+/** The first `n` words, for a title. */
+export const firstWords = (text: string, n: number) => text.trim().split(/\s+/).slice(0, n).join(' ')
 // As the mock has it: an empty paragraph follows the notes, so the next words typed are the person's own and not part of a note.
 const afterNotes = (blocks: ParagraphBlock[]): ParagraphBlock[] => (blocks.length ? [...blocks, emptyParagraph(blockId())] : blocks)
 /** The caption of the note `What is missing?` adds when the page's direction is a widely used topic. */
@@ -353,6 +355,24 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
     }
     return true
   }
+  /**
+   * `Keep these words as a new story`: a kept story with the selected words as its body, through the same
+   * service as the Stories view, then linked as picking a story links it (the link row is written on `Save plan`).
+   * The words are a person's own; no model is asked. Answers the service's sentence when it cannot be saved.
+   */
+  const keepAsStory = async (title: string, words: string): Promise<string | undefined> => {
+    try {
+      const story = await storiesBackend().add(student.id, { title: title.slice(0, STORY_TITLE_MAX), body: words.slice(0, STORY_BODY_MAX) })
+      setStories((had) => [...had, story])
+      setAt(undefined)
+      handle.linkStory({ id: story.id, title: story.title })
+      return undefined
+    } catch (e) {
+      return e instanceof Error && e.message ? e.message : 'The story could not be saved.'
+    }
+  }
+  // Words selected when the picker opened from `Link a story`; `@` opens it with none.
+  const keepWords = at ? handle.selectedQuote()?.quote.trim() || undefined : undefined
   const pullStories = () => {
     setAssistProblem(undefined)
     if (kept.length === 0) return setAssistProblem(`${student.firstName} has no kept stories yet. Add one from the Stories view.`)
@@ -377,7 +397,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
           <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} lit={{ studentFirstName: student.firstName }} />
         </PlanColumn>
         {slash && slashActive && <SlashMenu at={slash.at} groups={slashShown} active={slashActive} onPick={pickSlash} onActive={(id) => setSlash((had) => had && { ...had, active: id })} />}
-        {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} />}
+        {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} {...(keepWords ? { keep: { title: firstWords(keepWords, 6), onKeep: (title: string) => keepAsStory(title, keepWords) } } : {})} />}
         {dialog === 'link' && <LinkDialog current={now.link} onSet={(href) => handle.setLink(href)} onClose={() => setDialog(undefined)} />}
       </>
     ),

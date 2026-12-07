@@ -149,6 +149,11 @@ export interface StoryPickerProps {
   stories: { id: string; title: string }[]
   onPick: (story: { id: string; title: string }) => void
   onClose: () => void
+  /**
+   * A counselor's plan page with words selected: a first row, `Keep these words as a new story`, that asks for a
+   * title in the picker (prefilled) and makes the story. `onKeep` answers the service's sentence when it cannot.
+   */
+  keep?: { title: string; onKeep: (title: string) => Promise<string | undefined> }
 }
 
 /** The plan page's `/` menu, at the caret of an empty paragraph: `Exercises` and `Assistant`. A counselor's page only. */

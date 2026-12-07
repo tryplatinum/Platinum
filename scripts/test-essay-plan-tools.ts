@@ -149,6 +149,7 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   check('…and alone, it is the one note', alone.length === 1 && alone[0]?.noteSource === 'Common topic')
   const plain = planDoc.missingBlocks([{ text: 'One gap.', from: 'What the plan and the draft do not cover yet' }, { text: 'Two gaps.', from: 'What the plan and the draft do not cover yet' }], next)
   check('…with no common topic the notes are as before, one run', plain.length === 2 && plain.every((b) => b.noteSource === 'What the plan and the draft do not cover yet'))
+  check('Keep these words as a new story: the title is prefilled with the first six words', planDoc.firstWords('  Her uncle hands her   the keys on the first Saturday.', 6) === 'Her uncle hands her the keys')
   await vite.close()
 }
 

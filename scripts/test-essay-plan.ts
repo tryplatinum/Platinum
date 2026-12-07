@@ -287,6 +287,21 @@ const textOf = (doc: EssayDoc) => doc.blocks.map((b) => (b.type === 'paragraph' 
   check('an essay the server said nothing about is still listed, from the store alone', bare?.count === 3 && bare.hasPlan === false && bare.versions.length === 0 && bare.shared === false, bare)
 }
 
+// ── Keep these words as a new story (the plan page's story picker) ───────────
+{
+  // The picker sends the selected words through the Stories view's own add, then the page links them as picking a story does.
+  const words = 'Her uncle hands her the keys on the first Saturday she runs the stall alone.'
+  const made = await addStory(me, { studentId: KEVIN, title: 'Her uncle hands her the', body: words })
+  const row = stories().find((x) => x.id === made.id) as { status: string; source: string; body: string; student_id: string } | undefined
+  check('keep as a story: a kept story of the student, the words as its body, made as the Stories view makes one', row?.status === 'kept' && row.source === 'counselor' && row.body === words && row.student_id === KEVIN)
+  const had = await planFor(me, ESSAY)
+  const linked = page(...had.page.blocks.filter((b): b is ParagraphBlock => b.type === 'paragraph'), para('kp', words, `story:${made.id}`))
+  await savePlanPage(me, { documentId: ESSAY, page: linked, base: had.page })
+  check('…the selection is linked to it, and saving the page writes the same workspace_links row a linked story gets', links().some((l) => l.from_kind === 'essay' && l.from_id === ESSAY && l.to_kind === 'story' && l.to_id === made.id && l.relation === 'uses'))
+  const before = stories().length
+  check('…another firm’s student is refused, with the service’s sentence, and nothing is written', (await refusal(() => addStory(me, { studentId: THEIRS, title: 'Theirs', body: words })))?.code === 'not_found' && stories().length === before)
+}
+
 check('nothing tried to leave the machine', left === 0)
 console.log(failed === 0 ? `\nAll ${passed} essay plan checks passed.` : `\n${failed} of ${passed + failed} essay plan checks FAILED.`)
 if (failed > 0) process.exit(1)
