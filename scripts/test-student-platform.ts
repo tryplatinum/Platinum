@@ -127,6 +127,14 @@ file(CLOSED_SHARED_FILE, KEVIN, { title: 'CLOSED-SHARED-FILE', shared_with_stude
 file(CLOSED_OWN_FILE, KEVIN, { title: 'CLOSED-OWN-FILE', uploaded_by_kind: 'student_link', type_id: CLOSED_FOLDER })
 file(UPLOADING_FILE, KEVIN, { title: 'UPLOADING-FILE', uploaded_by_kind: 'student_link', file_status: 'uploading' })
 file(LILY_FILE, LILY, { title: 'LILY-FILE', shared_with_student: true })
+// Google files kept in Drive (no stored copy): shared and filed, not shared, and shared but in an owner-only folder.
+const LIVE_SHARED = U(75)
+const liveFile = (id: string, extra: Record<string, unknown>) =>
+  db.table('documents').push({ id, firm_id: FIRM, student_id: KEVIN, kind: 'other', name: 'Live', title: 'Live', category: 'other', added_by: 'counselor', added_on: day, type_id: OPEN_FOLDER, storage_path: null, mime_type: 'application/vnd.google-apps.document', file_status: 'filed', uploaded_by_kind: 'counselor', uploaded_by_user: OWNER, source: 'google_drive', drive_file_id: 'DRIVE-ID-SECRET', drive_url: 'https://docs.google.com/document/d/DRIVE-ID-SECRET/edit', shared_with_student: false, ...extra })
+liveFile(LIVE_SHARED, { title: 'Activities list, working copy', shared_with_student: true })
+liveFile(U(76), { title: 'LIVE-UNSHARED', drive_file_id: 'DRIVE-UNSHARED', drive_url: 'https://docs.google.com/document/d/DRIVE-UNSHARED/edit' })
+liveFile(U(77), { title: 'LIVE-CLOSED', shared_with_student: true, type_id: CLOSED_FOLDER, drive_file_id: 'DRIVE-CLOSED', drive_url: 'https://docs.google.com/document/d/DRIVE-CLOSED/edit' })
+db.table('documents').push({ id: U(78), firm_id: FIRM, student_id: KEVIN, kind: 'essay', name: 'UNSHARED-ESSAY', category: 'essay', added_by: 'counselor', added_on: day, type_id: null, storage_path: null, shared_with_student: false, drive_file_id: 'DRIVE-ESSAY', google_doc_owner: OWNER })
 db.table('tasks').push(
   { id: TASK_WAITING, firm_id: FIRM, student_id: KEVIN, title: 'Send your transcript', owner: 'student', status: 'todo', category: 'application', due_date: day, created_on: day, attachments: [], expects_document: 'application' },
   { id: TASK_DONE, firm_id: FIRM, student_id: KEVIN, title: 'Send the test scores', owner: 'student', status: 'done', category: 'testing', due_date: day, created_on: day, attachments: [], expects_document: 'testing' },
@@ -338,7 +346,10 @@ const age = (doc: string, seconds = 60) => {
   const byAccount = await post({ action: 'files_list' }, signedIn)
   const list = byLink.body.data as StudentFile[]
   check('files_list: by link and by sign-in, the same list', byLink.status === 200 && JSON.stringify(byLink.body.data) === JSON.stringify(byAccount.body.data))
-  check('files_list: the student’s own upload and the file shared with them, by folder', list.length === 2 && list.some((f) => f.id === OWN_FILE && f.mine && f.folder === 'Transcripts') && list.some((f) => f.id === SHARED_FILE && !f.mine && f.opensInPage), JSON.stringify(list))
+  const liveRow = list.find((f) => f.id === LIVE_SHARED)
+  check('files_list: a shared Google file kept in Drive is listed with its title and address only', Boolean(liveRow) && liveRow!.href === 'https://docs.google.com/document/d/DRIVE-ID-SECRET/edit' && liveRow!.what === 'Google Doc' && !('driveFileId' in liveRow!) && !/drive_file_id|google_doc_owner|uploaded_by_user|"source"/.test(byLink.text), JSON.stringify(liveRow))
+  check('files_list: never an unshared Google file, one in an owner-only folder, or an essay that is not shared', !['LIVE-UNSHARED', 'LIVE-CLOSED', 'DRIVE-UNSHARED', 'DRIVE-CLOSED', 'UNSHARED-ESSAY', 'DRIVE-ESSAY', OWNER].some((m) => byLink.text.includes(m)))
+  check('files_list: the student’s own upload and the file shared with them, by folder', list.length === 3 && list.some((f) => f.id === OWN_FILE && f.mine && f.folder === 'Transcripts') && list.some((f) => f.id === SHARED_FILE && !f.mine && f.opensInPage), JSON.stringify(list))
   check('files_list: never unshared, owner-only (shared or their own), still uploading, or another student’s', !['UNSHARED-COUNSELOR-FILE', 'CLOSED-SHARED-FILE', 'CLOSED-OWN-FILE', 'UPLOADING-FILE', 'LILY-FILE', 'OWNER-ONLY-FOLDER'].some((m) => byLink.text.includes(m)))
   check('files_list: no storage path in the answer', !/storage_path|documents\/|\/file\.pdf/.test(byLink.text))
   const events = db.table('document_events').length
@@ -354,6 +365,7 @@ const age = (doc: string, seconds = 60) => {
     ['a file still uploading', UPLOADING_FILE],
     ['another student’s', LILY_FILE],
     ['an essay', ESSAY],
+    ['a Google file kept in Drive (it opens in Google)', LIVE_SHARED],
   ] as const) {
     const byL = await post({ action: 'file_open', documentId: id })
     const byA = await post({ action: 'file_open', documentId: id }, signedIn)

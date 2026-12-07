@@ -14,11 +14,13 @@ export type ShareState =
 
 export const OWNER_ONLY_REASON = 'In an owner-only folder, so it cannot be shared with the student.'
 
-export function shareState(doc: Pick<StudentDocument, 'kind' | 'studentId' | 'storagePath' | 'uploadedByKind' | 'fileStatus' | 'typeId' | 'sharedWithStudent'>, folders: readonly Pick<DocumentType, 'id' | 'sensitivity'>[]): ShareState {
+export function shareState(doc: Pick<StudentDocument, 'kind' | 'studentId' | 'storagePath' | 'uploadedByKind' | 'fileStatus' | 'typeId' | 'sharedWithStudent'> & Partial<Pick<StudentDocument, 'source'>>, folders: readonly Pick<DocumentType, 'id' | 'sensitivity'>[]): ShareState {
   if (!doc.studentId) return { kind: 'none' }
   const folder = doc.typeId ? folders.find((f) => f.id === doc.typeId) : undefined
   const closed = Boolean(doc.typeId) && (!folder || folder.sensitivity !== 'standard')
-  if (doc.kind !== 'essay') {
+  // A Google Doc, Sheet or Slides file kept in Drive, once filed: shared means it is listed on the student's page (Google decides who can open it).
+  const liveGoogle = doc.kind !== 'essay' && !doc.storagePath && doc.source === 'google_drive' && doc.fileStatus === 'filed'
+  if (doc.kind !== 'essay' && !liveGoogle) {
     if (!doc.storagePath || doc.uploadedByKind === 'student_link' || doc.fileStatus === 'uploading' || doc.fileStatus === 'sorting') return { kind: 'none' }
   }
   if (closed) return { kind: 'refused', reason: OWNER_ONLY_REASON }

@@ -7,7 +7,7 @@
 // where it stopped. A sync starts when a folder is linked, when "Sync now" is
 // pressed, and when this tab opens with a folder last synced over 15 minutes ago.
 
-import { FolderSync } from 'lucide-react'
+import { FolderSync, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { REASON, SYNC_STALE_MS, type LinkedFolder } from '../../../shared/google'
 import { todayISO } from '../../lib/dates'
@@ -18,6 +18,7 @@ import { useStore } from '../../store/store'
 import type { ID, Student } from '../../types'
 import {Button, CardHeader, Pill, ProgressBar, useConfirm, useToast } from '../ui'
 import { ExternalLink } from '../ExternalLink'
+import { Menu, under, type MenuItem } from '../files/browser/Menu'
 
 interface SyncAnswer {
   folder: LinkedFolder
@@ -267,5 +268,106 @@ export function DriveFolders({ student, linked, onLink }: { student: Student; li
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * The same folders on the Documents tab, under Unsorted: one line each, with
+ * "Sync now" and a menu for the rest (open in Drive, what was not imported,
+ * import again, link another, unlink).
+ */
+export function DriveFolderLines({ student, linked, onLink }: { student: Student; linked: LinkedFolders; onLink: () => void }) {
+  const status = useGoogleStatus()
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [menu, setMenu] = useState<{ folder: LinkedFolder; at: { x: number; y: number; right?: number } }>()
+  const [open, setOpen] = useState<string>()
+  if (!status?.available || linked.folders.length === 0) return null
+  const ready = driveReady(status)
+  const items = (folder: LinkedFolder): MenuItem[] => {
+    const working = linked.syncing(folder.id) || folder.status === 'syncing'
+    return [
+      ...(folder.url ? [{ label: 'Open in Drive', href: folder.url }] : []),
+      ...(folder.skipped.length > 0 ? [{ label: open === folder.id ? 'Hide what was not imported' : `What was not imported · ${folder.skippedCount}`, onChoose: () => setOpen(open === folder.id ? undefined : folder.id) }] : []),
+      ...(folder.removedHere > 0 ? [{ label: `Import ${folder.removedHere === 1 ? 'the one' : `the ${folder.removedHere}`} deleted here again`, disabled: working || !ready, onChoose: () => void linked.importRemoved(folder.id).catch((e) => toast(reasonOf(e))) }] : []),
+      ...(ready ? [{ label: 'Link another Drive folder', onChoose: onLink }] : []),
+      {
+        label: 'Unlink',
+        danger: true,
+        divide: true,
+        disabled: linked.syncing(folder.id),
+        onChoose: async () => {
+          if (!(await confirm({ title: 'Unlink folder', body: `Unlink “${folder.name}”? Files already imported stay. New files in the folder are no longer imported.`, action: 'Unlink folder' }))) return
+          linked.unlink(folder.id).then(
+            () => toast('Folder unlinked. Imported files stay.'),
+            (e) => toast(reasonOf(e)),
+          )
+        },
+      },
+    ]
+  }
+  return (
+    <ul aria-label={`Drive folders linked to ${student.firstName}`}>
+      {linked.error && (
+        <li role="alert" className="text-caption py-2 text-bad">
+          {linked.error}
+        </li>
+      )}
+      {linked.folders.map((folder) => {
+        const busy = linked.syncing(folder.id)
+        const working = busy || folder.status === 'syncing'
+        return (
+          <li key={folder.id} className="border-b border-line">
+            <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+              <FolderSync size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="text-row break-all" title={DRIVE_FOLDER_LINE}>
+                  {folder.name}
+                </span>
+                <span role="status" className="text-caption block text-muted">
+                  {working && folder.total > 0
+                    ? `Imported ${folder.done} of ${folder.total}…`
+                    : working
+                      ? 'Reading the folder…'
+                      : folder.status === 'reconnect'
+                        ? folder.mine
+                          ? 'Your Google connection has ended. Reconnect it in Settings.'
+                          : 'The colleague who linked this folder needs to reconnect Google.'
+                        : folder.status === 'error'
+                          ? (folder.lastError ?? 'The last sync stopped.')
+                          : folder.lastSyncedAt
+                            ? `Linked Drive folder · last synced ${when(folder.lastSyncedAt)}`
+                            : 'Linked Drive folder · not synced yet'}
+                  {folder.missingFileIds.length > 0 && ` · ${folder.missingFileIds.length} no longer in Drive`}
+                </span>
+              </span>
+              <Button busy={working} disabled={folder.status === 'reconnect'} onClick={() => void linked.sync(folder.id, true)}>
+                {working ? 'Syncing…' : 'Sync now'}
+              </Button>
+              <button
+                type="button"
+                aria-label={`More for ${folder.name}`}
+                className="control flex w-10 items-center justify-center rounded-control text-muted hover:bg-surface-2 hover:text-heading pointer-coarse:w-11"
+                onClick={(e) => setMenu({ folder, at: under(e.currentTarget) })}
+              >
+                <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+            </div>
+            {open === folder.id && folder.skipped.length > 0 && (
+              <ul className="motion-rise text-caption mb-3 flex flex-col gap-1 border-l-2 border-line pl-4">
+                {folder.skipped.map((s, i) => (
+                  <li key={i}>
+                    {/* Someone who did not link the folder is told why files were left out, not their names. */}
+                    {s.name && folder.mine && <span className="break-all font-medium">{s.name} </span>}
+                    <span className="text-muted">{s.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        )
+      })}
+      {menu && <Menu items={items(menu.folder)} at={menu.at} label={`More for ${menu.folder.name}`} onClose={() => setMenu(undefined)} />}
+    </ul>
   )
 }
