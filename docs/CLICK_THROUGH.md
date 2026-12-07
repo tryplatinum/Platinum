@@ -368,6 +368,25 @@ Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well a
 127. **Delete and download.** Delete a task linked to a promise; then Download my data.
     *Afterwards:* the promise is Open with no task. The zip has `promises.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Shown as, Dropped reason, Linked task, Link, Done at, Created) and a read-me line about it.
 
+## Student activity on Today and in the assistant
+
+No migration. The students and records are the invented sample; nothing here sends anything.
+
+128. **Today's students part.** Open Today.
+    *Afterwards:* inside "Today's briefing", under its count lines, a heading "Since Friday" on a Monday ("Since yesterday" on other weekdays) with More on the right. Up to five students, each name a link to their page, with one line such as "finished 2 tasks, added a transcript, essay grew by 180 words". Below, "Gone quiet" with up to three students: "nothing in 9 days, 2 tasks waiting". No names of essays, no words from a message or an essay.
+129. **It moves when a student does something.** As Kevin (secret link or `/me`), finish a task and send a message; back on the laptop, reload Today.
+    *Afterwards:* Kevin is in the students part and his line includes "finished 1 task" and "sent 1 message", and, if he was in "Gone quiet", he is no longer there. The Inbox's `Students` tab still has his message row (one per student), and Mark read takes it away without changing the Today line.
+130. **More.** Press More.
+    *Afterwards:* the Students list.
+131. **Brief me.** Press Brief me (needs the model).
+    *Afterwards:* the assistant answers who moved and who has gone quiet, one line a student, with the same numbers as the box; it does not say anyone "looked at" or "opened" anything.
+132. **What changed for one student.** In the assistant's general thread ask "what changed for Kevin this week?", then "who has gone quiet?".
+    *Afterwards:* both answers rest on `student_activity` (the tool shows in the turn's sources); counts and days, no text. In Kevin's own thread, asking about another student is refused.
+133. **A meeting prep.** Prepare a brief for Kevin's next meeting.
+    *Afterwards:* "Changes since the last meeting" lists files, essays, messages and the rest beside the tasks, by whom.
+134. **Phone.** Today at 390 px.
+    *Afterwards:* each student is two lines (name, then what changed); nothing scrolls sideways.
+
 ## Plan editor tools
 
 On Kevin's personal statement (invented). Nothing here changes the plan page until you select words, type `/` on an empty line, or press a button that was already there; nothing is sent anywhere. Marks: **(model)** needs `ANTHROPIC_API_KEY`. In the preview, add `&docs=off&plan=sample` to the personal statement's address and open the plan page (`Plan` tab → `Edit plan`, or `?doc=plan`): an invented page about a lost robotics final, one line already marked; the assistant answers there with fixed text.

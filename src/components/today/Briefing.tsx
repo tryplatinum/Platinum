@@ -1,24 +1,31 @@
 // "Today's briefing" on Today: up to six lines, each a count that links to
-// where to act on it (lib/briefing.ts). Worked out on load from the data
-// already in the page and the essays' version dates; no AI call. "Brief me"
-// opens the assistant's general thread and asks it for the day.
+// where to act on it (lib/briefing.ts), then the students part: up to five
+// students with what changed since the counselor's last working day, and a
+// quieter group of students who have gone quiet, each name linking to their
+// page. Worked out on load from the data already in the page, the essays'
+// version dates and word counts, and a few who-and-when reads, through the one
+// activity model (shared/studentActivity.ts); no AI call and no text. "Brief
+// me" opens the assistant's general thread and asks it for the day, which it
+// answers from the same model (its student_activity tool).
 //
 // Not shown on an empty firm or while Getting started shows (Today decides).
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { addDays, todayISO } from '../../lib/dates'
-import { briefing, QUIET_DAYS, type EssayChange } from '../../lib/briefing'
+import { addDays, toISODate, todayISO } from '../../lib/dates'
+import { briefing, briefingStudents, QUIET_DAYS, type BriefingStudent, type EssayChange } from '../../lib/briefing'
+import { LOOKBACK_DAYS, lastWorkingDay, studentActivityReport } from '../../../shared/studentActivity'
 import { summarizeAll } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { followUps, meetingsForToday, slippingStudents } from '../../lib/today'
 import { essayBackend } from '../../services/essays'
 import { useBilling } from '../../services/billing'
-import { useStudentActivity } from '../../services/essayActivity'
+import { useActivityExtras } from '../../services/activityReads'
+import { useActivityRecords, useStudentActivity } from '../../services/essayActivity'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
-import { Button, Section } from '../ui'
+import { Button, RuledHeading, Section, SectionLink } from '../ui'
 import { useDraftNotices, useTranscriptsWaiting } from '../inbox/TranscriptsReady'
 import { draftNeedsPress } from '../../../shared/transcriptView'
 
@@ -91,10 +98,11 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       followUps: followUps(data, all, today),
     })
   }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, meetingsToConfirm, transcriptsReady, draftsReady, draftsStuck])
+  const students = useBriefingStudents()
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>
-      {lines.length === 0 ? (
+      {lines.length === 0 && students ? null : lines.length === 0 ? (
         <p className="text-row -mt-4 flex min-h-12 items-center border-b border-line text-muted">Nothing needs you right now.</p>
       ) : (
         <ul className="-mt-4">
@@ -107,6 +115,48 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
           ))}
         </ul>
       )}
+      {students && (
+        <div data-briefing-students className={lines.length ? 'mt-6' : '-mt-4'}>
+          <RuledHeading level={3} action={<SectionLink to="/app/students" aria-label="More: all students">More</SectionLink>}>
+            {students.heading}
+          </RuledHeading>
+          {students.moved.length > 0 && <StudentLines rows={students.moved} kind="moved" />}
+          {students.quiet.length > 0 && (
+            <>
+              <p className="text-caption mt-4 text-muted" id="briefing-quiet">
+                Gone quiet
+              </p>
+              <StudentLines rows={students.quiet} kind="quiet" labelledBy="briefing-quiet" />
+            </>
+          )}
+        </div>
+      )}
     </Section>
+  )
+}
+
+/** The students part: the one activity model over the records the page holds, since the last working day. No model call. */
+function useBriefingStudents() {
+  const extras = useActivityExtras()
+  const records = useActivityRecords(extras)
+  return useMemo(() => {
+    const today = todayISO()
+    const report = studentActivityReport(records, { since: lastWorkingDay(today), today, dayOf: (at) => toISODate(new Date(at)), lookbackDays: LOOKBACK_DAYS })
+    return briefingStudents(report)
+  }, [records])
+}
+
+function StudentLines({ rows, kind, labelledBy }: { rows: BriefingStudent[]; kind: 'moved' | 'quiet'; labelledBy?: string }) {
+  return (
+    <ul aria-labelledby={labelledBy} className={kind === 'quiet' ? 'border-t border-line' : undefined}>
+      {rows.map((row) => (
+        <li key={row.studentId} data-briefing-student={kind} className="flex min-h-12 flex-wrap items-baseline gap-x-2 border-b border-line py-3">
+          <Link to={row.to} className="text-row hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center">
+            {row.name}
+          </Link>
+          <span className={kind === 'quiet' ? 'text-body text-muted' : 'text-body'}>{row.words}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

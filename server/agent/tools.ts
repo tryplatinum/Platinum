@@ -25,6 +25,7 @@ import { prepareMeetingBrief } from './brief.js'
 import { essayBrainstorm } from './essay.js'
 import { runEssayModeTool } from './essayMode.js'
 import { essayActivity, essayHistory, essayTextRefusal, getEssay } from './essayTools.js'
+import { studentActivityTool } from './activity.js'
 import { takeAi } from '../aiBudget.js'
 import { AI_BUDGET_MESSAGE } from '../../shared/contract.js'
 import { insertProposal } from './proposals.js'
@@ -129,6 +130,8 @@ export async function runTool(ctx: AgentContext, name: string, raw: unknown): Pr
         return await getTranscriptExcerpt(ctx, input)
       case 'list_meeting_agreements':
         return await listMeetingAgreements(ctx, input)
+      case 'student_activity':
+        return await studentActivityTool(ctx, input)
       case 'get_earlier_conversation':
         return await getEarlierConversation(ctx, input)
       case 'prepare_meeting_brief':
