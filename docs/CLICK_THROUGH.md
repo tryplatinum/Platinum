@@ -368,6 +368,33 @@ Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well a
 127. **Delete and download.** Delete a task linked to a promise; then Download my data.
     *Afterwards:* the promise is Open with no task. The zip has `promises.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Shown as, Dropped reason, Linked task, Link, Done at, Created) and a read-me line about it.
 
+## The morning summary on Today
+
+Needs migration `20261215000027_daily_briefs` (**not pushed yet**), `ANTHROPIC_API_KEY`, and `DAILY_BRIEF` not set to `off`. Without the migration Today is exactly as before: no summary, no held rows, no message. Promise lines need `…000025` too. Steps 128 to 133 also work in the preview with nothing set up (`npx vite`, then `/preview.html?path=/app/today&brief=ready`): the lines there are made in code from the invented firm, not by the model. **No one has looked at this in a browser yet**, so steps 128 to 131 are the first look.
+
+128. **The look, on a laptop.** Preview `&brief=ready` in a window wider than 1024 px, then the same with `&theme=dark`.
+    *Afterwards:* one "Today's briefing" box. At its top up to 5 summary lines, a small spark before the first, each one line (cut with "…"; hover shows the whole line), each a link; then a caption "Written this morning at 8:02 · Write again (2 left)" (in the preview, the time is an hour and a half ago, so "this afternoon" and the like); then a hairline and the count lines as before. No second box, no border or colour that is not the rest of the page's. In dark, the caption and lines are readable (muted, not faint) and the hairlines show.
+129. **The look, on a phone.** The same at 390 px wide (browser device mode), light and dark.
+    *Afterwards:* each summary line wraps to two lines at most; the caption wraps under the time when there is no room; every row is a finger's height; nothing scrolls sideways.
+130. **Loading does not move the page.** Preview `&brief=slow`, reload.
+    *Afterwards:* three soft grey rows hold the summary's place for about 2.5 seconds, then the lines replace them; what is below the box (the stat tiles) does not jump. With fewer lines than held rows the extra space closes smoothly.
+131. **Keyboard and screen reader.** With `&brief=ready`, press Tab from the top of Today.
+    *Afterwards:* each summary line is a stop with a visible focus ring, then Write again, then the count lines. VoiceOver reads "Morning summary, list, N items" and each line in full. Press Write again: it reads "Writing…" and keeps focus; then "Summary written again." is announced. After the second rewrite the button is gone and focus is on the summary box.
+132. **The quiet lines.** Preview `&brief=none`, `&brief=allowance`, `&brief=failed`, `&brief=again`.
+    *Afterwards:* `none`: "Nothing to summarise this morning." and no Write again. `allowance`: "No summary today: the firm's AI allowance is used up." with Write again. `failed`: "The summary couldn't be written this morning." with Write again. `again`: press Write again; the earlier lines stay with a note under them. Never a red box. Under every quiet line the count lines show, with "N promises overdue" when there are any.
+133. **Links.** With `&brief=ready`, press a promise line, then go back and press a meeting line.
+    *Afterwards:* the promise line scrolls to "Promises due this week" and moves focus to it (where the card shows: live with `…000025` pushed and a promise due; in the preview it may be absent, and the page stays at the top); the meeting line opens that student's meetings.
+134. **The first real summary. (live)** Sign in with a firm that has a meeting today, an overdue promise and a quiet essay with a deadline within 30 days. Open Today.
+    *Afterwards:* held rows for a moment, then up to 5 lines in plain English: the overdue promise first ("You promised …, N days late"), then today's meeting. Every name, date and number on a line is one Platinum holds; no line says to send, text or email anyone; no line quotes an essay. Each link lands where the line is about. The caption says the time you opened it.
+135. **Cached for the day. (live)** Reload Today, open Students, come back.
+    *Afterwards:* the same lines and the same "Written … at" time, at once. Open Today in a second tab at the same moment as the first on a new day: one summary, the same in both.
+136. **Write again. (live)** Press Write again twice.
+    *Afterwards:* "(1 left)", then the button is gone. Each press may change the lines and the time. A fourth try is not offered.
+137. **Counselor only. (live)** Open a student's secret link, `/me` as a student, and a parent message draft.
+    *Afterwards:* no summary anywhere, and nothing of it in the assistant's "Brief me" answer either (that answer is its own).
+138. **A second counselor. (live)** Sign in as another counselor of the same firm, then as the owner.
+    *Afterwards:* each sees a summary of their own Today only; the owner does not see the counselor's.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.
@@ -381,5 +408,6 @@ Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well a
 - A meeting card says Failed: the reason is under it. A transcript left on Transcribing may be waiting for Groq's hourly limit and goes on by itself; a failed transcription keeps its audio 24 hours for Retry, then removes it. With `RECORDING` not `on` no transcript screen shows at all.
 - An Inbox row "Drafting follow-ups…" that never changes: drafting runs only while someone in the firm has Platinum open (it is driven by the page, every 15 seconds while one waits). A run cut short is taken over after 3 minutes. "Couldn't draft" says why; Try again starts it over without paying twice for parts already condensed.
 - History's rows say "N agreed" and no promise rows or Today section appear: migration `20261215000025_meeting_promises` is not pushed. "Promises could not be read just now" means the read failed; reopen the page.
+- Today has no summary and no quiet line: migration `20261215000027_daily_briefs` is not pushed, `DAILY_BRIEF` is `off`, or the server has no `ANTHROPIC_API_KEY`. The count lines work as before. "The summary couldn't be written this morning." means the model call failed; Write again tries once more (3 writes a day in all).
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.
 - An essay page that says "This is Platinum’s last copy" is a Google Doc essay that cannot be written from here: Google is not connected (reconnect it in Settings), the doc is in another counselor's Drive, Google cannot open the doc, or `ESSAY_DOCS` is off. The save line says `Read only` or `Reconnect Google`. "This change could not be written to the Google Doc. It is kept on this device, and Platinum keeps trying." means Google kept refusing a write; nothing typed is lost.

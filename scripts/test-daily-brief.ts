@@ -4,7 +4,9 @@
 // no raw text), the lines (invented refs dropped, links from the facts only,
 // limits), and the todayBrief action (cache, Write again, allowance, failure
 // paths, the two-tab claim, the 14-day cleanup) against an in-memory store
-// and a stand-in model. No keys and no network. Every person is invented.
+// and a stand-in model; the logs; counselor only (a sweep of every app file);
+// and Today (phase 4). No keys and no network. Every person is invented.
+// The real-model cases are in scripts/test-ai.ts (npm run test:ai -- dailyBrief).
 //
 //   node --import tsx scripts/test-daily-brief.ts     (also part of npm run test:notes)
 
@@ -394,6 +396,17 @@ const capture = async <T>(work: () => Promise<T>): Promise<T> => {
   const f = await capture(() => todayBrief(caller, {}))
   check('…the caseload not readable: failed, no unit, no call', f.state === 'failed' && seen.take === 0 && seen.run === 0 && f.writesLeft === BRIEF_WRITES)
   briefDeps.read = savedRead
+  // An error whose message carries a name and a promise's words: the log gets a code, never the message.
+  reset()
+  const before = logged.length
+  const savedRun = briefDeps.run
+  briefDeps.run = async () => {
+    throw new Error('Zephyrine Okonkwo-Vale: Send the scholarship list')
+  }
+  const g = await capture(() => todayBrief(caller, {}))
+  briefDeps.run = savedRun
+  const failLines = logged.slice(before).filter((l) => /daily brief failed/.test(l))
+  check('a failure is logged as a code only, never the error’s words', g.state === 'failed' && failLines.length === 1 && /"code":"server_error"/.test(failLines[0]) && !logged.slice(before).some((l) => /Zephyrine|Okonkwo|scholarship/.test(l)), failLines)
 }
 {
   reset()
@@ -427,6 +440,20 @@ console.log('\nCounselor only')
     }
   })
   check('no student, student-link or assistant file reads daily_briefs or the summary', files.length > 0 && !files.some(([, t]) => /daily_briefs|dailyBrief|todayBrief/.test(t)), files.filter(([, t]) => /daily_briefs|dailyBrief|todayBrief/.test(t)).map(([f]) => f).join(', '))
+  // A sweep of every app file (not a fixed list): only these may name the table,
+  // the action or the summary. A new student, parent or secret-link file that
+  // reads daily_briefs, or calls todayBrief, fails here.
+  const walk = (d: string): string[] => readdirSync(new URL(`../${d}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : []))
+  const appFiles = [...['api', 'server', 'shared', 'src'].flatMap(walk), ...readdirSync(new URL('../', import.meta.url)).filter((f) => /^preview.*\.tsx?$/.test(f))]
+  const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const tableReaders = appFiles.filter((f) => /daily_briefs/.test(read(f))).sort()
+  check('only the server run (and the dispatcher’s sweep) names daily_briefs; shared/dailyBrief.ts and the generated types describe it', tableReaders.join() === 'server/dailyBrief/run.ts,server/dispatch.ts,shared/dailyBrief.ts,src/lib/database.types.ts', tableReaders)
+  check('…and the dispatcher only through sweepDailyBriefs (no read of its own)', !/from\(['"]daily_briefs['"]\)/.test(read('server/dispatch.ts')) && !/from\(['"]daily_briefs['"]\)/.test(read('shared/dailyBrief.ts')))
+  const allowed = new Set(['api/ai.ts', 'server/dailyBrief/facts.ts', 'server/dailyBrief/run.ts', 'server/dailyBrief/shape.ts', 'server/dispatch.ts', 'server/env.ts', 'server/log.ts', 'server/prompts.ts', 'shared/contract.ts', 'shared/dailyBrief.ts', 'src/components/today/Briefing.tsx', 'src/components/today/MorningSummary.tsx', 'src/lib/briefing.ts', 'src/lib/database.types.ts', 'src/lib/deviceData.ts', 'src/lib/morningSummary.ts', 'src/services/aiClient.ts', 'src/services/dailyBrief.ts', 'preview.dailyBrief.ts', 'preview.tsx'])
+  const named = appFiles.filter((f) => /daily_briefs|dailyBrief|todayBrief|DailyBrief|MorningSummary|morningSummary/.test(read(f)))
+  const strays = named.filter((f) => !allowed.has(f))
+  check(`counselor only: of ${appFiles.length} app files, only the ${allowed.size} known counselor/server files name the summary (none under student, parent, link or agent code)`, appFiles.length > 100 && strays.length === 0 && named.length > 10, strays)
+  check('…and none of those is a student, parent, secret-link or assistant file', ![...allowed].some((f) => /student|parent|link|agent|\/me\b/i.test(f)))
   const stored: StoredBriefLine = { text: 'x', to: 'meeting', ref: '', href: '' }
   check('a stored line has exactly the four fields the migration describes', Object.keys(stored).join() === 'text,to,ref,href')
 }
@@ -501,6 +528,28 @@ console.log('\nToday')
   check('…only Today’s briefing uses it', users.join() === 'src/components/today/Briefing.tsx,src/components/today/MorningSummary.tsx' && /<Briefing /.test(src('src/screens/counselor/Today.tsx')))
   const service = src('src/services/dailyBrief.ts')
   check('the browser keeps only a row count on the device, under the firm and the person, never a line', /scopedKey\(ROWS_KEY/.test(service) && /JSON\.stringify\(\{ day: todayISO\(\), rows \}\)/.test(service) && !/localStorage\.setItem\([^)]*(answer|lines|text)/.test(service))
+}
+
+// ── Cohesion: the migration, the server and the browser say the same limits (phase 5) ──
+
+console.log('\nCohesion')
+{
+  const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const sql = src('supabase/migrations/20261215000027_daily_briefs.sql')
+  const states = /check \(state in \(([^)]*)\)\)/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1)) ?? []
+  const quietStates = Object.keys(BRIEF_QUIET_LINE).filter((s) => s !== 'off')
+  check('the table’s states are the server’s (all but off, which is never stored)', states.length === 5 && states.sort().join() === quietStates.sort().join(), states)
+  check(`the table keeps at most ${BRIEF_LINES} lines and ${BRIEF_WRITES} writes, as the server does`, sql.includes(`jsonb_array_length(lines) <= ${BRIEF_LINES}`) && sql.includes(`writes between 0 and ${BRIEF_WRITES}`))
+  check('the model name is cut to the column’s 80 characters', /char_length\(model\) <= 80/.test(sql) && /model\.slice\(0, 80\)/.test(src('server/dailyBrief/run.ts')))
+  const worst: StoredBriefLine[] = Array.from({ length: BRIEF_LINES }, () => ({ text: '陳'.repeat(BRIEF_LINE_MAX), to: 'follow_ups', ref: 'p40', href: `/app/students/${'0'.repeat(36)}/essays/${'0'.repeat(36)}` }))
+  const bytes = Buffer.byteLength(JSON.stringify(worst))
+  check(`five of the longest lines (all Chinese, the longest link) fit the table’s 8 KB with room (${bytes} bytes)`, bytes < 8192 / 2)
+  const client = src('src/services/aiClient.ts')
+  const clientStates = /state: z\.enum\(\[([^\]]*)\]\)/.exec(client.slice(client.indexOf('const briefAnswer')))?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1)) ?? []
+  check('the browser reads every state the server answers, and no other', clientStates.sort().join() === Object.keys(BRIEF_QUIET_LINE).sort().join(), clientStates)
+  check('the browser keeps the server’s limits (lines, writes)', /\.max\(BRIEF_LINES\)/.test(client) && /\.max\(BRIEF_WRITES\)/.test(client))
+  const access = JSON.parse(src('docs/access.json')) as unknown
+  check('docs/access.json lists the table and the todayBrief action', JSON.stringify(access).includes('daily_briefs') && JSON.stringify(access).includes('todayBrief'))
 }
 
 console.log(failed === 0 ? `\nAll ${count} daily brief checks passed.` : `\n${failed} of ${count} daily brief checks FAILED.`)
