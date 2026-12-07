@@ -116,6 +116,10 @@ export interface EditorHandle {
   setDoc: (doc: EssayDoc, incoming?: Record<string, string>) => void
   /** Adds paragraphs at the end (a note block on the plan page). */
   append: (doc: EssayDoc) => void
+  /** The paragraph that holds the start of the selection: its id and clean text. Undefined when the editor is not editable. */
+  selectedBlock: () => { id: string; text: string } | undefined
+  /** Puts the blocks after the paragraph with that id and the caret in the last one; at the end, as `append`, when the id is gone. Nothing when the editor is not editable. */
+  insertAfter: (blockId: string, doc: EssayDoc) => void
 }
 
 /** The toolbar groups of the spec, by number. The plan page and a story show 1, 4, 5 and 7. */

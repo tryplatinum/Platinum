@@ -1,10 +1,11 @@
-// The plan page's two assistant buttons, reached through /api/ai (api/ai.ts)
+// The plan page's assistant features, reached through /api/ai (api/ai.ts)
 // inside the firm's daily AI allowance, and the guarded ask every essay model
 // call goes through (the build and the scan in build.ts, the assistant's
 // checks in server/agent/essayMode.ts):
 //
 //   planIdeas      short notes from the student's record and kept stories.
 //   planMissing    what the plan page and the draft do not cover yet.
+//   planDig        `Dig deeper`: one question to ask the student about one line.
 //
 // Every model answer is checked before anything is shown or saved: the word
 // caps, and the guard (essayEcho) against all the student's essays. On a
@@ -33,7 +34,7 @@ import {
   type EssayModelOutput,
 } from '../../shared/essayAi.js'
 import { essayEcho, guardWords } from '../../shared/essayGuard.js'
-import { PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, RETRY_NOTE, planIdeasUser, planMissingUser } from './prompts.js'
+import { PLAN_DIG_SYSTEM, PLAN_IDEAS_SYSTEM, PLAN_MISSING_SYSTEM, RETRY_NOTE, planDigUser, planIdeasUser, planMissingUser } from './prompts.js'
 import { EssayReadError, readEssayDoc, readVersion, studentEssayTexts } from './read.js'
 
 type Db = SupabaseClient<Database>
@@ -76,6 +77,8 @@ export async function runEssayAi<F extends EssayAiFeature>(caller: EssayCaller, 
     switch (feature) {
       case 'planIdeas':
         return (await planIdeas(caller, parsed.data as EssayAiInput<'planIdeas'>)) as EssayAiReply<F>
+      case 'planDig':
+        return (await planDig(caller, parsed.data as EssayAiInput<'planDig'>)) as EssayAiReply<F>
       default:
         return (await planMissing(caller, parsed.data as EssayAiInput<'planMissing'>)) as EssayAiReply<F>
     }
@@ -114,11 +117,11 @@ export async function askChecked<F extends EssayModelFeature, T>(
 const within = (text: string, cap: number) => text.trim().length > 0 && guardWords(text) <= cap
 const echoes = (texts: readonly string[], essays: readonly string[]) => texts.some((t) => essayEcho(t, essays) !== undefined)
 
-// ── The plan page's two buttons ─────────────────────────────────────────────
-// Both answer note blocks for the end of the counselor's plan page. Neither
+// ── The plan page's assistant features ──────────────────────────────────────
+// Each answers note blocks for the counselor's plan page. None
 // saves anything: the page is the counselor's, and a note is theirs to keep,
 // change or delete before they save it. A student's session never reaches
-// /api/ai, so neither can be started by a student.
+// /api/ai, so none can be started by a student.
 
 const STORY_TEXT_SENT = 800
 const STORIES_SENT = 20
@@ -171,4 +174,24 @@ export function checkPlanMissing(out: EssayModelOutput<'planMissing'>, essays: r
   if (list.some((n) => !within(n, ESSAY_AI_CAPS.planNote))) return { problem: 'caps' }
   if (echoes(list, essays)) return { problem: 'echo' }
   return { value: { notes: list.map((text) => ({ text, from: 'What the plan and the draft do not cover yet' })) } }
+}
+
+/** The caption of a `Dig deeper` note as the server answers it. The browser shows `Ask {first name}` in its place. */
+export const DIG_FROM = 'A question to ask'
+
+async function planDig(caller: EssayCaller, input: EssayAiInput<'planDig'>): Promise<EssayAiReply<'planDig'>> {
+  const doc = await readEssayDoc(caller.client, caller.firmId, input.documentId)
+  const essays = await studentEssayTexts(caller.client, caller.firmId, doc.studentId)
+  await essayAiDeps.spend(caller.firmId, caller.userId)
+  return askChecked('planDig', PLAN_DIG_SYSTEM, planDigUser({ prompt: doc.prompt ?? '', page: input.page, line: input.line }), 300, (out) => checkPlanDig(out, essays))
+}
+
+const ASKS = /[?？]$/
+
+/** One question as one note, or the rule it broke: empty, over the cap or not a question is `caps`; repeating an essay is `echo`. Exported for the checks. */
+export function checkPlanDig(out: EssayModelOutput<'planDig'>, essays: readonly string[]): { problem?: Problem; value?: EssayAiReply<'planDig'> } {
+  const question = out.question.trim()
+  if (!within(question, ESSAY_AI_CAPS.planNote) || !ASKS.test(question)) return { problem: 'caps' }
+  if (echoes([question], essays)) return { problem: 'echo' }
+  return { value: { notes: [{ text: question, from: DIG_FROM }] } }
 }

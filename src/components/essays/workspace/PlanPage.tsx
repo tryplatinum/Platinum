@@ -93,6 +93,11 @@ export function PlanColumn({ prompt, limit, children, assistant }: PlanColumnPro
               <AssistButton busy={assistant.busy === 'missing'} disabled={working} onClick={assistant.onMissing}>
                 What is missing?
               </AssistButton>
+              {assistant.busy === 'dig' && (
+                <span role="status" className="text-caption text-muted">
+                  Thinking of a question…
+                </span>
+              )}
             </div>
             {assistant.problem && (
               <Note tone="warn" role="alert">

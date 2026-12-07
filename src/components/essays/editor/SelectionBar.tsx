@@ -3,8 +3,11 @@
 // `Comment`, since a suggestion is made of words. It never takes focus from
 // the editor: a press on it keeps the selection where it is. One of the three
 // things allowed a shadow (the float surface menus use).
+//
+// On a counselor's plan page `Dig deeper` follows `Link a story`: one question
+// for the counselor to ask the student about the selected line.
 
-import { AtSign, Highlighter, Link, MessageCircle } from 'lucide-react'
+import { AtSign, Highlighter, Link, LoaderCircle, MessageCircle, Shovel } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { KEYS, ToolButton, keepFocus } from './Toolbar'
 import type { Box, EditorHandle, EditorNow } from './types'
@@ -14,6 +17,8 @@ const BAR_HEIGHT = 36
 /** Between the bar and the words, and the least between the bar and the window's edge. */
 const GAP = 8
 const LAST = 'text-caption inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 font-medium text-ink-soft hover:bg-surface-2'
+/** A new control on a phone: at least 44px under a coarse pointer. */
+const COARSE = 'pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
 /**
  * Where the bar goes: centred over the selection, 8px above it, kept inside
@@ -27,7 +32,22 @@ export function placeBar(sel: Box, width: number, view: { width: number; height:
   return { top: Math.round(top), left: Math.round(left) }
 }
 
-export function SelectionBar({ now, handle, onComment, onLink, onStory }: { now: EditorNow; handle: EditorHandle; /** Absent on a story: there is nothing to comment on. */ onComment?: () => void; onLink: () => void; /** The plan page: `Link a story` takes Comment's place. */ onStory?: (at: Box) => void }) {
+export function SelectionBar({
+  now,
+  handle,
+  onComment,
+  onLink,
+  onStory,
+  dig,
+}: {
+  now: EditorNow
+  handle: EditorHandle
+  /** Absent on a story: there is nothing to comment on. */ onComment?: () => void
+  onLink: () => void
+  /** The plan page: `Link a story` takes Comment's place. */ onStory?: (at: Box) => void
+  /** A counselor's plan page only: `Dig deeper` after `Link a story`. `busy` while its question is on its way; `disabled` while another assistant answer is. */
+  dig?: { busy: boolean; disabled?: boolean; onPress: () => void }
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const shown = now.selection !== undefined && now.editable
   // The bar's width before it is measured: five buttons, Comment and the padding.
@@ -76,6 +96,20 @@ export function SelectionBar({ now, handle, onComment, onLink, onStory }: { now:
             <span>Comment</span>
           </button>
         )
+      )}
+      {dig && (
+        <button
+          type="button"
+          data-tool="Dig deeper"
+          aria-disabled={dig.busy || dig.disabled || undefined}
+          aria-busy={dig.busy || undefined}
+          onMouseDown={keepFocus}
+          onClick={dig.busy || dig.disabled ? undefined : dig.onPress}
+          className={`${LAST} ${COARSE} aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+        >
+          {dig.busy ? <LoaderCircle size={14} strokeWidth={1.75} className="motion-spin motion-busy shrink-0" aria-hidden /> : <Shovel size={16} strokeWidth={1.75} aria-hidden />}
+          <span>Dig deeper</span>
+        </button>
       )}
     </div>
   )

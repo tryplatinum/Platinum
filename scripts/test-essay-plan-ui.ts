@@ -88,6 +88,14 @@ const FIXED = 'What the assistant adds lands on the page as notes you can edit o
   const [m1, , m3] = buttons(missing)
   check('What is missing? at work: busy, and Ideas disabled', /aria-busy="true"/.test(m3 ?? '') && / disabled=""/.test(m1 ?? '') && !/aria-busy/.test(m1 ?? ''))
 
+  // Plan editor tools: at rest the column is what it was; `Dig deeper` at work is one status caption in the row.
+  check('at rest: still the three Assistant buttons, in the same order, and the same caption, with no status line', countOf(c, /data-assist="true"/g) === 3 && inOrder(c, ['Ideas from Maya’s notes and profile', 'Pull in Maya’s stories', 'What is missing?', FIXED]) && !c.includes('role="status"') && !c.includes('Thinking of a question'))
+  const digging = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ busy: 'dig' }) })
+  const [d1, d2, d3] = buttons(digging)
+  check('Dig deeper at work: one caption with role=status in the Assistant row, “Thinking of a question…”', countOf(digging, /role="status"/g) === 1 && /data-assistant-row[^>]*>.*<span role="status" class="text-caption text-muted">Thinking of a question…<\/span><\/div>/.test(digging))
+  check('…the two model buttons wait meanwhile, neither spinning; Pull in stays pressable', / disabled=""/.test(d1 ?? '') && / disabled=""/.test(d3 ?? '') && !digging.includes('motion-spin') && !/ disabled=""/.test(d2 ?? ''))
+  check('a student’s column has no status caption either', !html(plan.PlanColumn, { children: PAGE }).includes('role="status"'))
+
   const problem = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ problem: 'The assistant could not be reached. Try again in a minute.' }) })
   check('a problem is one warn caption with role=alert, above the fixed line', /<div role="alert" class="text-caption text-warn">The assistant could not be reached/.test(problem) && inOrder(problem, ['role="alert"', FIXED]))
 }

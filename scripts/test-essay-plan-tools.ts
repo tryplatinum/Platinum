@@ -1,0 +1,65 @@
+// Offline checks of the plan editor tools inside the editor: where a `Dig
+// deeper` question lands (by block id, after typing elsewhere, and at the end
+// when its paragraph is gone) and which paragraph a selection is in. The
+// editor's own schema runs on a ProseMirror state with no browser. No keys,
+// no network. Only invented people.
+//
+//   node --import tsx scripts/test-essay-plan-tools.ts      (part of npm run test:notes)
+
+import { getSchema } from '@tiptap/core'
+import { EditorState, TextSelection } from '@tiptap/pm/state'
+import type { EssayDoc, ParagraphBlock } from '../shared/essayWorkspace'
+import { blockPos, insertAfterTr, selectedBlockIn } from '../src/components/essays/editor/blocks'
+import { fromEditor, toEditor } from '../src/components/essays/editor/convert'
+import { essayExtensions, newBlockId } from '../src/components/essays/editor/schema'
+
+let failed = 0
+let count = 0
+function check(name: string, ok: boolean, detail?: unknown): void {
+  count++
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail !== undefined ? `  (${JSON.stringify(detail)})` : ''}`)
+}
+
+const schema = getSchema(essayExtensions())
+const para = (id: string, text: string, over: Partial<ParagraphBlock> = {}): ParagraphBlock => ({ type: 'paragraph', id, style: 'normal', align: 'left', lineSpacing: 1.5, spaceAfter: false, indentFirstLine: 0, indentStart: 0, runs: text ? [{ text }] : [], ...over })
+const stateOf = (doc: EssayDoc) => EditorState.create({ schema, doc: schema.nodeFromJSON(toEditor(doc, newBlockId)) })
+const nodes = (doc: EssayDoc) => (toEditor(doc, newBlockId).content ?? []).map((b) => schema.nodeFromJSON(b))
+const texts = (state: EditorState) => fromEditor(state.doc).blocks.map((b) => (b.type === 'paragraph' ? b.runs.map((r) => r.text).join('') : `[${b.type}]`))
+const ids = (state: EditorState) => fromEditor(state.doc).blocks.map((b) => b.id)
+const caretBlock = (state: EditorState) => state.selection.$from.parent.attrs.id as string
+const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturday you ran it alone?', { noteSource: 'Ask Maya' }), para('a1', '')] }
+
+// ── Which paragraph the selection is in ──────────────────────────────────────
+{
+  const page = stateOf({ blocks: [para('p1', 'Start at the stall.'), para('p2', 'She ran the stall alone one Saturday.'), para('p3', 'The ending is open.')] })
+  const p2 = blockPos(page.doc, 'p2')!
+  const selected = page.apply(page.tr.setSelection(TextSelection.create(page.doc, p2.pos + 5, blockPos(page.doc, 'p3')!.pos + 4)))
+  check('selectedBlock: the paragraph that holds the start of the selection, by id, with its whole clean text', JSON.stringify(selectedBlockIn(selected)) === JSON.stringify({ id: 'p2', text: 'She ran the stall alone one Saturday.' }))
+}
+
+// ── Where a question lands ───────────────────────────────────────────────────
+{
+  let page = stateOf({ blocks: [para('p1', 'Start at the stall.'), para('p2', 'She ran the stall alone one Saturday.'), para('p3', 'The ending is open.')] })
+  // Asked about p2; meanwhile the counselor types a new paragraph above it and words into p1.
+  const p1End = blockPos(page.doc, 'p1')!.pos + 1 + 'Start at the stall.'.length
+  page = page.apply(page.tr.insertText(' Her uncle opens it.', p1End))
+  page = page.apply(page.tr.insert(0, schema.nodeFromJSON({ type: 'paragraph', attrs: { id: 'p0' }, content: [{ type: 'text', text: 'A new first line.' }] })))
+  const tr = insertAfterTr(page, 'p2', nodes(QUESTION))!
+  const after = page.apply(tr)
+  check('insertAfter: the note lands right under its paragraph after text was typed above it', JSON.stringify(ids(after)) === JSON.stringify(['p0', 'p1', 'p2', 'q1', 'a1', 'p3']), ids(after))
+  check('…the note keeps its caption, and the empty paragraph follows it', fromEditor(after.doc).blocks[3]?.type === 'paragraph' && (fromEditor(after.doc).blocks[3] as ParagraphBlock).noteSource === 'Ask Maya' && texts(after)[4] === '')
+  check('…the caret is in the empty paragraph after the note', caretBlock(after) === 'a1' && after.selection.empty)
+  check('…nothing else on the page changed', texts(after)[1] === 'Start at the stall. Her uncle opens it.' && texts(after)[5] === 'The ending is open.')
+
+  const gone = page.apply(page.tr.delete(blockPos(page.doc, 'p2')!.pos, blockPos(page.doc, 'p2')!.pos + blockPos(page.doc, 'p2')!.node.nodeSize))
+  const end = gone.apply(insertAfterTr(gone, 'p2', nodes(QUESTION))!)
+  check('insertAfter: when the paragraph was deleted meanwhile, the note goes to the end of the page', JSON.stringify(ids(end).slice(-2)) === JSON.stringify(['q1', 'a1']) && ids(end).length === 5 && caretBlock(end) === 'a1')
+  const blank = stateOf({ blocks: [] })
+  const filled = blank.apply(insertAfterTr(blank, 'nowhere', nodes(QUESTION))!)
+  check('…and on an empty page the one empty paragraph is replaced, as append does', JSON.stringify(ids(filled)) === JSON.stringify(['q1', 'a1']))
+  check('insertAfter with nothing to insert does nothing', insertAfterTr(page, 'p2', []) === undefined)
+}
+
+console.log(failed === 0 ? `\nAll ${count} plan editor tool checks passed.` : `\n${failed} of ${count} plan editor tool checks FAILED.`)
+process.exit(failed === 0 ? 0 : 1)

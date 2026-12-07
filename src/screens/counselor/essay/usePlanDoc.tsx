@@ -8,6 +8,8 @@
 // where it came from; it is never a sentence for the essay. A person can edit
 // or delete a note like any other text. `Pull in stories` makes no model call:
 // it lists the kept stories as links. Saving the page calls no model either.
+// `Dig deeper` on the selection bar puts one question to ask the student
+// right under the selected line's paragraph, with an empty line for the answer.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyParagraph, type EssayDoc, type EssayPlan, type ParagraphBlock, type Story } from '../../../../shared/essayWorkspace'
@@ -76,7 +78,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string>()
-  const [busy, setBusy] = useState<'ideas' | 'missing'>()
+  const [busy, setBusy] = useState<'ideas' | 'missing' | 'dig'>()
   const [assistProblem, setAssistProblem] = useState<string>()
   const [at, setAt] = useState<Box>()
   const [reading, setReading] = useState(true)
@@ -235,6 +237,28 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       setBusy(undefined)
     }
   }
+  /**
+   * `Dig deeper`: one question about the selected line, as a note right under its paragraph (found by its
+   * block id when it lands, so typing elsewhere meanwhile is fine), with an empty paragraph after it for the answer.
+   */
+  const dig = async () => {
+    if (busy) return
+    const line = handle.selectedBlock()
+    const text = line?.text.trim()
+    if (!line || !text) return
+    setBusy('dig')
+    setAssistProblem(undefined)
+    try {
+      // The page as it is now holds the earlier questions, so the next one is a different one.
+      const reply = await callEssayAi('planDig', { documentId: essay.id, page: handle.cleanText().text.slice(0, 12_000), line: text.slice(0, 600) })
+      const question = reply.notes[0]
+      if (question) handle.insertAfter(line.id, { blocks: [noteBlock(question.text, `Ask ${student.firstName}`, blockId()), emptyParagraph(blockId())] })
+    } catch (e) {
+      setAssistProblem(said(e, 'The assistant could not answer. Try again in a moment.'))
+    } finally {
+      setBusy(undefined)
+    }
+  }
   const pullStories = () => {
     setAssistProblem(undefined)
     if (kept.length === 0) return setAssistProblem(`${student.firstName} has no kept stories yet. Add one from the Stories view.`)
@@ -256,7 +280,7 @@ export function usePlanDoc({ student, essay, active, onLeave, onStory, onSaved }
       <>
         <PlanColumn prompt={essay.essayPrompt} limit={limit} assistant={{ studentFirstName: student.firstName, busy, problem: assistProblem ?? problem, onIdeas: () => void assist('ideas'), onStories: pullStories, onMissing: () => void assist('missing') }}>
           <EssaySurface editor={editor} groups="page" label={`${essay.name}, the plan`} />
-          <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} />
+          <SelectionBar now={now} handle={handle} onLink={() => setDialog('link')} onStory={(box) => setAt(box)} dig={{ busy: busy === 'dig', disabled: busy !== undefined && busy !== 'dig', onPress: () => void dig() }} />
         </PlanColumn>
         {at && <StoryPicker at={at} stories={kept.map((s) => ({ id: s.id, title: s.title }))} onPick={(story) => (setAt(undefined), handle.linkStory(story))} onClose={() => setAt(undefined)} />}
         {dialog === 'link' && <LinkDialog current={now.link} onSet={(href) => handle.setLink(href)} onClose={() => setDialog(undefined)} />}

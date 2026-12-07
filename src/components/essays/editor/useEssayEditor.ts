@@ -16,6 +16,7 @@ import { useEditor } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ESSAY_DEFAULTS, INDENT_STEP_PT, type EssayDoc, type EssayLimit } from '../../../../shared/essayWorkspace'
 import { checkCounts, essayCheck, sentences, type CheckCounts } from '../../../lib/essayCheck'
+import { insertAfterTr, selectedBlockIn } from './blocks'
 import { blockOf, fromEditor, toEditor } from './convert'
 import { DrawnMarks, cleanIndex, countCharacters, countIn, countWords, drawnKey, findAll, overOffset, type Drawn } from './marks'
 import { cleanPastedHtml, safeHref } from './paste'
@@ -729,6 +730,19 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
         e.chain()
           .insertContentAt(empty ? { from: 0, to: e.state.doc.content.size } : e.state.doc.content.size, blocks)
           .run()
+      },
+      selectedBlock: () => {
+        const e = ed()
+        return e && e.isEditable ? selectedBlockIn(e.state) : undefined
+      },
+      insertAfter: (blockId, doc) => {
+        const e = ed()
+        if (!e || !e.isEditable) return
+        const json = toEditor(doc, newBlockId).content ?? []
+        const tr = insertAfterTr(e.state, blockId, json.map((b) => e.schema.nodeFromJSON(b)))
+        if (!tr) return
+        e.view.dispatch(tr)
+        e.view.focus()
       },
     }
   }, [editor, refresh, stopReading])

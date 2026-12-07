@@ -10,8 +10,8 @@
 //
 // Nothing is stored here. The request carries the facts, the response carries
 // the draft, and neither is logged. This function never writes to the database.
-// The plan page's two essay features (shared/essayAi.ts, server/essays/ai.ts)
-// read the essay as the caller and save nothing.
+// The plan page's essay features (shared/essayAi.ts, server/essays/ai.ts:
+// planIdeas, planMissing, planDig) read the essay as the caller and save nothing.
 
 import { z } from 'zod'
 import { FEATURES, INPUTS, MAX_REQUEST_BYTES, SERVER_ONLY_FEATURES, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../shared/contract.js'

@@ -1,9 +1,9 @@
 // The essay model calls, as the browser and the server both read them: what
-// the browser sends to /api/ai for the plan page's two buttons, what the model
+// the browser sends to /api/ai for the plan page's assistant features, what the model
 // is held to in every essay call, and what comes back.
 //
-// GUARDRAIL: the model's output schemas have short notes to the counselor, the
-// plan's summary, goal and short points, and yes-or-no marks. None has a field for
+// GUARDRAIL: the model's output schemas have short notes and questions to the
+// counselor, the plan's summary, goal and short points, and yes-or-no marks. None has a field for
 // replacement, rewritten, continued or sample text, so there is nowhere to put
 // one. Every field is checked against the student's essays (essayEcho in
 // shared/essayGuard.ts) and against the word caps below before it is shown or
@@ -46,6 +46,8 @@ export const ESSAY_AI_INPUTS = {
   planIdeas: z.object({ documentId: id, studentFirstName: text(40), sources: z.array(AngleSource).max(40) }),
   /** The plan page's `What is missing?`: what the page (as the counselor has it now, saved or not) and the draft do not cover yet. */
   planMissing: z.object({ documentId: id, page: z.string().max(12_000) }),
+  /** The plan page's `Dig deeper`: one question to ask the student about one line. `line` is the selected words widened to their whole paragraph, as clean text. */
+  planDig: z.object({ documentId: id, page: z.string().max(12_000), line: z.string().min(1).max(600) }),
 } as const
 
 export type EssayAiFeature = keyof typeof ESSAY_AI_INPUTS
@@ -72,6 +74,8 @@ export const ESSAY_MODEL_OUTPUTS = {
     /** One to three notes, each at most 30 words: something the prompt asks for that neither the page nor the draft covers. */
     notes: z.array(z.string()),
   }),
+  /** `Dig deeper`: one question, at most 30 words, for the counselor to ask the student. Never an answer, never wording. */
+  planDig: z.object({ question: z.string() }),
   /**
    * The build of the Plan tab from a saved plan page (server/essays/build.ts).
    * `buildOutput` of shared/essayWorkspace.ts with every field present (a
@@ -115,6 +119,8 @@ export const ESSAY_AI_REPLIES = {
   /** Note blocks for the end of the plan page. `from` is the block's caption; `storyIds` are kept stories the note draws on. */
   planIdeas: z.object({ notes: z.array(z.object({ text: z.string(), from: z.string(), storyIds: z.array(z.string()) })) }),
   planMissing: z.object({ notes: z.array(z.object({ text: z.string(), from: z.string() })) }),
+  /** Exactly one note; `from` is `A question to ask`. The browser writes the caption `Ask {first name}` itself. */
+  planDig: z.object({ notes: z.array(z.object({ text: z.string(), from: z.string() })).length(1) }),
 } as const
 export type EssayAiReply<F extends EssayAiFeature> = z.infer<(typeof ESSAY_AI_REPLIES)[F]>
 

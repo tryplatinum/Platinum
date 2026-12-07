@@ -122,8 +122,8 @@ export interface PlanColumnProps {
   assistant?: {
     /** For the buttons' words: "Ideas from Maya’s notes and profile", "Pull in Maya’s stories". */
     studentFirstName: string
-    /** Which of the two model-backed buttons is at work. */
-    busy?: 'ideas' | 'missing'
+    /** Which model-backed ask is at work: the two buttons, or `Dig deeper` from the selection bar (one status caption in the row). */
+    busy?: 'ideas' | 'missing' | 'dig'
     /** Why the last press brought nothing, in words. */
     problem?: string
     onIdeas: () => void
