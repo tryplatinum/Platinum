@@ -25,7 +25,9 @@ import { useData, useStore } from '../../store/store'
 import type { ID, StudentDocument } from '../../types'
 import { Button, Field, Modal, ModalFooter, inputClass, useConfirm, useToast } from '../ui'
 import { EntryDetails } from './browser/DetailsPanel'
+import { EssayShareDialog } from '../essays/EssayShareDialog'
 import { StudentPicker } from './FilingRow'
+import { LiveShareDialog } from './ShareWithStudent'
 import type { MenuItem } from './browser/Menu'
 import { MoveDialog } from './browser/MoveDialog'
 import { downloadFile, moveToFolder, reasonOf, remove } from './browser/ops'
@@ -62,6 +64,7 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
   const [showing, setShowing] = useState<DocEntry>()
   const [preview, setPreview] = useState<{ ids: ID[]; open: ID }>()
   const [giving, setGiving] = useState<DocEntry>()
+  const [sharing, setSharing] = useState<DocEntry>()
   const [busy, setBusy] = useState(false)
   const data = () => useStore.getState().data
   const nameOf = (entry: DocEntry) => studentFirstName?.(entry) ?? firstOf(data().students.find((s) => s.id === entry.studentId)?.firstName)
@@ -210,11 +213,13 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
         if (entry.studentId) patchStory(entry.studentId, entry.id, { studentCanSee: on })
         void reloadDocExtras(entry.studentId!)
       } else if (entry.kind === 'essay' && entry.doc?.driveFileId) {
-        // An essay that is a Google Doc: stopping takes the doc's access away first, and only then the essay's.
-        if (on) return toast(`This essay is a Google Doc. Share it from the essay’s page, so the doc is shared ${who} too.`)
+        // An essay that is a Google Doc: starting asks for the student's Google address and shares the doc first
+        // (the essay page's own dialog); stopping takes the doc's access away first, and only then the essay's.
+        if (on) return setSharing(entry)
         await essayDocBackend().share(entry.id, '', false)
         await setSharedWithStudent(entry.id, false)
-      } else await setSharedWithStudent(entry.id, on)
+      } else if (entry.kind === 'google' && on) return setSharing(entry)
+      else await setSharedWithStudent(entry.id, on)
       toast(on ? `Shared ${who}.` : `No longer shared ${who}.`)
     } catch (error) {
       toast(gone(error))
@@ -361,6 +366,8 @@ export function useEntryActions({ from, studentFirstName }: { /** Where an essay
         </Modal>
       )}
       {giving && <GiveCopy entry={giving} onClose={() => setGiving(undefined)} />}
+      {sharing?.doc && sharing.kind === 'essay' && data().students.some((x) => x.id === sharing.studentId) && <EssayShareDialog essay={sharing.doc} student={data().students.find((x) => x.id === sharing.studentId)!} doc="mine" onClose={() => setSharing(undefined)} />}
+      {sharing?.doc && sharing.kind === 'google' && <LiveShareDialog doc={sharing.doc} firstName={nameOf(sharing) ?? 'The student'} onClose={() => setSharing(undefined)} />}
       {preview && previewDocs.length > 0 && <PreviewWindow list={previewDocs as StudentDocument[]} openId={preview.open} onOpen={(id) => setPreview((p) => p && { ...p, open: id })} onClose={() => setPreview(undefined)} lockStudent goneFromDrive={(d) => d.driveState === 'gone'} />}
     </>
   )

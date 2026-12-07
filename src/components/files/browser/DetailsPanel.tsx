@@ -11,6 +11,7 @@ import { useData, useStore } from '../../../store/store'
 import type { StudentDocument } from '../../../types'
 import { livesInLabel, type DocEntry } from '../../../lib/docEntries'
 import { Pill } from '../../ui'
+import { ShareWithStudent } from '../ShareWithStudent'
 import { ExternalLink } from '../../ExternalLink'
 
 export function FileDetails({ doc, goneFromDrive }: { doc: StudentDocument; goneFromDrive?: boolean }) {
@@ -125,11 +126,13 @@ export function EntryDetails({ entry, studentFirstName }: { entry: DocEntry; stu
         )}
     </dl>
   )
+  const share = doc && doc.studentId ? <ShareWithStudent doc={doc} firstName={studentFirstName} /> : null
   if (doc && entry.kind !== 'essay')
     return (
       <div className="flex flex-col gap-4">
         <FileDetails doc={doc} goneFromDrive={doc.driveState === 'gone'} />
         {extra}
+        {share}
       </div>
     )
   return (
@@ -144,6 +147,7 @@ export function EntryDetails({ entry, studentFirstName }: { entry: DocEntry; stu
         {entry.kind === 'story' && line('Folder', 'Stories stay with the essays.')}
       </dl>
       {extra}
+      {share}
     </div>
   )
 }

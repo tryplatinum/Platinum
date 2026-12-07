@@ -754,6 +754,8 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('a folder the member cannot see counts as closed', shareState({ ...doc, typeId: 'unknown' }, folders).kind === 'refused')
   check('the student’s own upload, one still arriving, a link, or one with no student: nothing to share', ['student_link', 'uploading', 'nopath', 'nostudent'].every((k) => shareState({ ...doc, ...(k === 'student_link' ? { uploadedByKind: 'student_link' as const } : k === 'uploading' ? { fileStatus: 'uploading' as const } : k === 'nopath' ? { storagePath: undefined } : { studentId: undefined as unknown as string }) }, folders).kind === 'none'))
   check('an essay can be shared without a stored file', shareState({ ...doc, kind: 'essay' as const, storagePath: undefined }, folders).kind === 'toggle')
+  check('a filed Google file kept in Drive can be shared (listed on the student’s page)', shareState({ ...doc, storagePath: undefined, source: 'google_drive' as const, fileStatus: 'filed' as const }, folders).kind === 'toggle')
+  check('…but not while it waits to be filed', shareState({ ...doc, storagePath: undefined, source: 'google_drive' as const, fileStatus: 'suggested' as const }, folders).kind === 'none')
 
   const tabs = studentTabs('/s', { essaysWithNewComments: 2, unreadMessages: 0, filesRequested: 1 })
   check('the student’s five tabs, under the link', tabs.map((t) => t.to).join() === '/s,/s/essays,/s/files,/s/messages,/s/account')

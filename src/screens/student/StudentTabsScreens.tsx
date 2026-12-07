@@ -163,14 +163,27 @@ export function StudentFiles() {
   const token = useStudentToken()
   const counselorFirst = useStore((s) => s.data.firm.counselorFirstName)
   const counselor = counselorOf(counselorFirst)
+  const base = useStudentBase()
   const read = useCallback(() => listStudentFiles(token), [token])
   const { value: files, error, reload } = useLoaded(read)
+  // The essays shared with the student, as links to their pages: the same read as the Essays page.
+  const readEssays = useCallback(() => listStudentEssays(token), [token])
+  const { value: essays } = useLoaded(readEssays)
   return (
     <>
       <h1 tabIndex={-1} className="text-title focus:outline-none">
         Files
       </h1>
       <AddFile counselorName={counselorFirst} />
+      {essays && essays.length > 0 && (
+        <Section title="Essays and writing">
+          <ul className="flex flex-col">
+            {essays.map((e) => (
+              <EssayRow key={e.id} essay={e} to={`${base}/essays/${e.id}`} />
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section title="Your files">
         {error && !files ? (
           <Failed message={error} retry={reload} />
@@ -201,6 +214,12 @@ function FileLine({ file, token }: { file: StudentFile; token: string | undefine
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const open = async () => {
+    // A Google file opens in Google, in a new tab, from its own address: Google decides who may read it.
+    if (file.href) {
+      const safe = safeHref(file.href, { mailto: false })
+      if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
+      return
+    }
     // In this tab: a phone blocks a new one opened after the wait, and Back comes back here (a link's token is kept for the tab).
     // The signed address lives 60 seconds and passes the same rule as every other address before it is used.
     setBusy(true)
@@ -220,11 +239,12 @@ function FileLine({ file, token }: { file: StudentFile; token: string | undefine
       <span className="min-w-0">
         <span className="text-row block break-words">{file.name}</span>
         <span className="text-caption block text-muted">
+          {file.what ? `${file.what} · ` : ''}
           {file.mine ? 'Added by you' : 'Shared with you'} · {formatDate(file.addedOn)}
         </span>
       </span>
-      <Button busy={busy} onClick={() => void open()} aria-label={`${file.opensInPage ? 'Open' : 'Download'} ${file.name}`}>
-        {file.opensInPage ? 'Open' : 'Download'}
+      <Button busy={busy} onClick={() => void open()} aria-label={`${file.href || file.opensInPage ? 'Open' : 'Download'} ${file.name}`}>
+        {file.href || file.opensInPage ? 'Open' : 'Download'}
       </Button>
     </li>
   )
