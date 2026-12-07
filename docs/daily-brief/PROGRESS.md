@@ -133,3 +133,5 @@ Done in one commit (the one that adds this entry; its hash is in `git log -1 -- 
 - **Docs**: PLAN.md sections 4 and 8; CLICK_THROUGH.md steps 128 to 131 and 134.
 - Typecheck, lint, test:notes (first run), test:outbox, ZOOM_FAKE=0 build and check:bundle pass.
 - **Question Q14**: re-run the ordinary-day case once with the next allowed real call to confirm `unmatched` is 0 with the connector words allowed. Recommended: yes, with the next `test:ai -- dailyBrief` run.
+
+- **Pronouns (Dec 7)**: the dailyBrief prompt now says to refer to people by first name or relation ("his mother", "the parent"), never he, she or they for a student, since the facts hold no pronouns; "He", "She", "He’s" and "She’s" are out of the text check's ordinary words again (Then, Also and the other connectors stay), so a sentence calling a student by a pronoun loses its link. Checks: the rule is in the prompt, He/She are flagged (test-daily-brief 131). No real call. Six checks pass.

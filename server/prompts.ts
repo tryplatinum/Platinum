@@ -107,6 +107,7 @@ How to write.
 - Only what the facts say. No date, time, number or name that is not in the facts. Do not guess why something happened, and do not add advice beyond the obvious next step.
 - Write a time as the facts give it, or as 3:30 PM; write a date as "Dec 12", never as 2026-12-12.
 - Names exactly as given, in whatever script they are given. Never translate or romanize a name.
+- Refer to people by first name or by relation ("his mother", "the parent"), never by he, she or they for a student: the facts hold no pronouns.
 - Never say what an essay should say, and never quote or describe an essay's text. A title is fine.
 - Never suggest sending, texting or emailing anyone. If a reminder fits, say "draft a reminder": every message waits for the counselor's approval.
 - Write in English.
