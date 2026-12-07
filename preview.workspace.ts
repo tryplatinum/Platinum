@@ -27,7 +27,41 @@ interface LinkRow {
   relation: LinkRelation
 }
 
-export function previewWorkspace(options: { studentId: string; studentFirstName: string; counselorFirstName: string; essays: () => PreviewEssayFacts[]; empty?: boolean }) {
+/** `&plan=sample`: the invented plan page. */
+const SAMPLE_PLAN = [
+  'The team lost the regional robotics final when the arm jammed in the last ten seconds.',
+  'That winter he rewrote the onboarding notes for the new programmers.',
+  'Pairing every new member with someone for their first month.',
+  'Avoid the trophy list, it is in the activities section already.',
+  'The ending could be the first match the new team won without him at the controls.',
+]
+
+let questionsAsked = 0
+/**
+ * PREVIEW ONLY: fixed answers for the plan page's assistant features, with no model, so every tool can be seen
+ * without a key. A page that names a lost final or competition also gets a `Common topic` note.
+ */
+export async function previewEssayAi(feature: string, input: Record<string, unknown>): Promise<unknown> {
+  await new Promise((done) => setTimeout(done, 700))
+  if (feature === 'planDig') {
+    const questions = ['What happened in the minute after the arm jammed, and who was standing next to you?', 'What did you do the next morning that nobody asked you to do?', 'Why did the new programmers matter to you more than the trophy?']
+    return { notes: [{ text: questions[questionsAsked++ % questions.length], from: 'A question to ask' }] }
+  }
+  if (feature === 'planMissing') {
+    const page = String(input.page ?? '')
+    const notes = [{ text: 'Neither the plan nor the draft says what changed afterwards, which the prompt asks for.', from: 'What the plan and the draft do not cover yet' }]
+    const common = /\b(lost|loss|lose|competition|final)\b/i.test(page) ? [{ text: 'A lost competition is a common topic. Ask what was done the week after that nobody asked for.', from: 'Common topic' }] : []
+    return { notes: [...notes, ...common] }
+  }
+  if (feature === 'planThreads') {
+    const lines = (input.lines as { id: string }[] | undefined) ?? []
+    const half = Math.ceil(lines.length / 2)
+    return { threads: [{ name: 'The final and what jammed', lineIds: lines.slice(0, half).map((l) => l.id) }, { name: 'Teaching the new members', lineIds: lines.slice(half).map((l) => l.id) }].filter((t) => t.lineIds.length >= 2) }
+  }
+  return undefined
+}
+
+export function previewWorkspace(options: { studentId: string; studentFirstName: string; counselorFirstName: string; essays: () => PreviewEssayFacts[]; empty?: boolean; /** `&plan=sample`: each essay's plan page starts with an invented page, one line marked She lit up. */ samplePlan?: boolean }) {
   let n = 0
   const id = () => `00000000-0000-4000-8000-${(++n).toString(16).padStart(12, '0')}`
   const blockId = () => `w${(++n).toString(36)}`
@@ -94,7 +128,16 @@ export function previewWorkspace(options: { studentId: string; studentFirstName:
   const link = (from: LinkRow['from'], to: LinkRow['to'], relation: LinkRelation) => {
     if (!links.some((l) => l.from.kind === from.kind && l.from.id === from.id && l.to.kind === to.kind && l.to.id === to.id && l.relation === relation)) links.push({ id: id(), from, to, relation })
   }
-  const emptyPlan = (essayId: string): EssayPlan => ({ essayId, page: docFromText('', blockId), pageText: '', changedSinceBuild: false, points: [] })
+  const emptyPlan = (essayId: string): EssayPlan => {
+    if (!options.samplePlan) return { essayId, page: docFromText('', blockId), pageText: '', changedSinceBuild: false, points: [] }
+    // An invented page on a lost robotics final (a common topic), with one line marked She lit up.
+    const page = docFromText(SAMPLE_PLAN.join('\n'), blockId)
+    const lit = page.blocks[2]
+    if (lit?.type === 'paragraph') lit.lit = true
+    const plan: EssayPlan = { essayId, page, pageText: cleanText(page), savedAt: day(1), savedBy: options.counselorFirstName, savedByKind: 'counselor', changedSinceBuild: true, points: [] }
+    plans.set(essayId, plan)
+    return plan
+  }
 
   const planBackend: PlanBackend = {
     get: async (essayId) => structuredClone(plans.get(essayId) ?? emptyPlan(essayId)),

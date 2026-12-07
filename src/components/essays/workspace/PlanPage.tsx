@@ -90,7 +90,7 @@ export function PlanColumn({ prompt, limit, children, assistant }: PlanColumnPro
                 {`${t.name} · ${t.count}`}
               </button>
             ))}
-            <button type="button" className={`${QUIET_SM} pointer-coarse:min-h-11`} onClick={assistant.threads.onClose}>
+            <button type="button" className={`${QUIET_SM} pointer-coarse:min-h-11 pointer-coarse:min-w-11`} onClick={assistant.threads.onClose}>
               Close
             </button>
           </div>

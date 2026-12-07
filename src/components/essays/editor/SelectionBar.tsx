@@ -110,6 +110,7 @@ export function SelectionBar({
         <button
           type="button"
           data-tool="Dig deeper"
+          title="Dig deeper"
           aria-disabled={dig.busy || dig.disabled || undefined}
           aria-busy={dig.busy || undefined}
           onMouseDown={keepFocus}
@@ -117,7 +118,8 @@ export function SelectionBar({
           className={`${LAST} ${COARSE} aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
         >
           {dig.busy ? <LoaderCircle size={14} strokeWidth={1.75} className="motion-spin motion-busy shrink-0" aria-hidden /> : <Shovel size={16} strokeWidth={1.75} aria-hidden />}
-          <span>Dig deeper</span>
+          {/* Under 640px the bar keeps one row: the word is read out, not drawn. */}
+          <span className="max-sm:sr-only">Dig deeper</span>
         </button>
       )}
     </div>

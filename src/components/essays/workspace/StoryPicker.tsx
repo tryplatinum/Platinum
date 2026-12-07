@@ -143,8 +143,9 @@ export function StoryPicker({ at, stories, onPick, onClose, keep }: StoryPickerP
       ) : (
         <>
           {keep && (
-            <div id={optionId(0)} role="option" aria-selected={active === 0} data-keep-option className={cx(ROW, active === 0 && 'bg-surface-2')} onPointerMove={() => active !== 0 && setActive(0)} onClick={() => choose(0)}>
-              <span className="min-w-0 truncate">{KEEP_ROW}</span>
+            // Its words wrap rather than cut off in the 240px list.
+            <div id={optionId(0)} role="option" aria-selected={active === 0} data-keep-option className={cx(ROW, 'py-1.5', active === 0 && 'bg-surface-2')} onPointerMove={() => active !== 0 && setActive(0)} onClick={() => choose(0)}>
+              <span className="min-w-0">{KEEP_ROW}</span>
             </div>
           )}
           {stories.length === 0 && !keep ? (

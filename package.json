@@ -35,6 +35,7 @@
     "build:brand": "node --import tsx scripts/build-brand-assets.ts",
     "build:programs": "node --env-file-if-exists=.env.local --import tsx scripts/build-cip-programs.ts",
     "eval:profile": "node --import tsx scripts/eval-profile.ts",
+    "eval:plan-tools": "node --import tsx scripts/eval-plan-tools.ts",
     "serve:dist": "node --import tsx scripts/serve-dist.ts",
     "docs:access": "node --import tsx scripts/access-doc.ts",
     "retention:report": "node --import tsx scripts/retention-report.ts"

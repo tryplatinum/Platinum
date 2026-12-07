@@ -53,12 +53,13 @@ export function SlashMenu({ at, groups, active, onPick, onActive }: SlashMenuPro
               role="option"
               aria-selected={item.id === active}
               data-slash-option={item.id}
-              className={cx('text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11', item.id === active && 'bg-surface-2')}
+              className={cx('text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11', item.note && 'flex-wrap py-1.5', item.id === active && 'bg-surface-2')}
               onPointerMove={() => item.id !== active && onActive(item.id)}
               onClick={() => onPick(item.id)}
             >
               <span className="min-w-0 truncate">{item.label}</span>
-              {item.note && <span className="text-caption ml-auto shrink-0 pl-2 text-muted">{item.note}</span>}
+              {/* Why the row cannot be picked yet, on a line of its own under the label. */}
+              {item.note && <span className="text-caption basis-full text-muted">{item.note}</span>}
             </div>
           ))}
         </div>

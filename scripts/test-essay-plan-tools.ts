@@ -153,5 +153,15 @@ const QUESTION: EssayDoc = { blocks: [para('q1', 'What happened the first Saturd
   await vite.close()
 }
 
+// ── The way to try the prompts ───────────────────────────────────────────────
+{
+  const pkg = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+  const evalSrc = readFileSync(new URL('./eval-plan-tools.ts', import.meta.url), 'utf8')
+  check('eval:plan-tools is its own command and never part of test:notes', /"eval:plan-tools": "node --import tsx scripts\/eval-plan-tools\.ts"/.test(pkg) && !/"test:notes": "[^"]*eval-plan-tools/.test(pkg))
+  check('…it removes every Supabase setting before loading anything, reads only ANTHROPIC_API_KEY, and never prints the key', evalSrc.indexOf('/SUPABASE/i.test(name)') < evalSrc.indexOf("await import('../server/claude.js')") && (evalSrc.match(/process\.env\.[A-Z_]+/g) ?? []).every((v) => v === 'process.env.ANTHROPIC_API_KEY' || v === 'process.env.AI_REFUSAL_FALLBACK') && !/console\.\w+\([^)]*\bkey\b/.test(evalSrc))
+  check('…it runs planDig, planMissing with common and planThreads over six invented pages: two thin, two rich, one common topic, one Chinese', ['planDig', 'planMissing', 'planThreads', "out.common"].every((t) => evalSrc.includes(t)) && (evalSrc.match(/name: 'thin/g) ?? []).length === 2 && (evalSrc.match(/name: 'rich/g) ?? []).length === 2 && evalSrc.includes("name: 'a common topic") && evalSrc.includes("name: 'in Chinese'"))
+  check('…and checks each answer with the server’s own checks', ['checkPlanDig(', 'checkPlanMissing(', 'checkPlanThreads('].every((t) => evalSrc.includes(t)))
+}
+
 console.log(failed === 0 ? `\nAll ${count} plan editor tool checks passed.` : `\n${failed} of ${count} plan editor tool checks FAILED.`)
 process.exit(failed === 0 ? 0 : 1)
