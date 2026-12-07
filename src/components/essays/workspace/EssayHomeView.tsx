@@ -190,11 +190,11 @@ export function EssayHomeView(props: EssayHomeViewProps) {
   const menuItems = (open: Open): MenuItem[] => {
     switch (open.kind) {
       case 'student':
-        return [{ label: 'All students', current: !filters.student, onChoose: () => props.onStudent(undefined) }, ...home.students.map((s) => ({ label: s.name, current: s.id === filters.student, onChoose: () => props.onStudent(s.id) }))]
+        return [{ label: 'Student', current: !filters.student, onChoose: () => props.onStudent(undefined) }, ...home.students.map((s) => ({ label: s.name, current: s.id === filters.student, onChoose: () => props.onStudent(s.id) }))]
       case 'college':
-        return [{ label: 'All colleges', current: !filters.college, onChoose: () => props.onCollege(undefined) }, ...home.colleges.map((c) => ({ label: c, current: c === filters.college, onChoose: () => props.onCollege(c) })), { label: NO_COLLEGE_LABEL, current: filters.college === NO_COLLEGE, onChoose: () => props.onCollege(NO_COLLEGE) }]
+        return [{ label: 'College', current: !filters.college, onChoose: () => props.onCollege(undefined) }, ...home.colleges.map((c) => ({ label: c, current: c === filters.college, onChoose: () => props.onCollege(c) })), { label: NO_COLLEGE_LABEL, current: filters.college === NO_COLLEGE, onChoose: () => props.onCollege(NO_COLLEGE) }]
       case 'due':
-        return [{ label: 'Any time', current: !filters.due, onChoose: () => props.onDue(undefined) }, ...HOME_DUES.map((d) => ({ label: HOME_DUE_LABEL[d], current: d === filters.due, onChoose: () => props.onDue(d) }))]
+        return [{ label: 'Due', current: !filters.due, onChoose: () => props.onDue(undefined) }, ...HOME_DUES.map((d) => ({ label: HOME_DUE_LABEL[d], current: d === filters.due, onChoose: () => props.onDue(d) }))]
       case 'sort':
         return HOME_SORTS.map((s) => ({ label: HOME_SORT_LABEL[s], current: s === sort, onChoose: () => props.onSort(s) }))
       case 'row':

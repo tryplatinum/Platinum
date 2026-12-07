@@ -154,6 +154,8 @@ const groupLines = (s: string) => [...s.matchAll(/<h2 class="[^"]*">([^<]+)<\/h2
   const set = html(V, props({ filters: { student: 'leo', college: 'none', due: 'past' } }))
   check('a set menu shows its value and the accent-soft fill', /data-home-menu="student" data-set="true"[^>]*aria-label="Student: Leo Tanaka" class="[^"]*border-accent bg-accent-soft[^"]*"><span class="truncate">Leo Tanaka</.test(set) && /<span class="truncate">No college</.test(set) && /<span class="truncate">Past due</.test(set))
   check('`Clear` only when the search, the status or a menu is set', !main.includes('data-home-clear') && html(V, props({ filters: { q: 'hal' } })).includes('>Clear</button>') && html(V, props({ filters: { status: 'read' } })).includes('data-home-clear') && set.includes('data-home-clear'))
+  const source = (await import('node:fs')).readFileSync(new URL('../src/components/essays/workspace/EssayHomeView.tsx', import.meta.url), 'utf8')
+  check('each menu’s first, unsetting line is its bare word, as the prototype’s first option: Student, College, Due', /label: 'Student', current: !filters\.student/.test(source) && /label: 'College', current: !filters\.college/.test(source) && /label: 'Due', current: !filters\.due/.test(source) && !/All students|All colleges|Any time/.test(source))
   check('Sort names its order; List | Grid is a two-part switch', /data-home-menu="sort"[^>]*>Sort: Last edit/.test(bar) && /aria-label="View"[\s\S]*aria-checked="true"[^>]*>List<[\s\S]*aria-checked="false"[^>]*>Grid</.test(bar))
 }
 

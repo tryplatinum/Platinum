@@ -23,9 +23,6 @@ export const TEMPLATE_KIND_PURPOSE: Record<TemplateKind, string> = {
   essay: 'An essay you assign again and again: its kind, prompt and limit, and the questions every plan page for it starts with. A new essay from it starts with an empty draft.',
 }
 
-/** The kinds the assistant may list and propose. An essay template is used only from `New essay`, by a person. */
-export const ASSISTANT_TEMPLATE_KINDS = ['task_plan', 'message', 'handout'] as const satisfies readonly TemplateKind[]
-
 export type TemplateLanguage = 'en' | 'zh-Hans' | 'zh-Hant'
 
 const name = z.string().trim().min(1).max(120)
