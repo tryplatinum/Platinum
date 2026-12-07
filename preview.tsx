@@ -114,7 +114,7 @@ document.documentElement.dataset.theme = params.get('theme') ?? 'light'
 const readable = buildSeed()
 const seed = withFreshIds(buildSeed(), stableId)
 // Folders, stored files, a message history and this week's texts, so the files screens and Messages have something to show.
-addPreviewSample(seed, { sorting: Boolean(params.get('sorting')), busyDay: params.get('day') === 'busy' })
+addPreviewSample(seed, { oldFolders: params.get('docs') === 'old', sorting: Boolean(params.get('sorting')), busyDay: params.get('day') === 'busy' })
 installPreviewFiles()
 
 // ?proposals=1 puts one pending assistant proposal of each kind in the Inbox,

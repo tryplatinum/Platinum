@@ -18,7 +18,11 @@ function span(minutes: number): string {
     const whole = Math.round(minutes)
     return `${whole} ${whole === 1 ? 'minute' : 'minutes'}`
   }
-  if (minutes < 2 * 24 * 60) return `${Math.round(minutes / 60)} hours`
+  if (minutes < 2 * 24 * 60) {
+    // To the half hour: 2½ hours of no activity is one of the firm's choices.
+    const halves = Math.round(minutes / 30)
+    return `${Math.floor(halves / 2)}${halves % 2 ? '½' : ''} hours`
+  }
   return `${Math.round(minutes / (24 * 60))} days`
 }
 

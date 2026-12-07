@@ -51,6 +51,7 @@ export function SigningOut() {
             <option value="15">15 minutes</option>
             <option value="30">30 minutes</option>
             <option value="60">1 hour</option>
+            <option value="150">2½ hours</option>
             <option value="240">4 hours</option>
           </select>
         </Field>

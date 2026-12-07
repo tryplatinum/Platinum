@@ -7,6 +7,14 @@
 import { MIME, opensInPage } from '../../shared/files.js'
 import type { AppData, DocumentType, ID, Student, StudentDocument } from '../types'
 import { fullName } from './derive.js'
+import { entryKindOf, isFileKind } from './docEntries.js'
+
+/**
+ * A row the files views list: a stored file, a live Google file or a
+ * name-or-link row, never an essay and never an upload still on its way. The
+ * one rule is the read model's (docEntries.ts); these helpers are its files-only view.
+ */
+const isListedFile = (d: StudentDocument) => isFileKind(entryKindOf(d))
 
 export const isStoredFile = (doc: StudentDocument) => Boolean(doc.storagePath)
 
@@ -22,9 +30,9 @@ export function shownInPage(blob: Blob, mimeType: string | undefined): string {
   return URL.createObjectURL(new Blob([blob], { type: mimeType }))
 }
 
-/** The firm's folders in the firm's own order. */
+/** The firm's folders for students, in the firm's own order. Library folders (My files, Firm files) are not among them. */
 export function foldersInOrder(data: AppData): DocumentType[] {
-  return [...data.documentTypes].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name))
+  return data.documentTypes.filter((f) => f.scope !== 'library').sort((a, b) => a.position - b.position || a.name.localeCompare(b.name))
 }
 
 /** Folders that still take new files. */
@@ -67,17 +75,18 @@ export const needsCheck = (doc: StudentDocument) => isStoredFile(doc) && doc.fil
 /** Filed and never opened by a counselor. */
 export const isNewFile = (doc: StudentDocument) => isStoredFile(doc) && doc.fileStatus === 'filed' && !doc.openedAt
 
-/** A counselor's upload that no person has filed yet. It belongs to no student's page until then. */
+/** A counselor's upload that no person has filed yet. Listed under Unsorted on its student's page until it is filed. */
 export const isWaiting = (doc: StudentDocument) => isStoredFile(doc) && doc.uploadedByKind === 'counselor' && (doc.fileStatus === 'sorting' || doc.fileStatus === 'suggested')
 
 /**
- * What a student's Documents tab lists: older name-or-link rows, filed files,
- * and the student's own uploads still being sorted. Never essays, and never a
+ * A student's files: older name-or-link rows, live Google files, filed files,
+ * and the student's own uploads still being sorted. Never essays (the read
+ * model in docEntries.ts lists those with everything else), and never a
  * counselor's upload that is still waiting to be filed.
  */
 export function studentFiles(data: AppData, studentId: ID): StudentDocument[] {
   return data.documents
-    .filter((d) => d.studentId === studentId && d.kind !== 'essay' && (!isStoredFile(d) || d.fileStatus === 'filed' || isSorting(d)))
+    .filter((d) => d.studentId === studentId && isListedFile(d) && (!isStoredFile(d) || d.fileStatus === 'filed' || isSorting(d)))
     .sort((a, b) => b.addedOn.localeCompare(a.addedOn))
 }
 
@@ -143,7 +152,7 @@ export function suggestionLine(data: AppData, doc: StudentDocument): string | un
 /** Everything a files screen may list: every document that is not an essay, for an active student or for no student yet. */
 export function listableFiles(data: AppData, studentId?: ID): StudentDocument[] {
   const students = active(data)
-  return data.documents.filter((d) => d.kind !== 'essay' && d.fileStatus !== 'uploading' && (studentId ? d.studentId === studentId : !d.studentId || students.has(d.studentId)))
+  return data.documents.filter((d) => isListedFile(d) && !d.library && (studentId ? d.studentId === studentId : !d.studentId || students.has(d.studentId)))
 }
 
 /** "To file": uploads waiting for a person, then files filed without one choosing. For the firm, or for one student. */

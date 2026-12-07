@@ -370,6 +370,17 @@ export interface StudentDocument {
    * the store never writes it back.
    */
   sharedWithStudent?: boolean
+  /** An essay kept as a Google Doc: the member whose Drive holds it. Read only: the server sets it, the store never writes it back. */
+  googleDocOwner?: ID
+  /**
+   * A document that belongs to no student: in the signed-in member's own files
+   * ('mine', readable by its uploader only) or the firm's ('firm'). Absent on
+   * every student's document. Migration 20261215000026.
+   */
+  library?: 'mine' | 'firm'
+  /** What Platinum last saw of the Drive file (drive_check). Server only, read only here. */
+  driveState?: 'current' | 'newer' | 'gone' | 'no_access'
+  driveCheckedAt?: ISODateTime
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────
@@ -390,6 +401,10 @@ export interface DocumentType {
   position: number
   /** Archived folders take no new files. Files already in them stay. */
   archivedAt?: ISODateTime
+  /** A folder Platinum relies on: essays live in 'essays', invoices in 'billing'. It cannot be archived or made owner-only (essays) or opened up (billing). */
+  systemKey?: 'essays' | 'billing'
+  /** 'student': a folder every student has. 'library': a folder of My files and Firm files. Absent reads as 'student'. */
+  scope?: 'student' | 'library'
 }
 
 /** What the model proposed for a file. Kept after filing. */

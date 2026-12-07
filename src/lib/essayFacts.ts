@@ -8,7 +8,7 @@
 // is still listed, from the store alone: its count from its last draft, no
 // plan, no dated changes.
 
-import { wordCount } from '../../shared/essays'
+import { wordCount } from '../../shared/essays.js'
 import type { EssayFacts, EssayServerFacts } from '../../shared/essayWorkspace'
 import type { CollegeApp, Student, StudentDocument } from '../types'
 

@@ -28,14 +28,17 @@ import {
   FileError,
   deleteStoredFiles,
   fileDocument,
+  fileLink,
+  moveDocument,
+  setLibrary,
   finishCounselorUpload,
   openDocument,
   renameDocument,
   settleFiles,
   startCounselorUpload,
-  suggestForCounselor,
   type DeleteScope,
 } from '../server/documentSorting.js'
+import { suggestFor } from '../server/google/driveFiles.js'
 import { HttpError, failure, limit, member, ok, route, type Member } from '../server/http.js'
 import { EDIT_REQUESTS_MAX, EssayDocError, editRequest, essayDocMake, essayDocsCheck, essayDocRead, essayDocShare, essayDocWrite } from '../server/essays/doc.js'
 import { LinkError, addLink, linksFor, removeLink } from '../server/essays/links.js'
@@ -81,6 +84,12 @@ const BODIES = {
   suggest: z.object({ action: z.literal('suggest'), documentId: id }),
   /** A person files it: "Yes, put it there", Save, or a later change of folder. */
   file: z.object({ action: z.literal('file'), documentId: id, typeId: id.nullish(), title, studentId: id.nullish(), schoolYear: z.string().max(40).nullish() }),
+  /** A Google file kept in Drive is filed: into a student's folder, My files or Firm files. */
+  file_link: z.object({ action: z.literal('file_link'), documentId: id, typeId: id, title, studentId: id.nullish(), library: z.enum(['mine', 'firm']).nullish() }),
+  /** Drag to a folder, or Move to…, for anything already filed. */
+  move: z.object({ action: z.literal('move'), documentId: id, typeId: id }),
+  /** Share with the firm, or Make it only mine. */
+  library: z.object({ action: z.literal('library'), documentId: id, library: z.enum(['mine', 'firm']) }),
   rename: z.object({ action: z.literal('rename'), documentId: id, title }),
   /** A signed URL to view or download, valid for 60 seconds. */
   open: z.object({ action: z.literal('open'), documentId: id, mode: z.enum(['view', 'download', 'export']).optional() }),
@@ -159,8 +168,11 @@ type Action = keyof typeof BODIES
 const RUN: { [K in Action]: (caller: Member, body: z.infer<(typeof BODIES)[K]>) => Promise<unknown> } = {
   start: (caller, body) => startCounselorUpload(caller, body),
   finish: (caller, body) => finishCounselorUpload(caller, body.documentId),
-  suggest: (caller, body) => suggestForCounselor(caller, body.documentId),
+  suggest: (caller, body) => suggestFor(caller, body.documentId),
   file: (caller, body) => fileDocument(caller, body),
+  file_link: (caller, body) => fileLink(caller, body),
+  move: (caller, body) => moveDocument(caller, body),
+  library: (caller, body) => setLibrary(caller, body),
   rename: (caller, body) => renameDocument(caller, body),
   open: (caller, body) => openDocument(caller, body),
   delete: (caller, body) => deleteStoredFiles(caller, deleteScope(body)),
