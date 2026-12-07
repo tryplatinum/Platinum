@@ -151,7 +151,7 @@ function StudentLines({ rows, kind, labelledBy }: { rows: BriefingStudent[]; kin
     <ul aria-labelledby={labelledBy} className={kind === 'quiet' ? 'border-t border-line' : undefined}>
       {rows.map((row) => (
         <li key={row.studentId} data-briefing-student={kind} className="flex min-h-12 flex-wrap items-baseline gap-x-2 border-b border-line py-3">
-          <Link to={row.to} className="text-row hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
+          <Link to={row.to} className="text-row hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center">
             {row.name}
           </Link>
           <span className={kind === 'quiet' ? 'text-body text-muted' : 'text-body'}>{row.words}</span>

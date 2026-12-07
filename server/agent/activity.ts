@@ -18,7 +18,7 @@ export const ACTIVITY_TOOLS = [
   {
     name: 'student_activity',
     description:
-      'What changed for students, and who has gone quiet, from the records (no guessing): tasks finished, added or gone late; files added; essay versions with words added and cut, comments, reviews sent and finished, plans saved, steps done, stories; messages from the student and replies; colleges added; meetings held; promises kept or overdue; profile fields changed. Each item is a count, who did it (student, counselor, parent), the latest day and a link. Quiet: nothing done by the student for 7+ days while a task, a promise or a college deadline within 30 days waits on them. With studentId (or in a student’s thread): that student. Without, in the general thread: the caseload, most notable first. Never any text.',
+      'What changed for students, and who has gone quiet, from the records (no guessing): tasks finished, added or gone late; files added; essay versions with words added and cut, reviews sent and finished, plans saved, steps done, stories; messages from the student and replies; colleges added; meetings held; promises kept or overdue; profile fields changed. Each item is a count, who did it (student, counselor, parent), the latest day and a link. Quiet: nothing done by the student for 7+ days while a task, a promise or a college deadline within 30 days waits on them. With studentId (or in a student’s thread): that student. Without, in the general thread: the caseload, most notable first. Never any text.',
     input_schema: {
       type: 'object',
       properties: {
@@ -49,13 +49,12 @@ export async function readActivityRecords(ctx: AgentContext, from: string, stude
   const only = <Q extends { eq: (c: string, v: string) => Q }>(q: Q): Q => (studentId ? q.eq('student_id', studentId) : q)
   const u = ctx.user
   const f = ctx.firmId
-  const [students, tasks, files, versions, comments, reviews, plans, stories, messages, sent, colleges, drafts, meetings, promises, lines] = (await Promise.all([
+  const [students, tasks, files, versions, reviews, plans, stories, messages, sent, colleges, drafts, meetings, promises, lines] = (await Promise.all([
     (studentId ? u.from('students').select('id, first_name, last_name, archived').eq('firm_id', f).eq('id', studentId) : u.from('students').select('id, first_name, last_name, archived').eq('firm_id', f)).limit(ROWS),
     only(u.from('tasks').select('id, student_id, owner, status, due_date, created_on, completed_on, completed_by, essay_id, meeting_id').eq('firm_id', f)).limit(ROWS),
     only(u.from('documents').select('id, student_id, kind, added_on, added_by, uploaded_by_kind').eq('firm_id', f).neq('kind', 'essay').gte('added_on', from)).limit(ROWS),
     // No body: who, when and the word count.
     only(u.from('essay_versions').select('document_id, student_id, source, word_count, created_at').eq('firm_id', f).gte('created_at', since)).order('created_at', { ascending: false }).limit(ROWS),
-    only(u.from('essay_comments').select('document_id, student_id, kind, created_at').eq('firm_id', f).in('kind', ['student', 'counselor']).gte('created_at', since)).limit(ROWS),
     only(u.from('essay_reviews').select('document_id, student_id, sent_at, finished_at').eq('firm_id', f).or(`sent_at.gte."${since}",finished_at.gte."${since}"`)).limit(ROWS),
     only(u.from('essay_plans').select('document_id, student_id, saved_at, saved_by_student_id').eq('firm_id', f).gte('saved_at', since)).limit(ROWS),
     only(u.from('student_stories').select('id, student_id, created_at, author_student_id').eq('firm_id', f).gte('created_at', since)).limit(ROWS),
@@ -70,7 +69,7 @@ export async function readActivityRecords(ctx: AgentContext, from: string, stude
   ])) as Read[]
   if (students.error) return { failed: students.error }
 
-  const parts = { tasks, files, versions, comments, reviews, plans, stories, messages, sent, colleges, drafts, meetings, promises, lines }
+  const parts = { tasks, files, versions, reviews, plans, stories, messages, sent, colleges, drafts, meetings, promises, lines }
   const unread = Object.entries(parts)
     .filter(([, r]) => r.error)
     .map(([name]) => name)
@@ -85,7 +84,8 @@ export async function readActivityRecords(ctx: AgentContext, from: string, stude
     tasks: rows<T>(tasks).map((t) => ({ id: t.id, studentId: t.student_id, owner: t.owner, status: t.status, dueDate: t.due_date ?? undefined, createdOn: t.created_on ?? undefined, completedOn: t.completed_on ?? undefined, completedBy: t.completed_by ?? undefined, essayId: t.essay_id ?? undefined, meetingId: t.meeting_id ?? undefined })),
     files: rows<F>(files).flatMap((r) => (r.student_id ? [{ id: r.id, studentId: r.student_id, kind: r.kind, addedOn: r.added_on, by: fileWho(r) }] : [])),
     versions: rows<{ document_id: string; student_id: string; source: string; word_count: number | null; created_at: string }>(versions).map((v) => ({ documentId: v.document_id, studentId: v.student_id, source: v.source, createdAt: v.created_at, ...(typeof v.word_count === 'number' ? { wordCount: v.word_count } : {}) })),
-    comments: rows<{ document_id: string; student_id: string; kind: string; created_at: string }>(comments).map((c) => ({ documentId: c.document_id, studentId: c.student_id, byStudent: c.kind === 'student', createdAt: c.created_at })),
+    // Essay comments are not read here: no assistant tool reads them, so a note the firm kept to itself can never reach one.
+    comments: [],
     reviews: rows<{ document_id: string; student_id: string; sent_at: string; finished_at: string | null }>(reviews).map((r) => ({ documentId: r.document_id, studentId: r.student_id, sentAt: r.sent_at, ...(r.finished_at ? { finishedAt: r.finished_at } : {}) })),
     plans: rows<{ document_id: string; student_id: string; saved_at: string | null; saved_by_student_id: string | null }>(plans).flatMap((p) => (p.saved_at ? [{ documentId: p.document_id, studentId: p.student_id, savedAt: p.saved_at, byStudent: Boolean(p.saved_by_student_id) }] : [])),
     stories: rows<{ id: string; student_id: string; created_at: string; author_student_id: string | null }>(stories).map((s) => ({ id: s.id, studentId: s.student_id, createdAt: s.created_at, byStudent: Boolean(s.author_student_id) })),
@@ -163,7 +163,7 @@ const BRIEF_HAS = new Set(['task_done', 'task_added', 'step_done', 'meeting_held
 /**
  * For prepare_meeting_brief: what else changed for the student since the last
  * meeting (a day), in the same words as Today and the tool: files, essays,
- * comments, reviews, plans, stories, messages, colleges, promises, profile,
+ * reviews, plans, stories, messages, colleges, promises, profile,
  * tasks gone late. Empty when nothing did or it cannot be read.
  */
 export async function changesSinceMeeting(ctx: AgentContext, studentId: string, since: string): Promise<string[]> {
