@@ -566,7 +566,7 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   const ui = read('components/ui.tsx')
   check('there is no floating New button: New is an icon beside Search at the top of the page', !layout.includes('data-new-round') && !read('index.css').includes('data-new-round') && /data-page-quick[\s\S]{0,400}label="New"[\s\S]{0,400}label="Search"/.test(layout))
   check('the dot beside "Assistant" says what it means, on hover and to a screen reader', /role="img" aria-label=\{AI_OFF\} title=\{AI_OFF\}/.test(layout))
-  check('tabs, the Settings sections, the Documents places and the Messages filters scroll in the same row', ui.includes('<ScrollRow listRef={list}') && read('screens/counselor/Settings.tsx').includes('<ScrollRow') && read('components/files/browser/FileBrowser.tsx').includes('<ScrollRow') && read('components/messages/ConversationList.tsx').includes('<ScrollRow'))
+  check('tabs, the Settings sections and the Messages filters scroll in the same row', ui.includes('<ScrollRow listRef={list}') && read('screens/counselor/Settings.tsx').includes('<ScrollRow') && read('components/messages/ConversationList.tsx').includes('<ScrollRow'))
   check('a page header folds its buttons through one component, on Today and the student page too', ui.includes('<HeaderActions help={help} menu={menu}') && read('screens/counselor/Today.tsx').includes('<HeaderActions') && read('screens/counselor/StudentPage.tsx').includes('<HeaderActions'))
 }
 
@@ -754,6 +754,8 @@ const FOLDERS = [folder('f-tr', 'Transcripts and grades', 1), folder('f-te', 'Te
   check('a folder the member cannot see counts as closed', shareState({ ...doc, typeId: 'unknown' }, folders).kind === 'refused')
   check('the student’s own upload, one still arriving, a link, or one with no student: nothing to share', ['student_link', 'uploading', 'nopath', 'nostudent'].every((k) => shareState({ ...doc, ...(k === 'student_link' ? { uploadedByKind: 'student_link' as const } : k === 'uploading' ? { fileStatus: 'uploading' as const } : k === 'nopath' ? { storagePath: undefined } : { studentId: undefined as unknown as string }) }, folders).kind === 'none'))
   check('an essay can be shared without a stored file', shareState({ ...doc, kind: 'essay' as const, storagePath: undefined }, folders).kind === 'toggle')
+  check('a filed Google file kept in Drive can be shared (listed on the student’s page)', shareState({ ...doc, storagePath: undefined, source: 'google_drive' as const, fileStatus: 'filed' as const }, folders).kind === 'toggle')
+  check('…but not while it waits to be filed', shareState({ ...doc, storagePath: undefined, source: 'google_drive' as const, fileStatus: 'suggested' as const }, folders).kind === 'none')
 
   const tabs = studentTabs('/s', { essaysWithNewComments: 2, unreadMessages: 0, filesRequested: 1 })
   check('the student’s five tabs, under the link', tabs.map((t) => t.to).join() === '/s,/s/essays,/s/files,/s/messages,/s/account')

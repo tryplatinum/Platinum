@@ -13,7 +13,7 @@
 // file and edit it between syncs:
 //   { "removed": ["kevin-sat"], "touched": { "kevin-transcript": "2026-12-01T10:00:00Z" },
 //     "added": [{ "id": "kevin-new", "name": "New essay draft.pdf", "parent": "kevin-essays" }],
-//     "expired": true }
+//     "expired": true, "trashed": ["kevin-act"], "forbidden": ["sophia-scores"] }
 // "expired" makes Google answer that the grant is revoked, as it does every
 // seven days in testing mode. { "meet": "off" } makes the invented calendar
 // answer every Meet request with "failure", as it does when Meet is turned off
@@ -120,6 +120,10 @@ interface FakeState {
   added?: { id: string; name: string; parent: string; mimeType?: string }[]
   expired?: boolean
   meet?: 'off'
+  /** In Drive's trash: files.get still answers, with trashed: true (drive_check reads "No longer in Drive"). */
+  trashed?: string[]
+  /** This connection can no longer open them: files.get answers 403 (drive_check reads "No access"). */
+  forbidden?: string[]
 }
 
 function state(): FakeState {
@@ -279,6 +283,7 @@ export async function fakeGoogle(url: string, init?: RequestInit): Promise<Respo
     return json({ files: page.map(meta), ...(from + size < found.length ? { nextPageToken: String(from + size) } : {}) })
   }
   const one = path.match(/^\/files\/([^/]+)(\/export)?$/)
+  if (one && (state().forbidden ?? []).includes(decodeURIComponent(one[1]))) return json({ error: { code: 403, message: 'The user does not have sufficient permissions for this file.' } }, 403)
   const file = one && files().find((f) => f.id === decodeURIComponent(one[1]))
   if (!one || !file) return notFound()
   if (one[2]) {
@@ -289,7 +294,7 @@ export async function fakeGoogle(url: string, init?: RequestInit): Promise<Respo
     if (file.mimeType.startsWith('application/vnd.google-apps.')) return json({ error: { code: 403, message: 'Only files with binary content can be downloaded.' } }, 403)
     return new Response(bytesOf(file) as BodyInit, { headers: { 'content-type': file.mimeType } })
   }
-  return json(meta(file))
+  return json({ ...meta(file), ...((state().trashed ?? []).includes(file.id) ? { trashed: true } : {}) })
 }
 
 // ── The invented calendar ───────────────────────────────────────────────────

@@ -3974,6 +3974,14 @@
       "anonymous": "refused",
       "note": "Only the person who added the file; back to My files only while no other member has opened it."
     },
+    "POST /api/documents give_copy": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A My files or Firm files document the caller can read becomes a new document of one of the firm's students, in a student folder: a stored file is copied as the caller (storage decides), checked like an upload and filed; a link or a Google file kept in Drive is a second row pointing at the same place. The library document is not changed."
+    },
     "POST /api/documents rename": {
       "owner": "allowed",
       "counselor": "allowed",
@@ -4254,6 +4262,30 @@
       "student_link": "refused",
       "anonymous": "refused",
       "note": "The caller’s own Google connection, and their firm’s folders."
+    },
+    "POST /api/google drive_check": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "Up to 50 documents of one student, read as the caller (row level security decides which). Only the rows that came through the caller’s own Google connection (uploaded_by_user, or google_doc_owner for an essay) are looked up in Drive; drive_state and drive_checked_at are written with the service client. A colleague’s rows keep their last known state. Nothing in Drive is changed."
+    },
+    "POST /api/google drive_update": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A stored copy from Drive that came through the caller’s own connection: its bytes are replaced in the same row (same id, folder, title and sharing), as a linked folder’s sync does. Nothing in Drive is changed."
+    },
+    "POST /api/google drive_pdf": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "refused",
+      "student_link": "refused",
+      "anonymous": "refused",
+      "note": "A Google Doc, Sheet or Slides file kept in Drive that came through the caller’s own connection: a separate stored PDF in the same folder, with no Drive id. Nothing in Drive is changed."
     },
     "POST /api/google import_removed": {
       "owner": "allowed",

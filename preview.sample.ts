@@ -197,6 +197,57 @@ export function addPreviewSample(seed: AppData, options: { sorting?: boolean; /*
     seed.documents.push({ id, studentId: kevin.id, name: 'photo-of-letter.jpg', kind: 'other', category: 'other', addedOn: day(0), addedBy: 'student', title: 'photo-of-letter', originalFilename: 'photo-of-letter.jpg', storagePath: `f/${kevin.id}/${id}/photo-of-letter.jpg`, sizeBytes: 1_930_000, mimeType: MIME.jpeg, uploadedByKind: 'student_link', source: 'upload', fileStatus: 'sorting' })
   }
 
+  // ── The documents list's other kinds (the Documents tab and page) ──
+  // Kevin's two newest essays are Google Docs in the signed-in counselor's Drive, the first shared with him;
+  // one of Emily's is in a colleague's Drive. A Google Doc kept in Drive (no copy) is in his Activities folder,
+  // and his Drive copies say how they stand against Drive. `&docs=old` leaves out what needs the migration.
+  const essaysOf = (first: string) => seed.documents.filter((d) => d.kind === 'essay' && d.studentId === student(first).id).sort((a, b) => b.addedOn.localeCompare(a.addedOn))
+  const [k1, k2] = essaysOf('Kevin')
+  if (k1) Object.assign(k1, { driveFileId: 'preview-essay-doc-1', driveUrl: 'https://docs.google.com/document/d/preview-essay-doc-1/edit', googleDocOwner: 'u', sharedWithStudent: true })
+  if (k2) Object.assign(k2, { driveFileId: 'preview-essay-doc-2', driveUrl: 'https://docs.google.com/document/d/preview-essay-doc-2/edit', googleDocOwner: 'u' })
+  const e1 = essaysOf('Emily')[0]
+  if (e1) Object.assign(e1, { driveFileId: 'preview-essay-doc-3', driveUrl: 'https://docs.google.com/document/d/preview-essay-doc-3/edit', googleDocOwner: 'u2' })
+  const kevinTranscript = seed.documents.find((d) => d.studentId === kevin.id && d.title === 'Transcript, grades 9 to 11')
+  if (kevinTranscript) kevinTranscript.sharedWithStudent = true
+  if (!options.oldFolders) {
+    const satCopy = seed.documents.find((d) => d.studentId === kevin.id && d.driveFileId && d.storagePath)
+    if (satCopy) Object.assign(satCopy, { driveState: 'newer', driveCheckedAt: stamp(0, '08:00') })
+    const emilyCopy = seed.documents.find((d) => d.studentId === student('Emily').id && d.driveFileId && d.storagePath)
+    if (emilyCopy) Object.assign(emilyCopy, { driveState: 'current', driveCheckedAt: stamp(0, '08:00') })
+    const sophiaCopy = seed.documents.find((d) => d.studentId === student('Sophia').id && d.driveFileId && d.storagePath)
+    if (sophiaCopy) Object.assign(sophiaCopy, { driveState: 'gone', driveCheckedAt: stamp(1, '08:00') })
+  }
+  const live = (first: string | undefined, folderName: string | undefined, title: string, mimeType: string, extra: Partial<StudentDocument> = {}): void => {
+    const id = stableId(`live-${++n}`)
+    const s = first ? student(first) : undefined
+    seed.documents.push({
+      id, studentId: s?.id ?? '', name: title, title, kind: 'other', category: 'other', addedOn: day(extra.addedOn ? 0 : 6), addedBy: 'counselor', mimeType, uploadedByKind: 'counselor', uploadedByUser: 'u', source: 'google_drive',
+      driveFileId: `preview-live-${n}`, driveUrl: `https://docs.google.com/document/d/preview-live-${n}/edit`, driveModifiedAt: stamp(3, '11:00'), fileStatus: 'filed', sortedBy: 'person',
+      ...(folderName ? { typeId: seed.documentTypes.find((f) => f.name === folderName && (extra.library ? f.scope === 'library' : f.scope !== 'library'))?.id } : {}),
+      ...extra,
+    })
+  }
+  live('Kevin', 'Activities and resume', 'Activities list, working copy', 'application/vnd.google-apps.document')
+  // My files and Firm files: documents that belong to no student (after the migration only).
+  if (!options.oldFolders) {
+    const lib = (library: 'mine' | 'firm', folderName: string, title: string, filename: string, extra: Partial<StudentDocument> = {}): void => {
+      const id = stableId(`library-${++n}`)
+      seed.documents.push({
+        id, studentId: '', library, name: filename, title, kind: 'other', category: 'other', addedOn: extra.addedOn ?? day(30 + n), addedBy: 'counselor', originalFilename: filename, storagePath: `f/_/${id}/${filename}`, sizeBytes: 120_000 + n * 911, mimeType: EXT[filename.split('.').pop()!],
+        contentHash: stableId(`hash-${id}`).replaceAll('-', ''), uploadedByKind: 'counselor', uploadedByUser: 'u', source: 'upload', fileStatus: 'filed', sortedBy: 'person', openedAt: stamp(10, '09:00'),
+        typeId: seed.documentTypes.find((f) => f.name === folderName && f.scope === 'library')?.id, ...extra,
+      })
+    }
+    live(undefined, 'Templates', 'Brag sheet for recommenders, blank', 'application/vnd.google-apps.document', { library: 'mine', addedOn: day(7) })
+    lib('mine', 'Templates', 'Activities list worksheet', 'activities-worksheet.docx', { addedOn: day(56) })
+    live(undefined, 'Other', 'Workshop outline, supplemental essays', 'application/vnd.google-apps.document', { library: 'mine', addedOn: day(5) })
+    lib('firm', 'Handouts and guides', 'Junior year timeline', 'junior-year-timeline.pdf', { addedOn: day(96) })
+    lib('firm', 'Handouts and guides', 'How to ask for a recommendation', 'asking-for-recommendations.pdf', { addedOn: day(108) })
+    lib('firm', 'Handouts and guides', 'Financial aid basics for families', 'financial-aid-basics.pdf', { addedOn: day(108) })
+    live(undefined, 'Templates', 'Parent welcome letter', 'application/vnd.google-apps.document', { library: 'firm', uploadedByUser: 'u2', addedOn: day(33), driveState: 'no_access', driveCheckedAt: stamp(2, '08:00') })
+    lib('firm', 'Contracts and forms', 'Service agreement, 2026 to 2027', 'service-agreement-2026.pdf', { addedOn: day(145) })
+  }
+
   // ── Messages: Kevin, over three days, on email and text ──
   const dad = kevin.parents.find((p) => p.channel === 'wechat') ?? kevin.parents[0]
   const late = seed.tasks.find((t) => t.studentId === kevin.id && t.status !== 'done' && t.owner === 'student')
