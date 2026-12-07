@@ -23,7 +23,7 @@ Left: phases 2 (data), 3 (server; the real-API script needs a guard other than `
 - Delete paths: member leave/removal and firm deletion by cascade (tested). The 14-day cleanup itself is a service-role delete the server runs (phase 3: on write and in `dispatchFirm`'s sweep). Not in the data export (no export change; the export test still passes).
 - Also: `docs/access.json` (table: select own for owner and counselor, everything else none; note) and `docs/ACCESS.md` regenerated; `scripts/test-access.ts` (seed override and `USER_COL`) and `scripts/test-isolation-offline.ts` (`PERSONAL` and seed override) learn the table; `scripts/retention-report.ts` counts it by `day`; `src/lib/database.types.ts` by hand.
 - Checks: typecheck, lint, test:outbox, `ZOOM_FAKE=0` build, check:bundle passed. test:notes failed twice on billing flakes unrelated to this table (an invoice-link retry check, then a billing line-order check that passes alone 3 of 3), then passed clean on the third run.
-- Commit: see the next line.
+- Commit: `ace88ce`.
 
 Decisions: no `check (state = 'ready' or lines = [])`, so phase 3 may keep yesterday's lines in place while a Write again is `writing` or after it fails; no database function for the cleanup (the plan's server-side delete is enough, the table has no other writer).
 
