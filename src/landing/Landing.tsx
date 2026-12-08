@@ -91,9 +91,9 @@ function useSeen(ref: RefObject<HTMLElement | null>): boolean {
 // ── Scroll: one read a frame ────────────────────────────────────────────────
 
 /**
- * Measures each section's natural offset on load and resize, then once an
+ * Measures each section's natural offset on load and when the window or a section changes size, then once an
  * animation frame writes --e (how far it has arrived), --o (how far the next one
- * covers it) and --rp (what is left to rise) on each `.scn`, plus the film's
+ * covers it), --rp (what is left to rise) and --a (its fade in) on each `.scn`, plus the film's
  * stage, the lit phrases, the reel's sideways move, --page and --sy. Returns
  * `goTo`, which lands on a section's natural offset even though it is pinned.
  */
@@ -113,7 +113,7 @@ function useScenes(root: RefObject<HTMLDivElement | null>, onFilm: (stage: numbe
     const phrases = [...el.querySelectorAll<HTMLElement>('.ph')]
     const scenes = [...el.querySelectorAll<HTMLElement>('.scn')]
     scenes.forEach((x, i) => x.style.setProperty('--z', String(i + 1)))
-    const last = new Map<HTMLElement, { e?: string; o?: string; t?: number }>()
+    const last = new Map<HTMLElement, { e?: string; o?: string; t?: number; g?: boolean }>()
     let offsets: number[] = []
     let reelRoom = 0
     let raf = 0
@@ -145,11 +145,20 @@ function useScenes(root: RefObject<HTMLDivElement | null>, onFilm: (stage: numbe
           if (was.e !== e) x.style.setProperty('--e', e)
           if (was.o !== o) x.style.setProperty('--o', o)
           if (was.t !== t) {
-            if (x.dataset.tr && x.dataset.tr !== 'slide') x.style.setProperty('--rp', `${((1 - t) * vh).toFixed(1)}px`)
+            if (x.dataset.tr && x.dataset.tr !== 'slide') {
+              // Before its own transition starts a section stays where it is, below the screen, so nothing sits on the
+              // section resting above it. Once it starts it is drawn pinned (--rp) and fades in over the first tenth (--a).
+              x.style.setProperty('--rp', `${(t > 0 ? (1 - t) * vh : 0).toFixed(1)}px`)
+              x.style.setProperty('--a', Math.min(1, t * 10).toFixed(3))
+            }
             x.toggleAttribute('data-in', t >= 1)
           }
           x.toggleAttribute('data-out', +o > 0)
-          last.set(x, { e, o, t })
+          // Once the next section has landed this one is wholly behind it: hidden, so it never shows round the edges
+          // of the next one as that one shrinks away in turn.
+          const gone = +o >= 1
+          if (was.g !== gone) x.toggleAttribute('data-gone', gone)
+          last.set(x, { e, o, t, g: gone })
           if (x === reel) reelIn = +e
         })
       }
@@ -189,8 +198,19 @@ function useScenes(root: RefObject<HTMLDivElement | null>, onFilm: (stage: numbe
     window.addEventListener('load', layout)
     window.addEventListener('resize', layout)
     window.addEventListener('scroll', ask, { passive: true })
+    // On a phone a section's height follows its contents, which a demo can change: measure again then, never per frame.
+    let relaid = 0
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (!relaid) relaid = requestAnimationFrame(() => {
+        relaid = 0
+        layout()
+      })
+    })
+    scenes.forEach((x) => sized?.observe(x))
     return () => {
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(relaid)
+      sized?.disconnect()
       window.removeEventListener('load', layout)
       window.removeEventListener('resize', layout)
       window.removeEventListener('scroll', ask)
