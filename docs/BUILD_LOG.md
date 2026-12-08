@@ -1,5 +1,19 @@
 # Build log
 
+## The last landing slides scroll cleanly (branch `landing-scroll-fix`, Dec 7, 2026)
+
+From `main` at `53718dd`. Front end only, `src/landing/landing.css` and `src/landing/Landing.tsx`; no copy or colour changed. The reference file has the same faults, so this goes past it.
+
+- **One screen each.** Wider than 900 px, every section after the film is exactly `100svh`. The essay slide (it was 1042 px in a 900 px window, so it pinned by its bottom edge and its headline slid under the header) sizes its headline, lede, plan, draft and margin from the viewport height. "Your turn" (702 px) is a full screen with its contents centred, so the letterbox opens on a full screen and the footer follows it with no gap. At 1280×720 the busywork and voice slides were also taller than the screen (820, 810); below 860 px of height only, they tighten (padding, headline, counter, draft) so 1440×900 is unchanged.
+- **The reel's zoom.** The zoom is on the reel's pinned one-screen view (`.stick2`, which now carries the dark background), not on the tall section, so it grows as a card with four corners. On a phone it is a plain rise.
+- **Nothing early, nothing behind.** Until its own transition starts, a section is drawn in its own place below the screen (`--rp` is 0 then), so nothing sits on a resting slide; it fades in over the first tenth of its transition (`--a`). A transition still starts only after the previous section's rest (its margin). Once the next section has landed over it, a section is hidden (`data-gone`), so it never shows round the edges of the next one as that one shrinks away. Reduced motion forces full opacity.
+- **Hold.** After the last reel panel is fully in view it holds for a quarter screen (the reel's 25vh margin) before "Your turn" opens; measured at 1440×900 (225 px) and 1280×720 (180 px).
+- **Phones.** "Your turn" fits one screen at 390×844 (it was 899 px). The busywork slide grows 42 px on a phone once its demo plays, which left the measured offsets stale; `useScenes` now measures again when a section changes size (a `ResizeObserver`, batched to one frame), never per scroll frame.
+
+**Checked.** Screenshots every quarter screen from the essay slide to the footer, down and back up, at 1440×900, 1280×720 and 390×844, with each section's drawn box and opacity logged per frame; down and up match frame for frame on the laptops. Each section's contents measured inside its screen and below the header at both laptop sizes. `typecheck`, `lint`, `test:outbox`, `build` and `check:bundle` pass; `test:notes` as on the last landing branch (100 of 113 as run on Windows, the same 7 Windows-only failures with the path shim, none touching `src/landing/`).
+
+**Not verified.** Safari and a real phone; headless Chromium only.
+
 ## Morning summary at the top of Today's briefing (branch `feat/daily-brief`, Dec 7, 2026)
 
 **Where it stands.** All five phases are done and committed on `feat/daily-brief`, from `main` at `af37189` (phase 1 plan `41e50b4`, 2 data `ace88ce`, 3 server `b459d8c`, 4 Today `aab4576`, 5 close-out `25c355e`). Nothing is pushed: not the branch, not migration `20261215000029_daily_briefs.sql`. The design is `docs/daily-brief/PLAN.md`; per phase, decisions and questions Q1 to Q12 are in `docs/daily-brief/PROGRESS.md`.
