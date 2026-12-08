@@ -10,10 +10,10 @@
 // Stops unless DAILY_BRIEF_REAL=1 is set for the run (PLAN.md Q2: it spends
 // on a paid service, and touches nothing linked, so it does not use
 // ALLOW_LINKED_WRITES). Reads only ANTHROPIC_API_KEY, from the environment or
-// from .env, then .env.local. Prints only each call's status, stop reason,
-// whether the answer parsed (with counts of lines kept, dropped and
-// unmatched, sentences and words, and tokens used): never the key, never the
-// model's text.
+// and the model settings (AGENT_FAST_MODEL, else ANTHROPIC_MODEL, else the
+// default, as production chooses), from .env, then .env.local. Prints only
+// the model's name and each call's status, stop reason, whether the answer
+// parsed, and sentences kept and dropped: never the key, never the model's text.
 //
 //   DAILY_BRIEF_REAL=1 node --import tsx scripts/verify-daily-brief.ts               # the three cases
 //   DAILY_BRIEF_REAL=1 node --import tsx scripts/verify-daily-brief.ts --only mixed  # cases whose label starts so
@@ -31,6 +31,7 @@ import { DEFAULT_MODEL } from '../server/claude.js'
 import { gatherBriefFacts, type Gathered } from '../server/dailyBrief/facts.js'
 import { shapeBriefLines } from '../server/dailyBrief/shape.js'
 import { BRIEF_MAX_TOKENS } from '../server/dailyBrief/run.js'
+import { BRIEF_MIN_LINES } from '../shared/dailyBrief.js'
 
 const MAX_CALLS = 3
 
@@ -39,18 +40,19 @@ if (process.env.DAILY_BRIEF_REAL !== '1') {
   process.exit(1)
 }
 
-/** ANTHROPIC_API_KEY only: from the environment, else .env, then .env.local (which wins). */
-function apiKey(): string {
-  let key = process.env.ANTHROPIC_API_KEY?.trim() ?? ''
+/** One setting: from the environment, else .env, then .env.local (which wins). */
+function setting(name: string): string {
+  let value = process.env[name]?.trim() ?? ''
   for (const file of ['.env', '.env.local']) {
     if (!existsSync(file)) continue
     for (const raw of readFileSync(file, 'utf8').split('\n')) {
-      const m = /^\s*ANTHROPIC_API_KEY\s*=\s*(.*)$/.exec(raw)
-      if (m && m[1].trim()) key = m[1].trim().replace(/^(['"])(.*)\1$/, '$2')
+      const m = new RegExp(`^\\s*${name}\\s*=\\s*(.*)$`).exec(raw)
+      if (m && m[1].trim()) value = m[1].trim().replace(/^(['"])(.*)\1$/, '$2')
     }
   }
-  return key
+  return value
 }
+const apiKey = () => setting('ANTHROPIC_API_KEY')
 const key = apiKey()
 if (!key) {
   console.error('Missing: ANTHROPIC_API_KEY')
@@ -58,8 +60,11 @@ if (!key) {
 }
 
 const client = new Anthropic({ apiKey: key, maxRetries: 0, timeout: 120_000 })
-const model = DEFAULT_MODEL
-console.log(`model: ${model}`)
+// The production choice, as server/dailyBrief/run.ts makes it: AGENT_FAST_MODEL, else ANTHROPIC_MODEL, else the default.
+const fast = setting('AGENT_FAST_MODEL')
+const main = setting('ANTHROPIC_MODEL')
+const model = fast || main || DEFAULT_MODEL
+console.log(`model: ${model} (${fast ? 'AGENT_FAST_MODEL' : main ? 'ANTHROPIC_MODEL' : 'the default'})`)
 
 // ── Invented days ───────────────────────────────────────────────────────────
 const today = todayISO()
@@ -140,12 +145,10 @@ async function run(label: string, gathered: Gathered): Promise<void> {
     const r = response as unknown as { stop_reason: string | null; parsed_output: FeatureOutput<'dailyBrief'> | null; usage?: { input_tokens?: number; output_tokens?: number } }
     const ok = Boolean(r.parsed_output) && OUTPUTS.dailyBrief.safeParse(r.parsed_output).success
     const shaped = ok ? shapeBriefLines(r.parsed_output!, gathered, today) : undefined
-    // The paragraph's shape, counted (never printed): sentences (a line is one), words in all.
-    const texts = ok ? r.parsed_output!.lines.map((l) => l.text) : []
-    const words = texts.join(' ').split(/\s+/).filter(Boolean).length
-    const oneSentenceEach = texts.every((t) => (t.trim().match(/[.!?](?=\s|$)/g) ?? []).length === 1)
+    // Only the status, the stop reason, whether it parsed, and sentences kept and dropped: never the model's text.
+    const given = ok ? r.parsed_output!.lines.length : 0
     console.log(
-      `${label}: status 200, stop_reason ${r.stop_reason}, parsed ${ok ? 'yes' : 'no'}${shaped ? `, lines ${r.parsed_output!.lines.length} given / ${shaped.lines.length} kept, dropped ${shaped.dropped}, unmatched ${shaped.unmatched}` : ''}, sentences ${texts.length}, words ${words}${ok ? `, one sentence a line ${oneSentenceEach ? 'yes' : 'no'}` : ''}, tokens in ${r.usage?.input_tokens ?? '?'} out ${r.usage?.output_tokens ?? '?'}`,
+      `${label}: status 200, stop_reason ${r.stop_reason}, parsed ${ok ? 'yes' : 'no'}${shaped ? `, sentences ${given} given, ${shaped.lines.length} kept, ${shaped.dropped + shaped.unmatched} dropped (${shaped.dropped} for a ref, ${shaped.unmatched} for a name or number)${shaped.lines.length < BRIEF_MIN_LINES ? ', fewer than 2: no summary' : ''}` : ''}`,
     )
   } catch (error) {
     // The API's own error message (as the repro script prints it): it says why a request was refused. Invented data only.

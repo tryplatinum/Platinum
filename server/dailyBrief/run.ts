@@ -10,7 +10,8 @@
 // read the caseload as the caller (row level security) → the facts → none:
 // no_facts, no unit → one unit of the allowance from the caller's share →
 // none left: allowance → the dailyBrief feature (effort low, the fast model
-// when one is set) → the lines (shape.ts) → stored, ready.
+// when one is set) → the lines (shape.ts: a line with an invented ref, name or
+// number is dropped) → fewer than 2 left: failed (the quiet line) → stored, ready.
 //
 // A "Write again" that does not write (allowance, failure, no facts) keeps
 // the lines written before, and says why in `again`. Only a call that took a
@@ -24,7 +25,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { FeatureInput, FeatureOutput } from '../../shared/contract.js'
-import { BRIEF_KEEP_DAYS, BRIEF_LINES, BRIEF_STALE_MS, BRIEF_WRITES, isBriefHref, type BriefState, type DailyBriefAnswer, type StoredBriefLine } from '../../shared/dailyBrief.js'
+import { BRIEF_KEEP_DAYS, BRIEF_LINES, BRIEF_MIN_LINES, BRIEF_STALE_MS, BRIEF_WRITES, isBriefHref, type BriefState, type DailyBriefAnswer, type StoredBriefLine } from '../../shared/dailyBrief.js'
 import type { Database, Json } from '../../src/lib/database.types.js'
 import { addDays } from '../../src/lib/dates.js'
 import { takeAi } from '../aiBudget.js'
@@ -207,6 +208,11 @@ export async function todayBrief(caller: BriefCaller, input: { again?: true }): 
   try {
     const { draft, model } = await briefDeps.run({ today: day, facts: gathered.facts, more: gathered.more })
     const shaped = shapeBriefLines(draft, gathered, day)
+    if (shaped.lines.length < BRIEF_MIN_LINES) {
+      // Too little left after the grounding check: no summary, the count lines and the quiet line instead.
+      log.info('daily brief written', { status: 'too_few', facts: gathered.facts.length, lines: shaped.lines.length, dropped: shaped.dropped, unmatched: shaped.unmatched, writes })
+      return settle('failed', { writes })
+    }
     log.info('daily brief written', { status: 'ready', facts: gathered.facts.length, lines: shaped.lines.length, dropped: shaped.dropped, unmatched: shaped.unmatched, writes })
     return settle('ready', { lines: shaped.lines, model: model.slice(0, 80), writes, written_at: new Date(briefDeps.now()).toISOString() })
   } catch (error) {
