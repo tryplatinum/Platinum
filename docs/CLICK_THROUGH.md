@@ -465,6 +465,27 @@ In the preview (`npx vite`, then `preview.html?path=…`; add `&theme=dark` for 
 165. **A wide display.** Make the window 1920 px wide, then 2560 px.
     *Afterwards:* the page's column is centred in the page and wider, at most 1360 px at 2560. Lists (Essays, Students, Messages) use the whole column; their flexible column takes the room and the fixed ones keep their size. Settings keeps its narrow measure, centred. An essay and its plan page keep the writing column centred left of the rail, and the rail keeps its width. Type, rows and controls are the same size as on the laptop.
 
+## The landing page
+
+Signed out, in a private window, at "/". The reference is `design/reference/landing/index.html`; open it beside the site to compare.
+
+166. **The hero.** Load the page at laptop width and move the mouse over it.
+    *Afterwards:* a floating pill header (logo, `The page`, `Sending`, `The assistant`, `Essays`, `Sign in`, `Early access`) and a thin bar at the top edge that fills as you scroll. "You run / the meeting. / We do the rest." with a sheen crossing the last line, Emily's page of notes tilting toward the mouse, faint note fragments drifting, and a spark following the mouse.
+167. **The film.** Scroll slowly down through the notes, then back up.
+    *Afterwards:* the screen turns midnight, the headline slides off, the notes come forward and their phrases underline one by one ("Paste your notes. Messy is fine."); four draft cards fly out ("One page in. Four drafts out."), and pointing at a draft line marks the phrase it came from; then the parent letter ("Every parent, in their language.") changes from English to 繁體中文 to 简体中文 as you scroll, the wording scrambling into place and the shaded facts holding still. A huge outlined 4:31, 4:32, 4:33 sits behind. Scrolling back plays it all in reverse.
+168. **Send.** Keep scrolling to "One click. It's sent.", press `Send`, then `Undo`, then `Send` again and wait. Then press `Your texts`.
+    *Afterwards:* it opens as a circle growing from the button. After `Send` a huge 10 counts down behind a draining ring and the button reads `Undo`; `Undo` puts it back. Left alone, the sheet flies off, sparks burst, the section turns porcelain and says "Sent. From your own Gmail."; with `Your texts` it says "From your own iPhone." The P.S. at the bottom of the page follows whether it was sent.
+169. **The assistant.** Scroll on, then press each of the three chips.
+    *Afterwards:* a diagonal wipe brings in "Hand it the busywork." with 24 invented names floating at the edges. Each chip types itself into the bar, lights the students it touches, counts up and stacks paper; `Remind everyone who is late` ends with `Approve all 7`. The next slide flips up from the bottom ("It learns how you work."): the draft scrambles from `Any AI` to `Yours`, and the four habits light up.
+170. **Essays.** Scroll on to "It never writes the essay.", tick a plan point, press `What is missing?`, `Dig deeper` and `Ideas`, then try to press `Write it for me` with the mouse.
+    *Afterwards:* "writes" is struck through as the page arrives from the right. Each note shows in the margin and its sentence in the draft is shaded; the progress bar follows the ticks. `Write it for me` jumps away three times, then shakes, is struck through, and "No such button exists. Her sentences stay hers." shows.
+171. **The reel and the close.** Keep scrolling through the reel, change the 3, tick a task on the phone, flip the switch. Then fill in the early access form and send it.
+    *Afterwards:* the reel grows from a small card and moves sideways as you scroll down. The number snaps back to 3; the phone says "Sarah sees it done."; three reminders appear as sent. The close opens like a letterbox; the form says nothing was sent and nothing was stored.
+172. **The header.** Press each header link, and `Sign in`.
+    *Afterwards:* each lands on its section, fully in place. `Sign in` opens the sign-in page.
+173. **Phone and reduced motion.** The same page at 390 px; then turn on "Reduce motion" in the system settings and reload.
+    *Afterwards:* at 390 the header is the logo, `Sign in` and `Early access`; nothing scrolls sideways except the reel's cards, which swipe. With reduce motion, sections no longer slide over each other, nothing scrambles, drifts, sparks or dodges, the film still changes stage as you scroll, and every button still works.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.
