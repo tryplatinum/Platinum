@@ -20,7 +20,7 @@ export const isDailyBriefFeature = (feature: string): feature is DailyBriefFeatu
 
 /** The most lines a summary keeps. */
 export const BRIEF_LINES = 5
-/** Fewer sentences than this left after the grounding check (server/dailyBrief/shape.ts): no summary, only the count lines and the quiet line. */
+/** Fewer sentences than this left after the grounding check dropped one (server/dailyBrief/shape.ts): no summary, only the count lines and the quiet line. A one-sentence answer with nothing dropped shows as is. */
 export const BRIEF_MIN_LINES = 2
 /** A line's text is cut here, on a word. */
 export const BRIEF_LINE_MAX = 160

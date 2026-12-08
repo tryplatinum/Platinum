@@ -11,7 +11,8 @@
 // no_facts, no unit → one unit of the allowance from the caller's share →
 // none left: allowance → the dailyBrief feature (effort low, the fast model
 // when one is set) → the lines (shape.ts: a line with an invented ref, name or
-// number is dropped) → fewer than 2 left: failed (the quiet line) → stored, ready.
+// number is dropped) → fewer than 2 left after a drop: failed (the quiet line)
+// → stored, ready.
 //
 // A "Write again" that does not write (allowance, failure, no facts) keeps
 // the lines written before, and says why in `again`. Only a call that took a
@@ -208,8 +209,9 @@ export async function todayBrief(caller: BriefCaller, input: { again?: true }): 
   try {
     const { draft, model } = await briefDeps.run({ today: day, facts: gathered.facts, more: gathered.more })
     const shaped = shapeBriefLines(draft, gathered, day)
-    if (shaped.lines.length < BRIEF_MIN_LINES) {
-      // Too little left after the grounding check: no summary, the count lines and the quiet line instead.
+    if (shaped.lines.length < BRIEF_MIN_LINES && shaped.dropped + shaped.unmatched > 0) {
+      // The grounding check dropped a sentence and too little is left: no summary, the count lines and the quiet line instead.
+      // A summary the model wrote as one sentence, with nothing dropped, shows as is (Q15).
       log.info('daily brief written', { status: 'too_few', facts: gathered.facts.length, lines: shaped.lines.length, dropped: shaped.dropped, unmatched: shaped.unmatched, writes })
       return settle('failed', { writes })
     }

@@ -448,6 +448,19 @@ const capture = async <T>(work: () => Promise<T>): Promise<T> => {
   modelAnswer = async () => ({ draft: { lines: [{ text: 'You promised Mei the rec letter list, 2 days late.', ref: 'p1', to: 'promise' }, { text: 'A quiet day otherwise.', ref: '', to: 'essay' }] }, model: 'stand-in-model' })
 }
 {
+  // Q15: a summary the model wrote as one sentence, with nothing dropped, shows as is.
+  reset()
+  modelAnswer = async () => ({ draft: { lines: [{ text: 'You promised Mei the rec letter list, 2 days late.', ref: 'p1', to: 'promise' }] }, model: 'stand-in-model' })
+  const a = await capture(() => todayBrief(caller, {}))
+  check('one sentence written, nothing dropped: ready, the sentence shown with its link', a.state === 'ready' && a.lines.length === 1 && a.lines[0].href === '/app/today#promises-due')
+  // …but one sentence left after the grounding check dropped one: no summary.
+  reset()
+  modelAnswer = async () => ({ draft: { lines: [{ text: 'You promised Mei the rec letter list, 2 days late.', ref: 'p1', to: 'promise' }, { text: 'Then Zelda is at 3:30 PM.', ref: '', to: 'meeting' }] }, model: 'stand-in-model' })
+  const b = await capture(() => todayBrief(caller, {}))
+  check('two written, one dropped by the grounding check, one left: failed, no lines, the quiet line', b.state === 'failed' && b.lines.length === 0 && BRIEF_QUIET_LINE.failed !== '')
+  modelAnswer = async () => ({ draft: { lines: [{ text: 'You promised Mei the rec letter list, 2 days late.', ref: 'p1', to: 'promise' }, { text: 'A quiet day otherwise.', ref: '', to: 'essay' }] }, model: 'stand-in-model' })
+}
+{
   // Invented names leave one sentence: no summary, the quiet line; the log holds counts, never a name.
   reset()
   modelAnswer = async () => ({ draft: { lines: [{ text: 'You promised Mei the rec letter list, 2 days late.', ref: 'p1', to: 'promise' }, { text: 'Then 王小明 is at 3:30 PM.', ref: '', to: 'meeting' }, { text: 'Bartholomew owes you the 2031 form.', ref: '', to: 'student' }] }, model: 'stand-in-model' })

@@ -10,8 +10,8 @@
 // when the facts hold it, or when it is made of the facts' name forms (a full
 // name, a given name, any Han run in a fact) and relation words. Ordinary
 // words, the place names and any word the facts hold (an essay title, "Common
-// App", "UC") never drop a line. Fewer than BRIEF_MIN_LINES left: no summary
-// (run.ts). Only counts are logged, never a word.
+// App", "UC") never drop a line. Fewer than BRIEF_MIN_LINES left after a drop:
+// no summary (run.ts). Only counts are logged, never a word.
 import type { FeatureOutput } from '../../shared/contract.js'
 import { BRIEF_LINE_MAX, BRIEF_LINES, BRIEF_PLACES, isBriefHref, type BriefFact, type BriefPlace, type StoredBriefLine } from '../../shared/dailyBrief.js'
 import type { Gathered } from './facts.js'

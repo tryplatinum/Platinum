@@ -148,7 +148,7 @@ async function run(label: string, gathered: Gathered): Promise<void> {
     // Only the status, the stop reason, whether it parsed, and sentences kept and dropped: never the model's text.
     const given = ok ? r.parsed_output!.lines.length : 0
     console.log(
-      `${label}: status 200, stop_reason ${r.stop_reason}, parsed ${ok ? 'yes' : 'no'}${shaped ? `, sentences ${given} given, ${shaped.lines.length} kept, ${shaped.dropped + shaped.unmatched} dropped (${shaped.dropped} for a ref, ${shaped.unmatched} for a name or number)${shaped.lines.length < BRIEF_MIN_LINES ? ', fewer than 2: no summary' : ''}` : ''}`,
+      `${label}: status 200, stop_reason ${r.stop_reason}, parsed ${ok ? 'yes' : 'no'}${shaped ? `, sentences ${given} given, ${shaped.lines.length} kept, ${shaped.dropped + shaped.unmatched} dropped (${shaped.dropped} for a ref, ${shaped.unmatched} for a name or number)${shaped.lines.length < BRIEF_MIN_LINES && shaped.dropped + shaped.unmatched > 0 ? ', fewer than 2 after a drop: no summary' : ''}` : ''}`,
     )
   } catch (error) {
     // The API's own error message (as the repro script prints it): it says why a request was refused. Invented data only.
