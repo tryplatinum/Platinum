@@ -1,13 +1,14 @@
 // A small menu: a list of actions that opens from a button ("More", "New") or
 // at the pointer on a right-click. Arrow keys move, Enter and Space choose,
 // Escape and a click elsewhere close it and give focus back to what opened it.
+// With `search`, a field at the top narrows the items by their words as typed.
 
 import { Check } from 'lucide-react'
 import { menuClosed, rememberMenuOpener } from '../../../lib/menuOpener'
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { safeHref } from '../../../../shared/safeUrl'
-import { cx } from '../../ui'
+import { cx, inputClass } from '../../ui'
 
 export interface MenuItem {
   label: string
@@ -25,9 +26,12 @@ export interface MenuItem {
   divide?: boolean
 }
 
-export function Menu({ items, at, label, onClose, header }: { items: MenuItem[]; /** Where to open: under a button's box, or at a point. `bottom` opens it upward from that line. */ at: { x: number; y: number; right?: number; bottom?: number }; label: string; onClose: () => void; /** Lines above the items that cannot be chosen: whose menu it is. */ header?: ReactNode }) {
+export function Menu({ items: all, at, label, onClose, header, search }: { items: MenuItem[]; /** Where to open: under a button's box, or at a point. `bottom` opens it upward from that line. */ at: { x: number; y: number; right?: number; bottom?: number }; label: string; onClose: () => void; /** Lines above the items that cannot be chosen: whose menu it is. */ header?: ReactNode; /** A field at the top that narrows the items as typed: its name, said to a screen reader. */ search?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const opener = useRef(document.activeElement as HTMLElement | null)
+  const [typed, setTyped] = useState('')
+  const wanted = typed.trim().toLowerCase()
+  const items = search && wanted ? all.filter((item) => item.label.toLowerCase().includes(wanted)) : all
 
   // Kept on screen, whatever opened it and wherever.
   useLayoutEffect(() => {
@@ -37,8 +41,9 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
     const left = at.right !== undefined ? at.right - width : at.x
     el.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`
     el.style.top = `${Math.max(8, Math.min(at.bottom !== undefined ? at.bottom - height : at.y, window.innerHeight - height - 8))}px`
-    ;(el.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]') ?? el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'))?.focus()
-  }, [at])
+    if (search) el.querySelector<HTMLElement>('input')?.focus()
+    else (el.querySelector<HTMLElement>('[role="menuitem"][aria-current="true"]') ?? el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'))?.focus()
+  }, [at, search])
 
   useEffect(() => {
     if (ref.current) rememberMenuOpener(ref.current, opener.current)
@@ -80,13 +85,20 @@ export function Menu({ items, at, label, onClose, header }: { items: MenuItem[];
           onClose()
           return
         }
-        const to = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : e.key === 'Home' ? 'first' : e.key === 'End' ? 'last' : undefined
+        // In the search field Home and End move along what is typed.
+        const field = e.target instanceof HTMLInputElement
+        const to = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : e.key === 'Home' && !field ? 'first' : e.key === 'End' && !field ? 'last' : undefined
         if (to === undefined) return
         e.preventDefault()
         move(to)
       }}
     >
       {header && <div className="text-caption px-3 pb-2 pt-1 text-muted">{header}</div>}
+      {search && (
+        <div className="px-1 pb-2">
+          <input type="search" aria-label={search} placeholder="Search" className={inputClass} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </div>
+      )}
       {items.map((item, i) => {
         const body = (
           <>

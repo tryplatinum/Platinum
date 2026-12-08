@@ -52,7 +52,7 @@ import { linksBackend, readLinks } from '../../../services/essayLinks'
 import { essayBackend } from '../../../services/essays'
 import { keepSignedInWhile } from '../../../services/idle'
 import { savedCommentLabel, savedCommentsBackend } from '../../../services/savedComments'
-import { setSharedWithStudent } from '../../../services/sharing'
+import { EssayShareDialog } from '../../../components/essays/EssayShareDialog'
 import { readStories } from '../../../services/stories'
 import { useData, useStore } from '../../../store/store'
 import type { Student, StudentDocument } from '../../../types'
@@ -440,7 +440,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
     }
     setParams(next)
   }
-  const plan = usePlanDoc({ student, essay, active: planOpen, onLeave: (saved) => showPlan(false, saved), onStory: (id) => peek.open({ kind: 'story', id }, here), onSaved: () => setLinksTurn((n) => n + 1) })
+  const plan = usePlanDoc({ student, essay, active: planOpen, onLeave: (saved) => showPlan(false, saved), onStory: (id) => peek.open({ kind: 'story', id }, here), onSaved: () => setLinksTurn((n) => n + 1), fresh: params.get('new') === '1' })
 
   // The pill follows the open step when there is one (whose it is, and when), and the essay's status otherwise.
   const openStep = plan.plan?.step && !plan.plan.step.done ? plan.plan.step : undefined
@@ -696,7 +696,7 @@ function Workspace({ student, essay, me }: { student: Student; essay: StudentDoc
         ),
       }}
     >
-      {dialog === 'share' && <ShareDialog essay={essay} student={student} doc={!google ? undefined : google.write ? 'mine' : 'other'} sharedWith={sharedTo ?? (google?.write ? google.sharedWith : undefined)} onShared={setSharedTo} onClose={() => setDialog(undefined)} />}
+      {dialog === 'share' && <EssayShareDialog essay={essay} student={student} doc={!google ? undefined : google.write ? 'mine' : 'other'} sharedWith={sharedTo ?? (google?.write ? google.sharedWith : undefined)} onShared={setSharedTo} onClose={() => setDialog(undefined)} />}
       {dialog === 'review' && <SendReviewDialog counts={reviewCounts(toSend().items)} studentFirstName={student.firstName} inGoogleDoc={Boolean(google)} busy={sending} problem={sendProblem} onSend={(line) => void sendReview(line)} onClose={() => !sending && setDialog(undefined)} />}
       {dialog === 'name' && snap.base && <NameDialog versionId={snap.base.id} onClose={() => setDialog(undefined)} />}
       {linking && (
@@ -780,73 +780,6 @@ function FindBar({ now, handle, onClose }: { now: ReturnType<typeof useEssayDocu
 }
 
 // ── The dialogs ──────────────────────────────────────────────────────────────
-
-function ShareDialog({ essay, student, doc, sharedWith, onShared, onClose }: { essay: StudentDocument; student: Student; /** The essay is a Google Doc: one this counselor's connection writes, or one it cannot. */ doc?: 'mine' | 'other'; /** The address the doc was last shared with. */ sharedWith?: string; onShared: (address: string) => void; onClose: () => void }) {
-  const google = doc === 'mine'
-  const [address, setAddress] = useState(sharedWith || student.email || '')
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string>()
-  const shared = Boolean(essay.sharedWithStudent)
-  const set = async (share: boolean) => {
-    setBusy(true)
-    setProblem(undefined)
-    try {
-      // The doc first: if Google refuses, nothing is shared at all. Stopping takes away the access of the
-      // address the doc was shared with, which the server remembers, whatever the box says now.
-      if (google) await essayDocBackend().share(essay.id, address.trim(), share)
-      try {
-        await setSharedWithStudent(essay.id, share)
-      } catch (error) {
-        // The doc was shared but the essay could not be: the doc's share is taken back, so the two agree.
-        if (google && share) await essayDocBackend().share(essay.id, address.trim(), false).catch(() => {})
-        throw error
-      }
-      if (google) onShared(share ? address.trim() : '')
-      onClose()
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'That did not work. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Modal title={shared ? `Shared with ${student.firstName}` : `Share with ${student.firstName}`} onClose={onClose}>
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void set(true)
-        }}
-      >
-        <p className="text-label font-normal text-muted">{student.firstName} opens this essay on their own page and writes in it there.</p>
-        {google && (
-          <Field label={`${student.firstName}’s Google address`} hint="The doc is shared with this address so they can edit it. Google will not email them.">
-            <input className={`${inputClass} control-sm text-label font-normal`} type="email" required value={address} onChange={(e) => setAddress(e.target.value)} data-autofocus />
-          </Field>
-        )}
-        {doc === 'other' && <Note>This essay is a Google Doc that your Google connection cannot change. The counselor whose Google Drive holds it shares it and stops sharing it.</Note>}
-        {problem && (
-          <Note tone="bad" role="alert">
-            {problem}
-          </Note>
-        )}
-        <ModalFooter>
-          {shared && (
-            <Button size="sm" variant="text" className="mr-auto" disabled={busy || doc === 'other'} onClick={() => void set(false)}>
-              Stop sharing
-            </Button>
-          )}
-          <Button size="sm" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button size="sm" type="submit" variant="primary" busy={busy} disabled={doc === 'other'}>
-            {shared ? 'Share again' : 'Share'}
-          </Button>
-        </ModalFooter>
-      </form>
-    </Modal>
-  )
-}
 
 function NameDialog({ versionId, onClose }: { versionId: string; onClose: () => void }) {
   const toast = useToast()

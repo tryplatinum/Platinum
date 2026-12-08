@@ -582,7 +582,7 @@ export interface Filed {
  * also writes the event and lets a counselor file into a folder only the owner
  * can open. Picking a folder other than the AI's is what the correction log reads.
  */
-export async function fileDocument(caller: SignedIn, input: { documentId?: unknown; typeId?: unknown; title?: unknown; studentId?: unknown; schoolYear?: unknown }): Promise<Filed> {
+export async function fileDocument(caller: SignedIn, input: { documentId?: unknown; typeId?: unknown; title?: unknown; studentId?: unknown; schoolYear?: unknown; library?: unknown }): Promise<Filed> {
   const row = await ownRow(caller, input.documentId)
   if (row.file_status === 'uploading') throw new FileError('That file is still uploading.', 409)
   const title = typeof input.title === 'string' ? input.title.trim() : ''
@@ -600,6 +600,8 @@ export async function fileDocument(caller: SignedIn, input: { documentId?: unkno
     student: typeof input.studentId === 'string' && input.studentId ? input.studentId : undefined,
     school_year: typeof input.schoolYear === 'string' && input.schoolYear.trim() ? input.schoolYear.trim().slice(0, 20) : approved ? suggestion?.schoolYear : undefined,
     action: approved ? 'approved' : 'typed',
+    // Only when asked: before 20261215000026 the function has no such argument.
+    ...(input.library === 'mine' || input.library === 'firm' ? { library: input.library } : {}),
   })
   // The function's own messages are written for people ("Choose a student first.").
   // The student this file is being given to already holds the same Drive file: say where, or that only an owner can open it.
@@ -688,6 +690,72 @@ export async function setLibrary(caller: SignedIn, input: { documentId?: unknown
   if (input.library !== 'mine' && input.library !== 'firm') throw new FileError('Choose My files or Firm files.')
   const { error } = await caller.client.rpc('set_document_library', { p_document: row.id, p_library: input.library })
   return afterRpc(caller, row.id, error, 'That file could not be moved. Try again.')
+}
+
+/**
+ * "Give a copy to a student": a document in My files or Firm files becomes a
+ * new document of that student, in a folder of theirs, independent afterwards.
+ * A stored file is copied (read and written as the caller, so storage decides
+ * who may), checked like an upload and filed. A Google Doc kept in Drive
+ * becomes a second row that points at the same Drive file; a link, a second
+ * link. The library document itself is not changed.
+ */
+export async function giveCopy(caller: SignedIn, input: { documentId?: unknown; studentId?: unknown; typeId?: unknown; today?: unknown }): Promise<Filed> {
+  const row = await readableRow(caller, input.documentId)
+  if (row.student_id || !(row as { library?: string | null }).library) throw new FileError('Only a document in My files or Firm files can be given to a student.')
+  const studentId = typeof input.studentId === 'string' ? input.studentId : ''
+  if (!studentId) throw new FileError('Choose a student first.')
+  const folder = (await foldersOf(caller.client, caller.firmId)).find((f) => f.id === input.typeId)
+  if (!folder) throw new FileError('That folder was not found.', 404)
+  if (folder.archived_at) throw new FileError(`“${folder.name}” is archived and takes no new files.`, 409)
+  const title = row.title ?? row.name
+  const today = typeof input.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.today) ? input.today : new Date().toISOString().slice(0, 10)
+
+  if (row.storage_path) {
+    const got = await bucket(caller.client).download(row.storage_path)
+    if (got.error || !got.data) throw new FileError('That file could not be read. Try again.', 502)
+    const bytes = new Uint8Array(await got.data.arrayBuffer())
+    await assertFirmHasRoom(caller.client, caller.firmId, bytes.length)
+    const fresh = { ...uploadingRow({ firmId: caller.firmId, studentId, filename: row.original_filename ?? row.name, size: bytes.length, mime: row.mime_type ?? 'application/pdf', by: 'counselor', userId: caller.userId, today }), title }
+    const inserted = await caller.client.from('documents').insert(fresh).select('id').single()
+    if (inserted.error) throw inserted.error.code === '23503' ? new FileError('That student was not found.', 404) : failed('making the copy failed', inserted.error)
+    const stored = await bucket(caller.client).upload(fresh.storage_path, bytes, { contentType: fresh.mime_type, upsert: false })
+    if (stored.error) {
+      await caller.client.from('documents').delete().eq('id', fresh.id).eq('firm_id', caller.firmId)
+      throw failed('storing the copy failed', stored.error)
+    }
+    await finishCounselorUpload(caller, fresh.id)
+    return fileDocument(caller, { documentId: fresh.id, typeId: folder.id, title, studentId })
+  }
+  // A link, or a Google file kept in Drive: a second row that points at the same place.
+  const copy = {
+    id: randomUUID(),
+    firm_id: caller.firmId,
+    student_id: studentId,
+    name: row.name,
+    title,
+    kind: 'other',
+    category: 'other',
+    added_on: today,
+    added_by: 'counselor',
+    url: row.url,
+    mime_type: row.mime_type,
+    uploaded_by_kind: 'counselor',
+    uploaded_by_user: caller.userId,
+    source: row.source,
+    drive_file_id: row.drive_file_id,
+    drive_url: row.drive_url,
+    drive_modified_at: row.drive_modified_at,
+    file_status: row.drive_file_id ? 'sorting' : null,
+    type_id: row.drive_file_id ? null : folder.id,
+  }
+  const inserted = await caller.client.from('documents').insert(copy).select('*').single()
+  if (inserted.error) {
+    if (inserted.error.code === '23505') throw new FileError(await alreadyHeld(caller, row, studentId), 409)
+    throw inserted.error.code === '23503' ? new FileError('That student was not found.', 404) : failed('making the copy failed', inserted.error)
+  }
+  if (!row.drive_file_id) return { document: inserted.data, hidden: false, folderName: folder.name }
+  return fileLink(caller, { documentId: copy.id, typeId: folder.id, title, studentId })
 }
 
 export async function renameDocument(caller: SignedIn, input: { documentId?: unknown; title?: unknown }): Promise<DocumentRow> {

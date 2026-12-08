@@ -224,6 +224,11 @@ export async function importDriveFile(caller: SignedIn, input: { fileId: string;
 async function alreadyAfterRace(caller: SignedIn, driveFileId: string, studentId: string | undefined): Promise<Imported> {
   const again = (await heldRows(caller.client, caller.firmId, driveFileId)).find((r) => (studentId ? r.student_id === studentId : !r.student_id))
   if (again) return { document: again, already: true, where: await whereOf(caller.client, caller.firmId, again) }
+  // The other request is still storing its copy (its row is "uploading"): it is the same file, arriving now.
+  if (studentId) {
+    const arriving = await caller.client.from('documents').select('*').eq('firm_id', caller.firmId).eq('student_id', studentId).eq('drive_file_id', driveFileId).eq('file_status', 'uploading').maybeSingle()
+    if (arriving.data) return { document: arriving.data, already: true, where: await whereOf(caller.client, caller.firmId, arriving.data) }
+  }
   throw new FileError(ownerOnlyAlready(await firstNameOf(caller.client, caller.firmId, studentId)), 409)
 }
 

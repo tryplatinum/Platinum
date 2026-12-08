@@ -81,6 +81,8 @@ export const paragraphBlock = z.object({
   list: z.enum(['bullet', 'number']).optional(),
   /** A note block the assistant added to the plan page: where it came from. Plan page only. */
   noteSource: z.string().max(200).optional(),
+  /** `She lit up`: the counselor's mark that the student had the most energy here. Plan page only, never sent to Google, never shown to the student. */
+  lit: z.boolean().optional(),
   runs: z.array(run),
   at: docSpan.optional(),
 })

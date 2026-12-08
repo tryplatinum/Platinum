@@ -16,10 +16,11 @@ import { useEditor } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ESSAY_DEFAULTS, INDENT_STEP_PT, type EssayDoc, type EssayLimit } from '../../../../shared/essayWorkspace'
 import { checkCounts, essayCheck, sentences, type CheckCounts } from '../../../lib/essayCheck'
+import { blockPos, insertAfterTr, selectedBlockIn, slashOpensIn, slashQuery, wordsAbove } from './blocks'
 import { blockOf, fromEditor, toEditor } from './convert'
 import { DrawnMarks, cleanIndex, countCharacters, countIn, countWords, drawnKey, findAll, overOffset, type Drawn } from './marks'
 import { cleanPastedHtml, safeHref } from './paste'
-import { FROM_DOC, essayExtensions, newBlockId } from './schema'
+import { FROM_DOC, essayExtensions, newBlockId, threadTintKey } from './schema'
 import { Suggesting, dropHeld, type EditorMode } from './suggesting'
 import type { Box, EditorHandle, EditorNow, HighlightColor, ListKind, ParagraphStyle, ToolbarGroups, Zoom } from './types'
 
@@ -49,6 +50,12 @@ export interface EssayEditorOptions {
   onFindKey?: () => void
   /** `@` was typed on the plan page: the caller offers the student's stories. */
   onAt?: (at: Box) => void
+  /** A counselor's plan page: draw the `She lit up` marks. */
+  drawLit?: boolean
+  /** A counselor's plan page: `/` typed as the first character of an empty paragraph opens a menu there. Called with where and what was typed after the `/`, and with nothing when it closes. */
+  onSlash?: (open: { at: Box; query: string } | undefined) => void
+  /** While that menu is open: an arrow key or Enter, for the menu. True when the menu used it; otherwise the editor does. */
+  onSlashKey?: (key: 'ArrowDown' | 'ArrowUp' | 'Enter') => boolean
 }
 
 const FIT = 680 / 624
@@ -173,6 +180,7 @@ function read(editor: Editor, extra: { mode: EditorMode; limit: EssayLimit; chec
     lineSpacing: shared(blocks.map((a) => a.lineSpacing as number)),
     spaceAfter: blocks.length > 0 && blocks.every((a) => a.spaceAfter === true),
     list: shared(blocks.map((a) => (a.list as ListKind | null) ?? undefined)),
+    lit: blocks.length > 0 && blocks.every((a) => a.lit === true),
     font: shared(fonts),
     size: shared(sizes),
     bold: editor.isActive('bold'),
@@ -217,10 +225,17 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
   const limit = options.limit ?? NO_LIMIT
   const limitKey = `${limit.unit}:${limit.max ?? ''}`
   const handleRef = useRef<EditorHandle | undefined>(undefined)
+  /** The paragraph the `/` menu was opened in, while it is open. */
+  const slash = useRef<string | undefined>(undefined)
+  const closeSlash = () => {
+    if (slash.current === undefined) return
+    slash.current = undefined
+    opts.current.onSlash?.(undefined)
+  }
 
   const extensions = useMemo(
     () => [
-      ...essayExtensions({ placeholder: options.placeholder, own: () => (opts.current.explicitType ? { font: ESSAY_DEFAULTS.font, size: ESSAY_DEFAULTS.size } : undefined) }),
+      ...essayExtensions({ placeholder: options.placeholder, own: () => (opts.current.explicitType ? { font: ESSAY_DEFAULTS.font, size: ESSAY_DEFAULTS.size } : undefined), lit: () => opts.current.drawLit === true }),
       Suggesting.configure({ mode: () => modeRef.current, who: () => opts.current.who }),
       DrawnMarks,
       Extension.create({
@@ -319,6 +334,13 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
         return false
       },
       handleKeyDown: (_view, event) => {
+        if (slash.current !== undefined) {
+          if (event.key === 'Escape') {
+            closeSlash()
+            return true
+          }
+          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter') && opts.current.onSlashKey?.(event.key)) return true
+        }
         if (event.key === ' ' && readingRef.current !== 'off') {
           handleRef.current?.readAloud()
           return true
@@ -329,7 +351,10 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
         }
         return false
       },
-      handleTextInput: (view, from, _to, text) => {
+      handleTextInput: (view, from, to, text) => {
+        // `/` as the first character of an empty paragraph opens the menu; anywhere else it is a slash.
+        const opens = opts.current.onSlash ? slashOpensIn(view.state, from, to, text) : undefined
+        if (opens) slash.current = opens
         if (text === '@' && opts.current.onAt) {
           const at = view.coordsAtPos(from)
           opts.current.onAt({ top: at.top, bottom: at.bottom, left: at.left, right: at.right })
@@ -368,6 +393,14 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
     if (!editor) return
     const onTransaction = ({ transaction }: { transaction: { docChanged: boolean; selectionSet: boolean; getMeta: (key: string) => unknown } }) => {
       if (transaction.docChanged) redraw(editor)
+      if (slash.current !== undefined && (transaction.selectionSet || transaction.docChanged)) {
+        const query = slashQuery(editor.state, slash.current)
+        if (query === undefined) closeSlash()
+        else {
+          const box = boxOf(editor, editor.state.selection.$from.start(), editor.state.selection.$from.start())
+          if (box) opts.current.onSlash?.({ at: box, query })
+        }
+      }
       if (transaction.selectionSet || transaction.docChanged) {
         const { selection } = editor.state
         // A card follows the caret; one opened by `show` stays until the caret moves.
@@ -382,10 +415,14 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
       opts.current.onChange?.(fromEditor(editor.state.doc))
     }
     const onMove = () => refresh(editor)
+    const onBlur = () => {
+      closeSlash()
+      refresh(editor)
+    }
     editor.on('transaction', onTransaction)
     editor.on('update', onUpdate)
     editor.on('focus', onMove)
-    editor.on('blur', onMove)
+    editor.on('blur', onBlur)
     window.addEventListener('resize', onMove)
     window.addEventListener('scroll', onMove, true)
     redraw(editor)
@@ -394,7 +431,7 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
       editor.off('transaction', onTransaction)
       editor.off('update', onUpdate)
       editor.off('focus', onMove)
-      editor.off('blur', onMove)
+      editor.off('blur', onBlur)
       window.removeEventListener('resize', onMove)
       window.removeEventListener('scroll', onMove, true)
     }
@@ -729,6 +766,57 @@ export function useEssayEditor(options: EssayEditorOptions): { editor: Editor | 
         e.chain()
           .insertContentAt(empty ? { from: 0, to: e.state.doc.content.size } : e.state.doc.content.size, blocks)
           .run()
+      },
+      toggleLit: () => {
+        const e = ed()
+        if (!e || !e.isEditable) return
+        const touched = paragraphsIn(e.state)
+        if (!touched.length) return
+        const on = !touched.every((p) => p.node.attrs.lit === true)
+        const tr = e.state.tr
+        for (const { node, pos } of touched) tr.setNodeMarkup(pos, undefined, { ...node.attrs, lit: on })
+        e.view.dispatch(tr)
+        e.view.focus()
+      },
+      tint: (blockIds) => {
+        const e = ed()
+        if (e) e.view.dispatch(e.state.tr.setMeta(threadTintKey, new Set(blockIds ?? [])).setMeta('addToHistory', false))
+      },
+      slashTake: () => {
+        const e = ed()
+        const id = slash.current
+        const at = e && id !== undefined ? blockPos(e.state.doc, id) : undefined
+        closeSlash()
+        if (!e || !e.isEditable || !id || !at) return undefined
+        // What was typed for the menu goes: the paragraph is empty again, and the caret stays in it.
+        if (at.node.content.size) {
+          const tr = e.state.tr.delete(at.pos + 1, at.pos + 1 + at.node.content.size)
+          e.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at.pos + 1)))
+        }
+        const above = wordsAbove(e.state.doc, id)
+        return { blockId: id, ...(above ? { above } : {}) }
+      },
+      insertAt: (blockId, doc, caret) => {
+        const e = ed()
+        if (!e || !e.isEditable) return
+        const json = toEditor(doc, newBlockId).content ?? []
+        const tr = insertAfterTr(e.state, blockId, json.map((b) => e.schema.nodeFromJSON(b)), { replaceEmpty: true, caret })
+        if (!tr) return
+        e.view.dispatch(tr)
+        e.view.focus()
+      },
+      selectedBlock: () => {
+        const e = ed()
+        return e && e.isEditable ? selectedBlockIn(e.state) : undefined
+      },
+      insertAfter: (blockId, doc) => {
+        const e = ed()
+        if (!e || !e.isEditable) return
+        const json = toEditor(doc, newBlockId).content ?? []
+        const tr = insertAfterTr(e.state, blockId, json.map((b) => e.schema.nodeFromJSON(b)))
+        if (!tr) return
+        e.view.dispatch(tr)
+        e.view.focus()
       },
     }
   }, [editor, refresh, stopReading])

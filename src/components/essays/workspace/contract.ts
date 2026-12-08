@@ -122,14 +122,23 @@ export interface PlanColumnProps {
   assistant?: {
     /** For the buttons' words: "Ideas from Maya’s notes and profile", "Pull in Maya’s stories". */
     studentFirstName: string
-    /** Which of the two model-backed buttons is at work. */
-    busy?: 'ideas' | 'missing'
+    /** Which model-backed ask is at work: the two buttons, or `Dig deeper` from the selection bar (one status caption in the row). */
+    busy?: 'ideas' | 'missing' | 'dig' | 'threads'
     /** Why the last press brought nothing, in words. */
     problem?: string
     onIdeas: () => void
     /** No model call: lists the kept stories as links. */
     onStories: () => void
     onMissing: () => void
+    /** `Threads in this page`, chosen from the `/` menu: the strip under the page, while it is open. */
+    threads?: {
+      /** Up to four: a thread's name and how many lines belong to it. */
+      items: { name: string; count: number }[]
+      /** The pill whose lines are tinted. */
+      pressed?: number
+      onPress: (index: number) => void
+      onClose: () => void
+    }
   }
 }
 
@@ -140,6 +149,23 @@ export interface StoryPickerProps {
   stories: { id: string; title: string }[]
   onPick: (story: { id: string; title: string }) => void
   onClose: () => void
+  /**
+   * A counselor's plan page with words selected: a first row, `Keep these words as a new story`, that asks for a
+   * title in the picker (prefilled) and makes the story. `onKeep` answers the service's sentence when it cannot.
+   */
+  keep?: { title: string; onKeep: (title: string) => Promise<string | undefined> }
+}
+
+/** The plan page's `/` menu, at the caret of an empty paragraph: `Exercises` and `Assistant`. A counselor's page only. */
+export interface SlashMenuProps {
+  /** Where the caret is, in the window. */
+  at: { top: number; left: number; bottom: number }
+  /** Already filtered by what was typed after the `/`. `note`: a muted word at the row's end, for a row that cannot be picked yet. */
+  groups: { name: string; items: { id: string; label: string; note?: string }[] }[]
+  /** The row the arrow keys are on. */
+  active?: string
+  onPick: (id: string) => void
+  onActive: (id: string) => void
 }
 
 /** A story: its page (`where: 'page'`, with the header row) and the same content in the peek. */
@@ -247,8 +273,18 @@ export interface NewEssayInput {
   startFromId?: string
 }
 
+/** What the dialog starts filled in with: a card of the Essays home's `Start a new essay`. Every field can still be changed. */
+export interface NewEssayStart {
+  promptKind?: import('../../../../shared/essayWorkspace').PromptKind
+  prompt?: string
+  limit?: number
+  limitUnit?: 'words' | 'characters'
+}
+
 export interface NewEssayDialogProps {
   studentFirstName: string
+  /** Fields filled in when it opens. */
+  start?: NewEssayStart
   /**
    * Opened from `Essays` in the sidebar, where no student is given: the dialog asks for one first.
    * The colleges and `startFrom` are then those of `studentId`. Absent: the student is already known.
@@ -450,4 +486,47 @@ export interface AssistantTabProps {
   onPeek?: (proposalId: string) => void
   /** The proposal being saved. */
   busyId?: string
+}
+
+// ── The Essays home (`Essays` in the sidebar) ────────────────────────────────
+// Every essay of the firm in one list or grid. Layout only: the rows, the
+// counts and the menus' choices arrive worked out (src/lib/essayHome.ts).
+
+export interface EssayHomeViewProps {
+  home: import('../../../lib/essayHome').EssayHome
+  filters: import('../../../lib/essayHome').HomeFilters
+  sort: import('../../../lib/essayHome').HomeSort
+  view: 'list' | 'grid'
+  /** The cards after `Blank essay` in `Start a new essay`, each with its name under it. */
+  starts: { id: string; name: string }[]
+  /** `New template`, the dashed last card. Absent: no such card. */
+  onNewTemplate?: () => void
+  /** A ninth card, `All templates`, when the firm has more than the band shows. Absent: none. */
+  onAllTemplates?: () => void
+  /** The data is still being read. */
+  loading?: boolean
+  /** It could not be read: one line, with Try again. */
+  problem?: string
+  onRetry?: () => void
+  onSearch: (q: string) => void
+  onStatus: (status: import('../../../lib/essayHome').HomeStatus) => void
+  onStudent: (studentId: string | undefined) => void
+  onCollege: (college: string | undefined) => void
+  onDue: (due: import('../../../lib/essayHome').HomeDue | undefined) => void
+  onClear: () => void
+  onSort: (sort: import('../../../lib/essayHome').HomeSort) => void
+  onView: (view: 'list' | 'grid') => void
+  /** A press on a row or a card, Enter on the row reached, or the menu's `Open`. `tab` is where its status points. */
+  onOpen: (row: import('../../../lib/essayHome').HomeRow, tab?: 'chat' | 'plan') => void
+  /** `New essay`, on the heading's line, and `Blank essay`. Absent: no students to make one for. */
+  onNewEssay?: () => void
+  /** A card of `Start a new essay` after `Blank essay`. */
+  onStart: (startId: string) => void
+  /** The row menu's other five. */
+  onOpenPlan: (row: import('../../../lib/essayHome').HomeRow) => void
+  onGoToStudent: (row: import('../../../lib/essayHome').HomeRow) => void
+  onRename: (row: import('../../../lib/essayHome').HomeRow) => void
+  /** Absent: the item is not in the menu. */
+  onSaveTemplate?: (row: import('../../../lib/essayHome').HomeRow) => void
+  onRemind: (row: import('../../../lib/essayHome').HomeRow) => void
 }

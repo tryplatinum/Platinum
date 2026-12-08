@@ -4,12 +4,19 @@
 
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useState } from 'react'
+import { libraryFolderList } from '../../lib/docEntries'
 import { foldersInOrder } from '../../lib/files'
 import { SORTING_SENT, SORTING_SHORT } from '../../lib/sortingFacts'
 import { useData, useStore } from '../../store/store'
 import type { DocumentType, FolderSensitivity } from '../../types'
 import { SettingRow, Toggle } from '../settings'
 import { Button, Disclosure, Field, IconButton, ModalFooter, Section, SectionFooter, inputClass } from '../ui'
+
+/** Why a folder Platinum relies on cannot be archived or opened up: said in place of the control. */
+export const SYSTEM_FOLDER_REASON: Record<NonNullable<DocumentType['systemKey']>, string> = {
+  essays: 'Essays live here, so this folder cannot be archived or made owner-only.',
+  billing: 'Invoices are listed here, so this folder stays owner-only and cannot be archived.',
+}
 
 const WHO: Record<FolderSensitivity, string> = { standard: 'Everyone in the firm', restricted: 'Owner only', firm_only: 'Owner only (firm paperwork)' }
 
@@ -21,7 +28,8 @@ export function FolderForm({ folder, onDone, modal }: { folder?: DocumentType; o
   const [name, setName] = useState(folder?.name ?? '')
   const [description, setDescription] = useState(folder?.description ?? '')
   const [sensitivity, setSensitivity] = useState<FolderSensitivity>(folder?.sensitivity ?? 'standard')
-  const taken = data.documentTypes.some((f) => f.id !== folder?.id && f.name.toLowerCase() === name.trim().toLowerCase())
+  // Names are unique within a list: a library folder may share a name with a student folder ("Other").
+  const taken = data.documentTypes.some((f) => f.id !== folder?.id && (f.scope === 'library') === (folder?.scope === 'library') && f.name.toLowerCase() === name.trim().toLowerCase())
   return (
     <form
       className="flex flex-col gap-4"
@@ -41,13 +49,19 @@ export function FolderForm({ folder, onDone, modal }: { folder?: DocumentType; o
       <Field label="What goes in it" hint="The AI reads it when sorting.">
         <input className={inputClass} maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <Field label="Who can open">
-        <select className={inputClass} value={sensitivity} onChange={(e) => setSensitivity(e.target.value as FolderSensitivity)}>
-          <option value="standard">Everyone in the firm</option>
-          <option value="restricted">Owner only</option>
-          <option value="firm_only">Owner only (firm paperwork)</option>
-        </select>
-      </Field>
+      {folder?.systemKey ? (
+        <Field label="Who can open">
+          <p className="text-caption text-muted">{SYSTEM_FOLDER_REASON[folder.systemKey]}</p>
+        </Field>
+      ) : (
+        <Field label="Who can open">
+          <select className={inputClass} value={sensitivity} onChange={(e) => setSensitivity(e.target.value as FolderSensitivity)}>
+            <option value="standard">Everyone in the firm</option>
+            <option value="restricted">Owner only</option>
+            <option value="firm_only">Owner only (firm paperwork)</option>
+          </select>
+        </Field>
+      )}
       <Footer className={modal ? 'mt-2' : 'mt-0'} note={modal && !folder ? 'Every student gets it. Hidden until it holds a file.' : undefined}>
         <Button onClick={onDone}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={!name.trim() || taken}>
@@ -64,6 +78,55 @@ export function FolderSettings() {
   const { updateFirm, moveFolder, archiveFolder } = useStore.getState()
   const [editing, setEditing] = useState<string>()
   const folders = foldersInOrder(data)
+  const library = libraryFolderList(data)
+  const list = (shown: DocumentType[]) => (
+    <ul>
+      {shown.map((f, i) =>
+        editing === f.id ? (
+          <li key={f.id} className="border-b border-line py-4">
+            <FolderForm folder={f} onDone={() => setEditing(undefined)} />
+          </li>
+        ) : (
+          <li key={f.id}>
+            {/* What goes in a folder is shown only while it is being edited. */}
+            <SettingRow
+              className="min-h-12 py-1"
+              label={<span title={f.description || undefined}>{f.name}</span>}
+              state={
+                <>
+                  {f.sensitivity !== 'standard' && <span className="text-caption text-muted">{WHO[f.sensitivity]}</span>}
+                  {f.archivedAt && <span className="text-caption text-muted">Archived</span>}
+                </>
+              }
+            >
+              {owner && (
+                <>
+                  <IconButton className="pointer-coarse:w-11" disabled={i === 0} label={`Move ${f.name} up`} onClick={() => moveFolder(f.id, -1)}>
+                    <ArrowUp size={16} strokeWidth={1.75} aria-hidden />
+                  </IconButton>
+                  <IconButton className="pointer-coarse:w-11" disabled={i === shown.length - 1} label={`Move ${f.name} down`} onClick={() => moveFolder(f.id, 1)}>
+                    <ArrowDown size={16} strokeWidth={1.75} aria-hidden />
+                  </IconButton>
+                  <Button variant="text" aria-label={`Edit ${f.name}`} onClick={() => setEditing(f.id)}>
+                    Edit
+                  </Button>
+                  {f.systemKey ? (
+                    <span className="text-caption max-w-56 text-muted" title={SYSTEM_FOLDER_REASON[f.systemKey]}>
+                      Cannot be archived
+                    </span>
+                  ) : (
+                    <Button variant="text" aria-label={`${f.archivedAt ? 'Restore' : 'Archive'} ${f.name}`} onClick={() => archiveFolder(f.id, !f.archivedAt)}>
+                      {f.archivedAt ? 'Restore' : 'Archive'}
+                    </Button>
+                  )}
+                </>
+              )}
+            </SettingRow>
+          </li>
+        ),
+      )}
+    </ul>
+  )
 
   return (
     <Section
@@ -95,46 +158,14 @@ export function FolderSettings() {
         >
           <Toggle label="Sort files automatically" checked={data.firm.sortFilesAutomatically} disabled={!owner} onChange={(sortFilesAutomatically) => updateFirm({ sortFilesAutomatically })} />
         </SettingRow>
-        <ul>
-          {folders.map((f, i) =>
-            editing === f.id ? (
-              <li key={f.id} className="border-b border-line py-4">
-                <FolderForm folder={f} onDone={() => setEditing(undefined)} />
-              </li>
-            ) : (
-              <li key={f.id}>
-                {/* What goes in a folder is shown only while it is being edited. */}
-                <SettingRow
-                  className="min-h-12 py-1"
-                  label={<span title={f.description || undefined}>{f.name}</span>}
-                  state={
-                    <>
-                      {f.sensitivity !== 'standard' && <span className="text-caption text-muted">{WHO[f.sensitivity]}</span>}
-                      {f.archivedAt && <span className="text-caption text-muted">Archived</span>}
-                    </>
-                  }
-                >
-                  {owner && (
-                    <>
-                      <IconButton className="pointer-coarse:w-11" disabled={i === 0} label={`Move ${f.name} up`} onClick={() => moveFolder(f.id, -1)}>
-                        <ArrowUp size={16} strokeWidth={1.75} aria-hidden />
-                      </IconButton>
-                      <IconButton className="pointer-coarse:w-11" disabled={i === folders.length - 1} label={`Move ${f.name} down`} onClick={() => moveFolder(f.id, 1)}>
-                        <ArrowDown size={16} strokeWidth={1.75} aria-hidden />
-                      </IconButton>
-                      <Button variant="text" aria-label={`Edit ${f.name}`} onClick={() => setEditing(f.id)}>
-                        Edit
-                      </Button>
-                      <Button variant="text" aria-label={`${f.archivedAt ? 'Restore' : 'Archive'} ${f.name}`} onClick={() => archiveFolder(f.id, !f.archivedAt)}>
-                        {f.archivedAt ? 'Restore' : 'Archive'}
-                      </Button>
-                    </>
-                  )}
-                </SettingRow>
-              </li>
-            ),
-          )}
-        </ul>
+        {library.length > 0 && <h3 className="text-label mt-6 border-b border-line pb-2 text-heading">Student folders</h3>}
+        {list(folders)}
+        {library.length > 0 && (
+          <>
+            <h3 className="text-label mt-6 border-b border-line pb-2 text-heading">My files and Firm files</h3>
+            {list(library)}
+          </>
+        )}
       </div>
       {owner && editing === 'new' && (
         <div className="border-b border-line py-4">

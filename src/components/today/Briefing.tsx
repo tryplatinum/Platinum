@@ -1,30 +1,37 @@
 // "Today's briefing" on Today, one box: at the top the morning summary the
 // assistant wrote on the server for this counselor (MorningSummary.tsx, read
 // once a day; this file makes no AI call), then up to six count lines, each
-// linking to where to act on it (lib/briefing.ts), worked out on load from the
-// data already in the page and the essays' version dates. "N promises overdue"
-// is a count line only when there is no summary to say it. "Brief me" opens
-// the assistant's general thread and asks it for the day.
+// linking to where to act on it (lib/briefing.ts), then the students part: up
+// to five students with what changed since the counselor's last working day,
+// and a quieter group of students who have gone quiet, each name linking to
+// their page. The lines and students are worked out on load from the data
+// already in the page, the essays' version dates and word counts, and a few
+// who-and-when reads, through the one activity model (shared/studentActivity.ts).
+// "N promises overdue" is a count line only when there is no summary to say
+// it. "Brief me" opens the assistant's general thread and asks it for the day,
+// which it answers from the same model (its student_activity tool).
 //
 // Not shown on an empty firm or while Getting started shows (Today decides).
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { addDays, todayISO } from '../../lib/dates'
-import { briefing, QUIET_DAYS, type EssayChange } from '../../lib/briefing'
+import { addDays, toISODate, todayISO } from '../../lib/dates'
+import { briefing, briefingStudents, QUIET_DAYS, type BriefingStudent, type EssayChange } from '../../lib/briefing'
 import { showOverdueCount } from '../../lib/morningSummary'
 import { BRIEF_QUIET_LINE } from '../../../shared/dailyBrief'
+import { LOOKBACK_DAYS, lastWorkingDay, studentActivityReport } from '../../../shared/studentActivity'
 import { summarizeAll } from '../../lib/derive'
 import { inboxContents, inboxSize } from '../../lib/inbox'
 import { followUps, meetingsForToday, promisesDue, slippingStudents } from '../../lib/today'
 import { essayBackend } from '../../services/essays'
 import { useBilling } from '../../services/billing'
-import { useStudentActivity } from '../../services/essayActivity'
+import { useActivityExtras } from '../../services/activityReads'
+import { useActivityRecords, useStudentActivity } from '../../services/essayActivity'
 import { useUnreadInApp } from '../../services/inAppMessages'
 import { useMeetingPromises } from '../../services/meetingPromises'
 import { useData, useStore } from '../../store/store'
 import { openAssistant } from '../agent/AgentPanel'
-import { Button, Section } from '../ui'
+import { Button, RuledHeading, Section, SectionLink } from '../ui'
 import { useDraftNotices, useTranscriptsWaiting } from '../inbox/TranscriptsReady'
 import { usePromisesReady } from '../meeting/Promises'
 import { MorningSummary, useMorningSummary } from './MorningSummary'
@@ -109,13 +116,15 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
       promisesOverdue,
     })
   }, [data, essayChanges, unreadStudentMessages, essaysWithActivity, meetingsToConfirm, transcriptsReady, draftsReady, draftsStuck, promisesOverdue])
+  const students = useBriefingStudents()
 
   return (
     <Section title="Today’s briefing" className="mt-6" action={<Button variant="text" onClick={() => openAssistant(BRIEF_ME)}>Brief me</Button>}>
       <div className="-mt-4">
         <MorningSummary view={summary} />
         {lines.length === 0 ? (
-          // Under a summary, or "Nothing to summarise", the box already says it.
+          // Under a summary, "Nothing to summarise", or the students part, the box already says it.
+          !students &&
           (summary.kind === 'hidden' || (summary.kind === 'quiet' && summary.text !== BRIEF_QUIET_LINE.no_facts)) && <p className="text-row flex min-h-12 items-center border-b border-line text-muted">Nothing needs you right now.</p>
         ) : (
           <ul aria-label={summary.kind === 'hidden' ? undefined : 'Counts'}>
@@ -129,6 +138,48 @@ export function Briefing({ unreadStudentMessages: given }: { /** Unread student 
           </ul>
         )}
       </div>
+      {students && (
+        <div data-briefing-students className={lines.length || summary.kind !== 'hidden' ? 'mt-6' : ''}>
+          <RuledHeading level={3} action={<SectionLink to="/app/students" aria-label="More: all students">More</SectionLink>}>
+            {students.heading}
+          </RuledHeading>
+          {students.moved.length > 0 && <StudentLines rows={students.moved} kind="moved" />}
+          {students.quiet.length > 0 && (
+            <>
+              <p className="text-caption mt-4 text-muted" id="briefing-quiet">
+                Gone quiet
+              </p>
+              <StudentLines rows={students.quiet} kind="quiet" labelledBy="briefing-quiet" />
+            </>
+          )}
+        </div>
+      )}
     </Section>
+  )
+}
+
+/** The students part: the one activity model over the records the page holds, since the last working day. No model call. */
+function useBriefingStudents() {
+  const extras = useActivityExtras()
+  const records = useActivityRecords(extras)
+  return useMemo(() => {
+    const today = todayISO()
+    const report = studentActivityReport(records, { since: lastWorkingDay(today), today, dayOf: (at) => toISODate(new Date(at)), lookbackDays: LOOKBACK_DAYS })
+    return briefingStudents(report)
+  }, [records])
+}
+
+function StudentLines({ rows, kind, labelledBy }: { rows: BriefingStudent[]; kind: 'moved' | 'quiet'; labelledBy?: string }) {
+  return (
+    <ul aria-labelledby={labelledBy} className={kind === 'quiet' ? 'border-t border-line' : undefined}>
+      {rows.map((row) => (
+        <li key={row.studentId} data-briefing-student={kind} className="flex min-h-12 flex-wrap items-baseline gap-x-2 border-b border-line py-3">
+          <Link to={row.to} className="text-row hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center">
+            {row.name}
+          </Link>
+          <span className={kind === 'quiet' ? 'text-body text-muted' : 'text-body'}>{row.words}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

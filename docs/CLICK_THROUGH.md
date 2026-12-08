@@ -317,8 +317,8 @@ In the preview the plan is built by a stand-in that reads the page line by line,
     Nothing is sent to anyone by any of them. A pending card made in the essay also shows in the assistant panel on Kevin's page, with `Open in the essay`.
 107. **The chat updates while it is open.** Keep the essay's `Chat` tab open on the laptop and the same essay's chat open on Kevin's side. Send a message from each.
     *Afterwards:* Kevin's message shows on the laptop within about 5 seconds, and yours on Kevin's side within about 10, with no reload. With the tab hidden, or another rail tab open, nothing is asked for.
-108. **The queue.** Press `Essays` in the sidebar.
-    *Afterwards:* `/app/essays`, titled `Essays`, with a line such as "3 need you today." and the groups `Read`, `Answer` and `Nudge`, and `Deadlines` beside them. J and K move between rows and Enter opens one. `Read` and `Reply` open the essay on its `Chat` tab. `Set a step` opens the essay on its `Plan` tab. `Draft a reminder` opens `Write a message` with the first line "Hi Kevin, a reminder about “…”, due (date)."; press `Save draft`: Messages opens on Kevin's conversation with the draft, and nothing is sent until you approve it, with the 10-second Undo.
+108. **The Essays home.** Press `Essays` in the sidebar.
+    *Afterwards:* `/app/essays`: every essay of the firm in one list (see "Essays home" below for the whole walk). J and K move between rows and Enter opens one. A `To answer` row opens the essay on its `Chat` tab, a `Follow up` row on its `Plan` tab. `⋮` → `Draft a reminder` opens `Write a message` with the first line "Hi Kevin, a reminder about “…”, due (date)."; press `Save draft`: Messages opens on Kevin's conversation with the draft, and nothing is sent until you approve it, with the 10-second Undo.
 109. **Share a Google Doc essay. (live)** On the essay, More → `Share with Kevin`.
     *Afterwards:* the dialog asks for "Kevin’s Google address" ("The doc is shared with this address so they can edit it. Google will not email them."). Press `Share`: the item reads `Shared with Kevin`. As Kevin on a laptop, the essay is the Google Doc in a frame, with `Back to your essays`, `Saved to Google Docs`, and `Chat` and `Plan` on the right. If the doc does not show, `Having trouble?` gives Platinum's last copy with "Google Docs did not open here." and `Open in Google Docs`.
 110. **Kevin on a phone.** Open Kevin's link on a phone, Essays, then the Google Doc essay (in the preview, the student address above at under 768px).
@@ -368,31 +368,128 @@ Needs migration `20261215000025_meeting_promises` (**not pushed yet**) as well a
 127. **Delete and download.** Delete a task linked to a promise; then Download my data.
     *Afterwards:* the promise is Open with no task. The zip has `promises.csv` (Student, Meeting, Meeting date, Who, Name, What, Due, Shown as, Dropped reason, Linked task, Link, Done at, Created) and a read-me line about it.
 
+## Student activity on Today and in the assistant
+
+No migration. The students and records are the invented sample; nothing here sends anything.
+
+128. **Today's students part.** Open Today.
+    *Afterwards:* inside "Today's briefing", under its count lines, a heading "Since Friday" on a Monday ("Since yesterday" on other weekdays) with More on the right. Up to five students, each name a link to their page, with one line such as "finished 2 tasks, added a transcript, essay grew by 180 words". Below, "Gone quiet" with up to three students: "nothing in 9 days, 2 tasks waiting". No names of essays, no words from a message or an essay.
+129. **It moves when a student does something.** As Kevin (secret link or `/me`), finish a task and send a message; back on the laptop, reload Today.
+    *Afterwards:* Kevin is in the students part and his line includes "finished 1 task" and "sent 1 message", and, if he was in "Gone quiet", he is no longer there. The Inbox's `Students` tab still has his message row (one per student), and Mark read takes it away without changing the Today line.
+130. **More.** Press More.
+    *Afterwards:* the Students list.
+131. **Brief me.** Press Brief me (needs the model).
+    *Afterwards:* the assistant answers who moved and who has gone quiet, one line a student, with the same numbers as the box; it does not say anyone "looked at" or "opened" anything.
+132. **What changed for one student.** In the assistant's general thread ask "what changed for Kevin this week?", then "who has gone quiet?".
+    *Afterwards:* both answers rest on `student_activity` (the tool shows in the turn's sources); counts and days, no text. In Kevin's own thread, asking about another student is refused.
+133. **A meeting prep.** Prepare a brief for Kevin's next meeting.
+    *Afterwards:* "Changes since the last meeting" lists files, essays, messages and the rest beside the tasks, by whom.
+134. **Phone.** Today at 390 px.
+    *Afterwards:* each student is two lines (name, then what changed); nothing scrolls sideways.
+
+## Plan editor tools
+
+On Kevin's personal statement (invented). Nothing here changes the plan page until you select words, type `/` on an empty line, or press a button that was already there; nothing is sent anywhere. Marks: **(model)** needs `ANTHROPIC_API_KEY`. In the preview, add `&docs=off&plan=sample` to the personal statement's address and open the plan page (`Plan` tab → `Edit plan`, or `?doc=plan`): an invented page about a lost robotics final, one line already marked; the assistant answers there with fixed text.
+
+135. **Dig deeper. (model)** On the plan page select a few words of a line and press `Dig deeper` on the bar that appears over them.
+    *Afterwards:* the button spins and the Assistant row says `Thinking of a question…`; then a note captioned `Ask Kevin` sits right under that line, one question ending in a question mark, and the caret is on an empty line under it. Type Kevin's answer there. Press `Dig deeper` on the same line again: a different question. Nothing on the page is saved yet. A student's plan page has no `Dig deeper`.
+136. **She lit up.** Select words in another line and press the sparkle beside Highlight (hover: "Kevin lit up here").
+    *Afterwards:* a thin green bar in the left margin of that paragraph and nothing else; the button shows pressed while words in that line are selected. Press it again to take the mark off, then put it back. Open Kevin's side of the plan (his link): no bar there.
+137. **What is missing? on a common topic. (model)** On a page whose main direction is a lost competition (the sample page is), press `What is missing?`.
+    *Afterwards:* its notes, then one note captioned `Common topic` that names the topic plainly and ends with one question. On a page about something else, no `Common topic` note.
+138. **The `/` menu.** On an empty line type `/`.
+    *Afterwards:* a small menu at the caret: `Exercises` (`Essence objects`, `21 details`, `Values`, `Feelings and needs`) and `Assistant` (`A question to ask Kevin`, `Threads in this page`). Type `val`: only `Values`. Press Enter: a `Values` heading and two lines to type into, with no wait (no model call). `/` after words, or any other key, types as usual; Escape closes the menu.
+139. **Threads in this page. (model)** On a page with at least four lines of your own, type `/thr` on an empty line and press Enter.
+    *Afterwards:* under the page, above the Assistant row, up to four pills (a name and a count) and `Close`. Press a pill: its lines are tinted; press it again or type anything and the tint goes. `Close` takes the strip away. Nothing on the page changed. On a page with fewer lines the menu row says "Write a little more first" and nothing is asked.
+140. **Keep these words as a new story.** Select a sentence and press `Link a story`.
+    *Afterwards:* the list's first row is `Keep these words as a new story`. Press it: a title field in the list, filled with the first six words. Press Enter: the words become a link to a new kept story (Stories view lists it).
+141. **Save plan and the Plan tab. (model; a stand-in in the preview)** Press `Save plan`.
+    *Afterwards:* the Plan tab rebuilds; the point from the line you marked `She lit up` comes first in `Progress`. Your own points and marks are unchanged.
+
+## Documents: one list
+
+In the preview (`npx vite`, then `preview.html?path=…`; add `&theme=dark` for dark, and start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to use the stand-in Picker) or on a firm with `20261215000026`. Kevin Zhang and Emily Chen are invented. `&docs=old` shows a database without `…000026`: no My files or Firm files, essays found by folder name, and Move to for essays and Google files says "Not available until the database is updated."
+
+142. **The bug's reproduction.** Open Kevin, Documents. Press New › Add from Google Drive and pick the Google Doc of his newest essay (on a real firm: an essay that is a Google Doc in your Drive).
+    *Afterwards:* the tray says "Already in Kevin’s documents: “…”, in Essays and writing." with Open, which goes to the essay's page. No second row, nothing downloaded. Pick it from another student's tab: "This is Kevin’s essay “…”. An essay belongs to one student." From the Documents page with no student: the same "Already in Kevin’s documents" answer.
+143. **The tab.** Kevin, Documents (`/app/students/<id>?tab=documents`).
+    *Afterwards:* Requested, not received; then one control row (Search Kevin’s documents, All · Essays and stories · Google Drive · Shared with Kevin with counts, the one filled New); Unsorted (an upload with "Suggested: Test scores, as …" with Accept and Choose a folder; IMG_2291 with "The assistant put this in Other and was not sure." and Keep in Other) and the linked Drive folder on one line with Sync now; then one table: Essays and writing first and open, with essays (Google Doc, In your Drive) and stories, then every folder in the firm's order, empty ones saying Empty, owner-only ones with a lock. No "Essay drafts: In Essays" line.
+144. **Create an essay from each entry point.** New › New essay here; then the sidebar Essays page's New essay; then Kevin's Essays tab's New essay.
+    *Afterwards:* each opens the new essay on its page; Back returns where it started. Each essay is listed at once, without a reload, on the Documents tab (Essays and writing), on the Essays tab and in the Essays queue.
+145. **Upload to Unsorted and Accept.** Drop a file named `sat-scores.pdf` anywhere on the tab.
+    *Afterwards:* it appears under Unsorted; when the suggestion arrives, Accept files it in Test scores, which opens with the row in it. Accept all suggestions shows when two or more can be accepted.
+146. **Drag to a folder.** Drag a file row onto the Recommendations header; select two rows with Ctrl and use the toolbar's Move to; select a story and a file together and Move to.
+    *Afterwards:* the row is in Recommendations at once; the toast says where it went; with the story selected, "One story was skipped: stories stay with the essays." A refusal puts the row back and says why.
+147. **The row menu.** Press ⋯ on an essay, a story, a stored file and the Google Doc "Activities list, working copy".
+    *Afterwards:* Open (worded "Open in the essay editor", "Open the story", "Open in Google Docs"), Rename, Move to, Share or Stop sharing with Kevin, Open in Drive (Drive rows), Save a PDF copy (the Google Doc), Download (stored files; otherwise off with the reason), Details, then Delete or Remove from the list. A story's Move to is off: "Stories stay with the essays".
+148. **Share an essay that is a Google Doc, from the row.** On an essay that is a Google Doc in your Drive, ⋯ › Share with Kevin.
+    *Afterwards:* the essay page's own dialog asks for Kevin’s Google address; Share shares the doc first, then the essay; the Shared column shows Kevin. ⋯ › Stop sharing stops the doc's sharing first. On an essay in a colleague's Drive the item is off: "Only Dana, whose Drive holds this doc, can share it." A Google Doc kept in Drive (not an essay): "Kevin will see this in their list. To let them open it, share the file with them in Google Drive." with Open in Drive.
+149. **A Drive copy that is newer.** Filter Google Drive. "SAT score report" reads Copy from Drive, "Newer in Drive" in the warn colour.
+    *Afterwards:* ⋯ › Update the copy from Drive replaces the copy in the same row (same folder, same sharing) and it reads Up to date. Sophia's ACT copy reads "No longer in Drive"; a Google Doc kept in Drive in that state answers Open with "This file is no longer in Google Drive." and Remove from the list. On a real firm the tab checks Drive once when it opens (rows not checked in 15 minutes, through your own connection only).
+150. **The sidebar Documents page.** Documents in the sidebar.
+    *Afterwards:* Unsorted across the firm (with the student's name in each line; an upload with no student has "no student yet" and Choose a student, whose fields ask "Who is this for?": a student, Just me (My files) or The firm (Firm files)); My files ("Only you can see these"); Firm files ("Everyone at the firm"); Students. Recent, Essays and stories, Google Drive or a search give one flat list naming each row's student or library and folder.
+151. **A student opens in place.** Press Kevin's row; then press it again; then open Kevin and Emily and reload.
+    *Afterwards:* Kevin's documents open under the row behind a left rule (Unsorted for him, then the same folder table), with Add and Profile at the row's right; the page does not move away. A second press closes them. The address has `?open=` with both ids, and a reload or Back restores them. An essay opened from here has "Back to Documents", which returns with the same students open.
+152. **My files and Firm files.** ⋯ on "Brag sheet for recommenders, blank" › Share with the firm; ⋯ on "Junior year timeline" › Give a copy to a student, choose Kevin and his folder Other.
+    *Afterwards:* the confirm names who will see it; the row moves to Firm files. The copy is Kevin's own file in his Other folder; the handout is unchanged. Make it only mine is off for a row someone else added, with the reason.
+153. **Invoices in the billing folder.** On Kevin's tab open Firm paperwork (as an owner, or with "Counselors see prices" on).
+    *Afterwards:* "Invoice INV-…, …" rows reading "Invoice · Sent … · due …" or "Invoice · Paid …", Lives in Billing, no amount anywhere; Open goes to Billing with that invoice open; Rename, Move to, Share and Delete are off with "Managed in Billing". A counselor without prices sees the folder locked as before.
+154. **The student's page.** Open Kevin's secret link (or `/me`), Files.
+    *Afterwards:* "Essays and writing" lists the essays shared with him as links to their pages, with stage and count; "Your files" lists his uploads and shared files by folder, and the shared Google Doc as "Google Doc · Shared with you" with Open (a new tab in Google). No empty folders, no Unsorted, no Lives in; nothing unshared, nothing in an owner-only folder.
+155. **Phone and dark.** The tab and the Documents page at 390 px, light and dark.
+    *Afterwards:* Lives in, Shared and Updated fold into the line under each name ("Essay · Drafting · 169 / 650 words · Google Doc · Shared · Nov 28"); every control is a finger's size; nothing scrolls sideways.
+
+## Essays home
+
+156. **The page.** Press `Essays` in the sidebar, at laptop width.
+    *Afterwards:* one line with `Essays`, a wide rounded search box (`Search essays, students and colleges`) and the filled `New essay`. Under it the band `Start a new essay`: `Blank essay`, one small page card for each of the firm's essay templates (the sample has `Personal statement`, `Why this college`, `Activity essay`), and the dashed `New template`. Then one row of controls: `All`, `To read 1`, `To answer 1`, `Follow up 3`, `Finished` (counts as in the sample), `Student`, `College`, `Due`, and at the right `Sort: Last edit` and `List | Grid`. The list's heads are `Essay`, `Student`, `Status`, `Due`, `Last edit`, with the rows under `Today`, `Previous 7 days` and `Earlier`, and `Showing n of m essays` under them.
+157. **A row.** Hover the amber `To read` of a row.
+    *Afterwards:* its title is the queue's line ("New draft …"). The row has the essay's name and its college, the student, the status, the due date (amber when within 14 days or past) and when it was last edited, and only `⋮` as a button. `⋮` has `Open`, `Open the plan`, `Go to the student`, `Rename`, `Save as template`, `Draft a reminder`.
+158. **Filter and sort.** Press `To answer`, then `All`. Choose `Student` → Kevin Zhang, then `Due` → `This month`, then type "piq" in the search. Then `Clear`. Then `Sort` → `Student`, then `Due date`, then `Essay name`.
+    *Afterwards:* each narrows the list and the address holds it (`?status=…&student=…&due=…&q=…`); a set menu shows its value on the accent-soft fill; `Clear` puts every one back. `Student` groups the rows under each student's name; `Due date` and `Essay name` are flat lists. A search that finds nothing says `No essays match.` with `Clear`.
+159. **Grid.** Press `Grid`, then reload the page.
+    *Afterwards:* page-shaped cards (ruled lines, or `No draft yet`), each with the essay's name (an amber dot when it waits on you) and one line with the student and the last edit. After the reload it is still a grid.
+160. **A template.** Press the `Why this college` card, choose a student, give a name, `Create essay`.
+    *Afterwards:* the dialog opened with `Why this college`, its prompt and `250 words` filled in. The essay opens with an empty draft (`0 / 250 words`), and its Plan tab shows the template's two starter lines as the page, not built (no assistant call). Open the plan: the lines are ordinary paragraphs you can edit.
+161. **New template, and Save as template.** Press `New template`, name it "Community essay", `Make template`. Then on any row `⋮` → `Save as template`.
+    *Afterwards:* the form reads `Name`, `Kind`, `Prompt (optional)`, `Limit (optional)`, `Plan page starter (optional)` and "A template never holds essay text. A new essay from it starts with an empty draft." The new card is in the band and on `Templates` (under Essays). `Save as template` opens the same form with the essay's kind, prompt and limit and no name; nothing of the draft, the plan page or the student is in it.
+162. **The assistant and essay templates. (live)** Ask the assistant "Which templates do we have?", then "Use the Why this college template for Kevin".
+    *Afterwards:* no essay template is listed; the second is refused with "An essay template cannot be proposed. The counselor uses it from New essay on the Essays page."
+163. **Phone.** The same page at 390 px.
+    *Afterwards:* the line wraps under the title, the band and the status control scroll sideways, and each row stacks: the name and college, the student, then the status and the due date, with `⋮` on the right. No column heads.
+
+## Wide screen
+
+164. **A laptop.** At 1440 px or narrower, open Essays, Students, Kevin's page, an essay, its plan page, Messages and Settings.
+    *Afterwards:* everything is exactly where it was before this change: the column is 1040 px and starts at the page's left edge.
+165. **A wide display.** Make the window 1920 px wide, then 2560 px.
+    *Afterwards:* the page's column is centred in the page and wider, at most 1360 px at 2560. Lists (Essays, Students, Messages) use the whole column; their flexible column takes the room and the fixed ones keep their size. Settings keeps its narrow measure, centred. An essay and its plan page keep the writing column centred left of the rail, and the rail keeps its width. Type, rows and controls are the same size as on the laptop.
+
 ## The morning summary on Today
 
-Needs migration `20261215000027_daily_briefs` (**not pushed yet**), `ANTHROPIC_API_KEY`, and `DAILY_BRIEF` not set to `off`. Without the migration Today is exactly as before: no summary, no held rows, no message. Promise lines need `…000025` too. Steps 128 to 133 also work in the preview with nothing set up (`npx vite`, then `/preview.html?path=/app/today&brief=ready`): the lines there are made in code from the invented firm, not by the model. **No one has looked at this in a browser yet**, so steps 128 to 131 are the first look.
+Needs migration `20261215000027_daily_briefs` (**not pushed yet**), `ANTHROPIC_API_KEY`, and `DAILY_BRIEF` not set to `off`. Without the migration Today is exactly as before: no summary, no held rows, no message. Promise lines need `…000025` too. Steps 128 to 133 also work in the preview with nothing set up (`npx vite`, then `/preview.html?path=/app/today&brief=ready`): the lines there are made in code from the invented firm, not by the model. **No one has looked at this in a browser yet**, so steps 166 to 131 are the first look.
 
-128. **The look, on a laptop.** Preview `&brief=ready` in a window wider than 1024 px, then the same with `&theme=dark`.
+166. **The look, on a laptop.** Preview `&brief=ready` in a window wider than 1024 px, then the same with `&theme=dark`.
     *Afterwards:* one "Today's briefing" box. At its top one short paragraph led by a small spark: the sentences in order, each with a link shown with a dotted underline (solid on hover), the last one plain text (its ref was dropped); then a caption "Written this morning at 8:02 · Write again (2 left)" (in the preview, the time is an hour and a half ago, so "this afternoon" and the like); then a hairline and the count lines as before. No second box, no border or colour that is not the rest of the page's. In dark, the paragraph, its underlines and the caption are readable (muted, not faint) and the hairlines show.
-129. **The look, on a phone.** The same at 390 px wide (browser device mode), light and dark.
+167. **The look, on a phone.** The same at 390 px wide (browser device mode), light and dark.
     *Afterwards:* the paragraph wraps to as many lines as it needs, never cut; the caption wraps under the time when there is no room; nothing scrolls sideways.
-130. **Loading does not move the page.** Preview `&brief=slow`, reload.
+168. **Loading does not move the page.** Preview `&brief=slow`, reload.
     *Afterwards:* three soft grey lines of text hold the summary's place for about 2.5 seconds, then the paragraph replaces them; what is below the box (the stat tiles) does not jump unless the paragraph is longer than three lines (it then grows below).
-131. **Keyboard and screen reader.** With `&brief=ready`, press Tab from the top of Today.
+169. **Keyboard and screen reader.** With `&brief=ready`, press Tab from the top of Today.
     *Afterwards:* each linked sentence is a stop in reading order with a visible focus ring and a solid underline, then Write again, then the count lines. VoiceOver reads "Morning summary, group" and the paragraph through; each link reads its own sentence. Press Write again: it reads "Writing…" and keeps focus; then "Summary written again." is announced. After the second rewrite the button is gone and focus is on the summary box.
-132. **The quiet lines.** Preview `&brief=none`, `&brief=allowance`, `&brief=failed`, `&brief=again`.
+170. **The quiet lines.** Preview `&brief=none`, `&brief=allowance`, `&brief=failed`, `&brief=again`.
     *Afterwards:* `none`: "Nothing to summarise this morning." and no Write again. `allowance`: "No summary today: the firm's AI allowance is used up." with Write again. `failed`: "The summary couldn't be written this morning." with Write again. `again`: press Write again; the earlier lines stay with a note under them. Never a red box. Under every quiet line the count lines show, with "N promises overdue" when there are any.
-133. **Links.** With `&brief=ready`, press a promise line, then go back and press a meeting line.
+171. **Links.** With `&brief=ready`, press a promise line, then go back and press a meeting line.
     *Afterwards:* the promise line scrolls to "Promises due this week" and moves focus to it (where the card shows: live with `…000025` pushed and a promise due; in the preview it may be absent, and the page stays at the top); the meeting line opens that student's meetings.
-134. **The first real summary. (live)** Sign in with a firm that has a meeting today, an overdue promise and a quiet essay with a deadline within 30 days. Open Today.
+172. **The first real summary. (live)** Sign in with a firm that has a meeting today, an overdue promise and a quiet essay with a deadline within 30 days. Open Today.
     *Afterwards:* held lines for a moment, then one paragraph of 3 to 5 sentences (120 words at most) in plain English, no list: the overdue promise first ("You promised …, and it's N days late."), then ("Then …") today's meeting. Every name, date and number is one Platinum holds; no sentence says to send, text or email anyone; none quotes an essay. Each linked sentence lands where it is about. The caption says the time you opened it.
-135. **Cached for the day. (live)** Reload Today, open Students, come back.
+173. **Cached for the day. (live)** Reload Today, open Students, come back.
     *Afterwards:* the same lines and the same "Written … at" time, at once. Open Today in a second tab at the same moment as the first on a new day: one summary, the same in both.
-136. **Write again. (live)** Press Write again twice.
+174. **Write again. (live)** Press Write again twice.
     *Afterwards:* "(1 left)", then the button is gone. Each press may change the lines and the time. A fourth try is not offered.
-137. **Counselor only. (live)** Open a student's secret link, `/me` as a student, and a parent message draft.
+175. **Counselor only. (live)** Open a student's secret link, `/me` as a student, and a parent message draft.
     *Afterwards:* no summary anywhere, and nothing of it in the assistant's "Brief me" answer either (that answer is its own).
-138. **A second counselor. (live)** Sign in as another counselor of the same firm, then as the owner.
+176. **A second counselor. (live)** Sign in as another counselor of the same firm, then as the owner.
     *Afterwards:* each sees a summary of their own Today only; the owner does not see the counselor's.
 
 ## If something is off

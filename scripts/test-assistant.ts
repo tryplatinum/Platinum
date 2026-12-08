@@ -122,12 +122,14 @@ const PLAN = randomUUID()
 const PLAN_BACK = randomUUID()
 const MESSAGE = randomUUID()
 const HANDOUT = randomUUID()
+const ESSAY_TEMPLATE = randomUUID()
 const template = (id: string, kind: string, name: string, content: unknown, archived = false) => ({ id, firm_id: FIRM, seq: 1, kind, name, content, archived, created_by: COUNSELOR })
 db.table('templates').push(
   template(PLAN, 'task_plan', 'Recommendation requests', { tasks: [{ title: 'Ask a teacher', owner: 'student', due: { from: 'after_assigned', days: 7 } }, { title: 'Send the brag sheet', owner: 'parent', due: { from: 'after_assigned', days: 14 } }] }),
   template(PLAN_BACK, 'task_plan', 'Application countdown', { dateLabel: 'the deadline', tasks: [{ title: 'Final read', owner: 'counselor', due: { from: 'before_date', days: 3 } }] }),
   template(MESSAGE, 'message', 'Deadline heads-up', { to: 'parent', bodies: { en: 'Hello {{parent_name}}, {{student_first_name}} has something due {{due_date}}.' } }),
   template(HANDOUT, 'handout', 'Essay guide', { source: 'text', text: 'Read this.' }),
+  template(ESSAY_TEMPLATE, 'essay', 'Why this college', { promptKind: 'why_college', prompt: 'Why us?', limit: { max: 250, unit: 'words' } }),
   template(randomUUID(), 'message', 'Old one', { to: 'student', bodies: { en: 'Hi' } }, true),
 )
 // "Ask me first" for a late student task, so a reminder waits in the Inbox.
@@ -154,7 +156,7 @@ const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
   const proposals = ['propose_schedule_meeting', 'propose_apply_template', 'propose_task_change', 'propose_add_college']
   check('the nine new read tools and four new proposal tools are offered to the model', [...reads, ...proposals].every((n) => names.includes(n)), [...reads, ...proposals].filter((n) => !names.includes(n)).join())
   check('meeting_times is no longer offered or created', !names.includes('propose_meeting_times') && (await error(general(), 'propose_meeting_times', { studentId: EMILY, slots: [{ when: 'Tue', reason: 'r' }, { when: 'Wed', reason: 'r' }], rationale: 'r' }))?.includes('Unknown tool') === true)
-  check('every tool that writes is a propose_ tool', names.filter((n) => !n.startsWith('propose_')).every((n) => /^(get_|list_|search_|find_|prepare_meeting_brief$|essay_brainstorm$|essay_history$|essay_activity$)/.test(n)))
+  check('every tool that writes is a propose_ tool', names.filter((n) => !n.startsWith('propose_')).every((n) => /^(get_|list_|search_|find_|prepare_meeting_brief$|essay_brainstorm$|essay_history$|essay_activity$|student_activity$)/.test(n)))
   const linked = 'Open https://app.example/s#sekret and https://app.example/s/older now'
   const hidden = withoutStudentLinks(linked)
   check('a message preview drops a student link before the model can see it', hidden.includes('[student link]') && !hidden.includes('sekret') && !hidden.includes('older'))
@@ -238,6 +240,7 @@ const names = (AGENT_TOOLS as { name: string }[]).map((t) => t.name)
 
   const templates = (await data(general(), 'list_templates')) as unknown as { id: string; kind: string; needs?: string[]; blanks?: string[] }[]
   check('list_templates gives the active templates by kind', templates.length === 4 && !text(templates).includes('Old one'))
+  check('list_templates never offers an essay template', templates.every((t) => t.kind !== 'essay' && t.id !== ESSAY_TEMPLATE) && ((await data(general(), 'list_templates', { kind: 'essay' })) as unknown as unknown[]).length === 0)
   check('…with what each needs: a date to count back from, or a message’s blanks', templates.find((t) => t.id === PLAN_BACK)?.needs?.length === 1 && templates.find((t) => t.id === PLAN)?.needs?.length === 0 && (templates.find((t) => t.id === MESSAGE)?.blanks?.length ?? 0) === 3 && text(templates.find((t) => t.id === MESSAGE)?.needs).includes('due date'), text(templates))
 
   const off = await data(general(), 'list_calendar')
@@ -318,6 +321,9 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   await data(emily(), 'propose_apply_template', { templateId: MESSAGE, date: day(10), rationale: 'r' })
   const messageRow = proposals().at(-1)!
   check('propose_apply_template for a message names the template and who it is for', messageRow.payload.templateKind === 'message' && messageRow.payload.to === 'parent' && messageRow.payload.dueDate === day(10))
+  const essayRefused = await error(emily(), 'propose_apply_template', { templateId: ESSAY_TEMPLATE, rationale: 'r' })
+  check('an essay template is refused by propose_apply_template, in code', /essay template cannot be proposed/i.test(essayRefused ?? ''), essayRefused)
+  check('…and both tools say so in their descriptions', /Essay templates are not listed/.test(JSON.stringify((AGENT_TOOLS as { name: string }[]).find((t) => t.name === 'list_templates'))) && /essay template cannot be proposed/i.test(JSON.stringify((AGENT_TOOLS as { name: string }[]).find((t) => t.name === 'propose_apply_template'))))
   check('a handout, an archived template, or one that is not the firm’s is refused', Boolean(await error(emily(), 'propose_apply_template', { templateId: HANDOUT, rationale: 'r' })) && Boolean(await error(emily(), 'propose_apply_template', { templateId: randomUUID(), rationale: 'r' })))
 
   // task_change
@@ -613,7 +619,7 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
 // ── Essays: reading them, and never putting them in a message ───────────────
 {
   const { ESSAY_TEXT_REFUSAL } = await import('../shared/essayGuard.js')
-  const { essayChangesSince } = await import('../server/agent/essayTools.js')
+  const { changesSinceMeeting } = await import('../server/agent/activity.js')
   const BODY_1 = 'When the robot stopped in the regional final I knelt beside it with a screwdriver while the whole gym went quiet around me.'
   const BODY_2 = `${BODY_1} Later my coach asked what I had learned, and I told him the quiet had taught me more than the noise ever did.`
   const V1 = randomUUID()
@@ -703,10 +709,41 @@ const caseload = (): Promise<AppData> => loadCaseload(user, FIRM, COUNSELOR)
   const tools = readFileSync(new URL('../server/agent/tools.ts', import.meta.url), 'utf8')
   check('propose_message and propose_parent_update each make the one essay check', (tools.match(/await essayTextRefusal\(ctx, studentId, String\(input\.body \?\? ''\)\)/g) ?? []).length === 2)
 
-  const line = await essayChangesSince(emily(), EMILY, day(-9))
-  check('the brief’s essay line: changes since the last meeting, by whom, no text', line.length === 1 && line[0] === 'Essays changed since the last meeting: Personal statement (1 new version, by the student)', text(line))
-  check('…and none when nothing changed', (await essayChangesSince(emily(), EMILY, at(-1))).length === 0)
-  check('prepare_meeting_brief adds the line to its changes', /changes\.push\(\.\.\.\(await essayChangesSince\(ctx, studentId, since\)\)\)/.test(readFileSync(new URL('../server/agent/brief.ts', import.meta.url), 'utf8')))
+  // ── student_activity: the one activity model, read as the counselor ──
+  const ADDED = BODY_2.split(/\s+/).length - BODY_1.split(/\s+/).length
+  check('student_activity is offered, read only, and not in essay mode', names.includes('student_activity') && (await import('../server/agent/essayMode.js')).NOT_IN_ESSAY_MODE.has('student_activity'))
+  asked.length = 0
+  const mine = await data(emily(), 'student_activity', { days: 7 })
+  check('student_activity reads as the counselor only', asked.length > 0 && asked.every((a) => a.as === 'user'))
+  const emilyNow = ((mine?.changed ?? []) as { studentId: string; items: { kind: string; who: string; count: number; wordsAdded?: number; says: string }[] }[])[0]
+  const item = (kind: string, who = 'student') => emilyNow?.items.find((i) => i.kind === kind && i.who === who)
+  check('student_activity, Emily’s thread: her essay grew, by her, words from the saved counts', item('essay_saved')?.wordsAdded === ADDED && item('essay_saved')?.says === `essay grew by ${ADDED} words`, text(mine))
+  check('…the transcript she sent through her link, and her task that went late', item('file_added')?.count === 1 && item('task_late')?.count === 1, text(emilyNow?.items))
+  check('…counts, who, days and links, and no text: no essay words, task title, file contents or transcript', !/knelt|quiet had|Revise the personal statement|PRIVATE|transcript_oct/.test(text(mine)), text(mine))
+  check('…locked to the thread’s student', /another student/.test((await error(emily(), 'student_activity', { studentId: KEVIN })) ?? ''))
+  check('…an id that is not a student’s is refused; one of no student in the firm is not found', /student id/.test((await error(general(), 'student_activity', { studentId: 'Emily' })) ?? '') && (await error(general(), 'student_activity', { studentId: randomUUID() })) === 'Student not found.')
+  check('…the window is 1 to 60 days', (await data(general(), 'student_activity', { days: 999 }))?.days === 60 && (await data(general(), 'student_activity', { days: 0 }))?.days === 7 && (await data(general(), 'student_activity', {}))?.days === 7)
+  const caseload = await data(general(), 'student_activity', { days: 7 })
+  const quietRows = (caseload?.quiet ?? []) as { studentId: string; says: string; waiting: { tasks: number; late: number } }[]
+  check('…the caseload, without a student: Emily changed, the archived student is not there', ((caseload?.changed ?? []) as { studentId: string }[])[0]?.studentId === EMILY && !text(caseload).includes(ARCHIVED), text(caseload))
+  const kevinQuiet = quietRows.find((q) => q.studentId === KEVIN)
+  check('…Kevin has gone quiet: nothing of his own on record, his late task waiting', kevinQuiet?.waiting.tasks === 1 && kevinQuiet.waiting.late === 1 && /^nothing in over \d+ days, 1 task waiting \(1 late\)/.test(kevinQuiet.says), text(quietRows))
+  check('…another firm’s essay never shows', !text(caseload).includes(OTHER_FIRM_ESSAY))
+  failReads = /\/rest\/v1\/essay_versions$/
+  const partial = await data(emily(), 'student_activity', { days: 7 })
+  failReads = undefined
+  check('…a part that cannot be read is left out and named; the rest is answered', typeof partial?.notRead === 'string' && /versions/.test(String(partial.notRead)) && !((partial.changed ?? []) as { items: { kind: string }[] }[])[0]?.items.some((i) => i.kind === 'essay_saved'), text(partial))
+  failReads = /\/rest\/v1\/students$/
+  check('…without the students it says it could not read', (await error(general(), 'student_activity', {})) === 'Could not read that from the record.')
+  failReads = undefined
+
+  const lines = await changesSinceMeeting(emily(), EMILY, day(-9))
+  check('the brief’s changes since the last meeting come from the same model: the essay and the file, by whom, no text', lines.some((l) => l.startsWith(`essay grew by ${ADDED} words (by the student, latest `)) && lines.some((l) => l.startsWith('added a transcript (by the student')) && !/knelt|PRIVATE/.test(text(lines)), text(lines))
+  check('…tasks are left to the brief’s own task lines, and the last meeting is not repeated', !lines.some((l) => /task|had a meeting/.test(l) && !/went late/.test(l)), text(lines))
+  check('…and nothing when nothing changed', (await changesSinceMeeting(emily(), EMILY, day(1))).length === 0)
+  check('prepare_meeting_brief adds them to its changes', /changes\.push\(\.\.\.\(await changesSinceMeeting\(ctx, studentId, since\)\)\)/.test(readFileSync(new URL('../server/agent/brief.ts', import.meta.url), 'utf8')))
+  const withActivity = agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: null })
+  check('the system prompt rests "Brief me on today", "what changed for" and "who has gone quiet" on student_activity, and never says a student was seen', /student_activity/.test(withActivity) && /Brief me on today/.test(withActivity) && /what changed for/.test(withActivity) && /who has gone quiet/.test(withActivity) && /opened, read, looked at or signed in/.test(withActivity))
   const prompt = agentSystemPrompt({ counselorName: 'S', counselorFirstName: 'S', student: null })
   check('the system prompt: read for context, never quote beyond a location, never write essay text, never in a message', /Reading essays\./.test(prompt) && /short location/.test(prompt) && /Never write, rewrite, continue or complete essay text/.test(prompt) && /Never put essay text in a message/.test(prompt))
 }

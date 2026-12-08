@@ -27,6 +27,7 @@
 //   picker=fail                                     Google's Picker fails to load
 //   sorting=1                                       one student upload the AI is still sorting
 //   essays=off                                      the essay editor finds no versions table (the migration not pushed)
+//   activity=none                                   Today's briefing on a day with nothing since the last working day: no students part (preview.activity.ts)
 //   Start with `VITE_GOOGLE_PICKER_KEY=preview npx vite` to drive a Drive import through the stand-in Picker.
 // Saving and sending work here with no database: preview.backend.ts answers the store's calls in memory,
 // and a message approved in the Inbox is "sent" when its hold is over (nothing leaves the page).
@@ -68,7 +69,9 @@ import { setEssayDocBackend } from './src/services/essayDoc'
 import { setLinksBackend } from './src/services/essayLinks'
 import { STARTING_COMMENTS, setSavedCommentsBackend } from './src/services/savedComments'
 import { previewEssayDocs } from './preview.essayDocs'
-import { previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
+import { previewActivityReads, previewEssayGrowth, previewQuietDay, type ActivityMode } from './preview.activity'
+import { setActivityReadsBackend } from './src/services/activityReads'
+import { previewEssayAi, previewWorkspace, type PreviewEssayFacts } from './preview.workspace'
 import { setEssayFactsBackend } from './src/services/essayFacts'
 import { essayReply } from './src/services/agentClient.mock'
 import { setReviewsBackend } from './src/services/essayReviews'
@@ -423,6 +426,8 @@ if (profileMode !== 'off') {
   // and the latest gets a comment from a colleague and one from the student. `&essays=off` is a server without the tables.
   if (params.get('essays') !== 'off') {
     const essays = memoryEssays({ ownerIds: ['u', 'u2'] })
+    // Emily's personal statement grew since the last working day (not on a day with nothing).
+    if (params.get('activity') !== 'none') previewEssayGrowth(essays, seed)
     const seeded = new Set<string>()
     setEssayBackend({
       ...essays,
@@ -479,7 +484,7 @@ if (profileMode !== 'off') {
       let space = spaces.get(studentId)
       if (!space) {
         const student = useStore.getState().data.students.find((x) => x.id === studentId)
-        space = previewWorkspace({ studentId, studentFirstName: student?.firstName ?? 'Sample', counselorFirstName: 'Ms. Alvarez', essays: () => essaysOf(studentId), empty: params.get('stories') === 'none' })
+        space = previewWorkspace({ studentId, studentFirstName: student?.firstName ?? 'Sample', counselorFirstName: 'Ms. Alvarez', essays: () => essaysOf(studentId), empty: params.get('stories') === 'none', samplePlan: params.get('plan') === 'sample' })
         spaces.set(studentId, space)
       }
       return space
@@ -665,6 +670,10 @@ window.fetch = async (input, init) => {
     if (params.get('drafthang')) return new Promise<Response>(() => {})
     const fail = params.get('draftfail')
     if (fail === 'all' || (fail && ++draftRequests === 1)) return new Response(JSON.stringify({ ok: false, code: 'upstream', message: 'The AI service is busy.' }), { headers: { 'content-type': 'application/json' } })
+    // The plan page's assistant features: fixed answers with no model (preview.workspace.ts).
+    const asked = JSON.parse(String(init?.body ?? '{}')) as { feature?: string; input?: Record<string, unknown> }
+    const draft = asked.feature ? await previewEssayAi(asked.feature, asked.input ?? {}) : undefined
+    if (draft) return new Response(JSON.stringify({ ok: true, feature: asked.feature, draft, model: 'preview' }), { headers: { 'content-type': 'application/json' } })
   }
   // Saving, sending and the hold: answered in memory (preview.backend.ts). Nothing reaches a database or a transport.
   // Stored files and Google Drive: answered in memory (preview.files.ts).
@@ -724,6 +733,11 @@ auth.signInWithPassword = async ({ email, password }: { email: string; password:
 }
 auth.updateUser = async () => ({ data: {}, error: null })
 auth.resetPasswordForEmail = async () => ({ data: {}, error: null })
+
+// Today's students part (preview.activity.ts): `&activity=none` is a day with nothing since the last working day.
+const activityMode: ActivityMode = params.get('activity') === 'none' ? 'none' : 'sample'
+if (activityMode === 'none') previewQuietDay(seed)
+setActivityReadsBackend(previewActivityReads(activityMode, seed))
 
 if (path.startsWith('/s/') || path.startsWith('/s#')) {
   // The student link: the page comes from /api/student, answered above.

@@ -39,7 +39,7 @@ export function toEditor(doc: EssayDoc, newId: () => string): JSONContent {
     }
     return {
       type: 'paragraph',
-      attrs: { id: b.id, style: b.style, align: b.align, lineSpacing: b.lineSpacing, spaceAfter: b.spaceAfter, indentFirstLine: b.indentFirstLine, indentStart: b.indentStart, list: b.list ?? null, noteSource: b.noteSource ?? null },
+      attrs: { id: b.id, style: b.style, align: b.align, lineSpacing: b.lineSpacing, spaceAfter: b.spaceAfter, indentFirstLine: b.indentFirstLine, indentStart: b.indentStart, list: b.list ?? null, noteSource: b.noteSource ?? null, lit: b.lit === true },
       content: inline.length ? inline : undefined,
     }
   })
@@ -113,6 +113,7 @@ export function blockOf(node: PmNode): Block {
   }
   if (a.list) block.list = a.list
   if (a.noteSource) block.noteSource = a.noteSource
+  if (a.lit) block.lit = true
   return block
 }
 

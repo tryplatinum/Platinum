@@ -200,10 +200,10 @@ const STEP = TOOL.replace('h-7', 'h-6.5')
 const WORDED = 'text-caption inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 font-medium hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent'
 
 /** A 28px square button: an icon (or B, I, U), its name and keys on hover. */
-export function ToolButton({ name, keys, title, pressed, disabled, onPress, children, menu }: { name: string; keys?: string; /** Longer hover text, in place of the name and keys. */ title?: string; pressed?: boolean; disabled?: boolean; onPress?: () => void; children: ReactNode; /** Opens a menu in place of a press. */ menu?: (el: HTMLElement) => void }) {
+export function ToolButton({ name, keys, title, pressed, disabled, onPress, children, menu, className }: { name: string; keys?: string; /** Longer hover text, in place of the name and keys. */ title?: string; pressed?: boolean; disabled?: boolean; onPress?: () => void; children: ReactNode; /** Opens a menu in place of a press. */ menu?: (el: HTMLElement) => void; /** Added to the button's own classes (a new control's 44px under a coarse pointer). */ className?: string }) {
   const press = menu ? opensMenu(menu) : { onMouseDown: keepFocus, onClick: onPress }
   return (
-    <button type="button" data-tool={name} title={title ?? named(name, keys)} aria-label={name} aria-pressed={pressed} disabled={disabled} className={cx(TOOL, 'w-7')} {...press}>
+    <button type="button" data-tool={name} title={title ?? named(name, keys)} aria-label={name} aria-pressed={pressed} disabled={disabled} className={cx(TOOL, 'w-7', className)} {...press}>
       {children}
     </button>
   )

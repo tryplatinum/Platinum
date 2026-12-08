@@ -38,6 +38,8 @@ export interface EditorNow {
   lineSpacing?: number
   spaceAfter: boolean
   list?: ListKind
+  /** Every paragraph the selection touches carries the counselor's `She lit up` mark. */
+  lit?: boolean
   /** Of the selected words. Undefined: the essay's own (Times New Roman 12), or they differ. */
   font?: string
   size?: number
@@ -116,6 +118,18 @@ export interface EditorHandle {
   setDoc: (doc: EssayDoc, incoming?: Record<string, string>) => void
   /** Adds paragraphs at the end (a note block on the plan page). */
   append: (doc: EssayDoc) => void
+  /** The paragraph that holds the start of the selection: its id and clean text. Undefined when the editor is not editable. */
+  selectedBlock: () => { id: string; text: string } | undefined
+  /** `She lit up`: marks every paragraph the selection touches, or takes the mark off when all of them have it. Nothing when the editor is not editable. */
+  toggleLit: () => void
+  /** The `/` menu's choice: what was typed for it goes, the menu closes, and the paragraph's id is answered with the clean text of the nearest paragraph above it that has words (notes left out). */
+  slashTake: () => { blockId: string; above?: string } | undefined
+  /** Puts the blocks in place of the paragraph with that id while it is still empty, else after it (at the end when it is gone), and the caret at the end of block `caret` (the last when absent). */
+  insertAt: (blockId: string, doc: EssayDoc, caret?: number) => void
+  /** Tints the paragraphs with these ids (`Threads in this page`); nothing or an empty list takes the tint off. Never part of the document; any edit takes it off. */
+  tint: (blockIds?: readonly string[]) => void
+  /** Puts the blocks after the paragraph with that id and the caret in the last one; at the end, as `append`, when the id is gone. Nothing when the editor is not editable. */
+  insertAfter: (blockId: string, doc: EssayDoc) => void
 }
 
 /** The toolbar groups of the spec, by number. The plan page and a story show 1, 4, 5 and 7. */

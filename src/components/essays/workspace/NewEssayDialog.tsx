@@ -2,8 +2,10 @@
 // the prompt kind, the prompt, the limit and the deadline (and first for the
 // student, when it was opened from `Essays` in the sidebar). When the student
 // has another essay of the chosen kind with text, one checkbox offers to start
-// from its current draft. Layout only, to the contract in ./contract.ts: it
-// holds no data, calls no service and knows no route.
+// from its current draft. A card of the Essays home's `Start a new essay`
+// opens it with `start` filled in; every field can still be changed. Layout
+// only, to the contract in ./contract.ts: it holds no data, calls no service
+// and knows no route.
 
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { PROMPT_KINDS, PROMPT_KIND_LABEL, type PromptKind } from '../../../../shared/essayWorkspace'
@@ -18,13 +20,13 @@ const UNITS: { value: NewEssayInput['limitUnit']; label: string }[] = [
   { value: 'characters', label: 'characters' },
 ]
 
-export function NewEssayDialog({ students, studentId, onStudent, colleges, collegeId, startFrom, busy, problem, onClose, onCreate }: NewEssayDialogProps) {
+export function NewEssayDialog({ start, students, studentId, onStudent, colleges, collegeId, startFrom, busy, problem, onClose, onCreate }: NewEssayDialogProps) {
   const [name, setName] = useState('')
   const [college, setCollege] = useState(collegeId && colleges.some((c) => c.id === collegeId) ? collegeId : '')
-  const [kind, setKind] = useState<PromptKind>('personal_statement')
-  const [prompt, setPrompt] = useState('')
-  const [limit, setLimit] = useState('')
-  const [unit, setUnit] = useState<NewEssayInput['limitUnit']>('words')
+  const [kind, setKind] = useState<PromptKind>(start?.promptKind ?? 'personal_statement')
+  const [prompt, setPrompt] = useState(start?.prompt ?? '')
+  const [limit, setLimit] = useState(start?.limit ? String(start.limit) : '')
+  const [unit, setUnit] = useState<NewEssayInput['limitUnit']>(start?.limitUnit ?? 'words')
   const [deadline, setDeadline] = useState('')
   // The essay the box was ticked for: a change of kind to another essay, or to none, unticks it.
   const [tickedFor, setTickedFor] = useState<string>()

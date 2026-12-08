@@ -207,6 +207,21 @@ const bar = (over: Partial<EditorNow> = {}, rest: Partial<Parameters<typeof tb.E
   const s = html(sb.SelectionBar, { now: now({ selection: sel, mode: 'suggesting', canFormat: false }), handle, onComment: none, onLink: none })
   check('in Suggesting only Comment', s.includes('>Comment</span>') && !s.includes('aria-label="Bold"') && !s.includes('aria-label="Link"'))
   check('nothing without a selection, or when read only', html(sb.SelectionBar, { now: now(), handle, onComment: none, onLink: none }) === '' && html(sb.SelectionBar, { now: now({ selection: sel, editable: false }), handle, onComment: none, onLink: none }) === '')
+  // Plan editor tools: only the counselor's plan page passes `dig`.
+  const page = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onLink: none, onStory: none, dig: { busy: false, onPress: none } })
+  check('the plan page: Dig deeper follows Link a story, worded, in Link a story’s style, with a 16px icon', inOrder(page, ['aria-label="Link"', '>Link a story</span>', '>Dig deeper</span>']) && buttonOf(page, 'Dig deeper').includes(buttonOf(page, 'Link a story').match(/class="([^"]*)"/)?.[1] ?? 'none') && /data-tool="Dig deeper"[^>]*><svg[^>]*width="16"/.test(page))
+  check('…44px under a coarse pointer', /pointer-coarse:min-h-11 pointer-coarse:min-w-11/.test(buttonOf(page, 'Dig deeper')))
+  const digging = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onLink: none, onStory: none, dig: { busy: true, onPress: none } })
+  check('…at work it shows the Assistant buttons’ spinner and cannot be pressed twice', /aria-disabled="true" aria-busy="true"/.test(buttonOf(digging, 'Dig deeper')) && /data-tool="Dig deeper"[^>]*><svg[^>]*motion-spin motion-busy/.test(digging))
+  const story = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onLink: none })
+  const draft = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onComment: none, onLink: none })
+  const student = html(sb.SelectionBar, { now: now({ selection: sel }), handle, onLink: none, onStory: none })
+  check('on a story, on the essay draft and on a student’s plan page there is no Dig deeper', [story, draft, student].every((h) => !h.includes('Dig deeper')))
+  const lit = (pressed: boolean) => html(sb.SelectionBar, { now: now({ selection: sel, lit: pressed }), handle, onLink: none, onStory: none, dig: { busy: false, onPress: none }, lit: { studentFirstName: 'Maya' } })
+  check('the plan page: She lit up sits right after Highlight, an icon ToolButton named for the student with no pronoun', inOrder(lit(false), ['aria-label="Highlight"', 'aria-label="She lit up"', 'aria-label="Link"']) && /data-tool="She lit up" title="Maya lit up here" aria-label="She lit up" aria-pressed="false"/.test(lit(false)))
+  check('…pressed when the paragraph is marked, 44px under a coarse pointer', /aria-label="She lit up" aria-pressed="true"/.test(lit(true)) && /pointer-coarse:min-h-11 pointer-coarse:min-w-11/.test(buttonOf(lit(true), 'She lit up')))
+  check('…pressing it calls the editor’s toggleLit', /name="She lit up"[^>]*onPress=\{\(\) => handle\.toggleLit\(\)\}/.test(readFileSync(new URL('../src/components/essays/editor/SelectionBar.tsx', import.meta.url), 'utf8')))
+  check('on a story, on the essay draft and on a student’s plan page there is no She lit up', [story, draft, student].every((h) => !h.includes('She lit up') && !h.includes('lit up here')))
   const view = { width: 1280, height: 800 }
   check('kept inside the window: at the left edge, the right edge, and under the words at the top', sb.placeBar({ top: 300, left: 0, right: 20, bottom: 320 }, 252, view).left === 8 && sb.placeBar({ top: 300, left: 1260, right: 1280, bottom: 320 }, 252, view).left === 1280 - 252 - 8 && sb.placeBar({ top: 20, left: 400, right: 600, bottom: 40 }, 252, view).top === 48)
 }
@@ -282,7 +297,7 @@ const bar = (over: Partial<EditorNow> = {}, rest: Partial<Parameters<typeof tb.E
   check('the source: no text under 13px and no uppercase', bad(/text-xs|text-2xs|text-\[(\d|1[0-2])px\]|\buppercase\b/) === '')
   check('the source: no arbitrary colour', bad(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/) === '')
   check('the source: no shadow but the float surface and the cards’ reference shadow', bad(/(?<!--)shadow-(?!\[0_0_0_1px_var\(--color-accent\)\]|\[0_6px_20px_var\(--shadow-float-tint\)\])/) === '')
-  check('the source: icons 16px at stroke 1.75, chevrons and − + at 12px', files.every(({ src }) => (code(src).match(/size=\{(\d+)\}/g) ?? []).every((s) => s === 'size={16}' || s === 'size={12}')) && !files.some(({ src }) => /strokeWidth=\{(?!1\.75|2\})/.test(src)))
+  check('the source: icons 16px at stroke 1.75, chevrons and − + at 12px, the busy ring ui’s 14px', files.every(({ src }) => (code(src).match(/size=\{(\d+)\}/g) ?? []).every((s) => s === 'size={16}' || s === 'size={12}' || (s === 'size={14}' && /LoaderCircle size=\{14\}/.test(src)))) && !files.some(({ src }) => /strokeWidth=\{(?!1\.75|2\})/.test(src)))
   check('the chrome calls no service, store or route', bad(/from '[^']*(services|store|lib\/supabase|react-router)/) === '')
   check('the types come from the contract, not redefined', files.every(({ src }) => !/interface EditorNow|interface EditorHandle|type ToolbarGroups =/.test(src)))
 }

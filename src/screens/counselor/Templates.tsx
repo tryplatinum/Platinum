@@ -2,10 +2,12 @@
 // grouped by kind, each group with its own "New template", and Edit, Duplicate
 // and Archive on every row. Using a template
 // happens where the counselor already is (a student's tasks, the Students
-// table, a message box, Essays), never from this page.
+// table, a message box, Essays), never from this page. `?kind=essay` opens it
+// on one kind: the Essays page's `All templates` card.
 
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { TEMPLATE_KINDS, TEMPLATE_KIND_LABEL, TEMPLATE_KIND_PURPOSE, type TemplateKind } from '../../../shared/templates'
 import { Menu, opensMenu, under } from '../../components/files/browser/Menu'
 import { MotionList } from '../../components/motion'
@@ -22,7 +24,11 @@ export default function Templates() {
   const toast = useToast()
   const confirm = useConfirm()
   const { duplicateTemplate, archiveTemplate } = useStore.getState()
-  const [filter, setFilter] = useState<Filter>('all')
+  const [params] = useSearchParams()
+  const [filter, setFilter] = useState<Filter>(() => {
+    const asked = params.get('kind')
+    return TEMPLATE_KINDS.find((k) => k === asked) ?? 'all'
+  })
   const [showArchived, setShowArchived] = useState(false)
   const [editing, setEditing] = useState<{ template?: Template; kind: TemplateKind }>()
   const [menu, setMenu] = useState<ReturnType<typeof under>>()
@@ -89,7 +95,7 @@ export default function Templates() {
                 <MotionList label={`${TEMPLATE_KIND_LABEL[k]}s`} itemClassName="border-b border-line">
                   {rows.map((t) => (
                     <div key={t.id} className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                      <KindIcon kind={k === 'task_plan' ? 'task' : k === 'message' ? 'weekly' : 'template'} name={TEMPLATE_KIND_LABEL[k]} />
+                      <KindIcon kind={k === 'task_plan' ? 'task' : k === 'message' ? 'weekly' : k === 'essay' ? 'file' : 'template'} name={TEMPLATE_KIND_LABEL[k]} />
                       <div className="min-w-[12rem] flex-1">
                         <p className="text-row">
                           {t.name}

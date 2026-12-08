@@ -67,7 +67,7 @@ export const ESSAY_MODE_TOOLS: Tool[] = [
 ]
 
 /** Caseload tools that essay mode does not get: outbound drafts, changes to unrelated records, and reads across students. */
-export const NOT_IN_ESSAY_MODE: ReadonlySet<string> = new Set(['propose_message', 'propose_parent_update', 'propose_task', 'propose_profile_change', 'propose_schedule_meeting', 'propose_apply_template', 'propose_task_change', 'propose_add_college', 'propose_student_reply', 'prepare_meeting_brief', 'essay_brainstorm', 'find_students', 'list_students_needing_attention', 'essay_activity', 'list_templates', 'list_calendar'])
+export const NOT_IN_ESSAY_MODE: ReadonlySet<string> = new Set(['propose_message', 'propose_parent_update', 'propose_task', 'propose_profile_change', 'propose_schedule_meeting', 'propose_apply_template', 'propose_task_change', 'propose_add_college', 'propose_student_reply', 'prepare_meeting_brief', 'essay_brainstorm', 'find_students', 'list_students_needing_attention', 'essay_activity', 'student_activity', 'list_templates', 'list_calendar'])
 
 const ESSAY_ONLY = new Set(ESSAY_MODE_TOOLS.map((t) => t.name))
 

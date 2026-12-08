@@ -4,6 +4,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk'
 import { DRAFT_WORD_LIMIT } from './text.js'
+import { ACTIVITY_TOOLS } from './activity.js'
 import { EARLIER_CONVERSATION_TOOLS } from './earlierConversation.js'
 import { ESSAY_TOOLS } from './essayToolDefinitions.js'
 import { STUDENT_THREAD_TOOLS } from './studentThread.js'
@@ -130,7 +131,7 @@ export const AGENT_TOOLS = [
   },
   {
     name: 'list_templates',
-    description: 'The firm’s active templates by kind (task plan, message, handout), with what each needs filled in: the blanks in a message, or whether a plan counts back from a date.',
+    description: 'The firm’s active templates by kind (task plan, message, handout), with what each needs filled in: the blanks in a message, or whether a plan counts back from a date. Essay templates are not listed: a person uses one from New essay.',
     input_schema: { type: 'object', properties: { kind: { type: 'string', enum: ['task_plan', 'message', 'handout'] } }, additionalProperties: false },
   },
   {
@@ -272,7 +273,7 @@ export const AGENT_TOOLS = [
   },
   {
     name: 'propose_apply_template',
-    description: 'Propose using one of the firm’s templates on a student. templateId comes from list_templates. A task plan’s dates are worked out by the server and shown on the card; give `date` when the plan counts back from one. A message template makes a draft the counselor still approves. Never sends.',
+    description: 'Propose using one of the firm’s templates on a student. templateId comes from list_templates. A task plan’s dates are worked out by the server and shown on the card; give `date` when the plan counts back from one. A message template makes a draft the counselor still approves. An essay template cannot be proposed. Never sends.',
     input_schema: {
       type: 'object',
       properties: {
@@ -346,4 +347,5 @@ export const AGENT_TOOLS = [
   ...STUDENT_THREAD_TOOLS,
   ...TRANSCRIPT_TOOLS,
   ...EARLIER_CONVERSATION_TOOLS,
+  ...ACTIVITY_TOOLS,
 ] as unknown as Anthropic.Tool[]

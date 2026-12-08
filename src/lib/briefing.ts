@@ -21,6 +21,7 @@
 
 import { addDays, daysBetween } from './dates.js'
 import { draftNoticeLine, readyCountLine } from '../../shared/transcriptView.js'
+import { changesWords, quietWords, type ActivityReport } from '../../shared/studentActivity.js'
 import type { AppData, ID, Meeting, Student } from '../types'
 
 type ISODate = string
@@ -164,4 +165,49 @@ export function essayTimeline(input: { data: Pick<AppData, 'documents' | 'colleg
   })
   quiet.sort((a, b) => a.deadline.localeCompare(b.deadline))
   return { essays, last, changedSinceYesterday, quiet }
+}
+
+// ── The students part of the same box ───────────────────────────────────────
+// Written by code from the one activity model (shared/studentActivity.ts):
+// up to five students with something since the counselor's last working day,
+// most notable first, each a line of plain words after their name, then a
+// quieter group of students who have gone quiet. Nothing at all on an empty
+// firm or a day with nothing.
+
+/** The most students the briefing names as having moved… */
+export const BRIEFING_STUDENTS = 5
+/** …and as having gone quiet. */
+export const BRIEFING_QUIET = 3
+
+export interface BriefingStudent {
+  studentId: ID
+  name: string
+  /** The student's page. */
+  to: string
+  /** After the name: "finished 2 tasks, added a transcript, essay grew by 180 words" or "nothing in 9 days, 2 tasks waiting". */
+  words: string
+}
+
+export interface BriefingStudents {
+  /** "Since Friday", "Since yesterday". */
+  heading: string
+  moved: BriefingStudent[]
+  quiet: BriefingStudent[]
+}
+
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' })
+
+/** The students part from an activity report, or undefined when there is nothing to say. */
+export function briefingStudents(report: ActivityReport): BriefingStudents | undefined {
+  const quietIds = new Set(report.quiet.map((q) => q.studentId))
+  // A quiet student whose only news is trouble (a task gone late) is said once, in the quiet group.
+  const moved = report.changed
+    .filter((s) => !(quietIds.has(s.studentId) && s.byStudent === 0))
+    .slice(0, BRIEFING_STUDENTS)
+    .map((s) => ({ studentId: s.studentId, name: s.name, to: s.to, words: changesWords(s, 3) }))
+  const quiet = report.quiet.slice(0, BRIEFING_QUIET).map((q) => ({ studentId: q.studentId, name: q.name, to: q.to, words: quietWords(q) }))
+  if (!moved.length && !quiet.length) return undefined
+  const gap = daysBetween(report.since, report.today)
+  const heading = gap <= 1 ? 'Since yesterday' : `Since ${WEEKDAY.format(new Date(`${report.since}T12:00:00Z`))}`
+  return { heading, moved, quiet }
 }

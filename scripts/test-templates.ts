@@ -58,7 +58,9 @@ function check(name: string, pass: boolean, detail = ''): void {
 // ── The contract ────────────────────────────────────────────────────────────
 {
   const seeds = sampleTemplates()
-  check('six to eight sample templates, all three kinds', seeds.length >= 6 && seeds.length <= 8 && new Set(seeds.map((t) => t.kind)).size === 3, String(seeds.length))
+  const notEssays = seeds.filter((t) => t.kind !== 'essay')
+  check('six to eight sample templates of the first three kinds, all three there', notEssays.length >= 6 && notEssays.length <= 8 && new Set(notEssays.map((t) => t.kind)).size === 3, String(notEssays.length))
+  check('three sample essay templates: a personal statement, a why-this-college and an activity essay', seeds.filter((t) => t.kind === 'essay').map((t) => (t.content as { promptKind: string }).promptKind).join() === 'personal_statement,why_college,activity')
   check('every sample template passes the contract', seeds.every((t) => parseTemplateContent(t.kind, t.content).ok), seeds.filter((t) => !parseTemplateContent(t.kind, t.content).ok).map((t) => t.name).join())
   check('no sample message has a blank that is not on the list', seeds.filter((t) => t.kind === 'message').every((t) => unknownPlaceholders(Object.values((t.content as MessageContent).bodies).join(' ')).length === 0))
   check('a plan with no tasks is refused', !parseTemplateContent('task_plan', { tasks: [] }).ok)

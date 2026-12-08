@@ -25,6 +25,7 @@ const { createServer } = await import('vite')
 const vite = await createServer({ configFile: false, logLevel: 'silent', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } })
 const plan = (await vite.ssrLoadModule('/src/components/essays/workspace/PlanPage.tsx')) as typeof import('../src/components/essays/workspace/PlanPage')
 const picker = (await vite.ssrLoadModule('/src/components/essays/workspace/StoryPicker.tsx')) as typeof import('../src/components/essays/workspace/StoryPicker')
+const slash = (await vite.ssrLoadModule('/src/components/essays/workspace/SlashMenu.tsx')) as typeof import('../src/components/essays/workspace/SlashMenu')
 const view = (await vite.ssrLoadModule('/src/components/essays/workspace/StoryView.tsx')) as typeof import('../src/components/essays/workspace/StoryView')
 
 const html = <P extends object>(c: ComponentType<P>, props: P): string => renderToStaticMarkup(createElement(c, props))
@@ -88,6 +89,21 @@ const FIXED = 'What the assistant adds lands on the page as notes you can edit o
   const [m1, , m3] = buttons(missing)
   check('What is missing? at work: busy, and Ideas disabled', /aria-busy="true"/.test(m3 ?? '') && / disabled=""/.test(m1 ?? '') && !/aria-busy/.test(m1 ?? ''))
 
+  // Plan editor tools: at rest the column is what it was; `Dig deeper` at work is one status caption in the row.
+  check('at rest: still the three Assistant buttons, in the same order, and the same caption, with no status line', countOf(c, /data-assist="true"/g) === 3 && inOrder(c, ['Ideas from Maya’s notes and profile', 'Pull in Maya’s stories', 'What is missing?', FIXED]) && !c.includes('role="status"') && !c.includes('Thinking of a question'))
+  const digging = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ busy: 'dig' }) })
+  const [d1, d2, d3] = buttons(digging)
+  check('Dig deeper at work: one caption with role=status in the Assistant row, “Thinking of a question…”', countOf(digging, /role="status"/g) === 1 && /data-assistant-row[^>]*>.*<span role="status" class="text-caption text-muted">Thinking of a question…<\/span><\/div>/.test(digging))
+  check('…the two model buttons wait meanwhile, neither spinning; Pull in stays pressable', / disabled=""/.test(d1 ?? '') && / disabled=""/.test(d3 ?? '') && !digging.includes('motion-spin') && !/ disabled=""/.test(d2 ?? ''))
+  check('a student’s column has no status caption either', !html(plan.PlanColumn, { children: PAGE }).includes('role="status"'))
+
+  // Threads in this page: a quiet strip under the page, above the Assistant row, only while it is open.
+  check('at rest there is no threads strip', !c.includes('data-threads'))
+  const threads = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ threads: { items: [{ name: 'Saturdays at the stall', count: 3 }, { name: 'Closing time', count: 2 }], pressed: 1, onPress: none, onClose: none } }) })
+  check('the threads strip sits under the page and above the Assistant row: the pills, then a small Close', inOrder(threads, ['the-page', 'data-threads', '>Saturdays at the stall · 3</button>', '>Closing time · 2</button>', '>Close</button>', 'data-assistant-row']))
+  check('…each pill the saved-comment chip’s look, pressed as the toolbar’s are, 44px under a coarse pointer; one pressed', countOf(threads, /data-thread="true" aria-pressed="(?:true|false)" class="text-caption h-6 [^"]*rounded-full border border-line-strong bg-surface[^"]*aria-pressed:bg-accent-soft[^"]*pointer-coarse:h-11/g) === 2 && countOf(threads, /aria-pressed="true"/g) === 1)
+  check('…and still no filled button, the three Assistant buttons unchanged', filled(threads) === 0 && countOf(threads, /data-assist="true"/g) === 3)
+
   const problem = html(plan.PlanColumn, { children: PAGE, assistant: assistant({ problem: 'The assistant could not be reached. Try again in a minute.' }) })
   check('a problem is one warn caption with role=alert, above the fixed line', /<div role="alert" class="text-caption text-warn">The assistant could not be reached/.test(problem) && inOrder(problem, ['role="alert"', FIXED]))
 }
@@ -109,8 +125,34 @@ const pickerProps: StoryPickerProps = {
   check('…240px wide, six 32px rows then it scrolls, in the menu’s float', /class="float motion-menu fixed z-\[60\] max-h-52 w-60 overflow-y-auto/.test(p))
   check('…one option per story, 32px each, the first active', countOf(p, /role="option"/g) === 3 && countOf(p, /min-h-8/g) === 3 && /aria-selected="true"[^>]*>.*?Saturdays at the repair stall/.test(p))
   check('…placed just under the caret', p.includes('left:300px;top:224px'))
+  // Keep these words as a new story: only with words selected on a counselor's page.
+  check('without words selected there is no keep row', !p.includes('Keep these words as a new story'))
+  const keep = html(picker.StoryPicker, { ...pickerProps, keep: { title: 'Her uncle hands her the keys', onKeep: async () => undefined } })
+  check('with words selected the first row is “Keep these words as a new story”, active, a row like the others', inOrder(keep, ['data-keep-option', 'Keep these words as a new story', 'Saturdays at the repair stall']) && /aria-selected="true" data-keep-option="true" class="text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11 py-1.5 bg-surface-2"/.test(keep) && !/data-keep-option[^>]*>[^<]*<span class="[^"]*truncate/.test(keep) && countOf(keep, /role="option"/g) === 4)
+  const pickerSrc = readFileSync(new URL('../src/components/essays/workspace/StoryPicker.tsx', import.meta.url), 'utf8')
+  check('…pressing it asks for a title in the picker itself, prefilled, and saves on Enter', /if \(keep && i === 0\) return setTitle\(keep\.title\)/.test(pickerSrc) && /aria-label="Title of the new story"/.test(pickerSrc) && /void save\(\)/.test(pickerSrc))
+  check('…a refusal shows the service’s own sentence in the picker', /if \(said\) setProblem\(said\)/.test(pickerSrc) && /role="alert" className="text-caption px-1 text-warn"/.test(pickerSrc))
+  const studentPlan = readFileSync(new URL('../src/components/student/StudentPlan.tsx', import.meta.url), 'utf8')
+  check('a student’s picker has no keep row', !/keep=|keep: \{/.test(studentPlan))
   const empty = html(picker.StoryPicker, { ...pickerProps, stories: [] })
   check('with no stories: one muted line', countOf(empty, /role="option"/g) === 1 && /text-muted">No stories yet</.test(empty))
+}
+
+// ── The `/` menu ─────────────────────────────────────────────────────────────
+{
+  const groups = [
+    { name: 'Exercises', items: [{ id: 'essence', label: 'Essence objects' }, { id: 'values', label: 'Values' }] },
+    { name: 'Assistant', items: [{ id: 'ask', label: 'A question to ask Maya' }] },
+  ]
+  const m = html(slash.SlashMenu, { at: { top: 200, left: 300, bottom: 220 }, groups, active: 'values', onPick: none, onActive: none })
+  const p = html(picker.StoryPicker, pickerProps)
+  const surface = (s: string) => /class="(float motion-menu fixed z-\[60\] max-h-52 w-60 [^"]*)"/.exec(s)?.[1]
+  check('the / menu sits on the story picker’s float surface, at its size (240px, so it fits a 390px screen)', surface(m) !== undefined && surface(m) === surface(p) && m.includes('left:300px;top:224px'))
+  check('…two groups, each a muted caption then its rows, in order', inOrder(m, ['role="group" aria-label="Exercises"', '>Exercises</div>', '>Essence objects<', '>Values<', 'role="group" aria-label="Assistant"', '>Assistant</div>', '>A question to ask Maya<']))
+  check('…rows as the picker’s: 32px, 44px under a coarse pointer, the active one shaded', countOf(m, /role="option"[^>]*class="text-label flex min-h-8 cursor-pointer items-center rounded-control px-3 text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11/g) === 3 && /aria-selected="true" data-slash-option="values" class="[^"]*bg-surface-2/.test(m))
+  const few = html(slash.SlashMenu, { at: { top: 200, left: 300, bottom: 220 }, groups: [{ name: 'Assistant', items: [{ id: 'threads', label: 'Threads in this page', note: 'Write a little more first' }] }], active: 'threads', onPick: none, onActive: none })
+  check('a row that cannot be picked yet says why on a line under its label, muted', /Threads in this page<\/span><span class="text-caption basis-full text-muted">Write a little more first<\/span>/.test(few))
+  check('…and a press on it keeps the caret in the page (it takes no focus)', !/tabindex/i.test(m) && /onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/.test(readFileSync(new URL('../src/components/essays/workspace/SlashMenu.tsx', import.meta.url), 'utf8')))
 }
 
 // ── A story ──────────────────────────────────────────────────────────────────
@@ -190,7 +232,7 @@ const story = (over: Partial<StoryViewProps> = {}): StoryViewProps => ({
 
 // ── The source ───────────────────────────────────────────────────────────────
 {
-  const files = ['PlanPage.tsx', 'StoryPicker.tsx', 'StoryView.tsx'].map((f) => ({ f, src: readFileSync(new URL(`../src/components/essays/workspace/${f}`, import.meta.url), 'utf8') }))
+  const files = ['PlanPage.tsx', 'StoryPicker.tsx', 'StoryView.tsx', 'SlashMenu.tsx'].map((f) => ({ f, src: readFileSync(new URL(`../src/components/essays/workspace/${f}`, import.meta.url), 'utf8') }))
   const code = (src: string) => src.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '')
   const bad = (re: RegExp) => files.filter(({ src }) => re.test(code(src))).map(({ f }) => f).join(' ')
   check('no type under 13px and no uppercase', bad(/text-\[(?:[0-9]|1[0-2])px\]|text-xs|\buppercase\b/) === '')

@@ -18,6 +18,7 @@ import { deleteStoredFiles, sorter } from '../server/documentSorting.js'
 import { fakeMode, google } from '../server/google/config.js'
 import { GoogleError, REVOKE_TIMEOUT_MS, STATE_COOKIE, accessTokenFor, pickerTokenFor, connectionStatus, disconnect, disconnectMember, finishConnect, forgetAccessTokens, startConnect } from '../server/google/connection.js'
 import { browseDrive } from '../server/google/drive.js'
+import { driveCheck, driveStateOf, savePdfCopy, updateCopy } from '../server/google/driveCheck.js'
 import { importDriveFile, importRemovedAgain, isDuplicate, linkFolder, listFolders, syncClock, syncFolder, unlinkFolder } from '../server/google/driveFiles.js'
 import { fakeGoogle } from '../server/google/fakeDrive.js'
 import { decryptToken, encryptToken, newNonce, signState, verifyState } from '../server/google/secrets.js'
@@ -368,6 +369,75 @@ const cookieOf = (setCookie: string) => setCookie.split(';')[0]
   check('picked for another student: refused, an essay belongs to one student', refusal === 'This is Noah’s essay “Personal statement”. An essay belongs to one student.' && rows() === 1, refusal)
   check('another student may still get a copy of an ordinary Drive file', !(await importDriveFile(owner, { fileId: 'emily-transcript', studentId: NOAH })).already)
   check('the same file picked again for the same student (a second request) gets already, not a second row', (await importDriveFile(owner, { fileId: 'emily-transcript', studentId: NOAH })).already && db.table('documents').filter((d) => d.drive_file_id === 'emily-transcript' && d.student_id === NOAH).length === 1)
+}
+
+// ── 9c. How a Drive file stands (drive_check), Update the copy, Save a PDF copy ──
+// Looked at when someone is there, through the signed-in member's own connection
+// only. The fake Drive answers trashed (in the trash), 403 (forbidden) and 404 (removed).
+{
+  const ZOE = '44444444-4444-4444-8444-444444444446'
+  db.table('students').push({ id: ZOE, firm_id: FIRM, first_name: 'Zoe', last_name: 'Lam', archived: false })
+  // Filing, as the database function does it: the folder, the title, filed.
+  db.rpc('file_document', (args) => {
+    const row = db.table('documents').find((d) => d.id === args.document)
+    if (row) Object.assign(row, { type_id: args.type, title: args.title, file_status: 'filed', ...(args.student ? { student_id: args.student } : {}) })
+    return null
+  })
+  setDrive({})
+  const copy = await importDriveFile(owner, { fileId: 'emily-transcript', studentId: ZOE })
+  const live = await importDriveFile(owner, { fileId: 'emily-resume', studentId: ZOE })
+  const rowOf = (id: string) => db.table('documents').find((d) => d.id === id)!
+  Object.assign(rowOf(copy.document.id), { type_id: FOLDERS.transcripts, file_status: 'filed', drive_modified_at: '2020-01-01T00:00:00Z' })
+  Object.assign(rowOf(live.document.id), { type_id: FOLDERS.other, file_status: 'filed' })
+  const theirsId = '77777777-7777-4777-8777-777777777791'
+  db.table('documents').push({ id: theirsId, firm_id: FIRM, student_id: ZOE, kind: 'other', name: 'A colleague’s copy', title: 'A colleague’s copy', category: 'other', added_by: 'counselor', added_on: '2026-11-20', drive_file_id: 'kevin-transcript', source: 'google_drive', storage_path: `${FIRM}/${ZOE}/${theirsId}/x.pdf`, file_status: 'filed', type_id: FOLDERS.transcripts, uploaded_by_user: OTHER_USER, drive_modified_at: '2020-01-01T00:00:00Z' })
+  const ids = [copy.document.id, live.document.id, theirsId]
+  const checked = await driveCheck(owner, { ids })
+  check('drive_check: a stored copy older than Drive reads newer', rowOf(copy.document.id).drive_state === 'newer' && Boolean(rowOf(copy.document.id).drive_checked_at), String(rowOf(copy.document.id).drive_state))
+  check('…a Google file kept in Drive reads current, and Drive’s time is noted', rowOf(live.document.id).drive_state === 'current' && Boolean(rowOf(live.document.id).drive_modified_at))
+  check('…a colleague’s row is not touched (their connection, not mine)', rowOf(theirsId).drive_state === undefined && rowOf(theirsId).drive_checked_at === undefined)
+  check('…and the rows are answered as they now stand', checked.documents.length === 2 && checked.documents.every((d) => d.drive_state))
+  setDrive({ trashed: ['emily-resume'] })
+  await driveCheck(owner, { ids: [live.document.id] })
+  check('drive_check: in Drive’s trash reads gone', rowOf(live.document.id).drive_state === 'gone')
+  setDrive({ forbidden: ['emily-resume'] })
+  await driveCheck(owner, { ids: [live.document.id] })
+  check('drive_check: Drive answering 403 reads no_access', rowOf(live.document.id).drive_state === 'no_access')
+  setDrive({ removed: ['emily-resume'] })
+  await driveCheck(owner, { ids: [live.document.id] })
+  check('drive_check: Drive answering 404 reads gone', rowOf(live.document.id).drive_state === 'gone')
+  setDrive({})
+  check('drive_check by a colleague with no connection of their own checks nothing', (await driveCheck(colleague, { ids })).documents.length === 0)
+  check('drive_check: the pure rule', driveStateOf({ storage_path: 'x', drive_modified_at: '2026-12-01T00:00:00Z' }, { modifiedTime: '2026-12-02T00:00:00Z' }) === 'newer' && driveStateOf({ storage_path: 'x', drive_modified_at: '2026-12-03T00:00:00Z' }, { modifiedTime: '2026-12-02T00:00:00Z' }) === 'current' && driveStateOf({ storage_path: null, drive_modified_at: null }, { trashed: true }) === 'gone' && driveStateOf({ storage_path: null, drive_modified_at: null }, 'forbidden') === 'no_access')
+
+  const path = rowOf(copy.document.id).storage_path
+  const updated = await updateCopy(owner, { documentId: copy.document.id })
+  check('Update the copy from Drive: the same row, the same object path, up to date, shown as new again', updated.id === copy.document.id && updated.storage_path === path && rowOf(copy.document.id).drive_state === 'current' && rowOf(copy.document.id).opened_at === null && rowOf(copy.document.id).type_id === FOLDERS.transcripts)
+  const refusedToColleague = await updateCopy(colleague, { documentId: copy.document.id }).then(() => undefined, (error: unknown) => (error instanceof Error ? error.message : ''))
+  check('…a colleague cannot update a copy that came through my connection', refusedToColleague === 'Only the person whose Google connection added it can do this.', refusedToColleague)
+  const before = db.table('documents').length
+  const pdf = await savePdfCopy(owner, { documentId: live.document.id, today: '2026-12-07' })
+  const made = db.table('documents').filter((d) => d.student_id === ZOE && typeof d.title === 'string' && d.title.endsWith('(PDF, 2026-12-07)'))
+  check('Save a PDF copy: a second row, stored, in the same folder, with no Drive id', db.table('documents').length === before + 1 && made.length === 1 && Boolean(made[0].storage_path) && made[0].drive_file_id == null && made[0].type_id === FOLDERS.other && pdf.folderName !== undefined, JSON.stringify(made.map((d) => [d.title, d.type_id])))
+  check('…and the live row is still the one row for that Drive file', db.table('documents').filter((d) => d.student_id === ZOE && d.drive_file_id === 'emily-resume').length === 1)
+}
+
+// ── 9d. The same Drive file imported twice at once, for the same student ────
+// Two requests in flight together: one row, the other answered `already` with where it is.
+// The colleague in this run has no Google connection of their own, so the two requests
+// are the same member's, from two tabs; the database's unique index is what decides either way.
+{
+  const LEO = '44444444-4444-4444-8444-444444444447'
+  db.table('students').push({ id: LEO, firm_id: FIRM, first_name: 'Leo', last_name: 'Sato', archived: false })
+  setDrive({})
+  for (const [label, fileId] of [['a Google Doc kept in Drive', 'emily-resume'], ['a PDF copied into storage', 'emily-transcript']] as const) {
+    const both = await Promise.allSettled([importDriveFile(owner, { fileId, studentId: LEO }), importDriveFile(owner, { fileId, studentId: LEO })])
+    const rows = db.table('documents').filter((d) => d.student_id === LEO && d.drive_file_id === fileId)
+    const answers = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+    const why = both.flatMap((r) => (r.status === 'rejected' ? [String((r.reason as Error).message)] : []))
+    check(`two imports at once of ${label}: one row`, rows.length === 1, String(rows.length))
+    check(`…one made it, the other is answered already, with where it is`, answers.length === 2 && answers.filter((a) => !a.already).length === 1 && answers.some((a) => a.already && a.where && a.document.id === rows[0]?.id), JSON.stringify({ answers: answers.map((a) => [a.already, a.where?.kind]), why }))
+  }
 }
 
 // ── 10. A linked folder: sync in batches, interrupted, repeated ─────────────
