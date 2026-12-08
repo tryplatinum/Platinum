@@ -116,7 +116,7 @@ No counselor profile block (**Decision**: the profile shapes messages others rea
 
 ## 6. The table and row level security
 
-Migration `supabase/migrations/20261215000027_daily_briefs.sql`, add only.
+Migration `supabase/migrations/20261215000029_daily_briefs.sql`, add only.
 
 **Migration number.** `npx supabase migration list --remote`, run read only from `~/Documents/Platinum` (this worktree is not linked) on Dec 7, 2026, showed every version from `20261123000001` to `20261215000024` both local and remote, and `20261215000025` and `20261215000026` **on the remote only** (that checkout's local folder ends at 24). So the remote's latest is now **26**, not 25 as the brief expected. This branch's main holds `20261215000026_documents_unified.sql`; `feat/speaker-labels` holds a different `20261215000026_transcript_speakers.sql`. This branch uses **027** as the brief says; it does not depend on either 026 (see question Q1).
 

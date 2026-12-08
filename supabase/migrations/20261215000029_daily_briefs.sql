@@ -24,11 +24,10 @@
 -- Counselor-only: never read by a student page, /me, the student link, a
 -- parent message or the assistant's context.
 --
--- Numbered 027 after `npx supabase migration list --remote` (read only, Dec
--- 7, 2026) showed 20261215000025 and 20261215000026 on the remote; another
--- branch holds a different 026. This file names nothing either 025 or 026
--- made (only firms, firm_members, is_firm_member and set_updated_at, all
--- older), so it applies with or without either of them.
+-- Numbered 029 on Dec 7, 2026 (it was 027): the remote holds 001 to 026 and
+-- 028 (essay_templates), and 027 stays unused. This file names nothing 025,
+-- 026 or 028 made (only firms, firm_members, is_firm_member and
+-- set_updated_at, all older), so it applies with or without any of them.
 --
 -- Not pushed.
 

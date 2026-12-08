@@ -560,7 +560,7 @@ console.log('\nToday')
 console.log('\nCohesion')
 {
   const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
-  const sql = src('supabase/migrations/20261215000027_daily_briefs.sql')
+  const sql = src('supabase/migrations/20261215000029_daily_briefs.sql')
   const states = /check \(state in \(([^)]*)\)\)/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1)) ?? []
   const quietStates = Object.keys(BRIEF_QUIET_LINE).filter((s) => s !== 'off')
   check('the table’s states are the server’s (all but off, which is never stored)', states.length === 5 && states.sort().join() === quietStates.sort().join(), states)

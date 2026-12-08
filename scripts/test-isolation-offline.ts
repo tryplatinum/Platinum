@@ -361,7 +361,7 @@ const PERSONAL: Record<string, true> = {
   counselor_profiles: true, counselor_touches: true, observations: true, google_connections: true, zoom_connections: true,
   phone_devices: true, phone_setup_codes: true, phone_send_jobs: true, phone_job_events: true,
   agent_threads: true, agent_messages: true, saved_comments: true,
-  // The morning summary (20261215000027): read by that member alone; only the server writes.
+  // The morning summary (20261215000029): read by that member alone; only the server writes.
   daily_briefs: true,
 }
 // Tables with a user column that are not one person's own: the column records who did something.

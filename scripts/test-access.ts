@@ -180,7 +180,7 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   document_events: () => ({ actor_kind: 'counselor', actor_user: owner }),
   counselor_profiles: () => ({ user_id: owner }),
   counselor_touches: () => ({ user_id: owner }),
-  // The morning summary (20261215000027): the owner's own row; only the server writes it.
+  // The morning summary (20261215000029): the owner's own row; only the server writes it.
   daily_briefs: () => ({ user_id: owner }),
   observations: () => ({ user_id: owner }),
   reminder_rules: () => ({ mode: 'needs_approval' }),

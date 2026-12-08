@@ -1,5 +1,5 @@
 // What the database itself enforces about the morning summary (migration
-// 20261215000027_daily_briefs.sql, docs/daily-brief/PLAN.md section 6): a
+// 20261215000029_daily_briefs.sql, docs/daily-brief/PLAN.md section 6): a
 // member reads only their own rows, another member of the same firm (the owner
 // included) and another firm read none, no signed-in person writes, changes or
 // removes a row (only the service role does), one row a member a day, the
@@ -23,13 +23,22 @@ function check(name: string, pass: boolean, detail = ''): void {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
 }
 
-const FILE = '20261215000027_daily_briefs.sql'
+const FILE = '20261215000029_daily_briefs.sql'
 const SQL = readFileSync(join(MIGRATIONS, FILE), 'utf8')
 check(`${FILE} is in the chain`, migrationFiles().includes(FILE))
 
 // ── It applies with or without either 026 (and 025) before it ────────────────
 {
   check('the file names nothing made in 025 or 026', !/meeting_promises|transcript_speakers|document_library|drive_state/.test(SQL))
+  // 028 (essay_templates) only replaces templates_kind_check; 029 shares no object with it.
+  const code = SQL.replace(/--.*$/gm, '')
+  check('the file names nothing 028 (essay_templates) touches', !/\btemplates\b|templates_kind_check/i.test(code))
+  {
+    const { db: before28 } = await chain('20261215000026_documents_unified.sql')
+    const ran = await refusal(() => before28.exec(SQL))
+    check('it applies on the chain up to 20261215000026 (no 028 before it)', ran === undefined, ran?.message ?? '')
+    await before28.close()
+  }
   for (const upTo of ['20261215000024_billing.sql', '20261215000025_meeting_promises.sql']) {
     const { db: early } = await chain(upTo)
     const ran = await refusal(() => early.exec(SQL))
@@ -40,6 +49,7 @@ check(`${FILE} is in the chain`, migrationFiles().includes(FILE))
 
 const { db, applied } = await chain()
 check('it applies on the whole chain', applied.includes(FILE))
+check('on the whole chain it runs after 028 (essay_templates)', applied.indexOf('20261215000028_essay_templates.sql') !== -1 && applied.indexOf('20261215000028_essay_templates.sql') < applied.indexOf(FILE))
 
 async function person(email: string): Promise<string> {
   const id = randomUUID()

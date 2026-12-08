@@ -104,7 +104,7 @@ function check(name: string, pass: boolean, detail = ''): void {
 {
   const FILE = '20261215000028_essay_templates.sql'
   const sql = readFileSync(`${MIGRATIONS}/${FILE}`, 'utf8').replace(/--.*$/gm, '')
-  check(`${FILE} is the last in the chain and only replaces the kind check`, migrationFiles().at(-1) === FILE && /alter table public\.templates drop constraint templates_kind_check;/.test(sql) && /add constraint templates_kind_check check \(kind in \('task_plan', 'message', 'handout', 'essay'\)\)/.test(sql) && !/\b(create|grant|revoke|policy|update|delete|insert)\b/i.test(sql))
+  check(`${FILE} is in the chain and only replaces the kind check`, migrationFiles().includes(FILE) && /alter table public\.templates drop constraint templates_kind_check;/.test(sql) && /add constraint templates_kind_check check \(kind in \('task_plan', 'message', 'handout', 'essay'\)\)/.test(sql) && !/\b(create|grant|revoke|policy|update|delete|insert)\b/i.test(sql))
   const { db, applied } = await chain()
   check('the whole chain applies with it', applied.includes(FILE))
   const person = async (email: string) => {
