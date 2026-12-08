@@ -2316,6 +2316,37 @@
       },
       "note": "One tracked promise from “what was agreed” in a meeting: who, what, by when, open, done or dropped (with a reason), and the task of the same student that carries it out (linked automatically, on a suggestion, or by hand). Overdue is computed, not stored, and a linked promise is shown by its task’s state. Members of the firm read it; a member changes it only through set_promise_status, link_promise and unlink_promise, and the database makes and replaces promises from a transcript’s agreements inside save_transcript_drafts. Counselors’ records: a student, the student link and a family read nothing here. Goes with its firm, student, meeting or transcript; a deleted task leaves the promise open and unlinked."
     },
+    "daily_briefs": {
+      "select": {
+        "owner": "own",
+        "counselor": "own",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "The morning summary at the top of Today: one row a member a day, the few lines the assistant wrote for that member and where each links to, the model, how many writes the day took (at most 3) and its state. Never the facts it was written from. Visible to that member alone, not to the firm’s owner. Only the server writes, changes and removes rows. Counselor-only: a student, the student link and a family read nothing here. Goes with its member and its firm; rows more than 14 days old are removed by the server. Not in the data export (made from exported records, can be written again)."
+    },
     "recordings_to_remove": {
       "select": {
         "owner": "none",
@@ -3876,7 +3907,7 @@
       "student_account": "refused",
       "student_link": "refused",
       "anonymous": "refused",
-      "note": "Drafts for the caller’s firm. The plan page’s four essay features (planIdeas, planMissing, planDig, planThreads) read the essay, the kept stories and the plan page as the caller and save nothing; a student session is refused, so no student action starts one. Automatic drafting from a ready transcript (transcriptDraftRun, transcriptDraftRetry, transcriptDraftFamily; any member of the transcript’s firm, only while RECORDING is on, 25 a person per 5 minutes): the server reads the transcript of the caller’s firm with the service role and the student’s record and essays as the caller, takes the firm’s AI allowance in the meeting counselor’s share, and writes pending drafts through save_transcript_drafts; nothing is sent. The same run lists “what was agreed” (a second allowance unit; an agreement whose quote is not in the transcript is dropped), saved on the transcript in the same transaction, for members of the firm only. transcriptDraftRetry with force: true (“Draft again from the transcript”, a meeting drafted from the counselor’s notes, a ready transcript not already queued or drafting) runs in the same request: every draft already on the meeting stays and only the transcript’s drafts are added (no task of a title already there); a run that stops short puts the row back as it was."
+      "note": "Drafts for the caller’s firm. The plan page’s four essay features (planIdeas, planMissing, planDig, planThreads) read the essay, the kept stories and the plan page as the caller and save nothing; a student session is refused, so no student action starts one. Automatic drafting from a ready transcript (transcriptDraftRun, transcriptDraftRetry, transcriptDraftFamily; any member of the transcript’s firm, only while RECORDING is on, 25 a person per 5 minutes): the server reads the transcript of the caller’s firm with the service role and the student’s record and essays as the caller, takes the firm’s AI allowance in the meeting counselor’s share, and writes pending drafts through save_transcript_drafts; nothing is sent. The same run lists “what was agreed” (a second allowance unit; an agreement whose quote is not in the transcript is dropped), saved on the transcript in the same transaction, for members of the firm only. transcriptDraftRetry with force: true (“Draft again from the transcript”, a meeting drafted from the counselor’s notes, a ready transcript not already queued or drafting) runs in the same request: every draft already on the meeting stays and only the transcript’s drafts are added (no task of a title already there); a run that stops short puts the row back as it was. The morning summary on Today (todayBrief, the server-run feature dailyBrief; owners and counselors, the caller’s own summary only, 12 a person per 5 minutes): the server reads the caller’s caseload, promises, essay dates and unread counts as the caller (no essay, message or comment text), writes at most 5 lines for the firm’s day into the caller’s own daily_briefs row with the service role (one row a member a day, at most 3 writes, one allowance unit each from the caller’s share), removes the caller’s rows older than 14 days, and answers only the lines and their links; nothing is sent. With DAILY_BRIEF=off, no key or the table missing it answers state off."
     },
     "POST /api/colleges search": {
       "owner": "allowed",

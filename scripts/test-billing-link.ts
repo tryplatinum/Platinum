@@ -290,7 +290,9 @@ let expired: Row | null | undefined
   const h1 = sha(newSecret())
   check('while the row is being sent it keeps the new hash', (await linkForSend(r.outboxId, h1)) === true && same((await links()).map((l) => [l.secret_hash, l.revoked_at === null]), [[h1, true]]))
   const h2 = sha(newSecret())
-  check('…a second send (a retry) revokes the earlier link and keeps the new one', (await linkForSend(r.outboxId, h2)) === true && same((await links()).map((l) => [l.secret_hash, l.revoked_at === null]), [[h1, false], [h2, true]]))
+  // Both links can be made in the same PGlite millisecond, so their row order is not the order they were made: compare by hash.
+  const byHash = (rows: unknown[][]) => [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+  check('…a second send (a retry) revokes the earlier link and keeps the new one', (await linkForSend(r.outboxId, h2)) === true && same(byHash((await links()).map((l) => [l.secret_hash, l.revoked_at === null])), byHash([[h1, false], [h2, true]])))
   check('…and the page opens for the new hash only', (await page(h2)) !== null && (await page(h1)) === null)
   const [kept] = await svc(`select expires_at > now() + interval '89 days 23 hours' and expires_at < now() + interval '90 days 1 hour' ninety from public.invoice_links where secret_hash = $1`, [h2])
   check('…which expires 90 days after the send', kept?.ninety === true, kept)

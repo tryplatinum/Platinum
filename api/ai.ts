@@ -9,7 +9,10 @@
 // gives every refusal the same shape; this file limits by person.
 //
 // Nothing is stored here. The request carries the facts, the response carries
-// the draft, and neither is logged. This function never writes to the database.
+// the draft, and neither is logged. This function never writes to the database,
+// except through the server-run actions below (automatic drafting, and the
+// morning summary on Today, todayBrief, in server/dailyBrief/run.ts), whose
+// facts are read on the server, never sent.
 // The plan page's essay features (shared/essayAi.ts, server/essays/ai.ts:
 // planIdeas, planMissing, planDig, planThreads) read the essay as the caller
 // and save nothing.
@@ -26,6 +29,8 @@ import { isEssayAiFeature } from '../shared/essayAi.js'
 import { runEssayAi } from '../server/essays/ai.js'
 import { TRANSCRIPT_DRAFT_INPUTS, isTranscriptDraftFeature } from '../shared/transcriptDrafts.js'
 import { transcriptDraftFamily, transcriptDraftRetry, transcriptDraftRun } from '../server/transcriptDrafts/run.js'
+import { DAILY_BRIEF_INPUTS, isDailyBriefFeature } from '../shared/dailyBrief.js'
+import { todayBrief } from '../server/dailyBrief/run.js'
 
 /** Vercel: allow time for a long draft. */
 export const config = { maxDuration: 120 }
@@ -36,6 +41,8 @@ const MAX_PER_USER = 30
 const MAX_PER_ADDRESS = 120
 /** Automatic drafting runs per person per five minutes (inside MAX_PER_USER): the 15-second poll of one tab is 20. */
 const DRAFT_RUNS_PER_USER = 25
+/** Morning summary asks per person per five minutes (inside MAX_PER_USER): a second tab polls every 4 s, at most 5 times. */
+const BRIEF_ASKS_PER_USER = 12
 
 /** The envelope. Each feature's input has its own schema in shared/contract.ts. */
 const ENVELOPE = z.object({ feature: z.string().max(40), input: z.unknown() })
@@ -69,9 +76,18 @@ export const POST = route(
   },
   async (ctx) => {
     const caller = await member(ctx, { perUser: MAX_PER_USER, userKey: 'user', unauthorized: 'Sign in again to use AI drafts.' })
+    const body = ctx.body(ENVELOPE, { invalid: ['bad_request', 'Unknown AI feature.'] })
+    // The morning summary on Today, the caller's own: read or written on the server from their own caseload.
+    // Never an error for the page to show: no key, the feature off or the table missing answer state "off".
+    if (isDailyBriefFeature(body.feature)) {
+      const parsed = DAILY_BRIEF_INPUTS[body.feature].safeParse(body.input ?? {})
+      if (!parsed.success) throw new HttpError(400, 'bad_request', `The request for ${body.feature} is missing or has an invalid field.`)
+      await limit(ctx, `daily-brief:${caller.userId}`, BRIEF_ASKS_PER_USER)
+      const answer = await todayBrief(caller, parsed.data.again ? { again: true } : {})
+      return ok({ ok: true, feature: body.feature, draft: answer, model: '' })
+    }
     if (!hasAnthropicKey()) return failure(503, 'no_key', 'Drafting with AI is not working on this server right now. Please try again later.')
 
-    const body = ctx.body(ENVELOPE, { invalid: ['bad_request', 'Unknown AI feature.'] })
     // Automatic drafting from a ready transcript: run, try again, draft messages too. Each takes its own units.
     if (isTranscriptDraftFeature(body.feature)) {
       const parsed = TRANSCRIPT_DRAFT_INPUTS[body.feature].safeParse(body.input)

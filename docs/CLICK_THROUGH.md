@@ -486,6 +486,33 @@ Signed out, in a private window, at "/". The reference is `design/reference/land
 173. **Phone and reduced motion.** The same page at 390 px; then turn on "Reduce motion" in the system settings and reload.
     *Afterwards:* at 390 the header is the logo, `Sign in` and `Early access`; nothing scrolls sideways except the reel's cards, which swipe. With reduce motion, sections no longer slide over each other, nothing scrambles, drifts, sparks or dodges, the film still changes stage as you scroll, and every button still works.
 
+## The morning summary on Today
+
+Needs migration `20261215000029_daily_briefs` (**not pushed yet**), `ANTHROPIC_API_KEY`, and `DAILY_BRIEF` not set to `off`. Without the migration Today is exactly as before: no summary, no held rows, no message. Promise lines need `…000025` too. Steps 128 to 133 also work in the preview with nothing set up (`npx vite`, then `/preview.html?path=/app/today&brief=ready`): the lines there are made in code from the invented firm, not by the model. **No one has looked at this in a browser yet**, so steps 174 to 131 are the first look.
+
+174. **The look, on a laptop.** Preview `&brief=ready` in a window wider than 1024 px, then the same with `&theme=dark`.
+    *Afterwards:* one "Today's briefing" box. At its top one short paragraph led by a small spark: the sentences in order, each with a link shown with a dotted underline (solid on hover), the last one plain text (its ref was dropped); then a caption "Written this morning at 8:02 · Write again (2 left)" (in the preview, the time is an hour and a half ago, so "this afternoon" and the like); then a hairline and the count lines as before. No second box, no border or colour that is not the rest of the page's. In dark, the paragraph, its underlines and the caption are readable (muted, not faint) and the hairlines show.
+175. **The look, on a phone.** The same at 390 px wide (browser device mode), light and dark.
+    *Afterwards:* the paragraph wraps to as many lines as it needs, never cut; the caption wraps under the time when there is no room; nothing scrolls sideways.
+176. **Loading does not move the page.** Preview `&brief=slow`, reload.
+    *Afterwards:* three soft grey lines of text hold the summary's place for about 2.5 seconds, then the paragraph replaces them; what is below the box (the stat tiles) does not jump unless the paragraph is longer than three lines (it then grows below).
+177. **Keyboard and screen reader.** With `&brief=ready`, press Tab from the top of Today.
+    *Afterwards:* each linked sentence is a stop in reading order with a visible focus ring and a solid underline, then Write again, then the count lines. VoiceOver reads "Morning summary, group" and the paragraph through; each link reads its own sentence. Press Write again: it reads "Writing…" and keeps focus; then "Summary written again." is announced. After the second rewrite the button is gone and focus is on the summary box.
+178. **The quiet lines.** Preview `&brief=none`, `&brief=allowance`, `&brief=failed`, `&brief=again`.
+    *Afterwards:* `none`: "Nothing to summarise this morning." and no Write again. `allowance`: "No summary today: the firm's AI allowance is used up." with Write again. `failed`: "The summary couldn't be written this morning." with Write again. `again`: press Write again; the earlier lines stay with a note under them. Never a red box. Under every quiet line the count lines show, with "N promises overdue" when there are any.
+179. **Links.** With `&brief=ready`, press a promise line, then go back and press a meeting line.
+    *Afterwards:* the promise line scrolls to "Promises due this week" and moves focus to it (where the card shows: live with `…000025` pushed and a promise due; in the preview it may be absent, and the page stays at the top); the meeting line opens that student's meetings.
+180. **The first real summary. (live)** Sign in with a firm that has a meeting today, an overdue promise and a quiet essay with a deadline within 30 days. Open Today.
+    *Afterwards:* held lines for a moment, then one paragraph of 3 to 5 sentences (120 words at most) in plain English, no list: the overdue promise first ("You promised …, and it's N days late."), then ("Then …") today's meeting. Every name, date and number is one Platinum holds; no sentence says to send, text or email anyone; none quotes an essay. Each linked sentence lands where it is about. The caption says the time you opened it.
+181. **Cached for the day. (live)** Reload Today, open Students, come back.
+    *Afterwards:* the same lines and the same "Written … at" time, at once. Open Today in a second tab at the same moment as the first on a new day: one summary, the same in both.
+182. **Write again. (live)** Press Write again twice.
+    *Afterwards:* "(1 left)", then the button is gone. Each press may change the lines and the time. A fourth try is not offered.
+183. **Counselor only. (live)** Open a student's secret link, `/me` as a student, and a parent message draft.
+    *Afterwards:* no summary anywhere, and nothing of it in the assistant's "Brief me" answer either (that answer is its own).
+184. **A second counselor. (live)** Sign in as another counselor of the same firm, then as the owner.
+    *Afterwards:* each sees a summary of their own Today only; the owner does not see the counselor's.
+
 ## If something is off
 
 - A red sentence in a form after pressing its button means the save did not land: what you typed is still there, and the button tries again.
@@ -499,5 +526,6 @@ Signed out, in a private window, at "/". The reference is `design/reference/land
 - A meeting card says Failed: the reason is under it. A transcript left on Transcribing may be waiting for Groq's hourly limit and goes on by itself; a failed transcription keeps its audio 24 hours for Retry, then removes it. With `RECORDING` not `on` no transcript screen shows at all.
 - An Inbox row "Drafting follow-ups…" that never changes: drafting runs only while someone in the firm has Platinum open (it is driven by the page, every 15 seconds while one waits). A run cut short is taken over after 3 minutes. "Couldn't draft" says why; Try again starts it over without paying twice for parts already condensed.
 - History's rows say "N agreed" and no promise rows or Today section appear: migration `20261215000025_meeting_promises` is not pushed. "Promises could not be read just now" means the read failed; reopen the page.
+- Today has no summary and no quiet line: migration `20261215000029_daily_briefs` is not pushed, `DAILY_BRIEF` is `off`, or the server has no `ANTHROPIC_API_KEY`. The count lines work as before. "The summary couldn't be written this morning." means the model call failed; Write again tries once more (3 writes a day in all).
 - Settings has no "How I work" and Today never shows a line under the greeting: the migration `20261214000001_counselor_profile` has not been pushed. Everything else works without it.
 - An essay page that says "This is Platinum’s last copy" is a Google Doc essay that cannot be written from here: Google is not connected (reconnect it in Settings), the doc is in another counselor's Drive, Google cannot open the doc, or `ESSAY_DOCS` is off. The save line says `Read only` or `Reconnect Google`. "This change could not be written to the Google Doc. It is kept on this device, and Platinum keeps trying." means Google kept refusing a write; nothing typed is lost.

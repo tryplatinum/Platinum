@@ -18,10 +18,10 @@
 // into the records: only who, when and word counts.
 
 import type { ActivityRecords } from '../../shared/studentActivity.js'
-import { threadRecords } from './activityRecords'
+import { threadRecords } from './activityRecords.js'
 import type { AppData, ID } from '../types'
 import type { InAppMessage } from './conversations'
-import { fullName } from './derive'
+import { fullName } from './derive.js'
 
 /** One essay-thread event, as the essay backend reads it: who and when, a version's source and word count, never text. */
 export type ThreadEvent = { documentId: string; studentId: string; what: 'version' | 'comment'; byStudent: boolean; authorUser?: string; createdAt: string; source?: string; wordCount?: number }

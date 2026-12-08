@@ -15,11 +15,13 @@
 //   essays changed since yesterday, by the counselor or the student;
 //   essays with no change in 7 days and a deadline within 30;
 //   students needing attention;
-//   follow-ups due (late or due within 3 days).
+//   follow-ups due (late or due within 3 days);
+//   promises overdue, only when Today has no AI morning summary to say it
+//   (components/today/Briefing.tsx), to the "Promises due this week" card.
 
-import { addDays, daysBetween } from './dates'
-import { draftNoticeLine, readyCountLine } from '../../shared/transcriptView'
-import { changesWords, quietWords, type ActivityReport } from '../../shared/studentActivity'
+import { addDays, daysBetween } from './dates.js'
+import { draftNoticeLine, readyCountLine } from '../../shared/transcriptView.js'
+import { changesWords, quietWords, type ActivityReport } from '../../shared/studentActivity.js'
 import type { AppData, ID, Meeting, Student } from '../types'
 
 type ISODate = string
@@ -34,7 +36,7 @@ export const DEADLINE_DAYS = 30
 /** When an essay was saved and by whom: a version's date, never its text. */
 export type EssayChange = { documentId: ID; studentId: ID; source: 'counselor' | 'import' | 'student' | 'google'; createdAt: string }
 
-export type BriefingKey = 'meetings' | 'hours' | 'drafts' | `drafts_ready:${string}` | `drafts_stuck:${string}` | 'transcripts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups'
+export type BriefingKey = 'meetings' | 'hours' | 'drafts' | `drafts_ready:${string}` | `drafts_stuck:${string}` | 'transcripts' | 'messages' | 'essay_activity' | 'essays_changed' | 'essays_quiet' | 'attention' | 'follow_ups' | 'promises_overdue'
 export interface BriefingLine {
   key: BriefingKey
   text: string
@@ -64,7 +66,12 @@ export interface BriefingInput {
   essayChanges?: readonly EssayChange[]
   attention: number
   followUps: { daysLate: number; lateness: 'late' | 'soon' | 'later' }[]
+  /** The signed-in member's overdue meeting promises (lib/today.ts promisesDue). Given only when there is no morning summary. */
+  promisesOverdue?: number
 }
+
+/** Where a line about promises goes: the "Promises due this week" card on Today. */
+export const PROMISES_DUE_LINK = '/app/today#promises-due'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const DONE = new Set(['final', 'submitted'])
@@ -87,9 +94,41 @@ export function briefing(input: BriefingInput): BriefingLine[] {
   if (input.unreadStudentMessages) lines.push({ key: 'messages', text: `${plural(input.unreadStudentMessages, 'unread student message')}`, to: '/app?tab=students' })
   if (input.essaysWithActivity) lines.push({ key: 'essay_activity', text: `${plural(input.essaysWithActivity, 'essay')} with new comments or edits`, to: '/app?tab=students' })
 
+  const { essays, changedSinceYesterday, quiet } = essayTimeline({ data, today, essayChanges: input.essayChanges })
+  const essayTo = (d: { id: ID; studentId?: ID }) => `/app/students/${d.studentId}/essays/${d.id}`
+  if (changedSinceYesterday.length) {
+    const byStudent = changedSinceYesterday.filter((c) => c.byStudent).length
+    const one = essays.find((d) => d.id === changedSinceYesterday[0].documentId)!
+    lines.push({
+      key: 'essays_changed',
+      text: `${plural(changedSinceYesterday.length, 'essay')} changed since yesterday${byStudent ? `, ${byStudent} by ${byStudent === 1 ? 'the student' : 'students'}` : ''}`,
+      to: changedSinceYesterday.length === 1 ? essayTo(one) : `/app/students/${one.studentId}?tab=essays`,
+    })
+  }
+
+  if (quiet.length) {
+    lines.push({ key: 'essays_quiet', text: `${plural(quiet.length, 'essay')} unchanged for ${QUIET_DAYS}+ days with a deadline within ${DEADLINE_DAYS}`, to: essayTo(quiet[0].doc) })
+  }
+
+  if (input.attention) lines.push({ key: 'attention', text: `${plural(input.attention, 'student')} needing attention`, to: '/app/students?view=attention' })
+  const due = input.followUps.filter((f) => f.lateness !== 'later')
+  if (due.length) {
+    const late = due.filter((f) => f.daysLate > 0).length
+    lines.push({ key: 'follow_ups', text: `${plural(due.length, 'follow-up')} due${late ? `, ${late} late` : ''}`, to: '/app/students?sort=waiting' })
+  }
+  if (input.promisesOverdue) lines.push({ key: 'promises_overdue', text: `${plural(input.promisesOverdue, 'promise')} overdue`, to: PROMISES_DUE_LINK })
+  return lines.slice(0, BRIEFING_LINES)
+}
+
+/**
+ * Which essays changed since yesterday (and whether a student changed them) and
+ * which are quiet with a deadline close, nearest deadline first. Shared with the
+ * morning summary's facts (server/dailyBrief/facts.ts), so the two never differ.
+ */
+export function essayTimeline(input: { data: Pick<AppData, 'documents' | 'colleges' | 'students'>; today: ISODate; essayChanges?: readonly EssayChange[] }) {
+  const { data, today } = input
   const students = new Map(data.students.filter((s) => !s.archived).map((s) => [s.id, s]))
   const essays = data.documents.filter((d) => d.kind === 'essay' && d.studentId && students.has(d.studentId))
-  const essayTo = (d: { id: ID; studentId?: ID }) => `/app/students/${d.studentId}/essays/${d.id}`
 
   // When each essay last changed: its newest version, or its newest old draft when versions could not be read.
   const last = new Map<ID, string>()
@@ -113,16 +152,6 @@ export function briefing(input: BriefingInput): BriefingLine[] {
       if (newest && newest >= yesterday) changedSinceYesterday.push({ documentId: d.id, byStudent: false })
     }
   }
-  if (changedSinceYesterday.length) {
-    const byStudent = changedSinceYesterday.filter((c) => c.byStudent).length
-    const one = essays.find((d) => d.id === changedSinceYesterday[0].documentId)!
-    lines.push({
-      key: 'essays_changed',
-      text: `${plural(changedSinceYesterday.length, 'essay')} changed since yesterday${byStudent ? `, ${byStudent} by ${byStudent === 1 ? 'the student' : 'students'}` : ''}`,
-      to: changedSinceYesterday.length === 1 ? essayTo(one) : `/app/students/${one.studentId}?tab=essays`,
-    })
-  }
-
   // Quiet essays with a deadline close: the linked college's when there is one, else the student's next.
   const quiet = essays.flatMap((d) => {
     if (DONE.has(d.status ?? '')) return []
@@ -134,18 +163,8 @@ export function briefing(input: BriefingInput): BriefingLine[] {
     if (!deadline || daysBetween(today, deadline) > DEADLINE_DAYS) return []
     return [{ doc: d, deadline }]
   })
-  if (quiet.length) {
-    quiet.sort((a, b) => a.deadline.localeCompare(b.deadline))
-    lines.push({ key: 'essays_quiet', text: `${plural(quiet.length, 'essay')} unchanged for ${QUIET_DAYS}+ days with a deadline within ${DEADLINE_DAYS}`, to: essayTo(quiet[0].doc) })
-  }
-
-  if (input.attention) lines.push({ key: 'attention', text: `${plural(input.attention, 'student')} needing attention`, to: '/app/students?view=attention' })
-  const due = input.followUps.filter((f) => f.lateness !== 'later')
-  if (due.length) {
-    const late = due.filter((f) => f.daysLate > 0).length
-    lines.push({ key: 'follow_ups', text: `${plural(due.length, 'follow-up')} due${late ? `, ${late} late` : ''}`, to: '/app/students?sort=waiting' })
-  }
-  return lines.slice(0, BRIEFING_LINES)
+  quiet.sort((a, b) => a.deadline.localeCompare(b.deadline))
+  return { essays, last, changedSinceYesterday, quiet }
 }
 
 // ── The students part of the same box ───────────────────────────────────────

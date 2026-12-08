@@ -25,6 +25,7 @@ export const AGED: readonly { table: string; column: string; what: string }[] = 
   { table: 'agent_proposals', column: 'created_at', what: 'assistant drafts' },
   { table: 'counselor_touches', column: 'day', what: 'counts of what a counselor opened and did' },
   { table: 'observations', column: 'created_at', what: 'things the assistant noticed' },
+  { table: 'daily_briefs', column: 'day', what: 'morning summaries (the server removes them after 14 days)' },
   { table: 'phone_job_events', column: 'at', what: 'phone send history' },
   { table: 'student_links', column: 'created_at', what: 'student links' },
   { table: 'invitations', column: 'created_at', what: 'invitations' },

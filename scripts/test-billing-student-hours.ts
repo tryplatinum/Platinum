@@ -227,7 +227,13 @@ async function page(who: 'link' | 'signin'): Promise<{ status: number; home?: St
   check('the route asks for the link’s or the sign-in’s own firm and student, and nothing else', asked.length === 10 && asked.every((a) => same(a, { p_firm: FIRM, p_student: KEVIN })), JSON.stringify(asked.find((a) => !same(a, { p_firm: FIRM, p_student: KEVIN }))))
   // The server's log lines (JSON), not this file's own PASS lines.
   const logged = printed.filter((line) => line.startsWith('{'))
-  check('nothing about hours reaches a log line', logged.length > 0 && !logged.some((line) => /hours|leftMinutes|195/.test(line)), logged.find((line) => /hours|leftMinutes|195/.test(line)))
+  // Every line carries a random request id (a UUID) and a time in ms, which can hold "195" by chance: those are masked
+  // first, and 195 is matched as a whole number. Anything the server could have taken from the answer is still looked at.
+  const quiet = (line: string) => line.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>').replace(/"(ms|[A-Za-z]+Ms)":\d+/g, '"$1":0')
+  const aboutHours = (line: string) => /hours|leftMinutes|(?<![0-9A-Za-z])195(?![0-9A-Za-z])/.test(quiet(line))
+  check('…the log check: a request id or a time with 195 in it is not hours', !aboutHours('{"level":"info","requestId":"535837aa-195b-4c1e-8195-74f4aa13f195","ms":195,"modelMs":1950}'))
+  check('…the log check still sees a 195, a leftMinutes or an hours that is', aboutHours('{"level":"info","requestId":"535837aa-195b-4c1e-8195-74f4aa13f195","count":195}') && aboutHours('{"kind":"leftMinutes"}') && aboutHours('{"error":"hoursLeft x"}') && aboutHours('{"error":"left 195 minutes"}'))
+  check('nothing about hours reaches a log line', logged.length > 0 && !logged.some(aboutHours), logged.find(aboutHours))
 }
 
 // ── The browser's read ──────────────────────────────────────────────────────

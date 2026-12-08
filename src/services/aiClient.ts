@@ -8,6 +8,7 @@ import { AI_ENDPOINT } from '../../shared/constants'
 import { OUTPUTS, type AiErrorCode, type AiStatus, type Feature, type FeatureInput, type FeatureOutput } from '../../shared/contract'
 import { ESSAY_AI_REPLIES, type EssayAiFeature, type EssayAiInput, type EssayAiReply } from '../../shared/essayAi'
 import type { DraftAnswer, TRANSCRIPT_DRAFT_INPUTS, TranscriptDraftFeature } from '../../shared/transcriptDrafts'
+import { BRIEF_LINES, BRIEF_WRITES, isBriefHref, type DAILY_BRIEF_INPUTS, type DailyBriefAnswer } from '../../shared/dailyBrief'
 import { bodyOf } from '../lib/reply'
 import { z } from 'zod'
 import { accessToken } from '../store/session'
@@ -157,5 +158,42 @@ export async function callTranscriptDrafts<F extends TranscriptDraftFeature>(fea
   const failure = failureReply.safeParse(body)
   if (!failure.success) throw new AiFailure('server', withRef('The server did not answer as expected. Try again.', res))
   if (failure.data.code === 'no_key' || failure.data.code === 'not_configured' || failure.data.code === 'recording_off') throw new AiUnavailable(failure.data.message)
+  throw new AiFailure(failure.data.code as AiErrorCode, withRef(failure.data.message, res))
+}
+
+const briefAnswer = z.object({
+  state: z.enum(['writing', 'ready', 'no_facts', 'allowance', 'failed', 'off']),
+  day: z.string().max(10),
+  lines: z.array(z.object({ text: z.string().max(400), href: z.string().max(300) })).max(BRIEF_LINES),
+  writtenAt: z.string().max(40).optional(),
+  writesLeft: z.number().int().min(0).max(BRIEF_WRITES),
+  again: z.enum(['failed', 'allowance', 'no_facts']).optional(),
+})
+
+/**
+ * The morning summary on Today (shared/dailyBrief.ts): the caller's own, read or
+ * written on the server. The same sign-in, envelope and failures as callAi; a
+ * line whose link leaves /app loses its link here too.
+ */
+export async function callDailyBrief(input: z.infer<(typeof DAILY_BRIEF_INPUTS)['todayBrief']>): Promise<DailyBriefAnswer> {
+  const token = await accessToken()
+  if (!token) throw new AiFailure('unauthorized', 'Sign in again to use AI drafts.')
+  const payload = JSON.stringify({ feature: 'todayBrief', input })
+  let res = await post(token, payload)
+  if (res.status === 401) {
+    const fresh = await accessToken(true)
+    if (fresh) res = await post(fresh, payload)
+  }
+  if (!res.headers.get('content-type')?.includes('application/json')) throw new AiUnavailable('This deployment has no AI endpoint.')
+  const body = await bodyOf(res)
+  const done = draftReply.safeParse(body)
+  if (done.success) {
+    const shaped = briefAnswer.safeParse(done.data.draft)
+    if (shaped.success) return { ...shaped.data, lines: shaped.data.lines.map((l) => (isBriefHref(l.href) ? l : { ...l, href: '' })) }
+    throw new AiFailure('server', 'The answer came back in a shape the app cannot read. Try again.')
+  }
+  const failure = failureReply.safeParse(body)
+  if (!failure.success) throw new AiFailure('server', withRef('The server did not answer as expected. Try again.', res))
+  if (failure.data.code === 'no_key' || failure.data.code === 'not_configured') throw new AiUnavailable(failure.data.message)
   throw new AiFailure(failure.data.code as AiErrorCode, withRef(failure.data.message, res))
 }

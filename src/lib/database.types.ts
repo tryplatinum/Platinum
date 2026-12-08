@@ -815,6 +815,53 @@ export type Database = {
           },
         ]
       }
+      daily_briefs: {
+        Row: {
+          created_at: string
+          day: string
+          firm_id: string
+          lines: Json
+          model: string
+          state: string
+          updated_at: string
+          user_id: string
+          writes: number
+          written_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          day: string
+          firm_id: string
+          lines?: Json
+          model?: string
+          state?: string
+          updated_at?: string
+          user_id: string
+          writes?: number
+          written_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          day?: string
+          firm_id?: string
+          lines?: Json
+          model?: string
+          state?: string
+          updated_at?: string
+          user_id?: string
+          writes?: number
+          written_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "daily_briefs_firm_id_user_id_fkey"
+            columns: ["firm_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "firm_members"
+            referencedColumns: ["firm_id", "user_id"]
+          },
+        ]
+      }
       document_events: {
         Row: {
           action: string

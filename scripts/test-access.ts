@@ -180,6 +180,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   document_events: () => ({ actor_kind: 'counselor', actor_user: owner }),
   counselor_profiles: () => ({ user_id: owner }),
   counselor_touches: () => ({ user_id: owner }),
+  // The morning summary (20261215000029): the owner's own row; only the server writes it.
+  daily_briefs: () => ({ user_id: owner }),
   observations: () => ({ user_id: owner }),
   reminder_rules: () => ({ mode: 'needs_approval' }),
   // A message to a parent names that parent (parent_id is filled from the firm's parent row).
@@ -241,7 +243,7 @@ for (const t of order) {
 check('every table has a seeded row to try each cell on', unseeded.length === 0, unseeded.join(' | '))
 
 // A second row of each personal table, the counselor's own, and a file in a folder only the owner may open.
-const USER_COL: Record<string, string> = { counselor_profiles: 'user_id', counselor_touches: 'user_id', observations: 'user_id', agent_threads: 'counselor_id', saved_comments: 'user_id' }
+const USER_COL: Record<string, string> = { counselor_profiles: 'user_id', counselor_touches: 'user_id', observations: 'user_id', agent_threads: 'counselor_id', saved_comments: 'user_id', daily_briefs: 'user_id' }
 const mine: Record<string, Record<string, unknown>> = {}
 function copyOf(t: string, row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row }

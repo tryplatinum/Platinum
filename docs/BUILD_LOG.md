@@ -1,5 +1,27 @@
 # Build log
 
+## Morning summary at the top of Today's briefing (branch `feat/daily-brief`, Dec 7, 2026)
+
+**Where it stands.** All five phases are done and committed on `feat/daily-brief`, from `main` at `af37189` (phase 1 plan `41e50b4`, 2 data `ace88ce`, 3 server `b459d8c`, 4 Today `aab4576`, 5 close-out `25c355e`). Nothing is pushed: not the branch, not migration `20261215000029_daily_briefs.sql`. The design is `docs/daily-brief/PLAN.md`; per phase, decisions and questions Q1 to Q12 are in `docs/daily-brief/PROGRESS.md`.
+
+**What it does.** The first time a counselor opens Today on the firm's day, `POST /api/ai` `todayBrief` gathers up to 40 facts as the caller (overdue and due promises, today's meetings, late follow-ups, students needing attention, unread counts, quiet and changed essays, hours to confirm; first names, times, a promise's words cut to 120, essay titles cut to 80; never essay or message text), makes one `dailyBrief` call (server only, effort low, an output schema with 0 nullable fields and a size tripwire), drops lines whose fact id was invented, takes every link from its fact, and stores one row a member a day in `daily_briefs` (own rows only, server writes, 14 days). Today shows up to 5 lines at the top of the one briefing box, "Written this morning at 8:02" and "Write again (N left)" (3 writes a day). With no summary, a quiet line says why and the count lines show as before, plus "N promises overdue". One AI unit per write from the caller's share. `DAILY_BRIEF=off` turns it off; without the migration Today is exactly as before.
+
+**Phase 5.** `scripts/test-daily-brief.ts` 114 → 121 checks: a sweep of every app file (only the known counselor and server files name the table, the action or the summary; no student, parent, link or assistant file), a failure logged as a code only, and cohesion between the migration, the server and the browser (states, 5 lines, 3 writes, the model column, the worst-case line size, the browser's answer schema, `docs/access.json`). `scripts/test-ai.ts`: four `dailyBrief` cases (ordinary day, overdue promises only, a promise that reads like an instruction, mixed English and Traditional Chinese names) and the empty day as no call; **written, not run**. `docs/CLICK_THROUGH.md` steps 174 to 184 (128 to 138, then 166 to 176, before the merges with main) and a line under "If something is off". `docs/OVERVIEW.md` sections 5, 6, 9, 10, 12 and 14 (`…000029` since Dec 7, it was `…000027`; Not pushed).
+
+**Real API.** Three calls in phase 3 (`scripts/verify-daily-brief.ts`, opt-in `DAILY_BRIEF_REAL=1`, invented facts, no database): all 200, `end_turn`, parsed; no grammar refusal.
+
+**How to verify.** `npm run typecheck`, `npm run lint`, `npm run test:notes` (includes `test-daily-brief-db` on PGlite and `test-daily-brief`), `npm run test:outbox`, `ZOOM_FAKE=0 npm run build`, `npm run check:bundle`. In the preview: `npx vite`, then `/preview.html?path=/app/today&brief=ready` (also `slow`, `again`, `none`, `allowance`, `failed`; `&theme=dark`). **No one has looked at it in a browser yet.**
+
+### For William
+
+1. Look at it: `docs/CLICK_THROUGH.md` steps 174 to 179 in the preview, at 390 px and on a laptop, light and dark. Nothing has been seen in a browser.
+2. Migration number: on Dec 7 the file was renamed to `20261215000029_daily_briefs.sql` (it was 027). The remote holds `…000001`–`…000026` and `…000028_essay_templates`; 027 stays unused. Before pushing 029, read the remote list again (read only); push in number order, by one person, renaming first if 029 is taken by then. Then `npm run db:types` and compare with the hand edit.
+3. The linked `test:isolation` does not seed a `daily_briefs` row yet (the offline sweep and `test-access` do); add one before relying on it against the live project.
+4. One real call with the production model if `AGENT_FAST_MODEL` is set there (Q10); the three checks ran on `claude-sonnet-5-5`. Then `npm run test:ai -- dailyBrief` (four calls) once, with invented data.
+5. Walk steps 180 to 184 live with invented students, after the migration.
+6. Decide the open questions in `docs/daily-brief/PROGRESS.md` (Q1, Q4, Q7, Q10 to Q12 most worth a look).
+7. Open a pull request from `feat/daily-brief` into `main` (not done here; nothing pushed).
+
 ## The new landing page, "You run the meeting. We do the rest." (branch `landing-turned-up`, Dec 7, 2026)
 
 From `main` at `c8c380a`. Front end only: no migration, no server change, no new dependency, no new route. The reference is saved as `design/reference/landing/index.html` (the prototype "Platinum landing, concept A turned up", as pasted; its embedded logo is not used by the build).

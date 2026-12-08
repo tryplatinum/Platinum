@@ -345,10 +345,11 @@ export function check(name: string, ok: boolean, detail?: unknown): void {
   })
   const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
   // The only code that reads essay comments: the counselor's essay service, the essay AI's dismiss, the student's server actions,
-  // the lists' facts, which are read as the member and answered to the member only, and a sent review, which only adds its one
-  // card row to the chat and reads none.
+  // the lists' facts, which are read as the member and answered to the member only, a sent review, which only adds its one
+  // card row to the chat and reads none, and the morning summary's facts (server/dailyBrief/read.ts), which select who and
+  // when only (never a body) for a per-student count on the member's own Today.
   const readers = [...walk('server'), ...walk('api'), ...walk('shared'), ...walk('src')].filter((f) => !f.endsWith('database.types.ts') && /from\('essay_comments'\)/.test(source(f)))
-  check('firm-only notes: only the essay service, the essay facts and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/essays/facts.ts', 'server/essays/reviews.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
+  check('firm-only notes: only the essay service, the essay facts and the student actions read essay comments (no weekly text, reminder, recap, parent update or assistant draft does)', JSON.stringify(readers.sort()) === JSON.stringify(['server/dailyBrief/read.ts', 'server/essays/facts.ts', 'server/essays/reviews.ts', 'server/student/essays.ts', 'src/services/essays.ts']), readers)
   const studentReads = (source('server/student/essays.ts').match(/from\('essay_comments'\)\.select\([^\n]*/g) ?? []).filter((r) => !/head: true/.test(r))
   check('firm-only notes: every read of comments the student is sent leaves them out', studentReads.length === 3 && studentReads.every((r) => r.includes(".not('counselor_only', 'is', true)")), studentReads)
   {
