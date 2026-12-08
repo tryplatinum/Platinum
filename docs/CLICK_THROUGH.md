@@ -465,31 +465,52 @@ In the preview (`npx vite`, then `preview.html?path=…`; add `&theme=dark` for 
 165. **A wide display.** Make the window 1920 px wide, then 2560 px.
     *Afterwards:* the page's column is centred in the page and wider, at most 1360 px at 2560. Lists (Essays, Students, Messages) use the whole column; their flexible column takes the room and the fixed ones keep their size. Settings keeps its narrow measure, centred. An essay and its plan page keep the writing column centred left of the rail, and the rail keeps its width. Type, rows and controls are the same size as on the laptop.
 
+## The landing page
+
+Signed out, in a private window, at "/". The reference is `design/reference/landing/index.html`; open it beside the site to compare.
+
+166. **The hero.** Load the page at laptop width and move the mouse over it.
+    *Afterwards:* a floating pill header (logo, `The page`, `Sending`, `The assistant`, `Essays`, `Sign in`, `Early access`) and a thin bar at the top edge that fills as you scroll. "You run / the meeting. / We do the rest." with a sheen crossing the last line, Emily's page of notes tilting toward the mouse, faint note fragments drifting, and a spark following the mouse.
+167. **The film.** Scroll slowly down through the notes, then back up.
+    *Afterwards:* the screen turns midnight, the headline slides off, the notes come forward and their phrases underline one by one ("Paste your notes. Messy is fine."); four draft cards fly out ("One page in. Four drafts out."), and pointing at a draft line marks the phrase it came from; then the parent letter ("Every parent, in their language.") changes from English to 繁體中文 to 简体中文 as you scroll, the wording scrambling into place and the shaded facts holding still. A huge outlined 4:31, 4:32, 4:33 sits behind. Scrolling back plays it all in reverse.
+168. **Send.** Keep scrolling to "One click. It's sent.", press `Send`, then `Undo`, then `Send` again and wait. Then press `Your texts`.
+    *Afterwards:* it opens as a circle growing from the button. After `Send` a huge 10 counts down behind a draining ring and the button reads `Undo`; `Undo` puts it back. Left alone, the sheet flies off, sparks burst, the section turns porcelain and says "Sent. From your own Gmail."; with `Your texts` it says "From your own iPhone." The P.S. at the bottom of the page follows whether it was sent.
+169. **The assistant.** Scroll on, then press each of the three chips.
+    *Afterwards:* a diagonal wipe brings in "Hand it the busywork." with 24 invented names floating at the edges. Each chip types itself into the bar, lights the students it touches, counts up and stacks paper; `Remind everyone who is late` ends with `Approve all 7`. The next slide flips up from the bottom ("It learns how you work."): the draft scrambles from `Any AI` to `Yours`, and the four habits light up.
+170. **Essays.** Scroll on to "It never writes the essay.", tick a plan point, press `What is missing?`, `Dig deeper` and `Ideas`, then try to press `Write it for me` with the mouse.
+    *Afterwards:* "writes" is struck through as the page arrives from the right. Each note shows in the margin and its sentence in the draft is shaded; the progress bar follows the ticks. `Write it for me` jumps away three times, then shakes, is struck through, and "No such button exists. Her sentences stay hers." shows.
+171. **The reel and the close.** Keep scrolling through the reel, change the 3, tick a task on the phone, flip the switch. Then fill in the early access form and send it.
+    *Afterwards:* the reel grows from a small card and moves sideways as you scroll down. The number snaps back to 3; the phone says "Sarah sees it done."; three reminders appear as sent. The close opens like a letterbox; the form says nothing was sent and nothing was stored.
+172. **The header.** Press each header link, and `Sign in`.
+    *Afterwards:* each lands on its section, fully in place. `Sign in` opens the sign-in page.
+173. **Phone and reduced motion.** The same page at 390 px; then turn on "Reduce motion" in the system settings and reload.
+    *Afterwards:* at 390 the header is the logo, `Sign in` and `Early access`; nothing scrolls sideways except the reel's cards, which swipe. With reduce motion, sections no longer slide over each other, nothing scrambles, drifts, sparks or dodges, the film still changes stage as you scroll, and every button still works.
+
 ## The morning summary on Today
 
-Needs migration `20261215000029_daily_briefs` (**not pushed yet**), `ANTHROPIC_API_KEY`, and `DAILY_BRIEF` not set to `off`. Without the migration Today is exactly as before: no summary, no held rows, no message. Promise lines need `…000025` too. Steps 128 to 133 also work in the preview with nothing set up (`npx vite`, then `/preview.html?path=/app/today&brief=ready`): the lines there are made in code from the invented firm, not by the model. **No one has looked at this in a browser yet**, so steps 166 to 131 are the first look.
+Needs migration `20261215000029_daily_briefs` (**not pushed yet**), `ANTHROPIC_API_KEY`, and `DAILY_BRIEF` not set to `off`. Without the migration Today is exactly as before: no summary, no held rows, no message. Promise lines need `…000025` too. Steps 128 to 133 also work in the preview with nothing set up (`npx vite`, then `/preview.html?path=/app/today&brief=ready`): the lines there are made in code from the invented firm, not by the model. **No one has looked at this in a browser yet**, so steps 174 to 131 are the first look.
 
-166. **The look, on a laptop.** Preview `&brief=ready` in a window wider than 1024 px, then the same with `&theme=dark`.
+174. **The look, on a laptop.** Preview `&brief=ready` in a window wider than 1024 px, then the same with `&theme=dark`.
     *Afterwards:* one "Today's briefing" box. At its top one short paragraph led by a small spark: the sentences in order, each with a link shown with a dotted underline (solid on hover), the last one plain text (its ref was dropped); then a caption "Written this morning at 8:02 · Write again (2 left)" (in the preview, the time is an hour and a half ago, so "this afternoon" and the like); then a hairline and the count lines as before. No second box, no border or colour that is not the rest of the page's. In dark, the paragraph, its underlines and the caption are readable (muted, not faint) and the hairlines show.
-167. **The look, on a phone.** The same at 390 px wide (browser device mode), light and dark.
+175. **The look, on a phone.** The same at 390 px wide (browser device mode), light and dark.
     *Afterwards:* the paragraph wraps to as many lines as it needs, never cut; the caption wraps under the time when there is no room; nothing scrolls sideways.
-168. **Loading does not move the page.** Preview `&brief=slow`, reload.
+176. **Loading does not move the page.** Preview `&brief=slow`, reload.
     *Afterwards:* three soft grey lines of text hold the summary's place for about 2.5 seconds, then the paragraph replaces them; what is below the box (the stat tiles) does not jump unless the paragraph is longer than three lines (it then grows below).
-169. **Keyboard and screen reader.** With `&brief=ready`, press Tab from the top of Today.
+177. **Keyboard and screen reader.** With `&brief=ready`, press Tab from the top of Today.
     *Afterwards:* each linked sentence is a stop in reading order with a visible focus ring and a solid underline, then Write again, then the count lines. VoiceOver reads "Morning summary, group" and the paragraph through; each link reads its own sentence. Press Write again: it reads "Writing…" and keeps focus; then "Summary written again." is announced. After the second rewrite the button is gone and focus is on the summary box.
-170. **The quiet lines.** Preview `&brief=none`, `&brief=allowance`, `&brief=failed`, `&brief=again`.
+178. **The quiet lines.** Preview `&brief=none`, `&brief=allowance`, `&brief=failed`, `&brief=again`.
     *Afterwards:* `none`: "Nothing to summarise this morning." and no Write again. `allowance`: "No summary today: the firm's AI allowance is used up." with Write again. `failed`: "The summary couldn't be written this morning." with Write again. `again`: press Write again; the earlier lines stay with a note under them. Never a red box. Under every quiet line the count lines show, with "N promises overdue" when there are any.
-171. **Links.** With `&brief=ready`, press a promise line, then go back and press a meeting line.
+179. **Links.** With `&brief=ready`, press a promise line, then go back and press a meeting line.
     *Afterwards:* the promise line scrolls to "Promises due this week" and moves focus to it (where the card shows: live with `…000025` pushed and a promise due; in the preview it may be absent, and the page stays at the top); the meeting line opens that student's meetings.
-172. **The first real summary. (live)** Sign in with a firm that has a meeting today, an overdue promise and a quiet essay with a deadline within 30 days. Open Today.
+180. **The first real summary. (live)** Sign in with a firm that has a meeting today, an overdue promise and a quiet essay with a deadline within 30 days. Open Today.
     *Afterwards:* held lines for a moment, then one paragraph of 3 to 5 sentences (120 words at most) in plain English, no list: the overdue promise first ("You promised …, and it's N days late."), then ("Then …") today's meeting. Every name, date and number is one Platinum holds; no sentence says to send, text or email anyone; none quotes an essay. Each linked sentence lands where it is about. The caption says the time you opened it.
-173. **Cached for the day. (live)** Reload Today, open Students, come back.
+181. **Cached for the day. (live)** Reload Today, open Students, come back.
     *Afterwards:* the same lines and the same "Written … at" time, at once. Open Today in a second tab at the same moment as the first on a new day: one summary, the same in both.
-174. **Write again. (live)** Press Write again twice.
+182. **Write again. (live)** Press Write again twice.
     *Afterwards:* "(1 left)", then the button is gone. Each press may change the lines and the time. A fourth try is not offered.
-175. **Counselor only. (live)** Open a student's secret link, `/me` as a student, and a parent message draft.
+183. **Counselor only. (live)** Open a student's secret link, `/me` as a student, and a parent message draft.
     *Afterwards:* no summary anywhere, and nothing of it in the assistant's "Brief me" answer either (that answer is its own).
-176. **A second counselor. (live)** Sign in as another counselor of the same firm, then as the owner.
+184. **A second counselor. (live)** Sign in as another counselor of the same firm, then as the owner.
     *Afterwards:* each sees a summary of their own Today only; the owner does not see the counselor's.
 
 ## If something is off

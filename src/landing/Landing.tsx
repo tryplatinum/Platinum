@@ -1,73 +1,217 @@
-// The landing page: one meeting, followed down the page.
+// The landing page: "You run the meeting. We do the rest."
 //
-// A single invented student's meeting notes appear in the hero and stay on
-// screen while the visitor scrolls. Each chapter changes that page of notes and
-// has one thing of its own to try, and every one of those shows something the
-// product really does: the 10-second Undo, where a draft line came from, the
-// student's page, a parent update in three languages, the three AI rules.
+// Built from design/reference/landing/index.html. One page of invented meeting
+// notes is followed through a pinned "film" (four stages chosen by scroll
+// position), then each section slides over the last with its own move: the
+// Send gate, the assistant on the caseload, the assistant learning how you
+// work, the essay workspace, a sideways reel, and the early access form.
 //
-// This file and the two beside it import nothing from the workspace: no store,
-// no Supabase client, no router. It is its own chunk. Scrolling is the
-// browser's own; `useStory` only reads the scroll position and writes it into
-// custom properties and data attributes that landing.css turns into motion.
+// This file and story.ts import nothing from the workspace: no store, no
+// Supabase client, no router. It is its own chunk. Scrolling is the browser's
+// own; `useScenes` measures offsets on load and resize only, reads the scroll
+// position once an animation frame, and writes custom properties and data
+// attributes that landing.css turns into motion.
 //
-// No analytics, no third-party script, no cookie. The early access form sends
-// nothing yet (src/services/earlyAccess.ts) and says so.
+// No model call, no network request, no analytics, no cookie: every demo is
+// scripted here. The early access form sends nothing yet
+// (src/services/earlyAccess.ts) and says so.
 
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { LOGO_FULL, PRODUCT_NAME } from '../brand'
 import { checkEarlyAccess, requestEarlyAccess, type EarlyAccessRequest } from '../services/earlyAccess'
-import { Workspace } from './Workspace'
+// Newsreader with its optical-size axis, as the reference sets it: the same family the app loads, for this page only.
+import '@fontsource-variable/newsreader/opsz.css'
+import '@fontsource-variable/newsreader/opsz-italic.css'
 import './landing.css'
-import { CHAPTERS, DRAFTS, FACTS, LANG_LABEL, NOTES, NOTES_PASTED, OUTCOMES, UNDO_SECONDS, UPDATE, updateText, type ChapterId, type Lang, type PhraseId } from './story'
+import { ANCHORS, AUTO_REMINDERS, BITS, CHORES, DRAFT, DRAFTS, ESSAY_NOTES, HABITS, LANGS, NAMES, NOTES, PLAN, SCRAMBLE, SEND_PREVIEW, STUDENT_TASKS, UNDO_SECONDS, UPDATE, VOICES, updateText, type Lang, type PhraseId } from './story'
 
 // ── Small pieces ────────────────────────────────────────────────────────────
 
-/** The four-point star from the logo, drawn here so it can sit on anything and scale. Always decorative. */
-export function Spark({ size = 18, className }: { size?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className}>
-      <circle cx="12" cy="12" r="12" fill="#11284b" />
-      <path d="M12 3.5c.7 4.6 3.4 7.3 8.5 8.5-5.1 1.200-7.8 3.900-8.500 8.500-.7-4.600-3.400-7.300-8.500-8.500 5.100-1.200 7.800-3.900 8.500-8.500z" fill="#f9f8f6" />
-    </svg>
-  )
-}
-
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
-const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const matches = (query: string) => typeof window !== 'undefined' && window.matchMedia(query).matches
+/** Reduced motion: no scramble, sparks, drift, dodge or pinning. Read when needed, so a change in settings applies on the next action. */
+const still = () => matches('(prefers-reduced-motion: reduce)')
+/** A mouse or trackpad: the 3D tilt, the pulling Send button and the following spark are for these only. */
+const finePointer = () => matches('(hover: hover) and (pointer: fine)')
+const vars = (values: Record<string, string | number>) => values as CSSProperties
 
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
-  useEffect(() => {
-    const list = window.matchMedia(query)
-    const update = () => setMatches(list.matches)
-    update()
-    list.addEventListener('change', update)
-    return () => list.removeEventListener('change', update)
-  }, [query])
-  return matches
+/** A repeatable stand-in for Math.random, so what is drawn does not change between renders. */
+function seeded(seed: number) {
+  let s = seed
+  return () => (s = (s * 16807) % 2147483647) / 2147483647
 }
+
+const SPARK_PATH = 'M12 0c1 6.5 4.8 10.3 12 12-7.2 1.7-11 5.5-12 12-1-6.5-4.8-10.3-12-12 7.2-1.7 11-5.5 12-12z'
+
+/** Writes `final` into each target with the not-yet-settled characters drawn from `pool`, over `ms`. Calls back with a cancel. */
+function scramble(targets: HTMLElement[], pool: string, keep: RegExp, ms: number): () => void {
+  const finals = targets.map((t) => t.dataset.t ?? t.textContent ?? '')
+  const start = performance.now()
+  let frame = 0
+  const step = (now: number) => {
+    const k = clamp((now - start) / ms)
+    targets.forEach((t, i) => {
+      const f = finals[i]
+      const n = Math.floor(k * f.length)
+      let out = f.slice(0, n)
+      for (let j = n; j < f.length; j++) out += keep.test(f[j]) ? f[j] : pool[Math.floor(Math.random() * pool.length)]
+      t.textContent = out
+    })
+    if (k < 1) frame = requestAnimationFrame(step)
+  }
+  frame = requestAnimationFrame(step)
+  return () => {
+    cancelAnimationFrame(frame)
+    targets.forEach((t, i) => (t.textContent = finals[i]))
+  }
+}
+
+/** True once the element has been a third on screen. Never false again. */
+function useSeen(ref: RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || seen) return
+    if (!('IntersectionObserver' in window)) {
+      setSeen(true)
+      return
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setSeen(true)
+        io.disconnect()
+      }
+    }, { threshold: 0.35 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [ref, seen])
+  return seen
+}
+
+// ── Scroll: one read a frame ────────────────────────────────────────────────
 
 /**
- * Scrolls to a chapter and moves focus there, so the next Tab carries on from
- * it. Native scrolling, smooth unless the visitor asked for less motion.
- * "Request early access" goes to the form itself, not the top of its chapter.
+ * Measures each section's natural offset on load and resize, then once an
+ * animation frame writes --e (how far it has arrived), --o (how far the next one
+ * covers it) and --rp (what is left to rise) on each `.scn`, plus the film's
+ * stage, the lit phrases, the reel's sideways move, --page and --sy. Returns
+ * `goTo`, which lands on a section's natural offset even though it is pinned.
  */
-function goTo(id: string): void {
-  const target = document.getElementById(id === 'early' ? 'early-form' : id)
-  if (!target) return
-  target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
-  const land = id === 'early' ? target : (document.getElementById(`${id}-title`) ?? target)
-  land.tabIndex = -1
-  land.focus({ preventScroll: true })
+function useScenes(root: RefObject<HTMLDivElement | null>, onFilm: (stage: number, progress: number) => void): (id: string) => void {
+  const natural = useRef<Map<string, number>>(new Map())
+  const filmCallback = useRef(onFilm)
+  useEffect(() => {
+    filmCallback.current = onFilm
+  }, [onFilm])
+
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const film = el.querySelector<HTMLElement>('#film')!
+    const reel = el.querySelector<HTMLElement>('#reel')!
+    const track = el.querySelector<HTMLElement>('.track')!
+    const phrases = [...el.querySelectorAll<HTMLElement>('.ph')]
+    const scenes = [...el.querySelectorAll<HTMLElement>('.scn')]
+    scenes.forEach((x, i) => x.style.setProperty('--z', String(i + 1)))
+    const last = new Map<HTMLElement, { e?: string; o?: string; t?: number }>()
+    let offsets: number[] = []
+    let reelRoom = 0
+    let raf = 0
+    let lit = -1
+
+    const measure = () => {
+      raf = 0
+      const vh = window.innerHeight
+      const sy = window.scrollY
+      const p = clamp(sy / Math.max(1, film.offsetHeight - vh))
+      const stage = p < 0.12 ? 0 : p < 0.4 ? 1 : p < 0.66 ? 2 : 3
+      filmCallback.current(stage, p)
+      const nowLit = stage === 0 ? 0 : stage === 1 ? Math.ceil(clamp((p - 0.14) / 0.2) * phrases.length) : phrases.length
+      if (nowLit !== lit) {
+        lit = nowLit
+        phrases.forEach((ph, i) => (ph.dataset.lit = String(i < nowLit)))
+      }
+      el.style.setProperty('--sy', String(Math.round(sy)))
+      const room = document.documentElement.scrollHeight - vh
+      el.style.setProperty('--page', room > 0 ? clamp(sy / room).toFixed(4) : '0')
+      let reelIn = 1
+      if (!still()) {
+        const arrived = scenes.map((_, i) => clamp((sy + vh - offsets[i]) / vh))
+        scenes.forEach((x, i) => {
+          const t = arrived[i]
+          const e = (1 - Math.pow(1 - t, 3)).toFixed(3)
+          const o = (i + 1 < scenes.length ? arrived[i + 1] : 0).toFixed(3)
+          const was = last.get(x) ?? {}
+          if (was.e !== e) x.style.setProperty('--e', e)
+          if (was.o !== o) x.style.setProperty('--o', o)
+          if (was.t !== t) {
+            if (x.dataset.tr && x.dataset.tr !== 'slide') x.style.setProperty('--rp', `${((1 - t) * vh).toFixed(1)}px`)
+            x.toggleAttribute('data-in', t >= 1)
+          }
+          x.toggleAttribute('data-out', +o > 0)
+          last.set(x, { e, o, t })
+          if (x === reel) reelIn = +e
+        })
+      }
+      if (reelRoom) {
+        const along = clamp((sy - (natural.current.get('reel') ?? 0)) / reelRoom)
+        track.style.transform = `translate3d(${(-along * reelRoom + (1 - reelIn) * window.innerWidth * 0.7).toFixed(1)}px,0,0)`
+      }
+    }
+    const ask = () => {
+      if (!raf) raf = requestAnimationFrame(measure)
+    }
+
+    const layout = () => {
+      const quiet = still()
+      el.style.setProperty('--fit', Math.min(1, Math.max(0.62, window.innerHeight / 860)).toFixed(3))
+      if (window.innerWidth > 900) {
+        reelRoom = Math.max(0, track.scrollWidth - window.innerWidth)
+        reel.style.height = `${window.innerHeight + reelRoom}px`
+      } else {
+        reelRoom = 0
+        reel.style.height = ''
+        track.style.transform = ''
+      }
+      let y = 0
+      offsets = scenes.map((x) => {
+        const top = y
+        y += x.offsetHeight + (quiet ? 0 : parseFloat(getComputedStyle(x).marginBottom) || 0)
+        return top
+      })
+      natural.current = new Map(scenes.map((x, i) => [x.id, offsets[i]]))
+      scenes.forEach((x) => (quiet ? x.style.removeProperty('--st') : x.style.setProperty('--st', `${Math.min(0, window.innerHeight - x.offsetHeight)}px`)))
+      ask()
+    }
+
+    layout()
+    void document.fonts?.ready.then(layout)
+    window.addEventListener('load', layout)
+    window.addEventListener('resize', layout)
+    window.addEventListener('scroll', ask, { passive: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('load', layout)
+      window.removeEventListener('resize', layout)
+      window.removeEventListener('scroll', ask)
+    }
+  }, [root])
+
+  return useCallback((id: string) => {
+    const top = id === 'top' ? 0 : id === 's1' ? window.innerHeight * 1.3 : (natural.current.get(id) ?? 0) + 1
+    window.scrollTo({ top, behavior: still() ? 'auto' : 'smooth' })
+    // Focus follows, so the keyboard carries on from the section it landed on.
+    const target = id === 'top' || id === 's1' ? document.getElementById('film') : document.getElementById(id)
+    target?.focus({ preventScroll: true })
+  }, [])
 }
 
-function Anchor({ to, className, current, children }: { to: ChapterId; className?: string; current?: boolean; children: ReactNode }) {
+/** A link to a place on this page, moved there by `goTo`. */
+function Jump({ to, goTo, className, children }: { to: string; goTo: (id: string) => void; className?: string; children: ReactNode }) {
   return (
     <a
       href={`#${to}`}
       className={className}
-      aria-current={current ? 'true' : undefined}
       onClick={(e) => {
         e.preventDefault()
         goTo(to)
@@ -78,126 +222,13 @@ function Anchor({ to, className, current, children }: { to: ChapterId; className
   )
 }
 
-// ── The story: where the visitor is, as numbers the page can draw from ──────
-
-interface Story {
-  chapter: ChapterId
-  /** How far each scene has played: 0 at its start, up to its number of steps. */
-  step: Record<ChapterId, number>
-  /** The phrase in the notes, or the fact in the update, being pointed at right now. */
-  hot?: string
-  setHot: (id: string | undefined, from?: Element | null) => void
-  /** The gate in "AI rules": the parent update waits there until it is approved. */
-  gate: Hold
-}
-
-const StoryContext = createContext<Story | undefined>(undefined)
-const useStoryState = () => useContext(StoryContext)!
-
-const NO_STEPS = Object.fromEntries(CHAPTERS.map((c) => [c.id, 0])) as Record<ChapterId, number>
-
-/**
- * Reads the scroll position, at most once a frame, and writes it down:
- * `--page` on the thread, and `data-step` on each chapter near the screen.
- * Scenes are CSS reading those, so they play backwards when scrolled back and
- * are right wherever the page is opened. With reduced motion every scene is
- * held at its end, and only which chapter is on screen is followed.
- */
-function useStory(root: RefObject<HTMLDivElement | null>): Pick<Story, 'chapter' | 'step'> {
-  const [chapter, setChapter] = useState<ChapterId>('top')
-  const [step, setStep] = useState(NO_STEPS)
-
-  useEffect(() => {
-    const el = root.current
-    if (!el) return
-    const sections = [...el.querySelectorAll<HTMLElement>('[data-chapter]')]
-    const still = reducedMotion()
-    let frame = 0
-
-    const thread = el.querySelector<HTMLElement>('.lp-thread')
-    const measure = () => {
-      if (frame) cancelAnimationFrame(frame)
-      frame = 0
-      const vh = window.innerHeight
-      const room = document.documentElement.scrollHeight - vh
-      // Written where it is used, so the rest of the page is not restyled every frame.
-      thread?.style.setProperty('--page', (room > 0 ? clamp(window.scrollY / room) : 0).toFixed(4))
-      let current = sections[0].dataset.chapter as ChapterId
-      const next = { ...NO_STEPS }
-      // A chapter is the current one once its top is in the upper part of the screen: where a jump lands it, or higher.
-      const line = Math.max(vh * 0.45, 260)
-      for (const section of sections) {
-        const id = section.dataset.chapter as ChapterId
-        const steps = Number(section.dataset.steps ?? 0)
-        const rect = section.getBoundingClientRect()
-        if (rect.top <= line) current = id
-        // Nothing is worked out for a scene that is nowhere near the screen: it keeps the step it left with.
-        // (With reduced motion every scene is set to its end, wherever it is.)
-        if (!still && (rect.bottom < -vh || rect.top > vh * 2)) {
-          next[id] = Number(section.dataset.step ?? 0)
-          continue
-        }
-        // 0 when the scene's top comes into the lower part of the screen, 1 when its end does.
-        const p = still ? 1 : clamp((vh * 0.7 - rect.top) / Math.max(1, rect.height - vh * 0.3))
-        const at = still ? steps : Math.min(steps, Math.floor(p * (steps + 1)))
-        if (section.dataset.step !== String(at)) section.dataset.step = String(at)
-        next[id] = at
-      }
-      setChapter((was) => (was === current ? was : current))
-      setStep((was) => (CHAPTERS.every((c) => was[c.id] === next[c.id]) ? was : next))
-    }
-    const ask = () => {
-      if (!frame) frame = requestAnimationFrame(measure)
-    }
-    // A scene holds still while its steps play only when all of it fits on the screen; otherwise it simply scrolls.
-    const fit = () => {
-      const room = window.innerHeight - 56 - 56
-      for (const section of sections) {
-        if (!section.classList.contains('lp-ch--pin')) continue
-        const body = section.querySelector<HTMLElement>('.lp-ch-body')
-        const pin = String(!still && window.innerWidth >= 1024 && Boolean(body) && body!.offsetHeight <= room)
-        if (section.dataset.pin !== pin) section.dataset.pin = pin
-      }
-    }
-    const refit = () => {
-      fit()
-      ask()
-    }
-    fit()
-    measure()
-    // A scene that grows (a margin note, a brief, a form error) is looked at again.
-    const grown = new ResizeObserver(refit)
-    for (const section of sections) {
-      const body = section.querySelector('.lp-ch-body')
-      if (body) grown.observe(body)
-    }
-    // The app's own scroll padding is for its sticky bars; here each chapter sets its own margin.
-    const padding = document.documentElement.style.scrollPaddingTop
-    document.documentElement.style.scrollPaddingTop = '0px'
-
-    // With reduced motion the scenes are already at their end; the page still has to know which chapter is on screen.
-    window.addEventListener('scroll', ask, { passive: true })
-    window.addEventListener('resize', refit)
-    return () => {
-      grown.disconnect()
-      document.documentElement.style.scrollPaddingTop = padding
-      window.removeEventListener('scroll', ask)
-      window.removeEventListener('resize', refit)
-      if (frame) cancelAnimationFrame(frame)
-    }
-  }, [root])
-
-  return { chapter, step }
-}
-
-// ── The 10-second hold: approve, then Undo until it sends ───────────────────
+// ── The hold: Send, ten seconds with Undo, then sent ────────────────────────
 
 interface Hold {
   state: 'draft' | 'holding' | 'sent'
   left: number
   approve: () => void
   undo: () => void
-  reset: () => void
 }
 
 function useHold(): Hold {
@@ -210,680 +241,754 @@ function useHold(): Hold {
       const seconds = Math.ceil((ends - Date.now()) / 1000)
       if (seconds <= 0) setState('sent')
       else setLeft(seconds)
-    }, 200)
+    }, 100)
     return () => clearInterval(timer)
   }, [state])
-  return useMemo(
-    () => ({
-      state,
-      left,
-      approve: () => {
-        setLeft(UNDO_SECONDS)
-        setState('holding')
-      },
-      undo: () => setState('draft'),
-      reset: () => setState('draft'),
-    }),
-    [state, left],
-  )
+  const approve = useCallback(() => {
+    setLeft(UNDO_SECONDS)
+    setState('holding')
+  }, [])
+  const undo = useCallback(() => setState('draft'), [])
+  return { state, left, approve, undo }
 }
 
-/** The row under a draft: Approve, then the countdown with Undo, then Sent. `what` names it for a screen reader. */
-function HoldRow({ hold, what, approveLabel = 'Approve' }: { hold: Hold; what: string; approveLabel?: string }) {
-  // The button that was pressed is replaced by the next one. Focus follows it, so a keyboard is never left on nothing.
-  const row = useRef<HTMLDivElement>(null)
-  const acted = useRef(false)
+// ── The film ────────────────────────────────────────────────────────────────
+
+function Letter({ lang, setLang }: { lang: Lang; setLang: (lang: Lang) => void }) {
+  const box = useRef<HTMLParagraphElement>(null)
+  const shown = useRef<Lang | null>(null)
   useEffect(() => {
-    if (!acted.current) return
-    // Right after a press the pressed button is gone and focus is on nothing. Ten seconds later, when it sends by
-    // itself, focus is moved only if it is still here: the visitor may be reading somewhere else by then.
-    const active = document.activeElement
-    const here = Boolean(active && row.current?.contains(active))
-    if (here || (hold.state !== 'sent' && (!active || active === document.body))) row.current?.querySelector('button')?.focus({ preventScroll: true })
-    if (hold.state !== 'holding') acted.current = false
-  }, [hold.state])
+    const first = shown.current === null
+    shown.current = lang
+    if (first || still() || !box.current) return
+    return scramble([...box.current.querySelectorAll<HTMLElement>('[data-t]')], SCRAMBLE[lang], /[\s，。：、,.:’]/, 650)
+  }, [lang])
   return (
-    <div ref={row} onClickCapture={() => (acted.current = true)}>
-      {hold.state === 'draft' && (
-        <button type="button" className="lp-btn lp-btn--primary" onClick={hold.approve}>
-          {approveLabel}
-        </button>
-      )}
-      {hold.state === 'holding' && (
-        <div className="lp-hold">
-          <span aria-hidden="true">Sending in {hold.left}s</span>
-          <button type="button" className="lp-btn lp-btn--small" onClick={hold.undo}>
-            Undo
-          </button>
-          <span className="lp-hold-bar" style={{ animationDuration: `${UNDO_SECONDS}s` }} />
-        </div>
-      )}
-      {hold.state === 'sent' && (
-        <div className="lp-hold">
-          <span>Sent. It is in the firm’s activity log.</span>
-          <button type="button" className="lp-btn lp-btn--small lp-btn--quiet" onClick={hold.reset}>
-            Start over
-          </button>
-        </div>
-      )}
-      {/* Said once per change, not once a second. */}
-      <p className="lp-sr" role="status">
-        {hold.state === 'holding' ? `Approved. The ${what} sends in ${UNDO_SECONDS} seconds. Undo is available until then.` : hold.state === 'sent' ? `The ${what} was sent. This is a demonstration: nothing left this page.` : `The ${what} is a draft, waiting for approval.`}
-      </p>
-    </div>
-  )
-}
-
-// ── The page of notes, and what sits with it on the stage ───────────────────
-
-function NotesPage({ lit }: { lit: boolean }) {
-  const { hot, chapter, gate } = useStoryState()
-  const tag =
-    chapter === 'workspace' ? 'Filed under Meetings, on Emily’s page' : chapter === 'rules' ? (gate.state === 'sent' ? 'Update sent' : gate.state === 'holding' ? 'Approved, sending' : 'Update waiting for approval') : chapter === 'early' ? (gate.state === 'sent' ? 'Sent and logged' : 'Still waiting for approval') : ''
-  return (
-    <div className="lp-notes-wrap">
-      <div className="lp-notes">
-        <div className="lp-notes-head">
-          <span>Emily Chen</span>
-          <span>Meeting notes, Nov 24</span>
-        </div>
-        <ul className="lp-notes-lines" aria-label="The counselor’s notes from the meeting">
-          {NOTES.map((line, i) => (
-            <li key={i}>
-              {line.map((part, j) =>
-                typeof part === 'string' ? (
-                  part
-                ) : (
-                  <span key={j} className="lp-phrase" data-phrase={part.id} data-lit={lit} data-hot={hot === part.id}>
-                    {part.text}
-                  </span>
-                ),
-              )}
-            </li>
+    <div className="paper letter">
+      <div className="head">
+        <b>To Mr. Chen · parent update</b>
+        <div className="langs" role="group" aria-label="Language of the update">
+          {LANGS.map((l) => (
+            <button key={l.id} type="button" className="btn sm" lang={l.id} aria-pressed={l.id === lang} onClick={() => setLang(l.id)}>
+              {l.label}
+            </button>
           ))}
-        </ul>
-        <Spark size={22} className="lp-notes-spark" />
-        <span className="lp-notes-tag" data-on={Boolean(tag)} aria-hidden="true">
-          {tag}
-        </span>
+        </div>
       </div>
-      {/* The other side of the page: the record a parent update takes its facts from. */}
-      <div className="lp-record" aria-hidden={chapter !== 'families'}>
-        <p className="lp-h">Emily’s record</p>
-        <ul>
-          {Object.values(FACTS).map((fact) => (
-            <li key={fact.id} data-hot={hot === fact.id}>
-              {fact.source}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  )
-}
-
-/** Moves the notes a little with the pointer, in the hero only. Transform only, one write a frame. */
-function useTilt(ref: RefObject<HTMLDivElement | null>, on: boolean): void {
-  useEffect(() => {
-    const el = ref.current
-    const page = el?.querySelector<HTMLElement>('.lp-notes-wrap')
-    if (!el || !page || !on || reducedMotion() || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
-    let frame = 0
-    let x = 0
-    let y = 0
-    const paint = () => {
-      frame = 0
-      page.style.setProperty('--ry', `${(x * 7).toFixed(2)}deg`)
-      page.style.setProperty('--rx', `${(-y * 5).toFixed(2)}deg`)
-    }
-    const move = (e: PointerEvent) => {
-      const rect = el.getBoundingClientRect()
-      x = clamp((e.clientX - rect.left) / rect.width) - 0.5
-      y = clamp((e.clientY - rect.top) / rect.height) - 0.5
-      if (!frame) frame = requestAnimationFrame(paint)
-    }
-    const rest = () => {
-      x = 0
-      y = 0
-      if (!frame) frame = requestAnimationFrame(paint)
-    }
-    el.addEventListener('pointermove', move)
-    el.addEventListener('pointerleave', rest)
-    return () => {
-      el.removeEventListener('pointermove', move)
-      el.removeEventListener('pointerleave', rest)
-      if (frame) cancelAnimationFrame(frame)
-      page.style.removeProperty('--rx')
-      page.style.removeProperty('--ry')
-    }
-  }, [ref, on])
-}
-
-function Stage({ wide, demo }: { wide: boolean; demo: Hold }) {
-  const { chapter, step, gate } = useStoryState()
-  const ref = useRef<HTMLDivElement>(null)
-  useTilt(ref, chapter === 'top')
-  return (
-    <aside className="lp-stage" aria-label="The meeting this page follows">
-      <div className="lp-stage-inner" ref={ref}>
-        <NotesPage lit={step.how >= 2 || (chapter !== 'top' && chapter !== 'how')} />
-        {wide && (
-          <div className="lp-stage-extra">
-            <div data-on={chapter === 'top'} inert={chapter !== 'top'}>
-              <InboxCard hold={demo} />
-            </div>
-            <p className="lp-small" data-on={chapter === 'how'} aria-hidden={chapter !== 'how'}>
-              Point at a line of a draft, or tap it, to see the words in the notes it came from.
-            </p>
-            <p className="lp-small" data-on={chapter === 'families'} aria-hidden={chapter !== 'families'}>
-              The page has turned over. This is the record. Point at a highlighted fact in the update to see which line it was read from.
-            </p>
-            <div className="lp-card lp-stage-gate" data-on={chapter === 'rules'} aria-hidden={chapter !== 'rules'}>
-              <p className="lp-h">What the gate checks</p>
-              <ul>
-                <li>
-                  <span className="lp-dot" data-ok={gate.state !== 'draft'} />
-                  <span className="lp-sr">{gate.state !== 'draft' ? 'Done: ' : 'Not yet: '}</span>A person approved it
-                </li>
-                <li>
-                  <span className="lp-dot" data-ok="true" />
-                  <span className="lp-sr">Done: </span>
-                  Every fact matches the record
-                </li>
-                <li>
-                  <span className="lp-dot" data-ok="true" />
-                  <span className="lp-sr">Done: </span>
-                  No essay text was written
-                </li>
-              </ul>
-            </div>
-            <div className="lp-card lp-stage-log" data-on={chapter === 'early'} aria-hidden={chapter !== 'early'}>
-              <p className="lp-h">Activity</p>
-              <ul>
-                <li>
-                  <span className="lp-dot" data-ok="true" />
-                  Drafts from “Check-in, Nov 24” are ready for review
-                </li>
-                <li>
-                  <span className="lp-dot" data-ok={gate.state === 'sent'} />
-                  <span className="lp-sr">{gate.state === 'sent' ? 'Done: ' : 'Not yet: '}</span>
-                  {gate.state === 'sent' ? 'Sent a parent update to Chen Chih-hao' : 'Parent update is waiting for approval. Nothing was sent.'}
-                </li>
-              </ul>
-            </div>
-          </div>
+      {/* The visible letter scrambles as it changes language; a screen reader gets the settled text once. */}
+      <p id="letter" ref={box} lang={lang} aria-hidden="true">
+        {UPDATE[lang].map((part, i) =>
+          typeof part === 'string' ? (
+            <span key={`${lang}-${i}`} data-t={part}>
+              {part}
+            </span>
+          ) : (
+            <span key={`${lang}-${i}`} className="fact">
+              {part[0]}
+            </span>
+          ),
         )}
-      </div>
-    </aside>
-  )
-}
-
-/** The live Inbox card in the hero: approve the drafted parent update, watch the Undo count down, undo it or let it send. */
-function InboxCard({ hold }: { hold: Hold }) {
-  const [lang, setLang] = useState<Lang>('zh-Hant')
-  return (
-    <div className="lp-card lp-inbox">
-      <div className="lp-inbox-top">
-        <span>Inbox · To review</span>
-        <span className="lp-chip">Sample data</span>
-      </div>
-      <div>
-        <p className="lp-h">Parent update, drafted</p>
-        <span className="lp-inbox-meta">Emily Chen · To Chen Chih-hao · Email</span>
-      </div>
-      <p className="lp-inbox-body" lang={lang}>
+      </p>
+      <p className="lt-sr" lang={lang}>
         {updateText(lang)}
       </p>
-      <div className="lp-inbox-row">
-        <button type="button" className="lp-btn lp-btn--small" aria-pressed={lang === 'zh-Hant'} onClick={() => setLang('zh-Hant')} lang="zh-Hant">
-          繁體中文
-        </button>
-        <button type="button" className="lp-btn lp-btn--small" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>
-          Show in English
-        </button>
+      <div className="foot">
+        <span>Shaded words come from the record.</span>
       </div>
-      <div className="lp-inbox-row">
-        <span className="lp-chip lp-chip--accent">Meeting notes, Nov 24</span>
-        <span className="lp-chip lp-chip--accent">3 open tasks</span>
-        <span className="lp-chip lp-chip--accent">Next meeting, Nov 29</span>
-      </div>
-      <HoldRow hold={hold} what="parent update" />
-      <p className="lp-try">Try it: approve the draft, then undo it. The student and parent are invented.</p>
     </div>
   )
 }
 
-// ── The line from a draft back to the notes ─────────────────────────────────
-
-function Trace({ from, hot }: { from: Element | null; hot?: string }) {
-  const [shape, setShape] = useState<{ d: string; x: number; y: number }>()
-  useEffect(() => {
-    if (!from || !hot) {
-      setShape(undefined)
-      return
-    }
-    let frame = 0
-    const draw = () => {
-      frame = 0
-      const target = [...document.querySelectorAll<HTMLElement>(`[data-phrase="${hot}"]`)].find((el) => el.getClientRects().length > 0)
-      if (!target || !from.isConnected) return setShape(undefined)
-      const a = from.getBoundingClientRect()
-      const b = target.getBoundingClientRect()
-      // From the side of the draft line nearest the notes, to the start of the phrase.
-      const sideways = b.left > a.right
-      const x1 = Math.round(sideways ? a.right : a.left + a.width / 2)
-      const y1 = Math.round(sideways ? a.top + a.height / 2 : a.top)
-      const x2 = Math.round(sideways ? b.left - 4 : b.left + b.width / 2)
-      const y2 = Math.round(sideways ? b.top + b.height / 2 : b.bottom + 2)
-      const d = sideways ? `M${x1} ${y1} C${x1 + 60} ${y1} ${x2 - 60} ${y2} ${x2} ${y2}` : `M${x1} ${y1} C${x1} ${y1 - 50} ${x2} ${y2 + 50} ${x2} ${y2}`
-      setShape((was) => (was?.d === d ? was : { d, x: x2, y: y2 }))
-    }
-    const ask = () => {
-      if (!frame) frame = requestAnimationFrame(draw)
-    }
-    draw()
-    window.addEventListener('scroll', ask, { passive: true })
-    window.addEventListener('resize', ask)
-    return () => {
-      window.removeEventListener('scroll', ask)
-      window.removeEventListener('resize', ask)
-      if (frame) cancelAnimationFrame(frame)
-    }
-  }, [from, hot])
+function Film({ stage, lang, setLang, goTo }: { stage: number; lang: Lang; setLang: (lang: Lang) => void; goTo: (id: string) => void }) {
+  const [hot, setHot] = useState<PhraseId>()
+  const phraseText = (id: PhraseId) => NOTES.flat().find((p) => typeof p !== 'string' && p.id === id) as { text: string } | undefined
   return (
-    <svg className="lp-trace" data-on={Boolean(shape)} aria-hidden="true">
-      {shape && (
-        <>
-          <path d={shape.d} />
-          <circle cx={shape.x} cy={shape.y} r="4" />
-        </>
-      )}
-    </svg>
-  )
-}
+    <section className="film scn" id="film" tabIndex={-1} aria-label="One page of meeting notes, followed until it is ready to send">
+      <div className="stick" id="stick" data-s={stage}>
+        <div className="grain" aria-hidden="true" />
+        <div className="glow" aria-hidden="true" />
+        <div className="clock" aria-hidden="true">
+          <span>
+            4:3<b key={stage}>{Math.max(1, stage)}</b>
+          </span>
+        </div>
+        <div className="bits" aria-hidden="true">
+          {BITS.map((b) => (
+            <span key={b.text} className={b.wide ? 'x' : undefined} lang={b.lang} style={vars({ left: `${b.left}%`, top: `${b.top}%`, '--d': b.depth, '--a': `${b.angle}deg` })}>
+              {b.text}
+            </span>
+          ))}
+        </div>
 
-/** Hover, focus or tap: point at a phrase or a fact. Moving away, or tapping elsewhere, lets go. */
-function usePointing(id: string) {
-  const { hot, setHot } = useStoryState()
-  return {
-    'data-hot': hot === id,
-    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHot(id, e.currentTarget),
-    // Leaving with the mouse lets go, unless the keyboard is on something being pointed at.
-    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && !document.activeElement?.matches('.lp-draft-line, .lp-fact') && setHot(undefined),
-    onFocus: (e: React.FocusEvent) => setHot(id, e.currentTarget),
-    onBlur: () => setHot(undefined),
-    onClick: (e: React.MouseEvent) => setHot(id, e.currentTarget),
-  }
-}
+        <div className="hero">
+          <p className="kicker">For private college counselors</p>
+          <h1>
+            <span className="ln l1">You run</span>
+            <span className="ln l2">the meeting.</span>
+            <span className="ln l3">
+              <em className="foil">We do the rest.</em>
+            </span>
+          </h1>
+          <div className="under">
+            <p className="lede">Paste your notes. Get the recap, the tasks and the parent update. One click sends them.</p>
+            <div className="actions">
+              <Jump to="reply" goTo={goTo} className="btn">
+                Request early access
+              </Jump>
+              <Jump to="s1" goTo={goTo} className="btn line">
+                See it happen
+              </Jump>
+            </div>
+          </div>
+        </div>
+        <span className="cue" aria-hidden="true">
+          <i />
+          Scroll
+        </span>
 
-// ── Chapters ────────────────────────────────────────────────────────────────
+        <div className="cap side c1">
+          <p className="kicker">4:31 PM</p>
+          <h2>
+            Paste your notes. <em>Messy is fine.</em>
+          </h2>
+        </div>
+        <div className="cap top c2">
+          <p className="kicker">4:32 PM</p>
+          <h2>
+            One page in. <em>Four drafts out.</em>
+          </h2>
+        </div>
+        <div className="cap side c3">
+          <p className="kicker">4:33 PM</p>
+          <h2>
+            Every parent, <em>in their language.</em>
+          </h2>
+        </div>
 
-function Chapter({ id, steps = 0, pin, alt, hero, children }: { id: ChapterId; steps?: number; pin?: boolean; alt?: boolean; hero?: boolean; children: ReactNode }) {
-  return (
-    <section id={id} data-chapter={id} data-steps={steps} data-step="0" className={['lp-ch', pin && 'lp-ch--pin', alt && 'lp-ch--alt', hero && 'lp-ch--hero'].filter(Boolean).join(' ')} aria-labelledby={`${id}-title`}>
-      <div className="lp-tone" aria-hidden="true" />
-      <div className="lp-ch-body">{children}</div>
+        <div className="world">
+          <div className="paper note">
+            <svg className="sp" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="12" fill="#11284B" />
+              <path d="M12 3.5c.7 4.6 3.4 7.3 8.5 8.5-5.1 1.2-7.8 3.9-8.5 8.5-.7-4.6-3.4-7.3-8.5-8.5 5.1-1.2 7.8-3.9 8.5-8.5z" fill="#F9F8F6" />
+            </svg>
+            <div className="head">
+              <b>Emily Chen</b>
+              <span>Check-in · Nov 24</span>
+            </div>
+            <ul aria-label="The counselor’s notes from the meeting">
+              {NOTES.map((line, i) => (
+                <li key={i}>
+                  {line.map((part, j) =>
+                    typeof part === 'string' ? (
+                      part
+                    ) : (
+                      <span key={j} className="ph" data-hot={hot === part.id} lang={part.lang}>
+                        {part.text}
+                      </span>
+                    ),
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {DRAFTS.map((d, k) => (
+            <div key={d.id} className={`paper card k${k + 1}`}>
+              <h4>
+                {d.name} <i>{d.count}</i>
+              </h4>
+              {d.lines.map((line) => (
+                <button
+                  key={line.text}
+                  type="button"
+                  onPointerEnter={() => setHot(line.from)}
+                  onPointerLeave={() => setHot(undefined)}
+                  onFocus={() => setHot(line.from)}
+                  onBlur={() => setHot(undefined)}
+                  onClick={() => setHot(line.from)}
+                >
+                  {line.text}
+                  <span className="lt-sr">, from the notes: {phraseText(line.from)?.text}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+
+          <Letter lang={lang} setLang={setLang} />
+        </div>
+      </div>
+      <span id="s1" style={{ position: 'absolute', top: '120vh' }} />
     </section>
   )
 }
 
-/** Type and cards arrive once, when they first come into view. Each watches itself, so one that mounts later still arrives. */
-function Reveal({ d = 0, children, className }: { d?: number; children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [seen, setSeen] = useState(false)
+// ── Send ────────────────────────────────────────────────────────────────────
+
+const SPARKS = (() => {
+  const r = seeded(11)
+  return Array.from({ length: 34 }, () => {
+    const a = r() * Math.PI * 2
+    const d = 160 + r() * 520
+    return { tx: Math.round(Math.cos(a) * d), ty: Math.round(Math.sin(a) * d), z: Math.round(10 + r() * 34), delay: (r() * 0.25).toFixed(2) }
+  })
+})()
+
+function Send({ hold }: { hold: Hold }) {
+  const [chan, setChan] = useState<'email' | 'text'>('email')
+  const button = useRef<HTMLButtonElement>(null)
+  const section = useRef<HTMLElement>(null)
+
+  // The round button leans toward a mouse that comes near it.
   useEffect(() => {
-    const el = ref.current
-    if (!el || seen) return
-    const watch = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setSeen(true)
-      },
-      { rootMargin: '0px 0px -8% 0px' },
-    )
-    watch.observe(el)
-    return () => watch.disconnect()
-  }, [seen])
-  return (
-    <div ref={ref} className={`lp-rv${className ? ` ${className}` : ''}`} data-in={seen} style={{ '--d': d } as React.CSSProperties}>
-      {children}
-    </div>
-  )
-}
+    const gate = section.current
+    const b = button.current
+    if (!gate || !b || !finePointer() || still()) return
+    const move = (e: PointerEvent) => {
+      const r = b.getBoundingClientRect()
+      const dx = e.clientX - (r.left + r.width / 2)
+      const dy = e.clientY - (r.top + r.height / 2)
+      const k = Math.hypot(dx, dy) < 260 ? 0.22 : 0
+      b.style.setProperty('--bx', `${(dx * k).toFixed(1)}px`)
+      b.style.setProperty('--by', `${(dy * k).toFixed(1)}px`)
+    }
+    const leave = () => {
+      b.style.setProperty('--bx', '0px')
+      b.style.setProperty('--by', '0px')
+    }
+    gate.addEventListener('pointermove', move)
+    gate.addEventListener('pointerleave', leave)
+    return () => {
+      gate.removeEventListener('pointermove', move)
+      gate.removeEventListener('pointerleave', leave)
+    }
+  }, [])
 
-function Hero({ wide, demo }: { wide: boolean; demo: Hold }) {
-  return (
-    <Chapter id="top" hero>
-      <Reveal>
-        <p className="lp-eyebrow">For private college counselors</p>
-      </Reveal>
-      <Reveal d={1}>
-        <h1 id="top-title">
-          Your whole caseload in one workspace. The follow-up, <span>already drafted.</span>
-        </h1>
-      </Reveal>
-      <Reveal d={2}>
-        <p className="lp-lede">Platinum keeps your students, tasks, college lists, meetings and files in one place. After each meeting it drafts the recap, the next tasks and the parent update. Nothing reaches a family until you approve it.</p>
-      </Reveal>
-      <Reveal d={3} className="lp-actions">
-        <Anchor to="early" className="lp-btn lp-btn--primary">
-          Request early access
-        </Anchor>
-        <Anchor to="how" className="lp-btn">
-          See how it works
-        </Anchor>
-      </Reveal>
-      <Reveal d={4}>
-        <p className="lp-small">Platinum is in development. We are looking for a few counseling practices to try it first and tell us what is missing.</p>
-      </Reveal>
-      {/* On a phone the Inbox card is part of the hero. On a laptop it sits with the notes, on the stage. */}
-      {!wide && (
-        <Reveal d={5}>
-          <InboxCard hold={demo} />
-        </Reveal>
-      )}
-    </Chapter>
-  )
-}
-
-function DraftLines() {
-  return (
-    <ul className="lp-drafts">
-      {DRAFTS.map((draft, d) => (
-        <li key={draft.id} className="lp-draft">
-          <div className="lp-draft-name">
-            {draft.name}
-            <span>{draft.summary}</span>
-          </div>
-          {draft.lines.map((line, i) => (
-            <DraftLine key={line.text} line={line} order={d * 2 + i} />
-          ))}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function DraftLine({ line, order }: { line: { text: string; from: PhraseId }; order: number }) {
-  const pointing = usePointing(line.from)
-  return (
-    <button type="button" className="lp-draft-line" style={{ '--i': order } as React.CSSProperties} {...pointing}>
-      {line.text}
-      <span className="lp-sr">. Shows where in the notes this came from.</span>
-    </button>
-  )
-}
-
-function How() {
-  const { step } = useStoryState()
-  const at = step.how
-  return (
-    <Chapter id="how" steps={3} pin alt>
-      <Reveal>
-        <p className="lp-eyebrow">After the meeting</p>
-        <h2 id="how-title" style={{ marginTop: 8 }}>
-          The hour after a meeting is where the work piles up. Start there.
-        </h2>
-      </Reveal>
-      <Reveal d={1}>
-        <p className="lp-lede">Recap, tasks, the note to the parents, the profile you meant to update. Platinum drafts all four from your notes so you review instead of retype.</p>
-      </Reveal>
-      <ol className="lp-steps">
-        <li className="lp-card lp-step" data-on={at >= 1}>
-          <span className="lp-step-n">1</span>
-          <h3>Paste your notes</h3>
-          <p>Log the meeting with whatever you have: typed notes or a transcript. No template to fill in first.</p>
-          <div className="lp-pasted">{NOTES_PASTED}</div>
-        </li>
-        <li className="lp-card lp-step" data-on={at >= 2}>
-          <span className="lp-step-n">2</span>
-          <h3>Review what it drafted</h3>
-          <p>Each draft shows what it was built from. Edit any line, drop what you don’t want.</p>
-          <DraftLines />
-        </li>
-        <li className="lp-card lp-step" data-on={at >= 3}>
-          <span className="lp-step-n">3</span>
-          <h3>Approve, and it goes out as you</h3>
-          <p>Approved emails send from your own Gmail address. You get a 10-second Undo on every send.</p>
-          <ul className="lp-outcomes">
-            {OUTCOMES.map((o) => (
-              <li key={o.name}>
-                <span className="lp-chip lp-chip--good">{o.name}</span>
-                <span>{o.text}</span>
-              </li>
-            ))}
-          </ul>
-        </li>
-      </ol>
-    </Chapter>
-  )
-}
-
-function WorkspaceChapter() {
-  return (
-    <Chapter id="workspace" steps={3} pin>
-      <Reveal>
-        <p className="lp-eyebrow">The workspace</p>
-        <h2 id="workspace-title" style={{ marginTop: 8 }}>
-          Everything about a student, on one page.
-        </h2>
-      </Reveal>
-      <Reveal d={1}>
-        <p className="lp-lede">The record you already keep across a planner, a drive and your inbox, kept together so the assistant can work from it.</p>
-      </Reveal>
-      <Workspace />
-    </Chapter>
-  )
-}
-
-/** One language's update: the model's sentences letter by letter, the record's facts as marks that can be asked where they came from. */
-function Letter({ lang, on }: { lang: Lang; on: boolean }) {
-  let n = 0
-  return (
-    <p lang={lang} data-on={on} inert={!on} aria-hidden={!on}>
-      {UPDATE[lang].map((part, i) => {
-        if (typeof part !== 'string') return <FactMark key={i} id={part[0]} text={part[1]} />
-        const start = n
-        n += part.length
-        return (
-          <span key={i}>
-            <span aria-hidden="true">
-              {[...part].map((char, j) => (
-                <span key={j} className="lp-char" style={{ '--i': start + j } as React.CSSProperties}>
-                  {char}
-                </span>
-              ))}
-            </span>
-            <span className="lp-sr">{part}</span>
-          </span>
-        )
-      })}
-    </p>
-  )
-}
-
-function FactMark({ id, text }: { id: string; text: string }) {
-  const pointing = usePointing(id)
-  return (
-    <button type="button" className="lp-fact" {...pointing}>
-      {text}
-      <span className="lp-fact-tip" lang="en">
-        <span className="lp-sr">, from the record: </span>
-        {FACTS[id].source}
-      </span>
-    </button>
-  )
-}
-
-function Families() {
-  const { step, hot } = useStoryState()
-  // Scrolling turns the update from English into Traditional Chinese. Once the visitor chooses, their choice stays.
-  const [chosen, setChosen] = useState<Lang>()
-  const lang = chosen ?? (step.families >= 1 ? 'zh-Hant' : 'en')
-  return (
-    <Chapter id="families" steps={2} pin alt>
-      <Reveal>
-        <p className="lp-eyebrow">Families</p>
-        <h2 id="families-title" style={{ marginTop: 8 }}>
-          Parent updates in the language the parent reads.
-        </h2>
-      </Reveal>
-      <Reveal d={1}>
-        <p className="lp-lede">Set a language for each parent. Updates are drafted in English, Traditional Chinese or Simplified Chinese, with the English beside it so you always know what you are approving. Parents never need a login.</p>
-      </Reveal>
-      <Reveal d={2}>
-        <div className="lp-card lp-letter">
-          <div className="lp-inbox-row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-            <span className="lp-letter-label" style={{ margin: 0 }}>
-              Sent to Mr. Chen
-            </span>
-            <div className="lp-langs" role="group" aria-label="Language of the update">
-              {(Object.keys(LANG_LABEL) as Lang[]).map((l) => (
-                <button key={l} type="button" className="lp-btn lp-btn--small" aria-pressed={lang === l} onClick={() => setChosen(l)} lang={l}>
-                  {LANG_LABEL[l]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="lp-letter-stack">
-            {(Object.keys(UPDATE) as Lang[]).map((l) => (
-              <Letter key={l} lang={l} on={lang === l} />
-            ))}
-          </div>
-          {/* The facts do not move while the sentences around them change language. */}
-          <ul className="lp-facts-rail" aria-label="Facts placed from Emily’s record">
-            {['3 open tasks', 'Due by Dec 8', 'UC essay 2, draft 1', 'NYU Tandon', 'ED2', 'November transcript'].map((fact, i) => (
-              <li key={fact} className="lp-chip" data-hot={hot === ['count', 'window', 'essay', 'school', 'plan', 'month'][i]}>
-                {fact}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </Reveal>
-      <Reveal d={3}>
-        <div className="lp-review">
-          <p className="lp-letter-label">What you review</p>
-          <p>{updateText('en')}</p>
-        </div>
-      </Reveal>
-      <p className="lp-small">Dates, counts and deadlines in an update are filled in from the student’s record, so the update can’t describe a task that isn’t there.</p>
-    </Chapter>
-  )
-}
-
-const MARGIN_NOTES = {
-  Observe: 'The second sentence tells us you were nervous before it shows us. The image of the solder smoke already does that work.',
-  Ask: 'What did you do the first time the robot failed in front of the judges? That moment is not on the page yet.',
-  Brainstorm: 'Angles to try: what you rebuilt and why; who taught you to solder; what you would not do again.',
-} as const
-
-function Rules() {
-  const { step, gate } = useStoryState()
-  const at = step.rules
-  const [count, setCount] = useState('3')
-  const [snapped, setSnapped] = useState(false)
-  const [notes, setNotes] = useState<(keyof typeof MARGIN_NOTES)[]>([])
-  const back = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const countId = useId()
-
-  // Whatever is typed, the number goes back to what the record says.
-  const change = (value: string) => {
-    setCount(value)
-    setSnapped(false)
-    clearTimeout(back.current)
-    if (value !== '3')
-      back.current = setTimeout(() => {
-        setCount('3')
-        setSnapped(true)
-      }, 900)
+  const pick = (c: 'email' | 'text') => {
+    setChan(c)
+    if (hold.state === 'sent') hold.undo()
   }
-  useEffect(() => () => clearTimeout(back.current), [])
+  const press = () => (hold.state === 'draft' ? hold.approve() : hold.undo())
+  const sent = hold.state === 'sent'
 
   return (
-    <Chapter id="rules" steps={3} pin>
-      <Reveal>
-        <p className="lp-eyebrow">AI rules</p>
-        <h2 id="rules-title" style={{ marginTop: 8 }}>
-          Built in, so you don’t have to police it.
+    <section className="gate scn" data-tr="iris" id="gate" tabIndex={-1} data-g={hold.state} ref={section} aria-label="Approving the parent update">
+      <div className="gnum" aria-hidden="true">
+        <span key={hold.left}>{hold.left}</span>
+      </div>
+      <div className="burst" aria-hidden="true">
+        {sent &&
+          !still() &&
+          SPARKS.map((s, i) => <i key={i} style={vars({ '--tx': `${s.tx}px`, '--ty': `${s.ty}px`, '--z': `${s.z}px`, animationDelay: `${s.delay}s` })} />)}
+      </div>
+      <div className="in">
+        <p className="kicker">4:34 PM</p>
+        <h2>
+          {hold.state === 'draft' && (
+            <>
+              One click. <em>It’s sent.</em>
+            </>
+          )}
+          {hold.state === 'holding' && (
+            <>
+              Sending. <em>Or undo.</em>
+            </>
+          )}
+          {sent && (
+            <>
+              Sent. <em>{chan === 'email' ? 'From your own Gmail.' : 'From your own iPhone.'}</em>
+            </>
+          )}
         </h2>
-      </Reveal>
-      <Reveal d={1}>
-        <p className="lp-lede">Families pay for your judgment. The assistant does the typing and stays inside three rules.</p>
-      </Reveal>
-      <div className="lp-rules">
-        <div className="lp-card lp-rule" data-on={at >= 1}>
-          <h3>You approve everything that leaves</h3>
-          <p>The assistant can only propose. Messages, tasks and profile changes wait in your Inbox until you approve them.</p>
-          <div className="lp-rule-test">
-            <span>The update to Mr. Chen has reached the gate. It stays here until you approve it.</span>
-            <div className="lp-gate">
-              <span className="lp-lock" data-open={gate.state !== 'draft'}>
-                <LockIcon open={gate.state !== 'draft'} />
-                {gate.state === 'draft' ? 'Send is locked' : gate.state === 'holding' ? 'Send is unlocked' : 'Sent'}
-              </span>
-              <HoldRow hold={gate} what="parent update" />
-            </div>
-          </div>
+        <div className="langs chan" role="group" aria-label="Send as">
+          <button type="button" className="btn sm" aria-pressed={chan === 'email'} onClick={() => pick('email')}>
+            Your email
+          </button>
+          <button type="button" className="btn sm" aria-pressed={chan === 'text'} onClick={() => pick('text')}>
+            Your texts
+          </button>
         </div>
-
-        <div className="lp-card lp-rule" data-on={at >= 2}>
-          <h3>Facts come from the record</h3>
-          <p>Due dates, late counts and college figures are looked up and calculated, then placed into the draft. The model writes the sentences around them.</p>
-          <div className="lp-rule-test">
-            <label htmlFor={countId}>
-              Try to change the number in the draft:
-              <br />
-              <input id={countId} className="lp-number" inputMode="numeric" maxLength={2} value={count} data-snap={snapped} onChange={(e) => change(e.target.value.replace(/\D/g, ''))} aria-describedby={`${countId}-why`} />
-              things are due in the next two weeks.
-            </label>
-            <span id={`${countId}-why`} className="lp-small" role="status">
-              {snapped ? 'Back to 3. Emily’s record has 3 open tasks, and the draft follows the record.' : 'The record says 3 open tasks.'}
+        <div className="grow">
+          <div className={`paper gsheet${chan === 'text' ? ' txt' : ''}`}>
+            <b>{chan === 'email' ? 'Email' : 'Text'} to Mr. Chen</b>
+            <p lang="zh-Hant">{SEND_PREVIEW}</p>
+          </div>
+          <button type="button" className="gbtn" ref={button} onClick={press}>
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <circle className="t" cx="18" cy="18" r="15.915" />
+              <circle className="r" cx="18" cy="18" r="15.915" pathLength={100} />
+            </svg>
+            <span>
+              {hold.state === 'draft' && 'Send'}
+              {hold.state === 'holding' && 'Undo'}
+              {sent && (
+                <>
+                  Start
+                  <br />
+                  over
+                </>
+              )}
             </span>
-          </div>
+          </button>
         </div>
+        {/* Said once a change, never once a second. */}
+        <p className="gsay" role="status">
+          {hold.state === 'draft' && 'As your email or your text. Nothing sends until you click.'}
+          {hold.state === 'holding' && <span className="lt-sr">Sending in {UNDO_SECONDS} seconds. Undo stops it.</span>}
+          {sent && 'Demo only. Nothing left this page.'}
+        </p>
+      </div>
+    </section>
+  )
+}
 
-        <div className="lp-card lp-rule" data-on={at >= 3}>
-          <h3>It never writes the essay</h3>
-          <p>Essay help is limited to observations, questions and brainstormed angles. There is no button that produces or rewrites essay text.</p>
-          <div className="lp-rule-test">
-            <p className="lp-essay">
-              The gym smelled like solder smoke the morning our robot stopped moving. <mark>I was nervous, more nervous than I had ever been.</mark> I had forty minutes and one spare motor controller.
+// ── The assistant, slide one ────────────────────────────────────────────────
+
+/** Where each name floats, worked out once. */
+const FIELD = (() => {
+  const r = seeded(7)
+  return NAMES.map((name, i) => {
+    const col = r()
+    const left = i % 2 === 0 ? 1 + col * 9 : 80 + col * 8
+    return { name, l: `${left}vw`, t: `${9 + Math.floor(i / 2) * 7.1 + r() * 2}%`, dur: `${(3 + r() * 4).toFixed(1)}s`, dy: `${(8 + r() * 14).toFixed(0)}px` }
+  })
+})()
+
+const SHEETS = (() => {
+  const r = seeded(3)
+  return Array.from({ length: 9 }, (_, i) => ({ r: `${((r() - 0.5) * 16).toFixed(1)}deg`, px: `${((r() - 0.5) * 14).toFixed(0)}px`, py: `${-i * 3}px` }))
+})()
+
+function Busywork() {
+  const section = useRef<HTMLElement>(null)
+  const seen = useSeen(section)
+  const [job, setJob] = useState<number | null>(null)
+  const [run, setRun] = useState(0)
+  const [typed, setTyped] = useState(0)
+  const [shown, setShown] = useState(0)
+  const [acted, setActed] = useState(false)
+
+  const ask = useCallback((i: number) => {
+    setJob(i)
+    setRun((n) => n + 1)
+    setTyped(0)
+    setShown(0)
+    setActed(false)
+  }, [])
+
+  useEffect(() => {
+    if (seen && job === null) ask(0)
+  }, [seen, job, ask])
+
+  // Types the request, then lights the students one by one.
+  useEffect(() => {
+    if (job === null || still()) return
+    const chore = CHORES[job]
+    let n = 0
+    let steps: ReturnType<typeof setInterval> | undefined
+    const typing = setInterval(() => {
+      n += 2
+      setTyped(n)
+      if (n >= chore.ask.length) {
+        clearInterval(typing)
+        let k = 0
+        steps = setInterval(() => {
+          k += 1
+          setShown(k)
+          if (k >= chore.touches.length) clearInterval(steps)
+        }, 260)
+      }
+    }, 22)
+    return () => {
+      clearInterval(typing)
+      clearInterval(steps)
+    }
+  }, [job, run])
+
+  const chore = job === null ? null : CHORES[job]
+  const quiet = still()
+  const typedNow = chore ? (quiet ? chore.ask.length : typed) : 0
+  const shownNow = chore ? (quiet ? chore.touches.length : shown) : 0
+  const lit = chore ? chore.touches.slice(0, shownNow) : []
+  const count = lit.reduce((sum, t) => sum + (t.count ?? 1), 0)
+  const done = Boolean(chore && shownNow >= chore.touches.length)
+
+  return (
+    <section className="ask scn" data-tr="wipe" id="ask" tabIndex={-1} ref={section} data-asked={job === null ? undefined : ''} aria-label="The assistant, across the whole caseload">
+      <div className="field" aria-hidden="true">
+        {FIELD.map((f, i) => {
+          const touch = lit.find((t) => t.name === i)
+          return (
+            <span key={f.name} data-on={Boolean(touch)} style={vars({ '--l': f.l, '--t': f.t, '--dur': f.dur, '--dy': f.dy })}>
+              {f.name}
+              <small>{touch?.tag}</small>
+            </span>
+          )
+        })}
+      </div>
+      <div className="in">
+        <p className="kicker">The assistant</p>
+        <h2>
+          Hand it <em>the busywork.</em>
+        </h2>
+        <div className="qbar" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d={SPARK_PATH} fill="currentColor" />
+          </svg>
+          <span>{chore ? chore.ask.slice(0, typedNow) : CHORES[0].ask}</span>
+        </div>
+        <div className="chips" role="group" aria-label="Things to hand over">
+          {CHORES.map((c, i) => (
+            <button key={c.ask} type="button" className="btn sm" aria-pressed={job === i} onClick={() => ask(i)}>
+              {c.ask}
+            </button>
+          ))}
+        </div>
+        <div className="result">
+          <div className={`pile${acted ? ' gone' : ''}`} aria-hidden="true">
+            {SHEETS.slice(0, Math.min(9, count)).map((s, i) => (
+              <i key={`${run}-${i}`} style={vars({ '--r': s.r, '--px': s.px, '--py': s.py })} />
+            ))}
+          </div>
+          <div className="count" aria-hidden="true">
+            <b>{count}</b>
+            <span>{acted && chore?.act ? chore.act.after : (chore?.counted ?? 'chores done')}</span>
+          </div>
+          {done && chore?.act && !acted && (
+            <button type="button" className="btn" id="act" onClick={() => setActed(true)}>
+              {chore.act.label}
+            </button>
+          )}
+        </div>
+        <p className="lt-sr" role="status">
+          {done && chore ? `${count} ${acted && chore.act ? chore.act.after : chore.counted}: ${chore.touches.map((t) => `${NAMES[t.name]}, ${t.tag}`).join('; ')}.` : ''}
+        </p>
+      </div>
+    </section>
+  )
+}
+
+// ── The assistant, slide two ────────────────────────────────────────────────
+
+function Voice() {
+  const section = useRef<HTMLElement>(null)
+  const seen = useSeen(section)
+  const [v, setV] = useState(0)
+  const [habits, setHabits] = useState(0)
+  const text = useRef<HTMLSpanElement>(null)
+  const shown = useRef<number | null>(null)
+
+  const choose = useCallback((next: number) => {
+    setV(next)
+    setHabits(0)
+  }, [])
+
+  // Once on screen, it turns to "Yours" by itself.
+  useEffect(() => {
+    if (!seen) return
+    const t = setTimeout(() => choose(1), 900)
+    return () => clearTimeout(t)
+  }, [seen, choose])
+
+  // The habits light one after another.
+  useEffect(() => {
+    if (v !== 1 || still()) return
+    const timers = HABITS.map((_, i) => setTimeout(() => setHabits(i + 1), i * 220))
+    return () => timers.forEach(clearTimeout)
+  }, [v])
+
+  useEffect(() => {
+    const first = shown.current === null
+    shown.current = v
+    if (first || still() || !text.current) return
+    return scramble([text.current], 'abcdefghijklmnopqrstuvwxyz', /[\s,.!?:]/, 700)
+  }, [v])
+
+  const on = v === 1 ? (still() ? HABITS.length : habits) : 0
+  return (
+    <section className="voice scn" data-tr="flip" id="voice" tabIndex={-1} ref={section} aria-label="The assistant learns how you work">
+      <div className="in">
+        <p className="kicker">The assistant</p>
+        <h2>
+          It learns <em>how you work.</em>
+        </h2>
+        <div className="vrow">
+          <div className="traits" aria-hidden="true">
+            {HABITS.map((h, i) => (
+              <span key={h} data-on={i < on}>
+                {h}
+              </span>
+            ))}
+          </div>
+          <div className="paper vcard">
+            <div className="head">
+              <b>{VOICES[v].to}</b>
+              <div className="langs" role="group" aria-label="Whose voice">
+                {VOICES.map((voice, i) => (
+                  <button key={voice.label} type="button" className="btn sm" aria-pressed={v === i} onClick={() => choose(i)}>
+                    {voice.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p id="vtext">
+              <span key={v} ref={text} data-t={VOICES[v].text} aria-hidden="true">
+                {VOICES[v].text}
+              </span>
+              <span className="lt-sr" aria-live="polite">
+                {VOICES[v].text}
+              </span>
             </p>
-            <div className="lp-inbox-row" role="group" aria-label="The only things the assistant can do with an essay">
-              {(Object.keys(MARGIN_NOTES) as (keyof typeof MARGIN_NOTES)[]).map((kind) => (
-                <button key={kind} type="button" className="lp-btn lp-btn--small" aria-pressed={notes.includes(kind)} onClick={() => setNotes((have) => (have.includes(kind) ? have.filter((k) => k !== kind) : [...have, kind]))}>
-                  {kind}
-                </button>
-              ))}
-            </div>
-            <div aria-live="polite" style={{ display: 'grid', gap: 8 }}>
-              {notes.map((kind) => (
-                <p key={kind} className="lp-margin-note">
-                  <b>{kind === 'Observe' ? 'Observation' : kind === 'Ask' ? 'Question' : 'Angles'}</b>
-                  {MARGIN_NOTES[kind]}
-                </p>
-              ))}
-            </div>
-            <span className="lp-small">Emily’s sentences are still exactly as she wrote them.</span>
+            <p className="lt-sr">What it learned: {HABITS.join(', ')}.</p>
           </div>
         </div>
       </div>
-    </Chapter>
+    </section>
   )
 }
 
-function LockIcon({ open }: { open: boolean }) {
+// ── Essays ──────────────────────────────────────────────────────────────────
+
+function Essays() {
+  const section = useRef<HTMLElement>(null)
+  const seen = useSeen(section)
+  const [marks, setMarks] = useState(() => PLAN.points.map((p) => p.on))
+  const [notes, setNotes] = useState<boolean[]>(() => ESSAY_NOTES.map(() => false))
+  const [dodges, setDodges] = useState(0)
+  const [refused, setRefused] = useState(false)
+  const [offset, setOffset] = useState({ dx: 0, dy: 0, dr: 0 })
+  const dodge = useRef<HTMLButtonElement>(null)
+
+  const refuse = () => {
+    setRefused(true)
+    setOffset({ dx: 0, dy: 0, dr: 0 })
+    const b = dodge.current
+    if (b && !still()) {
+      b.classList.remove('shake')
+      void b.offsetWidth
+      b.classList.add('shake')
+    }
+  }
+  const away = (e: ReactPointerEvent) => {
+    if (e.pointerType !== 'mouse' || still() || refused) return
+    if (dodges + 1 > 3) return refuse()
+    setDodges(dodges + 1)
+    const a = Math.random() * Math.PI * 2
+    setOffset({ dx: Math.round(Math.cos(a) * 120), dy: Math.round(-Math.abs(Math.sin(a)) * 90 - 20), dr: Math.round((Math.random() - 0.5) * 24) })
+  }
+
+  const onCount = marks.filter(Boolean).length
+  const hotSentences = new Set(ESSAY_NOTES.filter((_, i) => notes[i]).map((n) => n.sentence))
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d={open ? 'M8 11V7a4 4 0 0 1 7.500-2' : 'M8 11V7a4 4 0 0 1 8 0v4'} />
-    </svg>
+    <section className={`ess scn${seen ? ' seen' : ''}`} data-tr="side" id="essays" tabIndex={-1} ref={section} aria-label="The essay workspace">
+      <div className="top">
+        <p className="kicker">The essay workspace</p>
+        <h2>
+          It never <span className="strike">writes</span> <em>the essay.</em>
+        </h2>
+        <p className="lede">You coach. The student writes.</p>
+      </div>
+      <div className="room">
+        <div className="paper plan">
+          <h4>
+            Plan <i>{PLAN.essay}</i>
+          </h4>
+          <p className="goal">{PLAN.goal}</p>
+          {PLAN.points.map((p, i) => (
+            <button key={p.text} type="button" className="chk" aria-pressed={marks[i]} onClick={() => setMarks((m) => m.map((x, j) => (j === i ? !x : x)))}>
+              <i aria-hidden="true" />
+              <span>{p.text}</span>
+            </button>
+          ))}
+          <div className="prog" aria-hidden="true">
+            <i style={{ width: `${(onCount / PLAN.points.length) * 100}%` }} />
+          </div>
+          <span className="small" role="status">
+            {onCount} of {PLAN.points.length} on the page
+          </span>
+        </div>
+        <div className="paper doc">
+          <div className="dochead">
+            <b>Emily Chen · {PLAN.essay}</b>
+            <span>Google Doc · draft 1</span>
+          </div>
+          <p className="essay">
+            {DRAFT.map((s, i) => (
+              <span key={i}>
+                <span data-hot={hotSentences.has(i)}>{s}</span>{' '}
+              </span>
+            ))}
+          </p>
+          <div className="tools" role="group" aria-label="What the assistant tells you about an essay">
+            {ESSAY_NOTES.map((n, i) => (
+              <button key={n.tool} type="button" className="btn sm" aria-pressed={notes[i]} onClick={() => setNotes((all) => all.map((x, j) => (j === i ? !x : x)))}>
+                {n.tool}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn sm dodge"
+              ref={dodge}
+              data-done={refused ? '' : undefined}
+              aria-disabled={refused || undefined}
+              aria-describedby="dodge-say"
+              style={vars({ '--dx': `${offset.dx}px`, '--dy': `${offset.dy}px`, '--dr': `${offset.dr}deg` })}
+              onPointerEnter={away}
+              onClick={refuse}
+            >
+              Write it for me
+            </button>
+          </div>
+          <span className="small" id="dodge-say" role="status">
+            {refused ? 'No such button exists. Her sentences stay hers.' : ''}
+          </span>
+        </div>
+        <div className="margin" aria-live="polite">
+          {notes.some(Boolean) ? (
+            ESSAY_NOTES.filter((_, i) => notes[i]).map((n) => (
+              <p key={n.tool} className="mnote">
+                <b>{n.head}</b>
+                {n.text}
+              </p>
+            ))
+          ) : (
+            <p className="mnote ghost">
+              <b>For you, not on her draft</b>Try all four buttons.
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   )
 }
+
+// ── The reel ────────────────────────────────────────────────────────────────
+
+function Reel() {
+  const [n, setN] = useState('3')
+  const [snap, setSnap] = useState(false)
+  const [snapped, setSnapped] = useState(false)
+  const back = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [ticks, setTicks] = useState(() => STUDENT_TASKS.map(() => false))
+  const [auto, setAuto] = useState(false)
+  useEffect(() => () => clearTimeout(back.current), [])
+
+  return (
+    <section className="reel scn" data-tr="zoom" id="reel" tabIndex={-1} aria-label="What else Platinum does">
+      <div className="stick2">
+        <div className="intro">
+          <h2>
+            Three more reasons <em>to trust it.</em>
+          </h2>
+        </div>
+        <div className="track">
+          <article className="panel">
+            <span className="no" aria-hidden="true">
+              1
+            </span>
+            <div>
+              <p className="kicker">Facts</p>
+              <h3>
+                Dates and numbers, <em>never made up.</em>
+              </h3>
+              <p className="d">Go on, change the 3.</p>
+            </div>
+            <div className="demo">
+              <label htmlFor="lt-n" style={{ font: '400 17px/1.6 var(--serif)', display: 'block' }}>
+                <input
+                  className="num-in"
+                  id="lt-n"
+                  inputMode="numeric"
+                  maxLength={2}
+                  value={n}
+                  data-snap={snap}
+                  aria-describedby="lt-n-say"
+                  onChange={(e) => {
+                    const value = e.target.value.replace(/\D/g, '')
+                    setN(value)
+                    setSnap(false)
+                    clearTimeout(back.current)
+                    if (value !== '3')
+                      back.current = setTimeout(() => {
+                        setN('3')
+                        setSnap(true)
+                        setSnapped(true)
+                      }, 900)
+                  }}
+                />
+                things due in two weeks.
+              </label>
+              <span className="small" id="lt-n-say" role="status">
+                {snapped ? 'Back to 3. Her record says 3.' : 'Pulled from Emily’s record.'}
+              </span>
+            </div>
+          </article>
+
+          <article className="panel">
+            <span className="no" aria-hidden="true">
+              2
+            </span>
+            <div>
+              <p className="kicker">The student’s side</p>
+              <h3>
+                Students see <em>what’s due.</em>
+              </h3>
+            </div>
+            <div className="phone">
+              <b>Hi Emily</b>
+              <span className="small">3 things before Dec 8</span>
+              {STUDENT_TASKS.map((t, i) => (
+                <button key={t} type="button" className="chk" aria-pressed={ticks[i]} onClick={() => setTicks((all) => all.map((x, j) => (j === i ? !x : x)))}>
+                  <i aria-hidden="true" />
+                  <span>{t}</span>
+                </button>
+              ))}
+              <span className="small" role="status">
+                {ticks.some(Boolean) ? 'Sarah sees it done.' : 'Tick one.'}
+              </span>
+            </div>
+          </article>
+
+          <article className="panel">
+            <span className="no" aria-hidden="true">
+              3
+            </span>
+            <div>
+              <p className="kicker">Autopilot</p>
+              <h3>
+                Reminders that <em>send themselves.</em>
+              </h3>
+              <p className="d">Turn it on once, as the firm’s owner. Reminders for due tasks then go from your own iPhone. Everything else waits for your click.</p>
+            </div>
+            <div className="demo auto" style={{ gap: 10 }}>
+              <button type="button" className="sw" role="switch" aria-checked={auto} onClick={() => setAuto((a) => !a)}>
+                <i aria-hidden="true" />
+                <span>Send reminders automatically</span>
+              </button>
+              <div aria-live="polite" style={{ display: 'grid', gap: 8, minHeight: 190, alignContent: 'start' }}>
+                {auto ? (
+                  AUTO_REMINDERS.map((r, i) => (
+                    <p key={r.text} className="bub b" style={{ animationDelay: `${i * 0.45}s` }}>
+                      {r.text}
+                      <small>{r.meta} · sent</small>
+                    </p>
+                  ))
+                ) : (
+                  <span className="small">Off. Reminders wait for your click.</span>
+                )}
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ── Close: early access ─────────────────────────────────────────────────────
 
 const EMPTY: EarlyAccessRequest = { name: '', email: '', practice: '', counselors: 'Just me', usesToday: '' }
 
-function EarlyAccess() {
-  const { gate } = useStoryState()
+function Close({ sent }: { sent: boolean }) {
   const [form, setForm] = useState(EMPTY)
   const [problems, setProblems] = useState<ReturnType<typeof checkEarlyAccess>>({})
   const [state, setState] = useState<'idle' | 'sending' | 'not_open' | 'sent'>('idle')
@@ -909,98 +1014,124 @@ function EarlyAccess() {
   }
 
   const field = (key: 'name' | 'email' | 'practice', label: string, type: string, autoComplete: string) => (
-    <div className="lp-field">
-      <label htmlFor={`${id}-${key}`}>{label}</label>
+    <label htmlFor={`${id}-${key}`}>
+      {label}
       <input id={`${id}-${key}`} name={key} type={type} autoComplete={autoComplete} value={form[key]} onChange={set(key)} aria-invalid={Boolean(problems[key])} aria-describedby={problems[key] ? `${id}-${key}-error` : undefined} />
       {problems[key] && (
-        <span id={`${id}-${key}-error`} className="lp-error" role="alert">
+        <span id={`${id}-${key}-error`} className="err" role="alert">
           {problems[key]}
         </span>
       )}
-    </div>
+    </label>
   )
 
   return (
-    <Chapter id="early" steps={1} alt>
-      <Reveal>
-        <p className="lp-eyebrow">Early access</p>
-        <h2 id="early-title" style={{ marginTop: 8 }}>
-          Try it with a few of your own students.
+    <section className="close scn" data-tr="box" id="reply" tabIndex={-1} aria-labelledby={`${id}-title`}>
+      <div>
+        <p className="kicker" style={{ color: 'var(--focus)' }}>
+          Early access
+        </p>
+        <h2 id={`${id}-title`}>
+          Your <em className="foil">turn.</em>
         </h2>
-      </Reveal>
-      <Reveal d={1}>
-        <p className="lp-lede">We are two UC Berkeley students who went through private college counseling ourselves. We would rather build this with working counselors than guess.</p>
-      </Reveal>
-      <Reveal d={2}>
-        <ul className="lp-offer">
-          <li>A walkthrough on a call, on sample students first</li>
-          <li>Help setting up your first students</li>
-          <li>A direct line to the two people building it</li>
-        </ul>
-      </Reveal>
-      <p className="lp-small" role="status">
-        {gate.state === 'sent' ? 'Emily’s update has been sent and logged. The story ends here.' : 'Emily’s update is still waiting at the gate, because nobody approved it. That is the point.'}
-      </p>
-      <Reveal d={3}>
-        <form id="early-form" className="lp-card lp-form" ref={box} onSubmit={submit} noValidate aria-labelledby="early-title">
-          <Spark size={26} className="lp-form-spark" />
-          <p className="lp-notice">Requests are not open yet. This form does not send or save anything today.</p>
-          {field('name', 'Your name', 'text', 'name')}
-          {field('email', 'Work email', 'email', 'email')}
-          {field('practice', 'Practice name', 'text', 'organization')}
-          <div className="lp-field">
-            <label htmlFor={`${id}-counselors`}>Counselors in your practice</label>
-            <select id={`${id}-counselors`} name="counselors" value={form.counselors} onChange={set('counselors')}>
-              <option>Just me</option>
-              <option>2 to 5</option>
-              <option>6 to 10</option>
-              <option>More than 10</option>
-            </select>
-          </div>
-          <div className="lp-field">
-            <label htmlFor={`${id}-uses`}>What you use today</label>
-            <textarea id={`${id}-uses`} name="usesToday" rows={3} value={form.usesToday} onChange={set('usesToday')} />
-          </div>
-          <button type="submit" className="lp-btn lp-btn--primary" aria-disabled={state === 'sending'}>
-            Request early access
-          </button>
-          <div role="status" aria-live="polite">
-            {state === 'not_open' && <p className="lp-notice">Nothing was sent. Early access requests are not open yet, so your details were not sent or stored anywhere. Please come back soon.</p>}
-            {state === 'sent' && <p className="lp-notice">Your request was sent.</p>}
-          </div>
-          <p className="lp-small">We will reply by email. No newsletter.</p>
-        </form>
-      </Reveal>
-    </Chapter>
+        <div className="from">
+          <p>Two Berkeley students who went through college counseling ourselves. We are building this with working counselors, a few at a time.</p>
+          <p className="ps" role="status">
+            {sent ? 'P.S. Emily’s update went out. One click.' : 'P.S. Emily’s update is still waiting for your click.'}
+          </p>
+        </div>
+      </div>
+      <form ref={box} onSubmit={submit} noValidate aria-labelledby={`${id}-title`}>
+        {field('name', 'Your name', 'text', 'name')}
+        {field('email', 'Work email', 'email', 'email')}
+        {field('practice', 'Practice', 'text', 'organization')}
+        <label htmlFor={`${id}-counselors`}>
+          Counselors in your practice
+          <select id={`${id}-counselors`} name="counselors" value={form.counselors} onChange={set('counselors')}>
+            <option>Just me</option>
+            <option>2 to 5</option>
+            <option>6 to 10</option>
+            <option>More than 10</option>
+          </select>
+        </label>
+        <button type="submit" className="btn" aria-disabled={state === 'sending'}>
+          Request early access
+        </button>
+        <p className="small" role="status">
+          {state === 'not_open' ? 'Nothing was sent. Early access requests are not open yet, so your details were not sent or stored anywhere. Please come back soon.' : state === 'sent' ? 'Your request was sent.' : 'Requests are not open yet. This form sends and stores nothing today.'}
+        </p>
+      </form>
+    </section>
   )
 }
 
 // ── The page ────────────────────────────────────────────────────────────────
 
+/** The spark that follows a mouse. Off on touch and with reduced motion. */
+function useCursor(spark: RefObject<HTMLDivElement | null>, stick: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const cur = spark.current
+    if (!cur || !finePointer() || still()) return
+    let cx = 0
+    let cy = 0
+    let tx = 0
+    let ty = 0
+    let raf = 0
+    const follow = () => {
+      cx += (tx - cx) * 0.2
+      cy += (ty - cy) * 0.2
+      cur.style.transform = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px)`
+      raf = Math.abs(tx - cx) + Math.abs(ty - cy) > 0.2 ? requestAnimationFrame(follow) : 0
+    }
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      cur.classList.add('on')
+      tx = e.clientX
+      ty = e.clientY
+      cur.classList.toggle('big', Boolean((e.target as Element | null)?.closest?.('a,button,input,select,.ph')))
+      // The film's tilt, glow and drifting notes follow the same pointer.
+      const s = stick.current
+      if (s) {
+        s.style.setProperty('--mx', (e.clientX / window.innerWidth - 0.5).toFixed(3))
+        s.style.setProperty('--my', (e.clientY / window.innerHeight - 0.5).toFixed(3))
+      }
+      if (!raf) raf = requestAnimationFrame(follow)
+    }
+    window.addEventListener('pointermove', move)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('pointermove', move)
+    }
+  }, [spark, stick])
+}
+
 export default function Landing() {
   const root = useRef<HTMLDivElement>(null)
-  const { chapter, step } = useStory(root)
-  const wide = useMedia('(min-width: 1024px)')
-  const demo = useHold()
-  const gate = useHold()
-  const [hot, setHotId] = useState<string>()
-  const [from, setFrom] = useState<Element | null>(null)
-  const setHot = useCallback((id: string | undefined, origin?: Element | null) => {
-    setHotId(id)
-    setFrom(id ? (origin ?? null) : null)
-  }, [])
-  const story = useMemo<Story>(() => ({ chapter, step, hot, setHot, gate }), [chapter, step, hot, setHot, gate])
+  const spark = useRef<HTMLDivElement>(null)
+  const stick = useRef<HTMLDivElement>(null)
+  const [stage, setStage] = useState(0)
+  const [lang, setLangState] = useState<Lang>('en')
+  const chosen = useRef(false)
+  const hold = useHold()
 
-  // A tap elsewhere lets go of whatever is being pointed at. (A tapped button does not take focus in Safari, so blur alone is not enough.)
-  useEffect(() => {
-    if (!hot) return
-    const away = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.lp-draft-line, .lp-fact')) setHot(undefined)
+  const setLang = useCallback((l: Lang) => {
+    chosen.current = true
+    setLangState(l)
+  }, [])
+  const onFilm = useCallback((s: number, p: number) => {
+    setStage(s)
+    // In the last stage the letter changes language as it is scrolled, until a language is chosen by hand.
+    if (s === 3 && !chosen.current) {
+      const q = (p - 0.66) / 0.34
+      setLangState(q < 0.3 ? 'en' : q < 0.62 ? 'zh-Hant' : 'zh-Hans')
     }
-    document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
-  }, [hot, setHot])
-  const reached = CHAPTERS.findIndex((c) => c.id === chapter)
+  }, [])
+  const goTo = useScenes(root, onFilm)
+  useCursor(spark, stick)
+
+  useEffect(() => {
+    stick.current = root.current?.querySelector<HTMLDivElement>('#stick') ?? null
+  }, [])
 
   useEffect(() => {
     const before = document.title
@@ -1011,74 +1142,62 @@ export default function Landing() {
   }, [])
 
   return (
-    <StoryContext.Provider value={story}>
-      <div className="lp" ref={root} data-ch={chapter}>
-        <a href="#how" className="lp-sr" onFocus={(e) => e.currentTarget.classList.remove('lp-sr')} onBlur={(e) => e.currentTarget.classList.add('lp-sr')} style={{ position: 'fixed', zIndex: 50, top: 8, left: 8, padding: 12, background: 'var(--color-primary)', color: 'var(--color-on-primary)', borderRadius: 8 }}>
-          Skip to how it works
-        </a>
-        <header className="lp-header">
-          <a href="#top" className="lp-home" aria-label={`${PRODUCT_NAME}, top of the page`} onClick={(e) => (e.preventDefault(), goTo('top'))}>
-            <img src={LOGO_FULL.src} srcSet={`${LOGO_FULL.src} 240w, ${LOGO_FULL.src2x} 480w`} sizes="116px" width={116} height={Math.round(116 / LOGO_FULL.ratio)} alt="" />
-          </a>
-          <select className="lp-jump" aria-label="Jump to a chapter" value={chapter} onChange={(e) => goTo(e.target.value)}>
-            {CHAPTERS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <nav className="lp-nav" aria-label="On this page">
-            {CHAPTERS.slice(1, 5).map((c) => (
-              <Anchor key={c.id} to={c.id} current={c.id === chapter}>
-                {c.label}
-              </Anchor>
-            ))}
-          </nav>
-          <div className="lp-header-end">
-            <a className="lp-signin" href="/signin">
-              Sign in
-            </a>
-            <Anchor to="early" className="lp-btn lp-btn--small">
-              Request early access
-            </Anchor>
-          </div>
-        </header>
-
-        {/* Reading progress, with the spark travelling it. Decorative: the index beside it is the control. */}
-        <div className="lp-thread" aria-hidden="true">
-          <div className="lp-thread-fill" />
-          <Spark className="lp-thread-spark" />
-        </div>
-        <nav className="lp-index" aria-label="Chapters">
-          {CHAPTERS.map((c, i) => (
-            <button key={c.id} type="button" aria-current={c.id === chapter} data-reached={i <= reached} onClick={() => goTo(c.id)}>
-              <span>{c.label}</span>
-              <span className="lp-sr">{i <= reached ? '' : ', not reached yet'}</span>
-            </button>
+    <div className="lt" ref={root}>
+      <Jump to="reply" goTo={goTo} className="lt-skip">
+        Skip to early access
+      </Jump>
+      <div className="bar" aria-hidden="true" />
+      <header>
+        <Jump to="top" goTo={goTo}>
+          <img src={LOGO_FULL.src} srcSet={`${LOGO_FULL.src} 240w, ${LOGO_FULL.src2x} 480w`} sizes="116px" width={116} height={30} alt={`${PRODUCT_NAME}, back to top`} />
+        </Jump>
+        <nav aria-label="On this page">
+          {ANCHORS.map((a) => (
+            <Jump key={a.id} to={a.id} goTo={goTo} className="n">
+              {a.label}
+            </Jump>
           ))}
+          <a className="signin" href="/signin">
+            Sign in
+          </a>
+          <Jump to="reply" goTo={goTo} className="btn">
+            Early access
+          </Jump>
         </nav>
+      </header>
 
-        {/* The stage comes first in the page's order, so the hero's Inbox card is reached by keyboard while the hero is on screen. */}
-        <main className="lp-story">
-          <Stage wide={wide} demo={demo} />
-          <div className="lp-chapters">
-            <Hero wide={wide} demo={demo} />
-            <How />
-            <WorkspaceChapter />
-            <Families />
-            <Rules />
-            <EarlyAccess />
+      <main id="top">
+        <Film stage={stage} lang={lang} setLang={setLang} goTo={goTo} />
+        <div className="mq scn" data-tr="slide" aria-hidden="true">
+          <div className="r1">
+            {['Recap', 'Tasks', 'Parent update', '繁體中文', 'Brief', 'Reminder', 'Recap', 'Tasks', 'Parent update', 'Brief'].map((w, i, all) => (
+              <span key={i}>
+                {w}
+                {i < all.length - 1 && <b>THEN</b>}
+              </span>
+            ))}
           </div>
-        </main>
-
-        <footer className="lp-footer">
-          <p>Platinum is a working title for a product in development. The students, parents and messages shown on this page are invented examples.</p>
-          <p>
-            <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>
-          </p>
-        </footer>
-        <Trace from={from} hot={from ? hot : undefined} />
+          <br />
+          <div className="r2">{Array.from({ length: 6 }, () => 'ready when you are').join(' · ')}</div>
+        </div>
+        <Send hold={hold} />
+        <Busywork />
+        <Voice />
+        <Essays />
+        <Reel />
+        <Close sent={hold.state === 'sent'} />
+      </main>
+      <footer>
+        <span>Platinum is a product in development. Everyone shown on this page is invented.</span>
+        <span>
+          <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>
+        </span>
+      </footer>
+      <div className="cur" ref={spark} aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d={SPARK_PATH} fill="#F9F8F6" />
+        </svg>
       </div>
-    </StoryContext.Provider>
+    </div>
   )
 }
