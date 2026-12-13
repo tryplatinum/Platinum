@@ -53,6 +53,12 @@ const SENDER = '33333333-3333-4333-8333-333333333333'
   check('a good request is accepted and trimmed', parsed.success && parsed.data.name === 'Dana Whitfield' && parsed.data.email === 'dana@example.test' && parsed.data.practice === 'Whitfield College Counseling', parsed)
   const bad = (patch: Record<string, unknown>) => !EarlyAccessBody.safeParse({ ...GOOD, ...patch }).success
   for (const email of ['', 'dana', 'dana@', '@example.test', 'dana@example', 'dana example@x.test', 'a@b@c.test', 'dana@exa mple.test']) check(`a bad email is refused: ${JSON.stringify(email)}`, bad({ email }))
+  for (const email of ['a\u0000@b.co', 'a@b\u0000.co', 'a@b.c\u0000o', 'a\u0001@b.co', 'a@b.c\u007fo', 'a\u0085@b.co', 'a	b@c.test', 'a@b.co\u0000']) check(`an email with a control character is refused: ${JSON.stringify(email)}`, bad({ email }))
+  for (const email of ['dana@example.test', 'dana.whitfield+nov@mail.example.test', "o'brien@example.test", 'dana@sub.example.test', 'zoe.chen@例子.test']) check(`an ordinary address is accepted: ${email}`, !bad({ email }))
+  for (const field of ['name', 'practice']) {
+    for (const value of ['Dana\u0000', '\u0000Dana', 'Da\u0000na', '\u0000']) check(`a ${field} with NUL is refused: ${JSON.stringify(value)}`, bad({ [field]: value }))
+    check(`a ${field} with another control character (the server's oneLine handles it) is still accepted`, !bad({ [field]: 'Dana\u0007\u001bx' }))
+  }
   check('an empty name is refused', bad({ name: '' }))
   check('a blank name is refused', bad({ name: '   ' }))
   check('an empty practice is refused', bad({ practice: '' }))
@@ -438,6 +444,7 @@ restoreConsole()
     { email: addr(254) }, { email: addr(255) },
     { practice: 'p'.repeat(160) }, { practice: 'p'.repeat(161) },
     { name: ` ${'n'.repeat(120)} ` }, { practice: ` ${'p'.repeat(161)} ` },
+    { email: 'a\u0000@b.co' }, { email: 'a\u0001@b.co' }, { name: 'Dana\u0000' }, { practice: 'Whit\u0000field' }, { name: 'Dana\u0007' },
   ]
   const disagreements: unknown[] = []
   for (const patch of inputs) {
