@@ -1,5 +1,6 @@
-/* The page around the theater: skip link, progress bar, a minimal header and
-   the footer. The header's full styling will move into its own component. */
+/* The page around the theater: skip link, progress bar, the header pill and
+   the footer (chrome/Header.tsx, chrome/Footer.tsx). Fixed things never move
+   with the scroll; the engine writes only the bar's transform. */
 
 .lt .lt-skip{position:fixed;z-index:100;left:12px;top:12px;padding:12px 16px;border-radius:8px;background:var(--navy);color:var(--porc);font:700 14px/1 var(--sans);text-decoration:none;transform:translateY(-200%)}
 .lt .lt-skip:focus{transform:none}
