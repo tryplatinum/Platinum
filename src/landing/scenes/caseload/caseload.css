@@ -4,11 +4,14 @@
    decorative. Entrances read --in on transform and opacity only. */
 
 .lt .load{background:var(--navy)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .load :is(.load-in,.bign,.stage,.b1,.b1>.in){--in:inherit}
 .lt .load .load-in{position:absolute;inset:0}
 
 /* The big outlined number behind, the count of students. */
-.lt .load .bign{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font:800 min(52vw,78vh)/1 var(--sans);letter-spacing:-.07em;color:transparent;-webkit-text-stroke:2px rgba(173,183,199,.2);font-variant-numeric:tabular-nums;
+.lt .load .bign{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font:800 min(52vw,78vh)/1 var(--sans);color:transparent;-webkit-text-stroke:2px rgba(173,183,199,.2);font-variant-numeric:tabular-nums;
   opacity:var(--in);transform:scale(calc(1.25 - var(--in)*.25));transition:opacity .6s}
+.lt .load .bign{letter-spacing:-.07em}
 .lt .load[data-step="1"] .bign{opacity:0}
 
 /* The names: two columns at the screen's edges, the right one anchored at its right so a lit name grows inward. */
@@ -37,8 +40,8 @@
 .lt .load[data-step="0"] .b2{transform:translateY(60px) scale(.94)}
 .lt .load[data-step="1"] .b1{transform:translateY(-60px) scale(.94)}
 /* A keyboard that reaches the hidden beat shows it. */
-.lt:not([data-still]) .load[data-step="0"]:has(.b2:focus-within) .b2,.lt:not([data-still]) .load[data-step="1"]:has(.b1:focus-within) .b1{opacity:1;transform:none;pointer-events:auto}
-.lt:not([data-still]) .load[data-step="0"]:has(.b2:focus-within) .b1,.lt:not([data-still]) .load[data-step="1"]:has(.b1:focus-within) .b2{opacity:0;pointer-events:none}
+.lt:not([data-still]) .load[data-step="0"]:has(.b2 :focus-visible) .b2,.lt:not([data-still]) .load[data-step="1"]:has(.b1 :focus-visible) .b1{opacity:1;transform:none;pointer-events:auto}
+.lt:not([data-still]) .load[data-step="0"]:has(.b2 :focus-visible) .b1,.lt:not([data-still]) .load[data-step="1"]:has(.b1 :focus-visible) .b2{opacity:0;pointer-events:none}
 /* While the wipe passes, beat one follows it in from the left. */
 .lt .load .b1 .in{transform:translateX(calc((1 - var(--in))*-8vw));opacity:calc(.2 + var(--in)*.8)}
 

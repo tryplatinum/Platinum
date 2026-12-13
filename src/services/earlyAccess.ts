@@ -15,7 +15,7 @@
 // It never throws. Landing code: it imports only shared/ (Zod), never the
 // workspace's store or the Supabase client.
 
-import { EARLY_ACCESS_ACTION, EARLY_ACCESS_COUNSELORS, EARLY_ACCESS_EMAIL, EARLY_ACCESS_LIMITS, EARLY_ACCESS_NOT_OPEN, EarlyAccessSaved, type EarlyAccessCounselors } from '../../shared/earlyAccess'
+import { EARLY_ACCESS_ACTION, EARLY_ACCESS_COUNSELORS, EARLY_ACCESS_EMAIL, EARLY_ACCESS_LIMITS, EARLY_ACCESS_NOT_OPEN, EarlyAccessSaved, hasNul, type EarlyAccessCounselors } from '../../shared/earlyAccess'
 
 export interface EarlyAccessRequest {
   name: string
@@ -39,11 +39,11 @@ export function checkEarlyAccess(request: EarlyAccessRequest): Partial<Record<ke
   const name = request.name.trim()
   const email = request.email.trim()
   const practice = request.practice.trim()
-  if (!name) problems.name = 'Enter your name.'
+  if (!name || hasNul(name)) problems.name = 'Enter your name.'
   else if (name.length > EARLY_ACCESS_LIMITS.name) problems.name = `Shorten your name to ${EARLY_ACCESS_LIMITS.name} characters or fewer.`
   if (!email) problems.email = 'Enter your work email.'
   else if (email.length > EARLY_ACCESS_LIMITS.email || !EARLY_ACCESS_EMAIL.test(email)) problems.email = 'That does not look like an email address. Check it for a missing @ or dot.'
-  if (!practice) problems.practice = 'Enter the name of your practice.'
+  if (!practice || hasNul(practice)) problems.practice = 'Enter the name of your practice.'
   else if (practice.length > EARLY_ACCESS_LIMITS.practice) problems.practice = `Shorten the practice name to ${EARLY_ACCESS_LIMITS.practice} characters or fewer.`
   if (!(EARLY_ACCESS_COUNSELORS as readonly string[]).includes(request.counselors)) problems.counselors = 'Choose how many counselors work in your practice.'
   return problems

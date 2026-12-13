@@ -1,6 +1,8 @@
 /* 6. Essays (porcelain). Entrance on --in: transform only. The strike is drawn at step 1. */
 
 .lt .ess{background:var(--porc);color:var(--navy)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .ess :is(h2,.room,.plan,.doc,.margin){--in:inherit}
 .lt .ess .fit{display:flex;flex-direction:column;padding:calc(var(--u)*7) 5vw calc(var(--u)*2.4)}
 .lt .act.ess h2{font-size:calc(var(--u)*7);margin-top:calc(var(--u)*1.1);transform:translateX(calc((1 - var(--in))*-20vw))}
 .lt .ess .strike{position:relative;white-space:nowrap}
@@ -30,6 +32,7 @@
 .lt .ess .tools .dodge[data-done]{background:transparent!important;color:var(--focus)!important;box-shadow:inset 0 0 0 1.5px var(--focus)!important;text-decoration:line-through;cursor:not-allowed}
 
 .lt .ess .margin{display:grid;gap:14px;align-content:start;padding-top:10px;transform:translateX(calc((1 - var(--in))*44vw))}
+.lt .ess .notes{display:contents}
 .lt .ess .mnote{border-left:3px solid var(--navy);padding:4px 0 4px 10px;font-size:max(12px,calc(var(--u)*1.2));line-height:1.45;color:var(--ink);animation:lt-rise .5s var(--ease)}
 .lt .ess .mnote b{display:block;font:800 12px/1.6 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--focus)}
 .lt .ess .mnote.ghost{opacity:.6}

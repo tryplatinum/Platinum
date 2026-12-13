@@ -23,17 +23,21 @@ export const EARLY_ACCESS_LIMITS = { name: 120, email: 254, practice: 160, websi
 /** The largest body the server reads for this action, in bytes. Every field at its limit, in Chinese, fits. */
 export const EARLY_ACCESS_MAX_BYTES = 4_096
 
-/** One plain address: something, an @, something with a dot. */
-export const EARLY_ACCESS_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+/** One plain address: something, an @, something with a dot, and no control character (Postgres refuses NUL, which would be a 500). */
+export const EARLY_ACCESS_EMAIL = /^[^@\s\p{Cc}]+@[^@\s\p{Cc}]+\.[^@\s\p{Cc}]+$/u
+
+/** Postgres text cannot hold NUL. Other control characters in a name are kept out of the email by the server (oneLine). */
+export const hasNul = (value: string) => value.includes('\u0000')
 
 const text = (max: number) => z.string().trim().min(1).max(max)
+const noNul = (value: string) => !hasNul(value)
 
 /** The body, checked on the server. `website` is the hidden field a person never fills. */
 export const EarlyAccessBody = z.object({
   action: z.literal(EARLY_ACCESS_ACTION),
-  name: text(EARLY_ACCESS_LIMITS.name),
+  name: text(EARLY_ACCESS_LIMITS.name).refine(noNul),
   email: text(EARLY_ACCESS_LIMITS.email).regex(EARLY_ACCESS_EMAIL),
-  practice: text(EARLY_ACCESS_LIMITS.practice),
+  practice: text(EARLY_ACCESS_LIMITS.practice).refine(noNul),
   counselors: z.enum(EARLY_ACCESS_COUNSELORS),
   website: z.string().max(EARLY_ACCESS_LIMITS.website),
 })

@@ -103,7 +103,7 @@ export default function Film() {
     <Scene {...SCENES.after} className="film dark" label={FILM.label} onScroll={onScroll}>
       <div className="glow" ref={first} aria-hidden="true" />
       <div className="clock" aria-hidden="true">
-        4:3{Math.max(1, step)}
+        {FILM.clockPrefix}{Math.max(1, step)}
       </div>
       <div className="world">
         <Caption n={0} className="side" />
@@ -146,7 +146,7 @@ export default function Film() {
                   onClick={() => setHot(line.from)}
                 >
                   {line.text}
-                  <span className="sr">, from the notes: {PHRASE_TEXT.get(line.from)}</span>
+                  <span className="sr">{FILM.fromNotes}{PHRASE_TEXT.get(line.from)}</span>
                 </button>
               ))}
             </div>

@@ -5,14 +5,14 @@
 import type { Ref } from 'react'
 import { LOGO_FULL, PRODUCT_NAME } from '../../brand'
 import { Jump } from '../engine/Theater'
-import { ANCHORS } from '../story'
+import { ANCHORS, CHROME } from '../story'
 import './chrome.css'
 
 /** The first thing a keyboard reaches; visible only while it has focus. */
 export function SkipLink() {
   return (
     <Jump to="reply" className="lt-skip">
-      Skip to early access
+      {CHROME.skip}
     </Jump>
   )
 }
@@ -26,19 +26,19 @@ export function Header() {
   return (
     <header className="top">
       <Jump to="top" className="logo">
-        <img src={LOGO_FULL.src} srcSet={`${LOGO_FULL.src} 240w, ${LOGO_FULL.src2x} 480w`} sizes="116px" width={116} height={30} alt={`${PRODUCT_NAME}, back to top`} />
+        <img src={LOGO_FULL.src} srcSet={`${LOGO_FULL.src} 240w, ${LOGO_FULL.src2x} 480w`} sizes="116px" width={116} height={30} alt={`${PRODUCT_NAME}, ${CHROME.logoSuffix}`} />
       </Jump>
-      <nav aria-label="On this page">
+      <nav aria-label={CHROME.navLabel}>
         {ANCHORS.map((a) => (
           <Jump key={a.id} to={a.id} className="n">
             {a.label}
           </Jump>
         ))}
         <a className="n signin" href="/signin">
-          Sign in
+          {CHROME.signIn}
         </a>
         <Jump to="reply" className="btn">
-          Early access
+          {CHROME.earlyAccess}
         </Jump>
       </nav>
     </header>

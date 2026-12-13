@@ -4,6 +4,8 @@
    a complete state, and a fast scroll to 3 shows all of it. */
 
 .lt .firm{background:var(--mid)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .firm :is(.fw,.ledger,.under){--in:inherit}
 .lt .firm>.fit{display:flex;flex-direction:column;justify-content:center;padding:max(88px,calc(var(--u)*7)) 5vw calc(var(--u)*2.4)}
 .lt .firm .fw{width:100%;max-width:1440px;margin:0 auto}
 .lt .firm h2{font-size:calc(var(--u)*6.4);margin-top:calc(var(--u)*1.1)}
@@ -13,22 +15,18 @@
   box-shadow:calc(var(--u)*.9) calc(var(--u)*.9) 0 rgba(173,183,199,.6);
   transform:translateY(calc((1 - var(--in))*22vh)) rotate(calc((1 - var(--in))*-3deg));transform-origin:30% 100%}
 .lt .firm[data-live]:not([data-done]) .ledger{will-change:transform}
-/* The engine writes --in, --out and --p on the section every frame, and every element below inherits them, so
-   each frame restyles the whole ledger. Only .fit, .ledger and .under read them: everything else gets its own
-   constant copy, which stops the restyle at the first level (6× CPU throttle: a frame went from about 21 ms to 8). */
-.lt .firm .ledger>*,.lt .firm .fw>:not(.ledger):not(.under){--in:0;--out:0;--p:0}
 .lt .firm .paper :focus-visible{outline-color:var(--focus)}
 .lt .firm .lab:focus{outline:none}
 .lt .firm .lab:focus-visible{outline:3px solid var(--focus);outline-offset:4px;border-radius:2px}
 
-/* A row waits as a faint line of the ledger (its label, the flow's empty boxes) until its step; what is
+/* The first row (the counselors) is whole from the scene's first frame. Rows two and three wait as a faint line of the ledger (its label, the flow's empty boxes) until its step; what is
    in it stays hidden, and out of the tab order, until then. */
 .lt .firm .lrow{display:flex;align-items:center;gap:calc(var(--u)*1.3);flex-wrap:wrap;padding-bottom:calc(var(--u)*1.9);border-bottom:1px solid rgba(173,183,199,.6)}
 .lt .firm .lrow:last-child{border:0;padding-bottom:0}
-.lt .firm .lrow>.lab{opacity:.38;transition:opacity .6s}
-.lt .firm .lrow>:not(.lab):not(.flow){opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .5s,transform .7s var(--ease),visibility 0s .7s}
+.lt .firm .lrow:not(.r1)>.lab{opacity:.38;transition:opacity .6s}
+.lt .firm .lrow:not(.r1)>:not(.lab):not(.flow){opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .5s,transform .7s var(--ease),visibility 0s .7s}
 .lt .firm[data-step="1"] .r1>*,.lt .firm[data-step="2"] :is(.r1,.r2)>*,.lt .firm[data-step="3"] .lrow>*{opacity:1}
-.lt .firm[data-step="1"] .r1>:not(.lab),.lt .firm[data-step="2"] .r1>:not(.lab),.lt .firm[data-step="3"] .lrow>:not(.lab){opacity:1;visibility:visible;transform:none;transition:opacity .6s var(--d,0s),transform .8s var(--ease) var(--d,0s),visibility 0s}
+.lt .firm[data-step="1"] .r1>:not(.lab),.lt .firm[data-step="2"] .r1>:not(.lab),.lt .firm[data-step="3"] .lrow>:not(.lab){opacity:1;visibility:inherit;transform:none;transition:opacity .6s var(--d,0s),transform .8s var(--ease) var(--d,0s),visibility 0s}
 .lt .firm .lrow>:nth-child(3){--d:.08s}.lt .firm .lrow>:nth-child(4){--d:.16s}
 .lt .firm .lab{flex:none;width:calc(var(--u)*10.5);font:800 12px/1.3 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--focus)}
 
@@ -61,7 +59,7 @@
 .lt .firm .n4::after{display:none}
 .lt .firm[data-step="2"] .node::before,.lt .firm[data-step="3"] .node::before{transform:none;transition:transform .42s cubic-bezier(.5,0,.6,1) calc(var(--k)*.42s + .25s)}
 .lt .firm[data-step="2"] .node::after,.lt .firm[data-step="3"] .node::after{opacity:1;transition:opacity .15s calc(var(--k)*.42s + .62s)}
-.lt .firm[data-step="2"] .node>*,.lt .firm[data-step="3"] .node>*{opacity:1;visibility:visible;transform:none;transition:opacity .5s,transform .6s var(--ease),visibility 0s;transition-delay:calc(var(--k)*.42s + .3s)}
+.lt .firm[data-step="2"] .node>*,.lt .firm[data-step="3"] .node>*{opacity:1;visibility:inherit;transform:none;transition:opacity .5s,transform .6s var(--ease),visibility 0s;transition-delay:calc(var(--k)*.42s + .3s)}
 /* Confirmed hours and a sent update stay lit; the invoice flashes once when it changes. */
 .lt .firm .node.on{background:var(--navy);color:#fff}
 .lt .firm .node.on b{color:var(--silver)}
@@ -142,7 +140,7 @@
 /* Reduced motion: the whole ledger, every row and the drawn line, in ordinary flow. */
 .lt[data-still] .firm>.fit{display:block;padding:0 5vw}
 .lt[data-still] .firm .ledger{transform:none}
-.lt[data-still] .firm .lrow>*,.lt[data-still] .firm .node,.lt[data-still] .firm .node>*{opacity:1;visibility:visible;transform:none}
+.lt[data-still] .firm .lrow>*,.lt[data-still] .firm .node,.lt[data-still] .firm .node>*{opacity:1;visibility:inherit;transform:none}
 .lt[data-still] .firm .node::before{transform:none}
 .lt[data-still] .firm .node::after{opacity:1}
 .lt[data-still] .firm .under{opacity:1}

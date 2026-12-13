@@ -41,7 +41,7 @@ export default function Essays() {
       <div className="room">
         <div className="paper plan">
           <h4>
-            Plan <i>{PLAN.essay}</i>
+            {ESSAYS.planHead} <i>{PLAN.essay}</i>
           </h4>
           <p className="goal">{PLAN.goal}</p>
           {PLAN.points.map((p, i) => (
@@ -54,7 +54,7 @@ export default function Essays() {
             <i style={{ width: `${(done / PLAN.points.length) * 100}%` }} />
           </div>
           <span className="small" role="status">
-            {done} of {PLAN.points.length} on the page
+            {ESSAYS.onThePage(done, PLAN.points.length)}
           </span>
         </div>
         <div className="paper doc">
@@ -92,15 +92,17 @@ export default function Essays() {
             {refused ? ESSAYS.refused : ''}
           </span>
         </div>
-        <div className="margin" aria-live="polite">
-          {shown.length ? (
-            shown.map((n) => (
+        <div className="margin">
+          {/* Announces only a note that was added; a removed note says nothing. The hint is outside it, so it is not announced when the last note goes. */}
+          <div className="notes" aria-live="polite" aria-atomic="false" aria-relevant="additions">
+            {shown.map((n) => (
               <p key={n.tool} className="mnote">
                 <b>{n.head}</b>
                 {n.text}
               </p>
-            ))
-          ) : (
+            ))}
+          </div>
+          {shown.length ? null : (
             <p className="mnote ghost">
               <b>{ESSAYS.ghostHead}</b>
               {ESSAYS.ghost}
