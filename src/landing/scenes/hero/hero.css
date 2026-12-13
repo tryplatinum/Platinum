@@ -46,7 +46,8 @@
   --k:clamp(0,(var(--p) - var(--a))/.2,1);--f:calc(1 - var(--k));--e:calc(var(--k)*var(--k));--w:calc(4*var(--k)*var(--f));
   --dx:calc(var(--sx) - var(--x));--dy:calc(var(--sy) - var(--y));
   transform:translate(calc(var(--e)*(var(--dx) - 50%) - var(--w)*.2*var(--dy)),calc(var(--e)*(var(--dy) - 50%) + var(--w)*.2*var(--dx))) rotate(calc(var(--r)*var(--f) + var(--k)*var(--spin))) scale(calc(1 - var(--k)*.86));
-  opacity:calc(1 - var(--e)*var(--e));
+  /* Gone by the time it is near the counter pill under the spark (k .8), so a slip never passes under or over it. */
+  opacity:calc(1 - clamp(0,(var(--k) - .5)/.3,1));
   translate:calc(var(--mx)*var(--d)*var(--f)*1px) calc(var(--my)*var(--d)*var(--f)*1px);transition:translate .6s var(--ease)}
 .lt .hero .slip b{display:block;margin-bottom:.45em;font:800 12px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;font-style:normal;color:var(--focus)}
 
