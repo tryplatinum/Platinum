@@ -47,6 +47,8 @@ export const SETTINGS = {
   TEXT_CONSENT: { secret: false, about: 'required: refuse texts without consent, honour the stop list, hold texts in quiet hours.' },
   ALLOW_LOG_TRANSPORT: { secret: false, about: 'Development only: true lets the log transport count as able to send.' },
   PHONE_WAKE_FAKE: { secret: false, about: 'Local work only: 1 records wake emails instead of sending them.' },
+  EARLY_ACCESS_SENDER_USER_ID: { secret: false, about: 'The user id of the founder whose Gmail sends the early access notice.' },
+  EARLY_ACCESS_TO: { secret: true, about: 'The founders’ inbox that gets the early access notice. Must be on SEND_ALLOWLIST too.' },
   PUBLIC_APP_URL: { secret: false, about: 'Public origin for links minted at send time.' },
   GOOGLE_CLIENT_ID: { secret: false, about: 'Google OAuth client id.' },
   GOOGLE_CLIENT_SECRET: { secret: true, about: 'Google OAuth client secret.' },
@@ -195,6 +197,10 @@ export const env = {
     return false
   },
   phoneWakeFake: () => setting('PHONE_WAKE_FAKE') === '1',
+  /** The founder whose Gmail sends the early access notice. Empty: the request is saved and no notice is sent. */
+  earlyAccessSenderUserId: () => setting('EARLY_ACCESS_SENDER_USER_ID'),
+  /** The one address the early access notice goes to, and only while it is on SEND_ALLOWLIST. Empty: saved, no notice. */
+  earlyAccessTo: () => setting('EARLY_ACCESS_TO'),
   /** Without a trailing slash. Empty when not set. */
   publicAppUrl: () => setting('PUBLIC_APP_URL').replace(/\/$/, ''),
 

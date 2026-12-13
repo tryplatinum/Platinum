@@ -8,7 +8,7 @@
 // server/documentSorting.ts, server/dispatch.ts and server/consentRules.ts (texts
 // need consent, the stop list, quiet hours: true once TEXT_CONSENT=required is
 // set, which docs/DEPLOY.md requires before the allowlist is lifted), server/log.ts,
-// server/rateLimit.ts, the export and the deletions. Change this page when any of
+// server/rateLimit.ts, server/earlyAccess.ts (the early access form), the export and the deletions. Change this page when any of
 // those change. A <Blank> is something only the founders or a lawyer can fill in.
 //
 // The contact address is VITE_CONTACT_EMAIL, so it is set in the deployment and
@@ -21,7 +21,7 @@ import { Logo } from '../components/Logo'
 import { usePageTitle } from '../components/ui'
 import { SORTING_SENT } from '../lib/sortingFacts'
 
-const UPDATED = 'December 6, 2026'
+const UPDATED = 'December 12, 2026'
 const CONTACT = (import.meta.env.VITE_CONTACT_EMAIL as string | undefined)?.trim()
 
 function Contact() {
@@ -112,6 +112,13 @@ export function Privacy() {
           count, and nothing else: no page text and no time finer than a day. From your firm’s own records it works out a few habits, such as how often you meet a student and how long a draft waits for you, and from those it may point out
           one thing on Today. This, with anything you type or paste under “How I work”, is visible to you alone: the owner of your firm cannot see it. What you type and paste there, and the habits counted, are given to the AI that drafts
           for you. You can delete what was counted in Settings, How I work, with “Forget this” or “Forget everything”, and clear what you typed there yourself.
+        </p>
+      </Section>
+
+      <Section title="If you ask for early access">
+        <p>
+          The early access form on our home page asks for your name, your work email, the name of your practice and how many counselors work there, and we keep exactly those, with the time you sent them. We use them only to reply to you about early access. They are kept in our own database at Supabase, apart from every
+          firm’s data, where only our server can write them and only the two founders read them, and a copy is emailed from one founder’s Gmail to the founders’ own inbox at Google. They are not given to the AI, added to any firm, or used for anything else. To have them deleted from both places, write to <Contact />.
         </p>
       </Section>
 
