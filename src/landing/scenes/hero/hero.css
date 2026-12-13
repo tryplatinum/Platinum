@@ -1,0 +1,4 @@
+/* STUB: Hero's background, until its own styles arrive. */
+.lt .hero{background:var(--porc)}
+.lt .hero h1{font:400 calc(var(--u)*7)/.94 var(--serif);letter-spacing:-.035em}
+.lt .hero h1 em{color:var(--focus)}
