@@ -29,7 +29,7 @@ function Letter({ lang, setLang }: { lang: Lang; setLang: (lang: Lang) => void }
     return scramble([...box.current.querySelectorAll<HTMLElement>('[data-t]')], SCRAMBLE[lang], 650)
   }, [lang])
   return (
-    <div className="paper letter item">
+    <div className="paper letter item" data-beat="3">
       <div className="head">
         <b>{FILM.letterTo}</b>
         <Pick label={FILM.langLabel} options={LANG_OPTIONS} value={lang} onPick={setLang} />
@@ -129,7 +129,7 @@ export default function Film() {
           </ul>
         </div>
         <Caption n={1} className="top" />
-        <div className="cards">
+        <div className="cards" data-beat="2">
           {DRAFTS.map((d, k) => (
             <div key={d.id} className={`paper card item k${k + 1}`}>
               <h3>

@@ -19,6 +19,36 @@
 // One rAF per scroll event at most, scheduled from a passive scroll listener;
 // nothing runs while the page is idle.
 //
+// Arriving: a scene that becomes live again may still carry the step and values
+// it had when it was last seen. In the frame it becomes live the engine sets
+// `data-arriving` on it (guard.css turns every transition inside it off), writes
+// its fresh values and calls its `onScroll`, and takes `data-arriving` away two
+// animation frames later, after React has committed what onScroll set. So a
+// scene never animates out of a stale state. A keyboard move (below) does the
+// same to every live scene.
+//
+// Keyboard: covered and not-yet-arrived scenes stay `visibility: hidden`, so the
+// browser alone would Tab from the hero straight to the footer. The engine
+// carries focus instead. On Tab and Shift+Tab it finds the next (previous)
+// focusable control in document order, counting controls of hidden scenes. If
+// it lies in a scene, the engine scrolls instantly, only when needed, to where
+// that control shows (see `data-beat` below), and focuses it without scrolling.
+// A control that still does not show there is skipped. A control outside the
+// scenes (header, footer) is focused as usual. Clicks are untouched, and
+// nothing traps focus.
+//
+//   data-beat="n"        on any element in a scene: what is inside shows only at step n
+//   data-beat-from="n"   ... shows from step n on
+//
+// A control without either shows whenever its scene is settled. The engine
+// scrolls to the scene's settled position if that shows the beat, else to
+// `scrollForStep` (timeline.ts).
+//
+// Each scene except the last ends with a visually hidden "Continue to: <next
+// scene's label>" link (shown on focus), a way forward for a screen reader on a
+// phone, where there are no anchors. It is not shown under reduced motion,
+// where every scene is in ordinary flow.
+//
 // `onScroll` identity: each Scene keeps its latest `onScroll` in a ref, updated
 // after every render, and the engine reads that ref when it calls. A scene can
 // pass an inline arrow; changing it never re-registers the scene or re-lays
@@ -29,16 +59,18 @@
 // pinned. The engine sets `data-still` on the closest `.lt`, clears main's
 // height, and gives every scene --in: 1, --out: 0, --p: 1, its last data-step,
 // data-live and data-done, then calls each `onScroll(1, steps.length)` once.
-// Only the progress bar listens to scrolling then (plain document progress).
+// Only the progress bar listens to scrolling then (plain document progress),
+// and Tab is the browser's own.
 //
 // StrictMode-safe: everything is set up in one layout effect and torn down
-// completely in its cleanup (listeners, frame, main's height, data-still and
+// completely in its cleanup (listeners, frames, main's height, data-still and
 // every value written on a scene).
 
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import type { OnSceneScroll, SceneId, SceneProps } from '../contract'
-import { ease, frameAt, layoutTimeline, settledAt, type Timeline } from './timeline'
+import { ease, frameAt, isSettled, layoutTimeline, scrollForStep, settledAt, type Timeline } from './timeline'
 import './engine.css'
+import './guard.css'
 
 // ── Reduced motion, as React state ────────────────────────────────────────────
 
@@ -57,12 +89,21 @@ export function useReducedMotion(): boolean {
 
 // ── The registry scenes join ─────────────────────────────────────────────────
 
+interface Next {
+  id: SceneId
+  label: string
+}
+
 interface Entry {
   id: SceneId
   el: HTMLElement
   length: number
   steps: readonly number[]
+  rest?: number
+  label: string
   onScroll: RefObject<OnSceneScroll | undefined>
+  /** Tells the Scene which scene follows it, for its "Continue to" link. */
+  setNext: (next: Next | null) => void
 }
 
 interface Registry {
@@ -79,7 +120,54 @@ const EngineContext = createContext<Registry | null>(null)
 const ordered = (registry: Registry) =>
   [...registry.entries.values()].sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
 
+const newRegistry = (): Registry => ({ entries: new Map(), changed: null, goTo: null })
+
+// ── Focusable controls ───────────────────────────────────────────────────────
+
+const FOCUSABLE = 'a[href],button,input,select,textarea,summary,iframe,[contenteditable=""],[contenteditable="true"],[tabindex]'
+
+/** Every control Tab could reach in `root`, in document order, including those of hidden scenes. */
+function candidates(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !(el instanceof HTMLInputElement && el.type === 'hidden') && !el.closest('[inert]') && el.getClientRects().length > 0,
+  )
+}
+
+/** The candidate after (or before) `from` in document order; `from` need not be a candidate. */
+function neighbour(list: HTMLElement[], from: Element, back: boolean): HTMLElement | null {
+  if (back) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const rel = from.compareDocumentPosition(list[i])
+      if (rel & Node.DOCUMENT_POSITION_PRECEDING && !(rel & Node.DOCUMENT_POSITION_CONTAINS)) return list[i]
+    }
+    return null
+  }
+  for (const el of list) if (from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) return el
+  return null
+}
+
+/** Shown now: not hidden by any CSS, and laid out. */
+const shows = (el: HTMLElement) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible'
+
+/** What a control's nearest beat container asks of its scene's step. */
+function beatOf(el: HTMLElement, scene: HTMLElement): { step: number; from: boolean } | null {
+  const beat = el.closest<HTMLElement>('[data-beat],[data-beat-from]')
+  if (!beat || !scene.contains(beat)) return null
+  const exact = beat.getAttribute('data-beat')
+  if (exact !== null) return { step: Number(exact), from: false }
+  return { step: Number(beat.getAttribute('data-beat-from')), from: true }
+}
+
 // ── Theater ──────────────────────────────────────────────────────────────────
+
+/**
+ * Wraps the whole page so links outside the Theater (the header, the skip link)
+ * can use `useGoTo` / `Jump`. A Theater without one makes its own.
+ */
+export function EngineProvider({ children }: { children: ReactNode }) {
+  const registry = useMemo(newRegistry, [])
+  return <EngineContext.Provider value={registry}>{children}</EngineContext.Provider>
+}
 
 export interface TheaterProps {
   /** The progress bar, rendered by the page outside main (fixed at the top). The engine sets only its transform. */
@@ -101,18 +189,7 @@ interface Written {
 }
 
 const VALUES = ['--in', '--out', '--p'] as const
-const ATTRS = ['data-live', 'data-done', 'data-step'] as const
-
-const newRegistry = (): Registry => ({ entries: new Map(), changed: null, goTo: null })
-
-/**
- * Wraps the whole page so links outside the Theater (the header, the skip link)
- * can use `useGoTo` / `Jump`. A Theater without one makes its own.
- */
-export function EngineProvider({ children }: { children: ReactNode }) {
-  const registry = useMemo(newRegistry, [])
-  return <EngineContext.Provider value={registry}>{children}</EngineContext.Provider>
-}
+const ATTRS = ['data-live', 'data-done', 'data-step', 'data-arriving'] as const
 
 export function Theater({ bar, children }: TheaterProps) {
   const mainRef = useRef<HTMLElement>(null)
@@ -153,8 +230,32 @@ export function Theater({ bar, children }: TheaterProps) {
       entry.el.focus({ preventScroll: true })
     }
 
+    // ── Arriving: no transitions while a scene takes up fresh values ──
+    const arriving = new Set<HTMLElement>()
+    let arrivalRaf = 0
+    const releaseLater = () => {
+      cancelAnimationFrame(arrivalRaf)
+      // Two frames: the one that paints the fresh state, then one after React has committed what onScroll set.
+      arrivalRaf = requestAnimationFrame(() => {
+        arrivalRaf = requestAnimationFrame(() => {
+          arrivalRaf = 0
+          for (const el of arriving) el.removeAttribute('data-arriving')
+          arriving.clear()
+        })
+      })
+    }
+    const markArriving = (el: HTMLElement) => {
+      if (!arriving.has(el)) {
+        arriving.add(el)
+        el.setAttribute('data-arriving', '')
+      }
+      releaseLater()
+    }
+
     // ── Pinned: one frame ──
-    const frame = () => {
+    /** `snap`: a keyboard move; every live scene takes its values with transitions off. */
+    const frame = (snap = false) => {
+      cancelAnimationFrame(raf)
       raf = 0
       if (!timeline) return
       const local = window.scrollY - mainTop
@@ -165,6 +266,7 @@ export function Theater({ bar, children }: TheaterProps) {
         const was = written.get(entry.id) ?? {}
         written.set(entry.id, was)
         const node = entry.el
+        if (state.live && (snap || !was.live)) markArriving(node)
         if (was.live !== state.live) {
           was.live = state.live
           node.toggleAttribute('data-live', state.live)
@@ -197,7 +299,15 @@ export function Theater({ bar, children }: TheaterProps) {
       }
     }
     const ask = () => {
-      if (!raf) raf = requestAnimationFrame(frame)
+      if (!raf) raf = requestAnimationFrame(() => frame())
+    }
+
+    // ── Which scene follows which, for the "Continue to" links ──
+    const tellNext = () => {
+      scenes.forEach((s, i) => {
+        const next = scenes[i + 1]
+        s.setNext(next ? { id: next.id, label: next.label } : null)
+      })
     }
 
     // ── Pinned: layout ──
@@ -208,7 +318,7 @@ export function Theater({ bar, children }: TheaterProps) {
       if (!force && h === measured.h && w === measured.w && scenes.length === measured.n) return
       measured = { h, w, n: scenes.length }
       timeline = layoutTimeline(
-        scenes.map((s) => ({ id: s.id, length: s.length, steps: s.steps })),
+        scenes.map((s) => ({ id: s.id, length: s.length, steps: s.steps, rest: s.rest })),
         h,
       )
       main.style.height = `${Math.round(timeline.total + h)}px`
@@ -221,12 +331,14 @@ export function Theater({ bar, children }: TheaterProps) {
         else if (!s.el.hasAttribute('data-step')) s.el.setAttribute('data-step', '0')
       }
       written = next
+      tellNext()
       ask()
     }
 
     // ── Still: everything in its final state, in document order ──
     const settleAll = () => {
       scenes = ordered(reg)
+      tellNext()
       for (const s of scenes) {
         const was = written.get(s.id) ?? {}
         written.set(s.id, was)
@@ -284,6 +396,50 @@ export function Theater({ bar, children }: TheaterProps) {
     const onHash = () => fromHash()
     const onLoad = () => fromHash(true)
 
+    // ── Keyboard: Tab carries focus through hidden scenes and beats ──
+    /** Scrolls, only if needed, to where `el` (in scene `index`) shows. */
+    const bringOut = (el: HTMLElement, index: number) => {
+      if (!timeline) return
+      const t = timeline
+      const entry = scenes[index]
+      const beat = beatOf(el, entry.el)
+      const fits = (step: number) => !beat || (beat.from ? step >= beat.step : step === beat.step)
+      const local = window.scrollY - mainTop
+      if (isSettled(t, index, local) && fits(frameAt(t, local)[index].step)) return
+      const rest = settledAt(t, index)
+      const top = fits(frameAt(t, rest)[index].step) ? rest : scrollForStep(t, index, beat?.step ?? 0)
+      window.scrollTo({ top: Math.round(mainTop + top), behavior: 'instant' })
+      frame(true)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || !root || !timeline) return
+      const active = document.activeElement
+      if (!active || !root.contains(active)) return
+      const back = e.shiftKey
+      const list = candidates(root)
+      const fromScene = Boolean(active.closest('.act'))
+      let cand = neighbour(list, active, back)
+      while (cand) {
+        const sceneEl = cand.closest<HTMLElement>('.act')
+        const index = sceneEl ? scenes.findIndex((s) => s.el === sceneEl) : -1
+        if (index < 0) {
+          // Outside the scenes: the browser's own move is the same, unless focus is leaving a scene.
+          if (fromScene && shows(cand)) {
+            e.preventDefault()
+            cand.focus()
+          }
+          return
+        }
+        bringOut(cand, index)
+        if (shows(cand)) {
+          e.preventDefault()
+          cand.focus({ preventScroll: true })
+          return
+        }
+        cand = neighbour(list, cand, back)
+      }
+    }
+
     // ── Wire up ──
     if (reduce) {
       root?.setAttribute('data-still', '')
@@ -303,6 +459,7 @@ export function Theater({ bar, children }: TheaterProps) {
       frame()
       window.addEventListener('scroll', ask, { passive: true })
       window.addEventListener('resize', onResize)
+      document.addEventListener('keydown', onKey)
       document.fonts?.ready.then(() => alive && layout()).catch(() => undefined)
     }
     function onResize() {
@@ -318,12 +475,15 @@ export function Theater({ bar, children }: TheaterProps) {
     return () => {
       alive = false
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(arrivalRaf)
+      arriving.clear()
       window.removeEventListener('scroll', ask)
       window.removeEventListener('scroll', askStill)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('resize', askStill)
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('load', onLoad)
+      document.removeEventListener('keydown', onKey)
       reg.changed = null
       reg.goTo = null
       main.style.height = ''
@@ -350,10 +510,12 @@ export function Theater({ bar, children }: TheaterProps) {
 // ── Scene ────────────────────────────────────────────────────────────────────
 
 /** One scene: <section class="act …"> with the `.fit` box inside. Must be rendered inside a Theater. */
-export function Scene({ id, length, steps, transition, className, label, onScroll, children }: SceneProps) {
+export function Scene({ id, length, steps, rest, transition, className, label, onScroll, children }: SceneProps) {
   const registry = useContext(EngineContext)
   const el = useRef<HTMLElement>(null)
   const latest = useRef<OnSceneScroll | undefined>(onScroll)
+  const [next, setNextState] = useState<Next | null>(null)
+  const setNext = useCallback((n: Next | null) => setNextState((was) => (was?.id === n?.id && was?.label === n?.label ? was : n)), [])
   useLayoutEffect(() => {
     latest.current = onScroll
   })
@@ -362,17 +524,22 @@ export function Scene({ id, length, steps, transition, className, label, onScrol
   useLayoutEffect(() => {
     const node = el.current
     if (!registry || !node) return
-    const entry: Entry = { id, el: node, length, steps: stepsKey ? stepsKey.split(',').map(Number) : [], onScroll: latest }
+    const entry: Entry = { id, el: node, length, rest, label, steps: stepsKey ? stepsKey.split(',').map(Number) : [], onScroll: latest, setNext }
     registry.entries.set(id, entry)
     registry.changed?.()
     return () => {
       if (registry.entries.get(id) === entry) registry.entries.delete(id)
       registry.changed?.()
     }
-  }, [registry, id, length, stepsKey])
+  }, [registry, id, length, rest, label, stepsKey, setNext])
   return (
     <section ref={el} className={`act ${className}`} id={id} tabIndex={-1} aria-label={label} data-tr={transition === 'none' ? undefined : transition}>
       <div className="fit">{children}</div>
+      {next && (
+        <Jump to={next.id} className="lt-next">
+          Continue to: {next.label}
+        </Jump>
+      )}
     </section>
   )
 }

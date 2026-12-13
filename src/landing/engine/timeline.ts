@@ -19,6 +19,8 @@ export interface TimelineSpec {
   id: string
   length: number
   steps: readonly number[]
+  /** Where the scene settles, as progress through its body. */
+  rest?: number
 }
 
 export interface SceneWindow {
@@ -30,6 +32,7 @@ export interface SceneWindow {
   /** Where its body ends: the next scene's `start`. */
   end: number
   steps: readonly number[]
+  rest?: number
 }
 
 export interface Timeline {
@@ -67,7 +70,7 @@ export function layoutTimeline(specs: readonly TimelineSpec[], vh: number): Time
   const scenes = specs.map((spec, i) => {
     const size = Math.max(0, spec.length) * vh
     const enter = i === 0 ? 0 : Math.min(ENTER * vh, size)
-    const window: SceneWindow = { id: spec.id, start: y, bodyStart: y + enter, end: y + size, steps: spec.steps }
+    const window: SceneWindow = { id: spec.id, start: y, bodyStart: y + enter, end: y + size, steps: spec.steps, rest: spec.rest }
     y += size
     return window
   })
@@ -90,10 +93,43 @@ export function frameAt(timeline: Timeline, scroll: number): SceneFrame[] {
   })
 }
 
-/** Where a scene sits in a settled, good state: just past its first step, or 15% in without steps; 0 for the first. */
+/**
+ * Where a scene sits in a settled, good state: at its `rest` when it has one,
+ * else just past its first step, or 15% in without steps; 0 for the first scene
+ * unless it has a `rest`.
+ */
 export function settledAt(timeline: Timeline, index: number): number {
   const s = timeline.scenes[index]
-  if (!s || index === 0) return 0
+  if (!s) return 0
+  if (s.rest !== undefined) return s.bodyStart + (s.end - s.bodyStart) * clamp01(s.rest)
+  if (index === 0) return 0
   const rest = s.steps.length ? Math.min(1, s.steps[0] + 0.03) : 0.15
   return s.bodyStart + (s.end - s.bodyStart) * rest
+}
+
+/** The lowest step a scene can show: 1 when its first threshold is 0 (it is passed as soon as the body starts). */
+export const firstStep = (steps: readonly number[]) => (steps.length && steps[0] <= 0 ? 1 : 0)
+
+/**
+ * The scroll position where scene `index` shows `step`, settled: mid-way between
+ * that step's threshold and the next one, or just past the threshold for the
+ * last step. A step the scene cannot show is moved to the nearest it can. For a
+ * scene without steps this is its settled position.
+ */
+export function scrollForStep(timeline: Timeline, index: number, step: number): number {
+  const s = timeline.scenes[index]
+  if (!s) return 0
+  const n = s.steps.length
+  if (n === 0) return settledAt(timeline, index)
+  const k = Math.min(n, Math.max(firstStep(s.steps), Math.round(step)))
+  const lo = k === 0 ? 0 : s.steps[k - 1]
+  const progress = k < n ? (lo + s.steps[k]) / 2 : Math.min(1, lo + 0.03)
+  return s.bodyStart + (s.end - s.bodyStart) * progress
+}
+
+/** Whether scene `index` is fully in view at `scroll`: arrived, not covered at all, and main still pinned. */
+export function isSettled(timeline: Timeline, index: number, scroll: number): boolean {
+  if (scroll < 0 || scroll > timeline.total) return false
+  const f = frameAt(timeline, scroll)[index]
+  return Boolean(f && f.live && f.arrived >= 1 && f.covered <= 0)
 }
