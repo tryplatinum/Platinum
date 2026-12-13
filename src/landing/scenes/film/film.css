@@ -1,0 +1,118 @@
+/* Scene 2, "After the meeting" (src/landing/scenes/film/Film.tsx). The beats
+   switch on the section's data-step; each step is a whole picture by itself.
+   Only transform, opacity and clip-path move; --mx and --my (the pointer) tilt
+   the sheets and move the glow. Nothing here reads the scroll except the
+   engine's data-step. */
+
+.lt .film{background:var(--mid)}
+/* --mx and --my do not inherit (engine.css): pass them down to the glow and the sheets. */
+.lt .film :is(.glow,.world,.cards,.item){--mx:inherit;--my:inherit}
+.lt .film .glow{position:absolute;inset:-20%;background:radial-gradient(38vmax 38vmax at calc(50% + var(--mx)*60%) calc(50% + var(--my)*60%),rgba(173,183,199,.26),transparent 60%)}
+.lt .film .clock{position:absolute;inset:0;display:grid;place-items:center;font:800 min(46vw,70vh)/1 var(--sans);letter-spacing:-.07em;color:transparent;-webkit-text-stroke:2px rgba(173,183,199,.14);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* The captions: only the beat's own is seen, and only it is read. */
+.lt .film .cap{position:absolute;z-index:5;opacity:0;visibility:hidden;transform:translateY(40px);pointer-events:none;
+  transition:opacity .6s,transform .9s var(--ease),visibility 0s linear .9s}
+.lt .film .kicker .k-touch{display:none}
+@media (hover:none){.lt .film .kicker .k-pointer{display:none}.lt .film .kicker .k-touch{display:inline}}
+.lt .film .cap h2{margin-top:calc(var(--u)*1.1);font-size:calc(var(--u)*5.2)}
+.lt .film .cap.side{left:5vw;top:50%;width:min(41vw,600px);margin-top:-20vh}
+.lt .film .cap.top{left:0;right:0;top:calc(var(--u)*7);text-align:center}
+.lt .film .cap.top h2{font-size:calc(var(--u)*4.4)}
+.lt .film[data-step="1"] .c1,.lt .film[data-step="2"] .c2,.lt .film[data-step="3"] .c3{opacity:1;visibility:inherit;transform:none;transition-delay:0s}
+
+/* The sheets. Each one sits at the centre and is moved by its own custom properties. */
+.lt .film .world{position:absolute;inset:0;perspective:1500px}
+.lt .film .cards{display:contents}
+.lt .film .item{position:absolute;left:50%;top:50%;opacity:0;visibility:hidden;
+  transition:transform 1.1s var(--ease) var(--dl,0s),opacity .7s var(--ease) var(--dl,0s),visibility 0s linear calc(1.1s + var(--dl,0s));
+  transform:translate(calc(-50% + var(--x,0px)),calc(-50% + var(--y,0px))) rotateX(calc(var(--my)*-4deg)) rotateY(calc(var(--mx)*5deg)) rotate(var(--r,0deg)) scale(var(--sc,1))}
+
+.lt .film .note{width:calc(var(--u)*27);padding:calc(var(--u)*1.8) calc(var(--u)*2) calc(var(--u)*2.1);--x:0vw;--y:60vh;--r:10deg;--sc:1}
+.lt .film .note .head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid var(--navy);padding-bottom:.6em;margin-bottom:.4em}
+.lt .film .note .head b{font:800 max(12px,calc(var(--u)*1.05))/1 var(--sans);color:var(--navy)}
+.lt .film .note .head span{font:600 max(12px,calc(var(--u)*.78))/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;opacity:.6}
+.lt .film .note li{font:italic 400 calc(var(--u)*1.5)/1.2 var(--serif);padding:.42em 0;border-bottom:1px solid rgba(173,183,199,.5)}
+.lt .film .ph{background:linear-gradient(var(--silver),var(--silver)) 0 100%/0% 30% no-repeat;transition:background-size .5s var(--ease),color .3s;border-radius:2px}
+.lt .film .ph[data-lit="true"]{background-size:100% 30%}
+.lt .film .ph[data-hot="true"]{background:var(--navy);color:#fff}
+
+.lt .film[data-step="0"] .note{--y:4vh;--r:5deg;--sc:1.1}
+.lt .film[data-step="1"] .note{--x:20vw;--y:3vh;--r:-2deg;--sc:1.22}
+.lt .film[data-step="2"] .note{--x:0vw;--y:8vh;--r:0deg;--sc:.8}
+.lt .film[data-step="3"] .note{--x:-70vw;--y:10vh;--r:-18deg;--sc:.6}
+.lt .film[data-step="0"] .note,.lt .film[data-step="1"] .note,.lt .film[data-step="2"] .note{opacity:1;visibility:inherit;--dl:0s;transition-delay:0s,0s,0s}
+
+.lt .film .card{width:calc(var(--u)*21);padding:calc(var(--u)*1.1) calc(var(--u)*1.3);--x:0vw;--y:7vh;--sc:.2}
+.lt .film .card h3{margin:0 0 .7em;font:800 max(12px,calc(var(--u)*.78))/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--navy);display:flex;justify-content:space-between}
+.lt .film .card h3 i{font:italic 400 1.15em/1 var(--serif);letter-spacing:0;text-transform:none;opacity:.6}
+.lt .film .card button{position:relative;display:block;width:100%;text-align:left;font:500 max(12px,calc(var(--u)*.98))/1.35 var(--sans);color:var(--ink);padding:.5em .4em;border-top:1px solid rgba(173,183,199,.5);border-radius:2px;transition:background .2s}
+.lt .film .card button:hover,.lt .film .card button:focus-visible{background:rgba(173,183,199,.3)}
+.lt .film .card button:focus-visible{outline-offset:-3px}
+.lt .film[data-step="2"] .card{opacity:1;visibility:inherit;--x:var(--cx);--y:var(--cy);--r:var(--cr);--sc:1.12;transition-delay:var(--dl,0s),var(--dl,0s),0s}
+.lt .film[data-step="3"] .card{--x:calc(var(--cx)*2.4);--y:calc(var(--cy)*2);--r:calc(var(--cr)*5);--sc:.7}
+.lt .film .k1{--cx:-31vw;--cy:-8vh;--cr:-5deg}
+.lt .film .k2{--cx:-28vw;--cy:26vh;--cr:3deg;--dl:.06s}
+.lt .film .k3{--cx:31vw;--cy:-8vh;--cr:4deg;--dl:.12s}
+.lt .film .k4{--cx:28vw;--cy:26vh;--cr:-3deg;--dl:.18s}
+
+.lt .film .letter{width:calc(var(--u)*41);padding:calc(var(--u)*1.8) calc(var(--u)*2.1) calc(var(--u)*2);--x:0vw;--y:70vh;--sc:.6;--r:8deg}
+.lt .film[data-step="3"] .letter{--x:19vw;--y:4vh;--sc:1.06;--r:1.5deg;opacity:1;visibility:inherit;transition-delay:0s,0s,0s}
+.lt .film .letter .head{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:1em}
+.lt .film .letter .head b{font:800 max(12px,calc(var(--u)*.98))/1 var(--sans);color:var(--navy)}
+.lt .film .letter .txt{font:400 calc(var(--u)*1.55)/1.5 var(--serif);min-height:10.6em}
+.lt .film .letter .fact{background:rgba(173,183,199,.38);box-shadow:0 0 0 2px rgba(173,183,199,.38);border-radius:3px;font-weight:500;color:var(--navy)}
+.lt .film .letter .foot{margin-top:.9em;font:600 12px/1.3 var(--sans);color:var(--navy);opacity:.75}
+
+@media (max-width:900px){
+  .lt .film .cap.side,.lt .film .cap.top{left:5vw;right:5vw;width:auto;top:max(76px,calc(var(--u)*9));margin-top:0;text-align:left}
+  .lt .film .cap h2,.lt .film .cap.top h2{font-size:calc(var(--u)*4.3)}
+  .lt .film .clock{align-items:end;font-size:52vw;padding-bottom:3vh}
+  .lt .film .note{width:calc(var(--u)*34)}
+  .lt .film .note li{font-size:calc(var(--u)*1.9)}
+  .lt .film[data-step="0"] .note{--y:14vh;--sc:.9}
+  .lt .film[data-step="1"] .note{--x:0vw;--y:15vh;--sc:1}
+  .lt .film[data-step="2"] .note{--y:-11vh;--sc:.5}
+  .lt .film .card{width:calc(var(--u)*19.5)}
+  .lt .film .card button{font-size:max(12px,calc(var(--u)*1.25))}
+  .lt .film .card h3{font-size:max(12px,calc(var(--u)*1))}
+  .lt .film[data-step="2"] .card{--sc:1}
+  .lt .film .k1{--cx:-23.5vw;--cy:11vh}
+  .lt .film .k2{--cx:23.5vw;--cy:13vh}
+  .lt .film .k3{--cx:-23.5vw;--cy:33vh}
+  .lt .film .k4{--cx:23.5vw;--cy:34vh}
+  .lt .film .letter{width:90vw;padding:18px}
+  .lt .film[data-step="3"] .letter{--x:0vw;--y:15vh;--r:1deg;--sc:1}
+  .lt .film .letter .txt{font-size:16px;min-height:13em}
+  .lt .film .letter .head b{font-size:13px}
+  .lt .film .letter .foot .more{display:none}
+}
+
+/* A short phone: in the four drafts' beat the notes page would be a thumbnail too small to read, so it fades out
+   (the same transition the other sheets use) and the four drafts have the room. */
+@media (max-width:900px) and (max-height:700px){
+  .lt .film[data-step="2"] .note{--y:-16vh;--sc:.42;opacity:0;visibility:hidden;transition-delay:0s,0s,1.1s}
+  .lt .film[data-step="2"] .card{--sc:.86}
+  .lt .film .k1{--cy:6vh}
+  .lt .film .k2{--cy:6vh}
+  .lt .film .k3{--cy:31vh}
+  .lt .film .k4{--cy:31vh}
+}
+
+/* Reduced motion: the notes, the four drafts and the letter one after the other, each under its own caption. */
+.lt[data-still] .act.film{overflow:hidden}
+.lt[data-still] .film .fit{padding:calc(var(--u)*8) 5vw calc(var(--u)*6)}
+.lt[data-still] .film .glow{inset:0}
+.lt[data-still] .film .clock{display:none}
+.lt[data-still] .film .world{position:relative;inset:auto;perspective:none;display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*2.4);max-width:760px;margin:0 auto}
+.lt[data-still] .film .cap{position:relative;left:auto;right:auto;top:auto;width:100%;margin:calc(var(--u)*3) 0 0;opacity:1;visibility:inherit;transform:none;text-align:left}
+.lt[data-still] .film .cap:first-child{margin-top:0}
+.lt[data-still] .film .cap h2,.lt[data-still] .film .cap.top h2{font-size:max(30px,calc(var(--u)*4.4))}
+.lt[data-still] .film .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:calc(var(--u)*2);width:100%}
+.lt[data-still] .film .item{position:relative;left:auto;top:auto;transform:none;opacity:1;visibility:inherit;--dl:0s}
+.lt[data-still] .film .note,.lt[data-still] .film .letter{width:100%;padding:calc(var(--u)*2.2)}
+.lt[data-still] .film .card{width:auto;padding:calc(var(--u)*1.6)}
+.lt[data-still] .film .note li{font-size:max(17px,calc(var(--u)*1.5))}
+.lt[data-still] .film .card button{font-size:max(14px,calc(var(--u)*1))}
+.lt[data-still] .film .letter .txt{font-size:max(16px,calc(var(--u)*1.55));min-height:0}
+.lt[data-still] .film .letter .foot .more{display:inline}

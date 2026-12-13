@@ -9,6 +9,7 @@
 import { createServer } from 'node:http'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 interface HeaderRule {
   source: string
@@ -39,7 +40,7 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.argv[2] ?? 4173)
   const roots = [process.argv[3], 'dist'].filter((r): r is string => Boolean(r)).map((r) => join(process.cwd(), r))
   createServer((req, res) => {

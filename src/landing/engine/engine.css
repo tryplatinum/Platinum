@@ -1,0 +1,43 @@
+/* The scroll engine's only layout (src/landing/engine/Theater.tsx). One tall
+   main, one screen pinned by the browser itself, every scene stacked inside it.
+   Nothing here depends on the scroll position except through --in, --out and
+   --p, and those move only transform, opacity and clip-path on a scene. */
+
+@import './transitions.css';
+
+/* The engine writes these on a scene's <section> every frame (--mx and --my from useTilt, on pointer move). They
+   are registered so they do NOT inherit: otherwise every descendant of a live scene is restyled every frame.
+   Each one is passed down on purpose (`--in:inherit` and so on) along the path from the section to the elements
+   that read it, and only along that path: the .fit box below, the section's pseudo-elements, and each scene's own
+   rules in its CSS file. Registered globally, so no CSS outside src/landing/ may use these names (test-landing-css). */
+@property --in{syntax:'<number>';inherits:false;initial-value:1}
+@property --out{syntax:'<number>';inherits:false;initial-value:0}
+@property --p{syntax:'<number>';inherits:false;initial-value:0}
+@property --mx{syntax:'<number>';inherits:false;initial-value:0}
+@property --my{syntax:'<number>';inherits:false;initial-value:0}
+
+.lt main.show{position:relative;display:block}
+.lt .theater{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:var(--mid)}
+
+/* A scene: hidden unless live; nothing composited while it is covered or not yet here. */
+.lt .act{position:absolute;inset:0;overflow:hidden;visibility:hidden;--in:1;--out:0;--p:0;contain:layout paint}
+.lt .act[data-live]{visibility:inherit}
+.lt .act::before,.lt .act::after{--in:inherit;--out:inherit}
+.lt .act>.fit{--in:inherit;--out:inherit;--p:inherit;--mx:inherit;--my:inherit}
+.lt .act:focus{outline:none}
+.lt .act:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+.lt .act h2{font:400 calc(var(--u)*6.2)/.94 var(--serif);letter-spacing:-.035em}
+@media (max-width:900px){.lt .act h2{font-size:calc(var(--u)*4.6)}}
+
+/* Covered, arriving and at rest: the transitions, the covered dim and what is promoted are in transitions.css. */
+
+/* Reduced motion: nothing pinned. Scenes are ordinary sections in document order, one after another, each on its
+   own background, with room above for the header pill (an anchor lands a section's top at the window's top) and no
+   clip, transform, overlay or shadow left over. Each scene's own CSS lays out its contents under .lt[data-still]. */
+.lt[data-still] main.show{height:auto!important}
+.lt[data-still] .theater{position:relative;top:auto;height:auto;overflow:visible}
+.lt[data-still] .act{position:relative;inset:auto;visibility:inherit;overflow:visible;contain:none;clip-path:none;transform:none;will-change:auto;box-shadow:none;
+  padding:clamp(96px,13vh,136px) 0 clamp(64px,10vh,112px)}
+.lt[data-still] .act::before,.lt[data-still] .act::after{display:none}
+.lt[data-still] .act>.fit{position:relative;inset:auto;transform:none;will-change:auto;max-width:1440px;margin:0 auto}
+@media (max-width:900px){.lt[data-still] .act{padding:88px 0 56px}}

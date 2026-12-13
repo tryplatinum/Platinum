@@ -1,0 +1,35 @@
+/* 5. Voice (silver). Entrance on --in: transform only. Habits light on "Yours". */
+
+.lt .voice{background:var(--silver);color:var(--mid)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .voice :is(.fit>.in,.fit>.in>div,h2,.vrow,.traits,.vcard){--in:inherit}
+.lt .voice .fit{display:grid;place-items:center;padding:calc(var(--u)*7) 5vw calc(var(--u)*3)}
+.lt .voice .in{width:min(1180px,100%);display:grid;gap:calc(var(--u)*3)}
+.lt .voice.light .kicker{color:var(--navy)}
+.lt .act.voice h2{font-size:calc(var(--u)*8.6);margin-top:calc(var(--u)*1.6);transform:translateX(calc((1 - var(--in))*30vw))}
+.lt .voice.light h2 em{color:var(--porc)}
+
+.lt .voice .vrow{display:grid;grid-template-columns:.8fr 1.2fr;gap:calc(var(--u)*3.6);align-items:center}
+.lt .voice .traits{display:flex;flex-wrap:wrap;gap:.7em;transform:translateX(calc((1 - var(--in))*-46vw))}
+.lt .voice .traits li{padding:.65em 1.1em;border-radius:999px;font:700 max(12px,calc(var(--u)*1.25))/1 var(--sans);box-shadow:inset 0 0 0 1.5px var(--navy);color:var(--navy);opacity:.35;transition:opacity .6s var(--ease),background .6s var(--ease),color .6s var(--ease),transform .6s var(--ease)}
+.lt .voice .traits li[data-on]{opacity:1;background:var(--navy);color:var(--porc);transform:rotate(var(--tr,0deg)) scale(1.06);transition-delay:calc(.2s + var(--i)*.22s)}
+.lt .voice .traits li:nth-child(odd){--tr:-3deg}
+.lt .voice .traits li:nth-child(even){--tr:2deg}
+
+.lt .voice .vcard{padding:calc(var(--u)*2.2);transform:translateY(calc((1 - var(--in))*50vh)) rotate(calc(1.5deg + (1 - var(--in))*16deg))}
+.lt .voice .vcard .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:1em}
+.lt .voice .vcard .head b{font:800 12px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--navy)}
+.lt .voice .vtext{font:400 calc(var(--u)*1.9)/1.4 var(--serif);min-height:5.8em}
+
+@media (max-width:900px){
+  .lt .voice .fit{padding-top:76px}
+  .lt .act.voice h2{font-size:calc(var(--u)*5.6)}
+  .lt .voice .vrow{grid-template-columns:1fr;gap:18px}
+  .lt .voice .traits li{font-size:13px}
+  .lt .voice .vtext{font-size:17px;min-height:7em}
+}
+
+/* Reduced motion: an ordinary block in flow, "Yours" with every habit lit. */
+.lt[data-still] .voice .fit{display:block;padding:64px 5vw 56px}
+.lt[data-still] .voice .in{margin:0 auto}
+.lt[data-still] .voice .traits li{transition-delay:0s}

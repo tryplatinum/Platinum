@@ -16,6 +16,8 @@
 //         folder closed to some members.
 //         Or invoice_page: a parent's invoice page, which is not a student's
 //         at all (see "A parent's invoice link" below).
+//         Or early_access: the landing page's early access form, which is
+//         not a student's either (see "The early access form" below).
 //
 // A student has no login. The token (32 random bytes) is the whole credential.
 // Only its SHA-256 hash is stored. An unknown token and a revoked one get the
@@ -46,13 +48,29 @@
 // or sign-in is read for it. Its limits (by address, by the secret, by its
 // first characters) and its count of links that open nothing are its own,
 // under keys a student link never uses, so neither can lock the other out.
+//
+// The early access form: POST { "action": "early_access", name, email,
+// practice, counselors, website } (shared/earlyAccess.ts). It lives here for
+// the same reason as the invoice link (twelve functions at most), and because
+// this is the route that already answers people who are not signed in. No
+// student token or sign-in is read for it. Its own limit (5 an hour from one
+// address, under a key nothing else uses) and its own size cap come first;
+// then server/earlyAccess.ts saves the request and emails the founders' inbox.
+// Answers:
+//   200 { ok: true, saved: true }   saved (whether or not the email went out),
+//                                   and also when the hidden field was filled
+//   503 not_open                    nowhere to save it yet (no table, no service role)
+//   500 save_failed                 it was not saved; try again
+//   400, 413, 429                   the front door's refusals, in its own words
 
 import { z } from 'zod'
 import { INVOICE_ACTION, InvoiceRequest } from '../shared/billing.js'
+import { EARLY_ACCESS_ACTION, EARLY_ACCESS_MAX_BYTES, EARLY_ACCESS_NOT_OPEN, EarlyAccessBody } from '../shared/earlyAccess.js'
 import { STUDENT_TOKEN_HEADER } from '../shared/constants.js'
 import { STUDENT_TOKEN, STUDENT_UPLOAD, STUDENT_WRITE, type StudentErrorCode } from '../shared/student.js'
 import { STUDENT_BODY_MAX_BYTES, STUDENT_ESSAY_BODY_MAX_BYTES, STUDENT_LARGE_ACTIONS, STUDENT_PLATFORM, STUDENT_PLATFORM_ACTIONS, type StudentPlatformAction } from '../shared/studentApi.js'
 import { inBackground } from '../server/documentSorting.js'
+import { earlyAccess, earlyAccessSeam } from '../server/earlyAccess.js'
 import { DEFAULTS, HttpError, failure, limit, missingFor, ok, route, type Ctx, type Messages, type RouteSpec } from '../server/http.js'
 import { MissingSetting } from '../server/env.js'
 import { hashSecret, invoicePage } from '../server/invoiceLink.js'
@@ -154,6 +172,23 @@ async function openInvoice(ctx: Ctx): Promise<Response> {
   return ok({ ok: true, data: page })
 }
 
+// ── The early access form ───────────────────────────────────────────────────
+
+/** A person sends one, perhaps again after a typo: a handful an hour from one address. */
+const EARLY_ACCESS_MAX_PER_HOUR = 5
+const HOUR_SECONDS = 60 * 60
+
+/** The landing page's early access form. Nothing of a student's is read. */
+async function openEarlyAccess(ctx: Ctx): Promise<Response> {
+  await limit(ctx, `early-access-addr:${ctx.address}`, EARLY_ACCESS_MAX_PER_HOUR, HOUR_SECONDS, DEFAULTS.rateLimited)
+  if (Buffer.byteLength(ctx.text) > EARLY_ACCESS_MAX_BYTES) throw new HttpError(413, ...DEFAULTS.tooLarge)
+  const body = ctx.body(EarlyAccessBody, { invalid: DEFAULTS.invalid })
+  const { answer } = await earlyAccess(body, earlyAccessSeam.deps())
+  if (answer === 'saved') return ok({ ok: true, saved: true })
+  if (answer === 'not_open') throw new HttpError(503, EARLY_ACCESS_NOT_OPEN, 'Early access requests are not open yet.')
+  throw new HttpError(500, 'save_failed', 'Your request was not saved. Please try again.')
+}
+
 const MESSAGES: Messages = {
   tooLarge: ['too_large', 'That is too long. Shorten it and try again.'],
   badJson: ['bad_request', 'The request was not valid.'],
@@ -220,6 +255,8 @@ export const POST = route({ ...SPEC, method: 'POST' }, async (ctx) => {
   const action = ACTION.safeParse(ctx.raw).data?.action
   // A parent's invoice link, before anything of a student's is read.
   if (action === INVOICE_ACTION) return openInvoice(ctx)
+  // The landing page's early access form, before anything of a student's is read.
+  if (action === EARLY_ACCESS_ACTION) return openEarlyAccess(ctx)
   // The older cap for every body but an essay's text, before anything is looked up.
   if (!STUDENT_LARGE_ACTIONS.includes(action ?? '') && Buffer.byteLength(ctx.text) > STUDENT_BODY_MAX_BYTES) throw new HttpError(413, ...ctx.messages.tooLarge)
   const link = await open(ctx)

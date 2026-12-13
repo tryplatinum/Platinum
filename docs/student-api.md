@@ -276,6 +276,25 @@ Answers `{ "ok": true, "data": … }` with exactly `ParentInvoicePage` (`shared/
 - Requests are limited to 60 per address, 30 per secret and 30 per secret's first characters in five minutes. Links that open nothing are counted per address: after 20 in 15 minutes, that address is answered 429. These counts are the invoice page's own: a student link that opens nothing never counts against it, and an invoice link never counts against a student link.
 - The answer is never cached (`cache-control: no-store`), and no log line holds the secret, its hash, a name or an amount.
 
+## 4e. The landing page's early access form (no student at all)
+
+`/api/student` also answers the early access form on the landing page. Like the invoice page it lives here only because a deployment holds at most twelve functions, and a student app never sends it.
+
+```
+POST /api/student
+content-type: application/json
+
+{ "action": "early_access", "name": "…", "email": "…", "practice": "…", "counselors": "Just me" | "2 to 5" | "6 to 10" | "More than 10", "website": "" }
+```
+
+The body is `EarlyAccessBody` (`shared/earlyAccess.ts`): name 1 to 120 characters, email up to 254 and shaped like an address, practice 1 to 160 (each trimmed), one of the four counts, and `website`, the hidden field a person never fills (up to 200).
+
+- `200 { "ok": true, "saved": true }`: the request was saved in `early_access_requests`, whether or not the notice email then went out. The same answer, with nothing saved or sent, when `website` is filled.
+- `503 not_open`: there is nowhere to save it yet (the migration is not pushed, or the server has no service role). Nothing is kept.
+- `500 save_failed`: it was not saved; try again.
+- 400 for any other key, a missing field or a value out of bounds ("The request was not understood."); 413 over 4,096 bytes; 429 past 5 requests an hour from one address (its own count, apart from a student link's).
+- No sign-in, and no student token or sign-in is read. The notice goes only to `EARLY_ACCESS_TO`, while it is on `SEND_ALLOWLIST`, from the Gmail of `EARLY_ACCESS_SENDER_USER_ID`; never to an address in the body. No log line holds a name, an address, a practice or the notice's text, only an outcome code.
+
 ## 5. Deleting the sign-in
 
 ```

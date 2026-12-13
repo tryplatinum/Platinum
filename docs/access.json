@@ -549,6 +549,37 @@
       },
       "note": "A counselor reads, changes and deletes every file of the firm except those filed in an owner-only folder."
     },
+    "early_access_requests": {
+      "select": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "insert": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "update": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "delete": {
+        "owner": "none",
+        "counselor": "none",
+        "student_account": "none",
+        "student_link": "none",
+        "anonymous": "none"
+      },
+      "note": "Early access requests from the landing page: the name, work email, practice name and number of counselors a visitor typed, when it came in, and when the notice went to the founders’ inbox. The server only: POST /api/student early_access inserts a row and marks it emailed with the service role. No browser role has a policy or a privilege on it, so nobody signed in or out reads, writes or learns that a row exists. Deleted by hand, on request (migration 20261215000030)."
+    },
     "firm_members": {
       "select": {
         "owner": "firm",
@@ -4550,6 +4581,14 @@
       "anonymous": "allowed",
       "note": "No sign-in, and no student token or sign-in read: the secret of a parent’s invoice link, in the body. Answers one invoice of one family, cut to ParentInvoicePage; a malformed secret, an unknown, revoked or expired link and a draft or void invoice are the same 404, each counted as a miss. Its limits and misses are its own, apart from a student link’s.",
       "then": "functions.invoice_page"
+    },
+    "POST /api/student early_access": {
+      "owner": "allowed",
+      "counselor": "allowed",
+      "student_account": "allowed",
+      "student_link": "allowed",
+      "anonymous": "allowed",
+      "note": "The landing page’s early access form. No sign-in, and no student token or sign-in read. Its own limit (5 an hour from one address) and size cap. Saves the request in early_access_requests with the service role, then emails a notice to EARLY_ACCESS_TO from the Gmail of EARLY_ACCESS_SENDER_USER_ID, only while that address is on SEND_ALLOWLIST; the recipient never comes from the request. Answers saved (also, and nothing kept, when the hidden field is filled), not_open (503) without the table, or save_failed (500). Never reads or answers a stored row."
     },
     "POST /api/zoom status": {
       "owner": "allowed",

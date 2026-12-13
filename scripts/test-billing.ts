@@ -1721,7 +1721,7 @@ group('8. Source rules')
   eq('no billing file imports server/log', billingFiles.filter((f) => /from ['"][./]*(?:server\/)?log(?:\.js)?['"]/.test(read(f))), [])
   const TRANSPORT = /from ['"][^'"]*transport[^'"]*['"]|import\(['"][^'"]*transport/
   eq('no billing file imports a transport', billingFiles.filter((f) => TRANSPORT.test(read(f))), [])
-  eq('only the dispatcher (and the fixed wake email) imports a transport', all.filter((f) => !f.startsWith('server/transport/') && TRANSPORT.test(read(f))).sort(), ['server/dispatch.ts', 'server/phoneGateway/wake.ts'])
+  eq('only the dispatcher (and the fixed wake email and the early access notice) imports a transport', all.filter((f) => !f.startsWith('server/transport/') && TRANSPORT.test(read(f))).sort(), ['server/dispatch.ts', 'server/earlyAccess.ts', 'server/phoneGateway/wake.ts'])
   const sums = read('shared/billing.ts')
   ok('shared/billing.ts reads no clock: no Date.now(), no new Date() without an argument', !/Date\.now\s*\(/.test(sums) && !/new Date\(\s*\)/.test(sums))
   ok('shared/billing.ts makes no network call and reads no store', !/\bfetch\s*\(|from ['"][^'"]*(store|supabase|services)/.test(sums))

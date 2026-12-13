@@ -1,0 +1,77 @@
+/* How each scene arrives over the one before it, and how the one beneath steps
+   back. Imported by engine.css. Driven only by --in (on the arriving section)
+   and --out (on the covered one), on transform, opacity and clip-path only;
+   never `filter`, never a box-shadow that changes per frame.
+
+   The section's own ::before is the arrival's light (an edge, a sheen), alive
+   only while the scene arrives; its ::after is the covered dim. Scenes leave
+   both pseudo-elements of the section alone.
+
+   At rest (data-done) a section has no clip, no transform and no ::before, so
+   it costs nothing and its fixed descendants and focus rings behave. */
+
+/* ── Covered: the next scene dims this one with an overlay's opacity and it steps back ── */
+.lt .act::after{content:"";position:absolute;inset:0;background:var(--mid);opacity:calc(var(--out)*.6);pointer-events:none;z-index:40}
+.lt .act>.fit{position:absolute;inset:0}
+/* Only while the next scene is arriving (it is live only then); otherwise no transform at all. */
+.lt .act[data-live]:has(+ .act[data-live])>.fit{transform:scale(calc(1 - var(--out)*.06));transform-origin:50% 50%;will-change:transform}
+.lt .act[data-live]:has(+ .act[data-live])::after{will-change:opacity}
+/* Into the iris: the scene beneath falls back toward the point the circle opens from. */
+.lt .act[data-live]:has(+ .act[data-tr="iris"][data-live])>.fit{transform:scale(calc(1 - var(--out)*.1));transform-origin:72% 52%}
+.lt .act[data-live]:has(+ .act[data-tr="iris2"][data-live])>.fit{transform:scale(calc(1 - var(--out)*.1));transform-origin:50% 64%}
+/* Under the wipe and the side, it is pushed the way the new scene travels. */
+.lt .act[data-live]:has(+ .act[data-tr="wipe"][data-live])>.fit{transform:translateX(calc(var(--out)*-5%)) scale(calc(1 - var(--out)*.03))}
+.lt .act[data-live]:has(+ .act[data-tr="side"][data-live])>.fit{transform:translateX(calc(var(--out)*-12%)) scale(calc(1 - var(--out)*.04))}
+/* Under the flip, it tips away as the new page stands up in front of it. */
+.lt .act[data-live]:has(+ .act[data-tr="flip"][data-live])>.fit{transform:translateY(calc(var(--out)*-4%)) scale(calc(1 - var(--out)*.08));transform-origin:50% 0}
+/* Into the zoom, the camera follows: the scene beneath grows a little as the card opens. */
+.lt .act[data-live]:has(+ .act[data-tr="zoom"][data-live])>.fit{transform:scale(calc(1 + var(--out)*.06))}
+@media (max-width:900px){
+  .lt .act[data-live]:has(+ .act[data-tr="iris"][data-live])>.fit{transform-origin:50% 74%}
+  .lt .act[data-live]:has(+ .act[data-tr="zoom"][data-live])>.fit{transform:translateY(calc(var(--out)*-3%)) scale(calc(1 - var(--out)*.05))}
+}
+
+/* ── Arriving: promoted only until it has arrived ── */
+.lt .act[data-live]:not([data-done]){will-change:transform,clip-path}
+.lt .act:is([data-tr="iris"],[data-tr="iris2"],[data-tr="wipe"],[data-tr="flip"],[data-tr="side"])[data-live]:not([data-done])::before{content:"";position:absolute;pointer-events:none;z-index:39;will-change:transform,opacity}
+
+/* iris (the film, from the hero's spark) and iris2 (Send, from where its button will be):
+   a circle opens with a silver ring just inside its edge, like a lens, which fades once the circle is past the corners. */
+.lt .act[data-tr="iris"]{--tr-x:72%;--tr-y:52%}
+.lt .act[data-tr="iris2"]{--tr-x:50%;--tr-y:64%}
+@media (max-width:900px){.lt .act[data-tr="iris"]{--tr-x:50%;--tr-y:74%}}
+.lt .act:is([data-tr="iris"],[data-tr="iris2"]){clip-path:circle(calc(var(--in)*150vmax) at var(--tr-x) var(--tr-y))}
+.lt .act:is([data-tr="iris"],[data-tr="iris2"])[data-live]:not([data-done])::before{left:var(--tr-x);top:var(--tr-y);width:200vmax;height:200vmax;margin:-100vmax 0 0 -100vmax;border-radius:50%;
+  border:3px solid rgba(173,183,199,.75);box-shadow:0 0 calc(var(--u)*2) rgba(173,183,199,.35),inset 0 0 calc(var(--u)*2) rgba(173,183,199,.35);
+  transform:scale(calc(var(--in)*1.5*.955));opacity:calc(1 - var(--in)*1.7)}
+
+/* wipe (the caseload): a diagonal edge crosses from the left, lit along its leading edge.
+   The polygon and its light are both in vw, so they line up exactly. */
+.lt .act[data-tr="wipe"]{clip-path:polygon(0 0,calc(var(--in)*150vw) 0,calc(var(--in)*150vw - 50vw) 100%,0 100%)}
+.lt .act[data-tr="wipe"][data-live]:not([data-done])::before{left:0;top:50%;width:16vw;height:180vh;margin-top:-90vh;transform-origin:100% 50%;
+  background:linear-gradient(90deg,rgba(173,183,199,0),rgba(173,183,199,.14) 70%,rgba(249,248,246,.5) calc(100% - 2px),rgba(249,248,246,.85));
+  transform:translateX(calc(var(--in)*150vw - 25vw - 100%)) rotate(26.57deg);
+  transform:translateX(calc(var(--in)*150vw - 25vw - 100%)) rotate(atan2(50vw,100svh));
+  opacity:calc((1 - var(--in))*3)}
+
+/* flip (the voice): the page stands up from the bottom edge; its far half is in shade until it is upright. */
+.lt .act[data-tr="flip"]{transform-origin:50% 100%;transform:perspective(1600px) rotateX(calc((1 - var(--in))*84deg));box-shadow:0 -40px 90px rgba(9,24,47,.4)}
+.lt .act[data-tr="flip"][data-live]:not([data-done])::before{inset:0;background:linear-gradient(0deg,rgba(9,24,47,0) 35%,rgba(9,24,47,.5));opacity:calc(1 - var(--in))}
+@media (max-width:900px){.lt .act[data-tr="flip"]{transform:perspective(1000px) rotateX(calc((1 - var(--in))*80deg))}}
+
+/* side (the essays): slides in from the right with a slight turn; its leading edge catches the light. */
+.lt .act[data-tr="side"]{transform:translateX(calc((1 - var(--in))*100%)) rotate(calc((1 - var(--in))*4deg));box-shadow:-40px 0 90px rgba(9,24,47,.4)}
+.lt .act[data-tr="side"][data-live]:not([data-done])::before{left:0;top:0;bottom:0;width:min(120px,14vw);background:linear-gradient(90deg,rgba(255,255,255,.9),rgba(255,255,255,.35) 2px,rgba(173,183,199,.18) 3px,rgba(173,183,199,0));opacity:calc(1 - var(--in))}
+
+/* zoom (the firm): grows from a rounded card in the middle. On a phone, where a card that narrow reads as a
+   sliver, it is a card that rises from the bottom and opens to the page's width. */
+.lt .act[data-tr="zoom"]{clip-path:inset(calc((1 - var(--in))*40%) calc((1 - var(--in))*42%) round calc((1 - var(--in))*80px));transform:scale(calc(.7 + var(--in)*.3))}
+@media (max-width:900px){
+  .lt .act[data-tr="zoom"]{clip-path:inset(0 calc((1 - var(--in))*7%) round calc((1 - var(--in))*36px));transform:translateY(calc((1 - var(--in))*100%))}
+}
+
+/* box (the close): opens from the middle, a letterbox. */
+.lt .act[data-tr="box"]{clip-path:inset(calc((1 - var(--in))*50%) 0)}
+
+/* At rest: nothing left over. */
+.lt .act[data-done]{clip-path:none;transform:none;box-shadow:none}

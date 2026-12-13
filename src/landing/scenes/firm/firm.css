@@ -1,0 +1,147 @@
+/* 7. The firm: the owner's ledger on midnight. Rows build with data-step
+   (1: counselors, 2: the flow, 3: the switches); the flow draws one line of
+   consequence along the top of its four nodes, left to right. Every step is
+   a complete state, and a fast scroll to 3 shows all of it. */
+
+.lt .firm{background:var(--mid)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .firm :is(.fw,.ledger,.under){--in:inherit}
+.lt .firm>.fit{display:flex;flex-direction:column;justify-content:center;padding:max(88px,calc(var(--u)*7)) 5vw calc(var(--u)*2.4)}
+.lt .firm .fw{width:100%;max-width:1440px;margin:0 auto}
+.lt .firm h2{font-size:calc(var(--u)*6.4);margin-top:calc(var(--u)*1.1)}
+
+/* The ledger rises into the card as the scene arrives (--in only). */
+.lt .firm .ledger{margin-top:calc(var(--u)*2.6);padding:calc(var(--u)*2.3) calc(var(--u)*2.6);display:grid;gap:calc(var(--u)*1.9);
+  box-shadow:calc(var(--u)*.9) calc(var(--u)*.9) 0 rgba(173,183,199,.6);
+  transform:translateY(calc((1 - var(--in))*22vh)) rotate(calc((1 - var(--in))*-3deg));transform-origin:30% 100%}
+.lt .firm[data-live]:not([data-done]) .ledger{will-change:transform}
+.lt .firm .paper :focus-visible{outline-color:var(--focus)}
+.lt .firm .lab:focus{outline:none}
+.lt .firm .lab:focus-visible{outline:3px solid var(--focus);outline-offset:4px;border-radius:2px}
+
+/* The first row (the counselors) is whole from the scene's first frame. Rows two and three wait as a faint line of the ledger (its label, the flow's empty boxes) until its step; what is
+   in it stays hidden, and out of the tab order, until then. */
+.lt .firm .lrow{display:flex;align-items:center;gap:calc(var(--u)*1.3);flex-wrap:wrap;padding-bottom:calc(var(--u)*1.9);border-bottom:1px solid rgba(173,183,199,.6)}
+.lt .firm .lrow:last-child{border:0;padding-bottom:0}
+.lt .firm .lrow:not(.r1)>:where(.lab){opacity:.38;transition:opacity .6s}
+/* The :where() keeps this hide rule weaker than every reveal rule (steps, reduced motion). */
+.lt .firm .lrow:not(.r1)>:where(:not(.lab):not(.flow)){opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .5s,transform .7s var(--ease),visibility 0s .7s}
+.lt .firm[data-step="1"] .r1>*,.lt .firm[data-step="2"] :is(.r1,.r2)>*,.lt .firm[data-step="3"] .lrow>*{opacity:1}
+.lt .firm[data-step="1"] .r1>:not(.lab),.lt .firm[data-step="2"] .r1>:not(.lab),.lt .firm[data-step="3"] .lrow>:not(.lab){opacity:1;visibility:inherit;transform:none;transition:opacity .6s var(--d,0s),transform .8s var(--ease) var(--d,0s),visibility 0s}
+.lt .firm .lrow>:nth-child(3){--d:.08s}.lt .firm .lrow>:nth-child(4){--d:.16s}
+.lt .firm .lab{flex:none;width:calc(var(--u)*10.5);font:800 12px/1.3 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--focus)}
+
+/* People */
+.lt .firm .team{display:inline-flex;flex-wrap:wrap;gap:calc(var(--u)*.7)}
+.lt .firm .who{display:inline-flex;align-items:center;gap:.5em;padding:.45em .9em .45em .45em;border-radius:999px;background:rgba(173,183,199,.28);font:700 max(13px,calc(var(--u)*1.4))/1 var(--sans);color:var(--navy);white-space:nowrap}
+.lt .firm .who .ini{display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:50%;background:var(--navy);color:#fff;font-size:max(12px,.8em)}
+.lt .firm .who i{font:italic 400 max(12px,.95em)/1 var(--serif);opacity:.7}
+.lt .firm .who.new{background:var(--navy);color:#fff;animation:lt-rise .6s var(--ease)}
+.lt .firm .who.new .ini{background:#fff;color:var(--navy)}
+.lt .firm .who.in{animation:lt-firm-chip .5s var(--ease) backwards;animation-delay:calc(var(--i)*.1s)}
+@keyframes lt-firm-chip{from{opacity:0;transform:translateY(12px) scale(.9)}}
+.lt .firm .say{font:500 max(14px,calc(var(--u)*1.25))/1.4 var(--sans);color:var(--ink);opacity:.82;flex:1;min-width:14em}
+
+/* One meeting, followed: four nodes on one drawn line. */
+.lt .firm .flow{--gap:calc(var(--u)*3);flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);list-style:none}
+.lt .firm .node{--k:0;position:relative;min-height:calc(var(--u)*10.5);padding:calc(var(--u)*1.4) calc(var(--u)*1.5);border-radius:0 0 4px 4px;background:rgba(173,183,199,.2);
+  font:500 max(13px,calc(var(--u)*1.25))/1.35 var(--sans);display:grid;gap:.35em;align-content:start}
+.lt .firm .n2{--k:1}.lt .firm .n3{--k:2}.lt .firm .n4{--k:3}
+.lt .firm .node{opacity:.55;transition:background .5s,color .5s,opacity .5s}
+.lt .firm[data-step="2"] .node,.lt .firm[data-step="3"] .node{opacity:1}
+.lt .firm .node>*{opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .4s,transform .5s var(--ease),visibility 0s .5s}
+.lt .firm .node b{font:800 12px/1.2 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--focus);transition:color .5s}
+.lt .firm .node strong{font:400 calc(var(--u)*3.4)/1.05 var(--serif);color:var(--navy);font-variant-numeric:tabular-nums;font-weight:400;transition:color .5s}
+.lt .firm .node .btn{justify-self:start;min-height:32px;font-size:12.5px}
+/* The line: along the node's top edge and across the gap, ending in an arrowhead at the next node. */
+.lt .firm .node::before{content:"";position:absolute;left:0;top:0;right:calc(var(--gap)*-1);height:2px;background:var(--navy);transform:scaleX(0);transform-origin:0 50%;transition:transform .2s linear}
+.lt .firm .node::after{content:"";position:absolute;top:-5px;right:calc(var(--gap)*-1 + 1px);border:6px solid transparent;border-left-color:var(--navy);border-right:0;opacity:0;transition:opacity .2s}
+.lt .firm .n4::before{right:0}
+.lt .firm .n4::after{display:none}
+.lt .firm[data-step="2"] .node::before,.lt .firm[data-step="3"] .node::before{transform:none;transition:transform .42s cubic-bezier(.5,0,.6,1) calc(var(--k)*.42s + .25s)}
+.lt .firm[data-step="2"] .node::after,.lt .firm[data-step="3"] .node::after{opacity:1;transition:opacity .15s calc(var(--k)*.42s + .62s)}
+.lt .firm[data-step="2"] .node>*,.lt .firm[data-step="3"] .node>*{opacity:1;visibility:inherit;transform:none;transition:opacity .5s,transform .6s var(--ease),visibility 0s;transition-delay:calc(var(--k)*.42s + .3s)}
+/* Confirmed hours and a sent update stay lit; the invoice flashes once when it changes. */
+.lt .firm .node.on{background:var(--navy);color:#fff}
+.lt .firm .node.on b{color:var(--silver)}
+.lt .firm .node.on strong{color:#fff}
+.lt .firm .node.hit{animation:lt-firm-hit 1.6s var(--ease)}
+.lt .firm .node.hit strong{animation:lt-firm-ink 1.6s var(--ease)}
+.lt .firm .node.hit b{animation:lt-firm-kick 1.6s var(--ease)}
+@keyframes lt-firm-hit{0%,35%{background:var(--navy);color:#fff}}
+@keyframes lt-firm-ink{0%,35%{color:#fff}}
+@keyframes lt-firm-kick{0%,35%{color:var(--silver)}}
+.lt .firm .ok{display:inline-flex;align-items:center;gap:.45em;font:700 12.5px/1 var(--sans);color:#fff;min-height:32px;animation:lt-rise .5s var(--ease)}
+.lt .firm .ok::before{content:"";width:.45em;height:.8em;border:solid var(--silver);border-width:0 2px 2px 0;transform:translateY(-.1em) rotate(45deg)}
+
+/* Your switches */
+.lt .firm .sws{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--u)*.6) calc(var(--u)*1.6)}
+.lt .firm .sw{display:inline-flex;align-items:center;gap:.7em;min-height:40px;font:700 max(13px,calc(var(--u)*1.25))/1.2 var(--sans);color:var(--navy);text-align:left;border-radius:999px}
+.lt .firm .sw i{flex:none;position:relative;width:44px;height:25px;border-radius:99px;background:var(--silver);transition:background .3s}
+.lt .firm .sw i::after{content:"";position:absolute;left:3px;top:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .4s var(--ease);box-shadow:0 2px 6px rgba(9,24,47,.3)}
+.lt .firm .sw[aria-checked="true"] i{background:var(--navy)}
+.lt .firm .sw[aria-checked="true"] i::after{transform:translateX(19px)}
+/* Sign out when idle: a length the owner picks for the whole firm, never off. Press for the next length. */
+.lt .firm .sw.idle i{width:auto;min-width:96px;padding:0 9px 0 11px;display:inline-flex;align-items:center;justify-content:space-between;gap:8px;background:var(--navy);color:#fff;font:700 12.5px/1 var(--sans);font-variant-numeric:tabular-nums}
+.lt .firm .sw.idle i::after{display:none}
+.lt .firm .sw.idle .len{white-space:nowrap}
+.lt .firm .sw.idle .dots{display:inline-flex;gap:2px}
+.lt .firm .sw.idle .dots span{width:4px;height:4px;border-radius:50%;background:rgba(173,183,199,.55);transition:background .3s,transform .3s var(--ease)}
+.lt .firm .sw.idle .dots .on{background:#fff;transform:scale(1.35)}
+.lt .firm .sw.idle:active i{transform:scale(.96)}
+.lt .firm .btn.line{color:var(--navy)}
+.lt .firm .sheet{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--u)*.6) calc(var(--u)*1)}
+.lt .firm .sheet .who{font-size:13px}
+
+.lt .firm .under{margin-top:calc(var(--u)*2.3);font:italic 400 max(15px,calc(var(--u)*1.8))/1.3 var(--serif);color:var(--silver);opacity:var(--in)}
+
+/* A phone: the arrows go, the nodes wrap two by two, the line runs along each node's top. */
+@media (max-width:900px){
+  .lt .firm>.fit{padding:84px 5vw 14px}
+  .lt .firm h2{font-size:calc(var(--u)*4.6)}
+  .lt .firm .ledger{margin-top:12px;padding:14px;gap:10px}
+  .lt .firm .lrow{gap:6px 8px;padding-bottom:10px}
+  .lt .firm .lab{width:100%}
+  .lt .firm .who{font-size:12.5px}
+  .lt .firm .say{font-size:12.5px;min-width:0;flex-basis:100%}
+  .lt .firm .flow{--gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lt .firm .node{min-height:0;padding:7px 9px 8px;font-size:12.5px;gap:.2em}
+  .lt .firm .node::before{right:0}
+  .lt .firm .node::after{display:none}
+  .lt .firm .node strong{font-size:18px}
+  .lt .firm .node .btn{min-height:30px;padding:0 12px}
+  .lt .firm .ok{min-height:30px}
+  .lt .firm .sws{gap:2px 14px}
+  .lt .firm .sw{font-size:12.5px;min-height:34px}
+  .lt .firm .under{font-size:14px;margin-top:10px}
+}
+/* A short phone: the eyebrow, the counselors' sentence and the switches' sentence go (the chips, the
+   switch and the status line say it), the counselors' chips drop their notes so they and the button
+   share one line, and the imported students line up without their discs. */
+@media (max-width:900px) and (max-height:760px){
+  .lt .firm>.fit{padding:76px 4vw 8px}
+  .lt .firm .kicker,.lt .firm .r1 .say,.lt .firm .sheet p{display:none}
+  .lt .firm h2{margin-top:0}
+  .lt .firm .ledger{margin-top:10px;gap:8px;padding:12px}
+  .lt .firm .lrow{gap:5px 6px;padding-bottom:8px}
+  .lt .firm .who{padding:.35em .75em .35em .35em}
+  .lt .firm .r1 .who i{display:none}
+  .lt .firm .r1 .btn{padding:0 12px}
+  .lt .firm .who.in{padding:.45em .7em}
+  .lt .firm .who.in .ini{display:none}
+  .lt .firm .sheet .team{gap:4px;flex-wrap:nowrap}
+  .lt .firm .node{padding:6px 8px 7px}
+  .lt .firm .node span{line-height:1.25}
+  .lt .firm .node .btn,.lt .firm .ok{min-height:28px}
+  .lt .firm .sw{min-height:30px}
+  .lt .firm .btn.sm{min-height:32px}
+  .lt .firm .under{font-size:13px;margin-top:8px}
+}
+
+/* Reduced motion: the whole ledger, every row and the drawn line, in ordinary flow. */
+.lt[data-still] .firm>.fit{display:block;padding:0 5vw}
+.lt[data-still] .firm .ledger{transform:none}
+.lt[data-still] .firm .lrow>*,.lt[data-still] .firm .node,.lt[data-still] .firm .node>*{opacity:1;visibility:inherit;transform:none}
+.lt[data-still] .firm .node::before{transform:none}
+.lt[data-still] .firm .node::after{opacity:1}
+.lt[data-still] .firm .under{opacity:1}
