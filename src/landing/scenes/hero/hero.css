@@ -72,7 +72,8 @@
 @media (max-width:900px){
   .lt .hero .hero-in{display:flex;flex-direction:column;padding:88px 5vw 14px}
   .lt .hero .copy{position:relative;left:auto;top:auto;max-width:none}
-  .lt .hero h1{font-size:calc(var(--u)*6.1);margin-top:calc(var(--u)*1.2)}
+  .lt .hero .kicker{line-height:1.5}
+  .lt .hero h1{font-size:calc(var(--u)*6.1);margin-top:calc(var(--u)*1.9)}
   .lt .hero h1 .l2{padding-left:.3em}
   .lt .hero .lede{font-size:15px;margin-top:calc(var(--u)*1.8)}
   .lt .hero .actions{gap:8px;margin-top:calc(var(--u)*1.8)}
