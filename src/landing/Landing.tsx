@@ -19,6 +19,7 @@ import { Footer } from './chrome/Footer'
 import { Header, ProgressBar, SkipLink } from './chrome/Header'
 import { EngineProvider, Theater } from './engine/Theater'
 import { SPARK_PATH } from './parts/Spark'
+import { CHROME } from './story'
 import { useCursor } from './parts/useCursor'
 import { useHold } from './parts/useHold'
 import Hero from './scenes/hero/Hero'
@@ -48,7 +49,7 @@ export default function Landing() {
 
   useEffect(() => {
     const before = document.title
-    document.title = `${PRODUCT_NAME}: a workspace for private college counselors`
+    document.title = CHROME.title(PRODUCT_NAME)
     return () => {
       document.title = before
     }

@@ -25,6 +25,18 @@ export const ANCHORS: { id: SceneId; label: string }[] = [
 
 export const FOOTER = 'Platinum is a product in development. Everyone shown on this page is invented.'
 
+/** The words of the header, the skip link, the footer's links and the browser tab (the product's name comes from ../brand). */
+export const CHROME = {
+  title: (product: string) => `${product}: a workspace for private college counselors`,
+  skip: 'Skip to early access',
+  logoSuffix: 'back to top',
+  navLabel: 'On this page',
+  signIn: 'Sign in',
+  earlyAccess: 'Early access',
+  privacy: 'Privacy policy',
+  terms: 'Terms of service',
+}
+
 // ── 1. Hero: the desk clears ─────────────────────────────────────────────────
 
 export const HERO = {
@@ -82,6 +94,10 @@ export const SLIPS: Slip[] = [
  * recording or transcript needs a setting that is off by default (RECORDING).
  */
 export const FILM = {
+  /** The big clock behind the sheets reads this, then the beat number (4:31, 4:32, 4:33). */
+  clockPrefix: '4:3',
+  /** Screen-reader text after a draft line: the phrase of the notes it came from. */
+  fromNotes: ', from the notes: ',
   label: 'One page of meeting notes becomes the recap, the tasks and the parent update',
   student: 'Emily Chen',
   meeting: 'Check-in · Nov 24',
@@ -350,6 +366,8 @@ export const ESSAYS = {
   ghost: 'Try the buttons under the essay.',
   dodge: 'Write it for me',
   refused: 'No such button exists. Her sentences stay hers.',
+  planHead: 'Plan',
+  onThePage: (done: number, total: number) => `${done} of ${total} on the page`,
 }
 
 export const PLAN = {
@@ -457,7 +475,7 @@ export const CLOSE = {
     idle: 'We read every request ourselves.',
     sending: 'Sending your request…',
     sent: 'Your request was sent. We will write to you at the address you gave.',
-    not_open: 'Nothing was sent. Early access requests are not open yet, so your details were not sent or stored anywhere. Please come back soon.',
+    not_open: 'Nothing was saved. Early access requests are not open yet, so your details were not stored. Please come back soon.',
     failed: 'Your request was not sent. Please try again in a moment.',
   },
 } as const

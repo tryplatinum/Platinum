@@ -41,7 +41,7 @@ export default function Essays() {
       <div className="room">
         <div className="paper plan">
           <h4>
-            Plan <i>{PLAN.essay}</i>
+            {ESSAYS.planHead} <i>{PLAN.essay}</i>
           </h4>
           <p className="goal">{PLAN.goal}</p>
           {PLAN.points.map((p, i) => (
@@ -54,7 +54,7 @@ export default function Essays() {
             <i style={{ width: `${(done / PLAN.points.length) * 100}%` }} />
           </div>
           <span className="small" role="status">
-            {done} of {PLAN.points.length} on the page
+            {ESSAYS.onThePage(done, PLAN.points.length)}
           </span>
         </div>
         <div className="paper doc">

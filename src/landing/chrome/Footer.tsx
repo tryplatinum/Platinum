@@ -1,6 +1,6 @@
 // The footer follows `main` in ordinary flow.
 
-import { FOOTER } from '../story'
+import { CHROME, FOOTER } from '../story'
 import './chrome.css'
 
 export function Footer() {
@@ -8,7 +8,7 @@ export function Footer() {
     <footer className="foot">
       <span>{FOOTER}</span>
       <span>
-        <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>
+        <a href="/privacy">{CHROME.privacy}</a> · <a href="/terms">{CHROME.terms}</a>
       </span>
     </footer>
   )
