@@ -1,2 +1,65 @@
-/* STUB: Essays's background, until its own styles arrive. */
-.lt .ess{background:var(--porc)}
+/* 6. Essays (porcelain). Entrance on --in: transform only. The strike is drawn at step 1. */
+
+.lt .ess{background:var(--porc);color:var(--navy)}
+.lt .ess .fit{display:flex;flex-direction:column;padding:calc(var(--u)*7) 5vw calc(var(--u)*2.4)}
+.lt .act.ess h2{font-size:calc(var(--u)*7);margin-top:calc(var(--u)*1.1);transform:translateX(calc((1 - var(--in))*-20vw))}
+.lt .ess .strike{position:relative;white-space:nowrap}
+.lt .ess .strike::after{content:"";position:absolute;left:-2%;right:-2%;top:54%;height:.075em;background:var(--focus);transform:scaleX(0);transform-origin:0 50%;transition:transform 1s var(--ease) .2s}
+.lt .ess[data-step="1"] .strike::after{transform:scaleX(1)}
+.lt .ess .lede{font:500 max(13px,calc(var(--u)*1.3))/1.5 var(--sans);color:var(--ink);margin-top:calc(var(--u)*1)}
+
+.lt .ess .room{display:grid;grid-template-columns:minmax(200px,.8fr) minmax(0,1.6fr) minmax(180px,.8fr);gap:calc(var(--u)*2.6);align-items:start;margin-top:calc(var(--u)*2.6)}
+.lt .ess .plan{padding:calc(var(--u)*1.3);display:grid;gap:2px;transform:translateX(calc((1 - var(--in))*-44vw)) rotate(calc(-2deg - (1 - var(--in))*18deg))}
+.lt .ess .plan h4,.lt .ess .dochead{margin:0 0 .5em;font:800 12px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--navy);display:flex;justify-content:space-between;gap:10px}
+.lt .ess .plan .goal{font:italic 400 max(13px,calc(var(--u)*1.35))/1.35 var(--serif);margin:.2em 0 .5em}
+.lt .ess .chk{display:flex;gap:.7em;align-items:center;text-align:left;font:500 max(12px,calc(var(--u)*1.08))/1.3 var(--sans);padding:.5em 0;border-top:1px solid rgba(173,183,199,.5);width:100%}
+.lt .ess .chk i{flex:none;width:1.3em;height:1.3em;border-radius:50%;box-shadow:inset 0 0 0 2px var(--navy);transition:background .3s,transform .4s var(--ease)}
+.lt .ess .chk[aria-pressed="true"] i{background:var(--navy);transform:scale(1.15)}
+.lt .ess .chk[aria-pressed="true"] span{text-decoration:line-through;opacity:.55}
+.lt .ess .prog{height:8px;border-radius:9px;background:rgba(173,183,199,.4);margin:.7em 0 .4em;overflow:hidden}
+.lt .ess .prog i{display:block;height:100%;background:var(--navy);border-radius:9px;transition:width .7s var(--ease)}
+
+.lt .ess .doc{padding:calc(var(--u)*2.1);display:grid;gap:calc(var(--u)*1);transform:translateY(calc((1 - var(--in))*50vh))}
+.lt .ess .dochead{border-bottom:1.5px solid var(--navy);padding-bottom:.9em;margin:0}
+.lt .ess .dochead span{opacity:.6}
+.lt .ess .essay{font:400 calc(var(--u)*1.9)/1.5 var(--serif)}
+.lt .ess .essay span{transition:background .4s,box-shadow .4s;border-radius:2px}
+.lt .ess .essay span[data-hot]{background:rgba(173,183,199,.5);box-shadow:0 0 0 3px rgba(173,183,199,.5)}
+.lt .ess .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lt .ess .tools .dodge{background:var(--navy)!important;color:#fff!important;box-shadow:none!important;transform:translate(var(--dx,0px),var(--dy,0px)) rotate(var(--dr,0deg))!important;transition:transform .35s var(--ease)!important;position:relative;z-index:3}
+.lt .ess .tools .dodge[data-done]{background:transparent!important;color:var(--focus)!important;box-shadow:inset 0 0 0 1.5px var(--focus)!important;text-decoration:line-through;cursor:not-allowed}
+
+.lt .ess .margin{display:grid;gap:14px;align-content:start;padding-top:10px;transform:translateX(calc((1 - var(--in))*44vw))}
+.lt .ess .mnote{border-left:3px solid var(--navy);padding:4px 0 4px 10px;font-size:max(12px,calc(var(--u)*1.2));line-height:1.45;color:var(--ink);animation:lt-rise .5s var(--ease)}
+.lt .ess .mnote b{display:block;font:800 12px/1.6 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--focus)}
+.lt .ess .mnote.ghost{opacity:.6}
+
+@media (max-width:900px){
+  .lt .ess .fit{padding-top:76px}
+  .lt .act.ess h2{font-size:calc(var(--u)*5)}
+  .lt .ess .lede{font-size:14px}
+  .lt .ess .room{grid-template-columns:1fr;gap:14px;margin-top:16px}
+  .lt .ess .plan{display:none}
+  .lt .ess .doc{padding:16px}
+  .lt .ess .essay{font-size:15px}
+  .lt .ess .mnote{font-size:13px}
+}
+
+/* A short phone (360×640): the notes must still fit under the draft. */
+@media (max-width:900px) and (max-height:700px){
+  .lt .ess .lede{display:none}
+  .lt .act.ess h2{font-size:calc(var(--u)*4.6)}
+  .lt .ess .room{gap:10px;margin-top:12px}
+  .lt .ess .doc{padding:12px;gap:8px}
+  .lt .ess .dochead span{display:none}
+  .lt .ess .essay{font-size:13.5px;line-height:1.42}
+  .lt .ess .tools{gap:6px}
+  .lt .ess .tools .btn{min-height:32px;padding:0 12px;font-size:12px}
+  .lt .ess .margin{gap:8px;padding-top:0}
+  .lt .ess .mnote{font-size:12px;line-height:1.35;padding:2px 0 2px 10px}
+  .lt .ess .mnote b{line-height:1.4}
+}
+
+/* Reduced motion: an ordinary block in flow with the strike drawn. */
+.lt[data-still] .ess .fit{display:block;padding:64px 5vw 56px}
+.lt[data-still] .ess .tools .dodge{transform:none!important}

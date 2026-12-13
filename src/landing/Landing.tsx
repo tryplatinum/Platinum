@@ -13,9 +13,11 @@
 // Close show whether Send was pressed, and how.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { LOGO_FULL, PRODUCT_NAME } from '../brand'
+import { PRODUCT_NAME } from '../brand'
 import type { Channel, SendState } from './contract'
-import { EngineProvider, Jump, Theater } from './engine/Theater'
+import { Footer } from './chrome/Footer'
+import { Header, ProgressBar, SkipLink } from './chrome/Header'
+import { EngineProvider, Theater } from './engine/Theater'
 import { SPARK_PATH } from './parts/Spark'
 import { useCursor } from './parts/useCursor'
 import { useHold } from './parts/useHold'
@@ -32,7 +34,7 @@ import '@fontsource-variable/newsreader/opsz.css'
 import '@fontsource-variable/newsreader/opsz-italic.css'
 import './parts/parts.css'
 import './engine/engine.css'
-import './page.css'
+import './chrome/chrome.css'
 
 export default function Landing() {
   const bar = useRef<HTMLDivElement>(null)
@@ -55,35 +57,9 @@ export default function Landing() {
   return (
     <div className="lt">
       <EngineProvider>
-        <Jump to="reply" className="lt-skip">
-          Skip to early access
-        </Jump>
-        <div className="bar" ref={bar} aria-hidden="true" />
-        <header className="top">
-          <Jump to="top" className="logo">
-            <img src={LOGO_FULL.src} srcSet={`${LOGO_FULL.src} 240w, ${LOGO_FULL.src2x} 480w`} sizes="116px" width={116} height={30} alt={`${PRODUCT_NAME}, back to top`} />
-          </Jump>
-          <nav aria-label="On this page">
-            <Jump to="after" className="n">
-              After the meeting
-            </Jump>
-            <Jump to="caseload" className="n">
-              Your caseload
-            </Jump>
-            <Jump to="essays" className="n">
-              Essays
-            </Jump>
-            <Jump to="firm" className="n">
-              For firms
-            </Jump>
-            <a className="n signin" href="/signin">
-              Sign in
-            </a>
-            <Jump to="reply" className="btn">
-              Early access
-            </Jump>
-          </nav>
-        </header>
+        <SkipLink />
+        <ProgressBar barRef={bar} />
+        <Header />
 
         <Theater bar={bar}>
           <Hero />
@@ -96,12 +72,7 @@ export default function Landing() {
           <Close sent={sent} />
         </Theater>
 
-        <footer className="foot">
-          <span>Platinum is a product in development. Everyone shown on this page is invented.</span>
-          <span>
-            <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>
-          </span>
-        </footer>
+        <Footer />
         <div className="cur" ref={spark} aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d={SPARK_PATH} fill="#F9F8F6" />

@@ -1,4 +1,50 @@
-/* STUB: Close's background, until its own styles arrive. */
-.lt .close{background:var(--porc)}
-.lt .close form label{display:grid;gap:4px;font-size:13px}
-.lt .close form input{min-height:44px;padding:0 12px;border:1.5px solid var(--silver);border-radius:6px;background:#fff;color:var(--ink)}
+/* 8. Close (porcelain). Entrance on --in: transform only. Nothing here moves
+   once --in is 1, apart from the headline's sheen from parts.css. */
+
+.lt .close{background:var(--porc);color:var(--navy)}
+.lt .close .fit{display:grid;grid-template-columns:1.2fr .8fr;gap:5vw;align-items:center;padding:calc(var(--u)*7) 5vw calc(var(--u)*3)}
+.lt .close.light .kicker{color:var(--focus)}
+.lt .act.close h2{font:400 calc(var(--u)*13)/.84 var(--serif);letter-spacing:-.045em;margin-top:calc(var(--u)*2);transform:translateY(calc((1 - var(--in))*30vh)) scale(calc(.7 + var(--in)*.3));transform-origin:0 100%}
+.lt .close .from{max-width:46ch;display:grid;gap:.8em;margin-top:calc(var(--u)*2);font-size:max(13px,calc(var(--u)*1.1));transform:translateY(calc((1 - var(--in))*40vh))}
+.lt .close .from .ps{font:italic 400 max(15px,calc(var(--u)*1.35))/1.4 var(--serif)}
+
+.lt .close form{background:var(--navy);color:var(--porc);padding:calc(var(--u)*1.8);border-radius:6px;display:grid;gap:calc(var(--u)*1);box-shadow:14px 14px 0 var(--silver);transform:translateX(calc((1 - var(--in))*44vw)) rotate(calc((1 - var(--in))*14deg))}
+.lt .close .fld{display:grid;gap:7px}
+.lt .close form label{font:700 12px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase}
+.lt .close form input,.lt .close form select{width:100%;background:transparent;border:0;border-bottom:1.5px solid var(--silver);padding:8px 0;font:500 16px/1.3 var(--sans);color:var(--porc);letter-spacing:0;text-transform:none;border-radius:0}
+.lt .close form select option{color:#000}
+.lt .close form input[aria-invalid="true"]{border-bottom-color:#F6C9C3}
+.lt .close form .err{font:500 13px/1.4 var(--sans);letter-spacing:0;text-transform:none;color:#F6C9C3}
+.lt .close form .btn{background:var(--silver);color:var(--mid);margin-top:6px}
+.lt .close form .btn[aria-disabled="true"]{opacity:.7;cursor:progress}
+.lt .close form .small{opacity:.85;min-height:2.9em}
+/* The field for software: out of sight, out of the tab order, away from readers. */
+.lt .close .hp{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+/* Focus inside the navy form: the page's own dark outline is silver. */
+.lt .close form :focus-visible{outline-color:var(--silver)}
+
+@media (max-width:900px){
+  .lt .close .fit{padding-top:76px}
+  .lt .close .fit{grid-template-columns:1fr;align-content:center;gap:18px}
+  .lt .act.close h2{font-size:calc(var(--u)*8)}
+  .lt .close .from{font-size:13.5px;margin-top:10px}
+  .lt .close .from .ps{font-size:15px}
+  .lt .close form{padding:16px;gap:9px}
+  .lt .close form input,.lt .close form select{padding:5px 0}
+}
+
+/* A short phone (360×640): the whole form must fit. */
+@media (max-width:900px) and (max-height:700px){
+  .lt .close .fit{padding-top:70px;gap:10px}
+  .lt .close .kicker{display:none}
+  .lt .act.close h2{font-size:calc(var(--u)*6.8);margin-top:0}
+  .lt .close .from{margin-top:6px;gap:.4em;font-size:13px}
+  .lt .close .from .ps{font-size:14px}
+  .lt .close form{padding:12px;gap:5px}
+  .lt .close form input,.lt .close form select{padding:3px 0}
+  .lt .close form .btn{min-height:44px;margin-top:2px}
+  .lt .close form .small{min-height:0;font-size:12.5px;line-height:1.35}
+}
+
+/* Reduced motion: an ordinary block in flow. */
+.lt[data-still] .close .fit{padding:64px 5vw 56px}
