@@ -1,0 +1,64 @@
+/* What every scene on the landing page shares: the page's own reset, its tokens,
+   buttons, paper, pick groups and the spark that follows a mouse. Every rule is
+   under .lt and every keyframe is named lt-…, because the app can show this page
+   inside itself (src/App.tsx). Fonts are the app's own: Manrope (--font-display)
+   and Newsreader (--font-paper). */
+
+.lt{--navy:#11284B;--silver:#ADB7C7;--porc:#F9F8F6;--mid:#09182F;--focus:#355E91;--ink:#1B2A41;
+  --sans:var(--font-display);--serif:var(--font-paper);--ease:cubic-bezier(.22,1,.36,1);--u:min(1vw,1.6vh)}
+@media (max-width:900px){.lt{--u:min(2.35vw,1.16vh)}}
+.lt{margin:0;background:var(--porc);color:var(--ink);font:400 16px/1.55 var(--sans);overflow-x:clip;-webkit-text-size-adjust:100%}
+.lt *{box-sizing:border-box}
+.lt [hidden]{display:none!important}
+.lt h1,.lt h2,.lt h3,.lt h4,.lt p,.lt ul{margin:0;padding:0}
+.lt ul{list-style:none}
+.lt h1,.lt h2,.lt h3,.lt h4{color:inherit;font-weight:400}
+.lt button,.lt input,.lt select{font:inherit;color:inherit}
+.lt button{cursor:pointer;border:0;background:none;padding:0}
+.lt :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.lt .dark :focus-visible{outline-color:var(--silver)}
+.lt em{font-style:italic}
+.lt .sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.lt .kicker{font:700 12px/1 var(--sans);letter-spacing:.2em;text-transform:uppercase}
+.lt .small{font-size:13px;opacity:.72}
+
+.lt .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 26px;border-radius:999px;background:var(--navy);color:var(--porc);font:700 15px/1 var(--sans);text-decoration:none;transition:transform .3s var(--ease),background .3s,color .3s}
+.lt .btn:hover{transform:translateY(-2px) scale(1.03)}
+.lt .btn.sm{min-height:36px;padding:0 15px;font-size:13px}
+.lt .btn.line{background:transparent;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
+
+/* A paper sheet with the offset silver shadow. `border:0` undoes the app's own `paper` utility. */
+.lt .paper{background:#fffefb;color:var(--ink);border:0;border-radius:3px;box-shadow:calc(var(--u)*.9) calc(var(--u)*.9) 0 var(--silver),0 40px 80px rgba(9,24,47,.28)}
+
+.lt .pick{display:flex;gap:6px;flex-wrap:wrap}
+.lt .pick .btn{background:transparent;color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--silver)}
+.lt .pick .btn[aria-pressed="true"]{background:var(--navy);color:#fff;box-shadow:none}
+.lt .dark .pick .btn{color:inherit;box-shadow:inset 0 0 0 1.5px rgba(173,183,199,.6)}
+.lt .dark .pick .btn[aria-pressed="true"]{background:var(--silver);color:var(--mid);box-shadow:none}
+.lt .paper .pick .btn{color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--silver)}
+.lt .paper .pick .btn[aria-pressed="true"]{background:var(--navy);color:#fff;box-shadow:none}
+
+/* Headline colours by the scene's tone. */
+.lt .dark{color:var(--porc)}
+.lt .dark h2 em,.lt .dark .kicker{color:var(--silver)}
+.lt .light h2 em,.lt .light .kicker{color:var(--focus)}
+
+/* The sheen across an italic headline half. */
+.lt .foil{background:linear-gradient(100deg,var(--navy) 0 38%,#8fa0bb 46%,#fff 50%,#8fa0bb 54%,var(--navy) 62% 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:lt-sheen 4.5s var(--ease) infinite;padding-right:.08em}
+@keyframes lt-sheen{0%,35%{background-position:100% 0}80%,100%{background-position:0 0}}
+@keyframes lt-turn{to{transform:rotate(360deg)}}
+@keyframes lt-pulse{0%{box-shadow:0 0 0 0 rgba(173,183,199,.55)}100%{box-shadow:0 0 0 34px rgba(173,183,199,0)}}
+@keyframes lt-rise{from{opacity:0;transform:translateY(8px)}}
+
+/* The spark that follows a mouse: fixed, on its own layer, moved only by its own transform. */
+.lt .cur{position:fixed;z-index:99;left:0;top:0;width:26px;height:26px;margin:-13px;pointer-events:none;mix-blend-mode:difference;transition:width .3s var(--ease),height .3s var(--ease),margin .3s var(--ease);display:none;will-change:transform}
+.lt .cur.on{display:block}
+.lt .cur.big{width:64px;height:64px;margin:-32px}
+.lt .cur svg{width:100%;height:100%;animation:lt-turn 6s linear infinite}
+@media (max-width:900px){.lt .cur{display:none!important}}
+
+/* Reduced motion: nothing animates by itself and transitions are instant. */
+@media (prefers-reduced-motion:reduce){
+  .lt *,.lt *::before,.lt *::after{animation:none!important;transition-duration:.01s!important}
+  .lt .cur{display:none!important}
+}
