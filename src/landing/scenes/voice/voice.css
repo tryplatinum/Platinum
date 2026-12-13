@@ -1,0 +1,4 @@
+/* STUB: Voice's background, until its own styles arrive. */
+.lt .voice{background:var(--silver)}
+.lt .voice{color:var(--navy)}
+.lt .voice .kicker,.lt .voice h2 em{color:var(--navy)}
