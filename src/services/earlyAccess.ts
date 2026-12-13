@@ -13,10 +13,12 @@ export interface EarlyAccessRequest {
   email: string
   practice: string
   counselors: 'Just me' | '2 to 5' | '6 to 10' | 'More than 10'
-  usesToday: string
+  /** The hidden field a person never fills. Sent as typed; the server drops a request that fills it. */
+  website: string
 }
 
-export type EarlyAccessResult = { sent: true } | { sent: false; reason: 'not_open' }
+/** `sent: true` only after the server answered that the request was saved. `not_open`: there is nowhere to save it yet. `failed`: it was not saved; try again. */
+export type EarlyAccessResult = { sent: true } | { sent: false; reason: 'not_open' | 'failed' }
 
 /** Problems with what was typed, by field. Empty when the request could be sent. */
 export function checkEarlyAccess(request: EarlyAccessRequest): Partial<Record<keyof EarlyAccessRequest, string>> {
