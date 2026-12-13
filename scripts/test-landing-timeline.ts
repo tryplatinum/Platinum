@@ -6,7 +6,7 @@
 //   node --import tsx scripts/test-landing-timeline.ts      (also part of npm run test:notes)
 
 import { readFileSync } from 'node:fs'
-import { ENTER, ease, frameAt, layoutTimeline, settledAt, stepOf } from '../src/landing/engine/timeline.js'
+import { ENTER, ease, firstStep, frameAt, isSettled, layoutTimeline, scrollForStep, settledAt, stepOf } from '../src/landing/engine/timeline.js'
 import { SCENES, SCENE_ORDER } from '../src/landing/story.js'
 
 let failed = 0
@@ -120,20 +120,56 @@ for (const vh of [900, 844, 640, 720]) {
     const f = frameAt(t, y)
     const me = f[i]
     const inBody = i === 0 ? y === 0 : y > s.bodyStart && y < s.end
-    const wantStep = s.steps.length ? 1 : 0
+    // Without a rest: just past the first step. With one: the step its rest is in.
+    const wantStep = s.rest !== undefined ? stepOf(s.steps, s.rest) : s.steps.length ? 1 : 0
     if (!inBody || me.arrived !== 1 || !me.live || me.covered !== 0 || me.step !== wantStep || f.filter((x) => x.live).length !== 1) {
       settleOk = false
       settleBad ||= `${s.id}: y ${y.toFixed(0)} arrived ${me.arrived} covered ${me.covered} step ${me.step}`
     }
   })
-  check(`${tag}: every scene’s settled position is in its body, arrived, alone and just past its first step`, settleOk, settleBad)
+  check(`${tag}: every scene’s settled position is in its body, arrived, alone, at its rest or just past its first step`, settleOk, settleBad)
+  check(`${tag}: every settled position is settled (isSettled)`, t.scenes.every((_, i) => isSettled(t, i, settledAt(t, i))))
+
+  // ── Where each step shows (the keyboard's targets) ─────────────────────
+  let forStepOk = true
+  let forStepBad = ''
+  t.scenes.forEach((s, i) => {
+    for (let k = firstStep(s.steps); k <= s.steps.length; k++) {
+      const y = scrollForStep(t, i, k)
+      const f = frameAt(t, y)[i]
+      const next = k < s.steps.length ? s.steps[k] : 1
+      const lo = k === 0 ? 0 : s.steps[k - 1]
+      const where = s.steps.length === 0 ? y === settledAt(t, i) : k < s.steps.length ? close(f.progress, (lo + next) / 2) : f.progress > lo && f.progress <= lo + 0.031
+      if (f.step !== k || !isSettled(t, i, y) || !where) {
+        forStepOk = false
+        forStepBad ||= `${s.id} step ${k}: y ${y.toFixed(0)} shows step ${f.step}, progress ${f.progress.toFixed(3)}`
+      }
+    }
+  })
+  check(`${tag}: scrollForStep lands each scene settled on every step it can show, mid-way to the next threshold or just past the last`, forStepOk, forStepBad)
+  check(
+    `${tag}: a step a scene cannot show moves to the nearest it can`,
+    frameAt(t, scrollForStep(t, 1, 0))[1].step === 1 && frameAt(t, scrollForStep(t, 1, 9))[1].step === 3 && scrollForStep(t, 2, 1) === settledAt(t, 2) && scrollForStep(t, 99, 1) === 0,
+  )
+  check(`${tag}: isSettled is false while a scene arrives, while it is covered, and past the end of main`, !isSettled(t, 1, t.scenes[1].start + 10) && !isSettled(t, 1, t.scenes[2].start + 10) && !isSettled(t, 7, t.total + 1) && isSettled(t, 7, t.total))
   check(`${tag}: settledAt of an unknown index is 0`, settledAt(t, 99) === 0)
+}
+
+// ── Where anchors land ───────────────────────────────────────────────────
+{
+  const t = layoutTimeline(specs, 900)
+  const at = (id: string) => frameAt(t, settledAt(t, SCENE_ORDER.indexOf(id as never)))[SCENE_ORDER.indexOf(id as never)]
+  check('“Your caseload” lands on the caseload’s first beat, past the count’s end (0.36)', at('caseload').step === 0 && at('caseload').progress >= 0.36, `progress ${at('caseload').progress.toFixed(3)}`)
+  check('“For firms” lands with the whole ledger built (its last step)', at('firm').step === SCENES.firm.steps.length)
+  check('“After the meeting” lands on the film’s first beat', at('after').step === 1)
+  check('a rest is within 0 … 1 where given', specs.every((s) => !('rest' in s) || ((s as { rest: number }).rest >= 0 && (s as { rest: number }).rest <= 1)))
 }
 
 // ── Small pieces ─────────────────────────────────────────────────────────
 check('ease is 1 − (1 − t)³, clamped', ease(0) === 0 && ease(1) === 1 && close(ease(0.5), 0.875) && ease(-1) === 0 && ease(2) === 1)
 check('stepOf counts thresholds reached, the threshold itself included', stepOf([0, 0.36, 0.68], 0) === 1 && stepOf([0, 0.36, 0.68], 0.36) === 2 && stepOf([0, 0.36, 0.68], 0.3599) === 1 && stepOf([], 1) === 0)
 check('ENTER is 0.7 of a screen', ENTER === 0.7)
+check('firstStep is 1 when the first threshold is 0', firstStep([0, 0.3]) === 1 && firstStep([0.52]) === 0 && firstStep([]) === 0)
 check('a zero-height viewport does not divide by zero', frameAt(layoutTimeline(specs, 0), 0).every((s) => [s.arrived, s.covered, s.progress].every(Number.isFinite)))
 
 console.log(failed === 0 ? `\nAll ${count} landing timeline checks passed.` : `\n${failed} of ${count} landing timeline checks FAILED.`)

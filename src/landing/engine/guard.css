@@ -1,0 +1,29 @@
+/* What the engine guarantees whatever a scene's own CSS says. Imported by
+   Theater.tsx after engine.css. */
+
+/* A scene that is not live shows nothing and catches nothing: a descendant set to
+   `visibility: visible` (a beat's state) would otherwise show through its hidden
+   section and take clicks and focus. Under reduced motion every scene is live.
+   `transition: none` too, because a running transition outranks !important: a
+   beat's delayed `visibility` transition would keep it visible after its scene
+   has gone. */
+.lt:not([data-still]) .act:not([data-live]) *,
+.lt:not([data-still]) .act:not([data-live]) *::before,
+.lt:not([data-still]) .act:not([data-live]) *::after{visibility:hidden!important;transition:none!important}
+
+/* Arriving (and after a keyboard move): the scene takes up its fresh step and
+   values at once, never animating out of the state it was last seen in. The
+   engine removes data-arriving two frames later. */
+.lt .act[data-arriving],
+.lt .act[data-arriving]::before,
+.lt .act[data-arriving]::after,
+.lt .act[data-arriving] *,
+.lt .act[data-arriving] *::before,
+.lt .act[data-arriving] *::after{transition:none!important}
+
+/* "Continue to: the next scene", the last child of every section but the last:
+   hidden until it has focus, then shown like the skip link. */
+.lt .act>.lt-next{position:absolute;z-index:60;left:12px;bottom:12px;padding:12px 16px;border-radius:8px;background:var(--navy);color:var(--porc);font:700 14px/1.2 var(--sans);text-decoration:none;max-width:calc(100% - 24px);
+  clip-path:inset(50%);opacity:0;pointer-events:none}
+.lt .act>.lt-next:focus{clip-path:none;opacity:1;pointer-events:auto;outline:3px solid var(--silver);outline-offset:2px}
+.lt[data-still] .act>.lt-next{display:none}

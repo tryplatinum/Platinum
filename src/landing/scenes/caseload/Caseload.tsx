@@ -145,7 +145,7 @@ export default function Caseload() {
         </div>
 
         <div className="stage">
-          <div className="beat b1">
+          <div className="beat b1" data-beat="0">
             <div className="in">
               <p className="kicker">{BRIEFING.kicker}</p>
               <h2>
@@ -177,7 +177,7 @@ export default function Caseload() {
             </div>
           </div>
 
-          <div className="beat b2">
+          <div className="beat b2" data-beat="1">
             <div className="in">
               <p className="kicker">{ASSISTANT.kicker}</p>
               <h2>

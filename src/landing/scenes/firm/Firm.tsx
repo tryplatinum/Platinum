@@ -82,7 +82,7 @@ export default function Firm({ sent, channel }: FirmSceneProps) {
           {FIRM.head} <em>{FIRM.tail}</em>
         </h2>
         <div className="paper ledger">
-          <div className="lrow r1" role="group" aria-labelledby={`${id}-team`}>
+          <div className="lrow r1" data-beat-from="1" role="group" aria-labelledby={`${id}-team`}>
             <h3 className="lab" id={`${id}-team`} ref={teamHead} tabIndex={-1}>
               {team.label}
             </h3>
@@ -100,7 +100,7 @@ export default function Firm({ sent, channel }: FirmSceneProps) {
             <p className="say">{invited ? team.after : team.before}</p>
           </div>
 
-          <div className="lrow r2" role="group" aria-labelledby={`${id}-flow`}>
+          <div className="lrow r2" data-beat-from="2" role="group" aria-labelledby={`${id}-flow`}>
             <h3 className="lab" id={`${id}-flow`} ref={flowHead} tabIndex={-1}>
               {flow.label}
             </h3>
@@ -132,7 +132,7 @@ export default function Firm({ sent, channel }: FirmSceneProps) {
             </ol>
           </div>
 
-          <div className="lrow r3" role="group" aria-labelledby={`${id}-sw`}>
+          <div className="lrow r3" data-beat-from="3" role="group" aria-labelledby={`${id}-sw`}>
             <h3 className="lab" id={`${id}-sw`} ref={swHead} tabIndex={-1}>
               {switches.label}
             </h3>

@@ -74,6 +74,8 @@ export interface SceneSpec {
   /** Thresholds of its own progress (0 to 1), ascending. `data-step` is how many have been passed. */
   steps: readonly number[]
   transition: Transition
+  /** Where an anchor lands, as progress through its body (0 to 1). Default: just past its first step, or 0.15. */
+  rest?: number
 }
 
 /** Called from the engine's animation frame while the scene is live, when either value changed. */

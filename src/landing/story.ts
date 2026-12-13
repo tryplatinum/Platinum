@@ -467,16 +467,18 @@ export const CLOSE = {
 /**
  * Each scene's place in the timeline: its length in screens of scrolling (its
  * entrance included), the thresholds of its own progress that switch its beats,
- * and how it arrives. About 13 screens in all.
+ * and how it arrives. About 13 screens in all. `rest` is where an anchor lands
+ * when the default (just past the first step) is not the state the anchor
+ * names: the caseload before its second beat, the firm with its ledger built.
  */
 export const SCENES = {
   top: { id: 'top', length: 1.4, steps: [], transition: 'none' },
   after: { id: 'after', length: 2.8, steps: [0, 0.36, 0.68], transition: 'iris' },
   send: { id: 'send', length: 1.2, steps: [], transition: 'iris2' },
-  caseload: { id: 'caseload', length: 2.4, steps: [0.52], transition: 'wipe' },
+  caseload: { id: 'caseload', length: 2.4, steps: [0.52], transition: 'wipe', rest: 0.4 },
   voice: { id: 'voice', length: 1.2, steps: [0.2], transition: 'flip' },
   essays: { id: 'essays', length: 1.3, steps: [0.12], transition: 'side' },
-  firm: { id: 'firm', length: 1.9, steps: [0, 0.3, 0.6], transition: 'zoom' },
+  firm: { id: 'firm', length: 1.9, steps: [0, 0.3, 0.6], transition: 'zoom', rest: 0.65 },
   reply: { id: 'reply', length: 1, steps: [], transition: 'box' },
 } as const satisfies Record<SceneId, SceneSpec>
 

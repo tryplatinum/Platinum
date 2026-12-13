@@ -8,7 +8,12 @@
 //
 //   url      default http://localhost:4173/ (scripts/serve-dist.ts)
 //   --out    where the frames, contact sheets and log go (default: a new folder under the OS temp dir)
-//   --full   also the fling test, the anchors, reduced motion and the overflow widths (new engine only)
+//   --full   also, at both viewports: hidden scenes leak nothing and nothing covers the live scene's
+//            controls; every scene arrives after bottom → top with no transition running; a real Tab
+//            and Shift+Tab walk reaches every control in order, visible and on top (screenshots of
+//            first paint, top after a visit, each arrival and two focused controls go to --out).
+//            Then the fling test, the anchors, reduced motion and the overflow widths. Needs a .theater.
+//   --only   desktop or mobile limits the sweeps and the per-viewport checks; none skips the sweeps
 //   CHROME   environment variable: the browser to use, instead of looking for one
 //
 // For each viewport (1440×900, and 390×844 as a phone with touch) it throttles
@@ -23,7 +28,8 @@
 // Against a page with no `.theater` (main's build, the old engine) it tracks
 // the <section> at the viewport's centre instead and counts the frames where
 // that section moved back down while the page scrolled down (a slip and snap).
-// It says so in its output.
+// It says so in its output. A page that is not the landing page at all (an error
+// page, an empty build, nothing to scroll) stops the run with exit code 2.
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -195,6 +201,12 @@ class Page {
     if (/^https?:/.test(address)) {
       const end = Date.now() + 20000
       while (Date.now() < end && !(await this.eval<boolean>(`!!document.querySelector('.lt section')`))) await sleep(100)
+      // A page that is not the landing page (an error page, a 403, an empty build) is a failure, never a pass.
+      const shape = await this.eval<{ sections: number; tall: boolean; title: string }>(
+        `({ sections: document.querySelectorAll('.lt section').length, tall: document.documentElement.scrollHeight > innerHeight + 1, title: document.title })`,
+      )
+      if (shape.sections === 0) throw new Error(`${address} shows no landing page: no .lt section after 20s (title "${shape.title}")`)
+      if (!shape.tall) throw new Error(`${address}: the document is no taller than the viewport, so there is nothing to scroll`)
     }
     await this.eval('document.fonts.ready.then(() => 1)')
     await this.frames(4)
@@ -324,6 +336,7 @@ async function sweep(page: Page, vp: Viewport) {
   await page.send('Emulation.setCPUThrottlingRate', { rate: 1 })
 
   // ── Assertions ──
+  if (log.length === 0) throw new Error(`${vp.name}: the page logged no animation frame during the sweep`)
   const fallback = log.some((r) => r.fallback)
   if (fallback) console.log('NOTE  no .theater on this page: tracking the <section> at the viewport’s centre instead (the old engine).')
   console.log(`      ${down} wheel events down, ${up} up; ${log.length} animation frames logged; ${frames.length} screencast frames`)
@@ -344,7 +357,8 @@ async function sweep(page: Page, vp: Viewport) {
       if (b.y > a.y && b.top > a.top + 0.5) snaps++
       if (Math.abs(b.top) < 0.5) held++
     }
-    check(`${vp.name}: the section in view never moves back down while scrolling down (fallback tracking)`, snaps === 0, `${snaps} frames moved back, ${held} frames held at top 0`)
+    const tracked = log.filter((r) => r.id).length
+    check(`${vp.name}: the section in view never moves back down while scrolling down (fallback tracking)`, tracked > 0 && snaps === 0, `${tracked} frames tracked a section, ${snaps} moved back, ${held} held at top 0`)
   }
   const downRows = log.filter((r) => r.phase === 'down')
   let backwards = 0
@@ -480,6 +494,12 @@ async function anchors(page: Page, label: string, reduce: boolean) {
 }
 
 async function fuller(page: Page) {
+  for (const vp of VIEWPORTS) {
+    if (only && only !== vp.name && only !== 'none') continue
+    await leaks(page, vp)
+    await arrivals(page, vp)
+    await keyboard(page, vp)
+  }
   await fling(page)
 
   console.log('\n── anchors and the skip link (desktop) ──')
@@ -507,7 +527,7 @@ async function fuller(page: Page) {
     r.scenes.length === 8 &&
       r.scenes.every((s, i) => s.vis === 'visible' && s.h > 0 && s.live && s.done && s.in === '1' && s.out === '0' && s.p === '1' && s.step === String(SCENES[s.id].steps.length) && (i === 0 || s.top >= r.scenes[i - 1].top + r.scenes[i - 1].h - 1)) &&
       r.scenes.map((s) => s.id).join() === SCENE_ORDER.join(),
-    r.scenes.map((s) => `${s.id}@${Math.round(s.top)}+${s.h}`).join(' '),
+    r.scenes.map((s) => `${s.id}@${Math.round(s.top)}+${s.h} ${s.vis} live ${s.live} done ${s.done} in ${s.in} out ${s.out} p ${s.p} step ${s.step}`).join(' | '),
   )
   await page.eval(`scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) / 2, behavior: 'instant' })`)
   await page.frames(3)
@@ -540,6 +560,286 @@ async function fuller(page: Page) {
     await page.frames(2)
     worst = Math.max(worst, await page.eval<number>('document.documentElement.scrollWidth - innerWidth'))
     check(`no horizontal overflow at ${width} wide (every scene settled, and the footer)`, worst <= 0, `scrollWidth − width = ${worst}`)
+  }
+}
+
+// ── Leaks, arrivals and the keyboard (new engine only, both viewports) ───────
+
+const FOCUSABLE = `'a[href],button,input,select,textarea,summary,[tabindex]'`
+
+/** In the page: what shows from scenes that are not live, and whether anything covers the live scene's controls. */
+const LEAKS = `(() => {
+  const acts = [...document.querySelectorAll('.lt .act')]
+  let leaked = 0, sample = ''
+  for (const a of acts) if (!a.hasAttribute('data-live')) for (const el of a.querySelectorAll('*')) {
+    if (getComputedStyle(el).visibility === 'visible') { leaked++; sample ||= a.id + ' ' + el.tagName.toLowerCase() + '.' + String(el.className).split(' ').join('.') }
+  }
+  const live = acts.filter(a => a.hasAttribute('data-live'))
+  let covered = 0, checked = 0, csample = ''
+  if (live.length === 1) for (const el of live[0].querySelectorAll(${FOCUSABLE})) {
+    if (el.tabIndex < 0 || el.disabled) continue
+    const cs = getComputedStyle(el)
+    if (cs.visibility !== 'visible' || cs.pointerEvents === 'none') continue
+    let o = 1
+    for (let e = el; e && e !== live[0].parentElement; e = e.parentElement) o *= Number(getComputedStyle(e).opacity)
+    if (o < 0.05) continue
+    const r = el.getBoundingClientRect()
+    if (!r.width || !r.height) continue
+    const x = r.left + r.width / 2, y = r.top + r.height / 2
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
+    checked++
+    const hit = document.elementFromPoint(x, y)
+    if (!hit || !(hit === el || el.contains(hit))) {
+      covered++
+      csample ||= live[0].id + ' ' + el.tagName.toLowerCase() + ' "' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30) + '" under ' + (hit ? ((hit.closest('.act') || {}).id || 'page') + ' ' + hit.tagName.toLowerCase() + '.' + String(hit.className).split(' ').join('.') : 'nothing')
+    }
+  }
+  return { leaked, sample, covered, checked, csample, live: live.map(a => a.id) }
+})()`
+interface Leaks {
+  leaked: number
+  sample: string
+  covered: number
+  checked: number
+  csample: string
+  live: string[]
+}
+
+async function shot(page: Page, name: string) {
+  const r = (await page.send('Page.captureScreenshot', { format: 'png' })) as { data: string }
+  writeFileSync(join(out, name), Buffer.from(r.data, 'base64'))
+}
+
+async function scrollToY(page: Page, y: number, frames = 3) {
+  await page.eval(`scrollTo({ top: ${Math.round(y)}, behavior: 'instant' })`)
+  await page.frames(frames)
+}
+
+/** Scrolls through the whole page a third of a screen at a time, so every scene is seen at every step. */
+async function visitAll(page: Page) {
+  const s = await page.eval<State>(SCENE_STATE)
+  const max = await page.eval<number>('document.documentElement.scrollHeight - innerHeight')
+  for (let y = 0; y <= max; y += s.vh / 3) await scrollToY(page, y, 2)
+  await scrollToY(page, max, 2)
+}
+
+async function leaks(page: Page, vp: Viewport) {
+  console.log(`\n── ${vp.name}: hidden scenes show nothing; nothing covers the live scene’s controls ──`)
+  await setViewport(page, vp)
+  await page.goto('about:blank')
+  await page.goto(url.split('#')[0])
+  await shot(page, `first-paint-${vp.name}.png`)
+  const results: { where: string; r: Leaks }[] = []
+  results.push({ where: 'first paint', r: await page.eval<Leaks>(LEAKS) })
+  const s = await page.eval<State>(SCENE_STATE)
+  const { timeline } = expected(s)
+  const settle = async (tag: string) => {
+    for (let i = 0; i < timeline.scenes.length; i++) {
+      await scrollToY(page, s.mainTop + settledAt(timeline, i))
+      await sleep(80)
+      results.push({ where: `${tag} ${timeline.scenes[i].id} settled`, r: await page.eval<Leaks>(LEAKS) })
+    }
+  }
+  await settle('first pass:')
+  await visitAll(page)
+  await scrollToY(page, 0)
+  await sleep(1200)
+  results.push({ where: 'top after a full visit', r: await page.eval<Leaks>(LEAKS) })
+  await shot(page, `top-after-visit-${vp.name}.png`)
+  await settle('after a visit:')
+  let rnd = 11
+  const random = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647
+  const max = await page.eval<number>('document.documentElement.scrollHeight - innerHeight')
+  for (let i = 0; i < 40; i++) {
+    await scrollToY(page, random() * max, 2)
+    results.push({ where: `random ${i}`, r: await page.eval<Leaks>(LEAKS) })
+  }
+  const leakedAt = results.filter((x) => x.r.leaked > 0)
+  const coveredAt = results.filter((x) => x.r.covered > 0)
+  const checked = results.reduce((n, x) => n + x.r.checked, 0)
+  check(
+    `${vp.name}: no element inside a scene that is not live is visible`,
+    leakedAt.length === 0,
+    `${results.length} positions, ${leakedAt.length} with leaks${leakedAt[0] ? `; first: ${leakedAt[0].where}, ${leakedAt[0].r.leaked} elements, e.g. ${leakedAt[0].r.sample}` : ''}`,
+  )
+  check(
+    `${vp.name}: at every position with one live scene, elementFromPoint at each visible control’s centre is that control`,
+    coveredAt.length === 0 && checked > 0,
+    `${checked} control checks; ${coveredAt.length} positions with a covered control${coveredAt[0] ? `; first: ${coveredAt[0].where}: ${coveredAt[0].r.csample}` : ''}`,
+  )
+}
+
+/** In the page: scroll to y, then sample the scene's running transitions over its first 50ms live. */
+const ARRIVE = (id: string, y: number) => `new Promise(done => {
+  const s = document.getElementById(${JSON.stringify(id)})
+  const t0 = performance.now(), seen = []
+  let liveAt = -1
+  const probe = () => {
+    const now = performance.now()
+    if (liveAt < 0 && s.hasAttribute('data-live')) liveAt = now
+    if (liveAt >= 0) {
+      const run = s.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition && a.playState === 'running')
+      seen.push({ t: Math.round(now - liveAt), n: run.length, what: run.slice(0, 3).map(a => a.transitionProperty + ' on ' + (a.effect && a.effect.target ? a.effect.target.tagName.toLowerCase() + '.' + String(a.effect.target.className).split(' ').join('.') : '?')).join(', ') })
+    }
+    if (liveAt >= 0 && now - liveAt > 50) return done({ seen, step: s.getAttribute('data-step') })
+    if (now - t0 > 2000) return done({ seen, step: s.getAttribute('data-step'), never: true })
+    requestAnimationFrame(probe)
+  }
+  scrollTo({ top: ${Math.round(y)}, behavior: 'instant' })
+  requestAnimationFrame(probe)
+  setTimeout(probe, 25); setTimeout(probe, 50)
+})`
+interface Arrive {
+  seen: { t: number; n: number; what: string }[]
+  step: string | null
+  never?: boolean
+}
+
+/** In the page: which of the Film's items show (visible, opaque). */
+const FILM_ITEMS = `(() => {
+  const f = document.getElementById('after')
+  const on = el => el && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0.9
+  return { step: f.getAttribute('data-step'), note: on(f.querySelector('.note')), cards: [...f.querySelectorAll('.card')].filter(on).length, letter: on(f.querySelector('.letter')) }
+})()`
+
+async function arrivals(page: Page, vp: Viewport) {
+  console.log(`\n── ${vp.name}: after bottom → top, each scene arrives in a complete state ──`)
+  await setViewport(page, vp)
+  await page.goto('about:blank')
+  await page.goto(url.split('#')[0])
+  await visitAll(page)
+  const s = await page.eval<State>(SCENE_STATE)
+  const { timeline } = expected(s)
+  const max = await page.eval<number>('document.documentElement.scrollHeight - innerHeight')
+  let bad = 0
+  let first = ''
+  for (let i = 1; i < timeline.scenes.length; i++) {
+    const w = timeline.scenes[i]
+    await scrollToY(page, max)
+    await sleep(150)
+    await scrollToY(page, 0)
+    await sleep(150)
+    const y = s.mainTop + w.start + (w.bodyStart - w.start) * 0.5
+    const r = await page.eval<Arrive>(ARRIVE(w.id, y))
+    await sleep(70)
+    await shot(page, `arrive-${vp.name}-${i}-${w.id}.png`)
+    const running = r.seen.filter((x) => x.n > 0)
+    const errs: string[] = []
+    if (r.never) errs.push('never became live')
+    if (running.length) errs.push(`${running[0].n} transitions running ${running[0].t}ms after it became live (${running[0].what})`)
+    if (w.id === 'after') {
+      const f = await page.eval<{ step: string; note: boolean; cards: number; letter: boolean }>(FILM_ITEMS)
+      const k = Number(f.step)
+      const want = { note: k <= 2, cards: k === 2 ? 4 : 0, letter: k === 3 }
+      if (f.note !== want.note || f.cards !== want.cards || f.letter !== want.letter) errs.push(`the Film at step ${k} shows ${JSON.stringify(f)}, want ${JSON.stringify(want)}`)
+    }
+    if (errs.length) {
+      bad++
+      first ||= `${w.id}: ${errs.join('; ')}`
+    }
+  }
+  check(`${vp.name}: after bottom → top, every scene enters with no CSS transition running in its first 50ms live, and the Film shows exactly its step’s items`, bad === 0, bad ? `${bad} of ${timeline.scenes.length - 1} scenes bad; first: ${first}` : `${timeline.scenes.length - 1} scenes`)
+}
+
+/** In the page: every control Tab could reach, in document order; kept on window for the walk. */
+const LIST = `(() => {
+  const list = [...document.querySelectorAll('.lt ' + ${FOCUSABLE}.split(',').join(', .lt '))].filter(el => el.tabIndex >= 0 && !el.disabled && !(el.type === 'hidden') && !el.closest('[inert]') && el.getClientRects().length > 0)
+  window.__jlist = list
+  return list.map(el => ({ scene: (el.closest('.act') || {}).id || '', what: el.tagName.toLowerCase() + ' "' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 28) + '"' }))
+})()`
+const FOCUS_NOW = `(() => {
+  const el = document.activeElement
+  const k = window.__jlist.indexOf(el)
+  const act = el.closest('.act')
+  const r = el.getBoundingClientRect(), cs = getComputedStyle(el)
+  const x = r.left + r.width / 2, y = r.top + r.height / 2
+  const hit = document.elementFromPoint(x, y)
+  return { k, scene: act ? act.id : '', what: el.tagName.toLowerCase() + ' "' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 28) + '"',
+    live: !act || act.hasAttribute('data-live'), vis: cs.visibility === 'visible', size: r.width > 0 && r.height > 0,
+    inView: x >= 0 && y >= 0 && x < innerWidth && y < innerHeight, top: !!hit && (hit === el || el.contains(hit)),
+    under: hit ? ((hit.closest('.act') || {}).id || 'page') + ' ' + hit.tagName.toLowerCase() + '.' + String(hit.className).split(' ').join('.') : 'nothing',
+    r3: !!el.closest('.firm .r3'), lang: !!el.closest('.film .letter .pick') }
+})()`
+interface Focused {
+  k: number
+  scene: string
+  what: string
+  live: boolean
+  vis: boolean
+  size: boolean
+  inView: boolean
+  top: boolean
+  under: string
+  r3: boolean
+  lang: boolean
+  /** Outside the scenes, checked again after 400ms. */
+  late?: boolean
+}
+
+async function press(page: Page, back: boolean) {
+  const base = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: back ? 8 : 0 }
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base })
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+  await page.frames(2)
+}
+
+async function keyboard(page: Page, vp: Viewport) {
+  console.log(`\n── ${vp.name}: Tab and Shift+Tab, skip link to footer and back ──`)
+  await setViewport(page, vp)
+  await page.goto('about:blank')
+  await page.goto(url.split('#')[0])
+  await scrollToY(page, 0)
+  const list = await page.eval<{ scene: string; what: string }[]>(LIST)
+  const inScenes = list.filter((x) => x.scene).length
+  console.log(`      ${list.length} focusable controls listed from the DOM, ${inScenes} of them in scenes`)
+  await page.eval('document.activeElement && document.activeElement.blur()')
+  for (const back of [false, true]) {
+    const seen: Focused[] = []
+    const goal = back ? 0 : list.length - 1
+    let shotR3 = false
+    let shotLang = false
+    for (let n = 0; n < list.length * 2 + 20; n++) {
+      await press(page, back)
+      let f = await page.eval<Focused>(FOCUS_NOW)
+      // Outside the scenes (the skip link, header, footer) the page's own CSS may ease a control in: look again once it has.
+      if (!f.scene && !(f.vis && f.size && f.inView && f.top)) {
+        await sleep(400)
+        f = { ...(await page.eval<Focused>(FOCUS_NOW)), late: true }
+      }
+      seen.push(f)
+      if (!back && f.r3 && !shotR3) {
+        shotR3 = true
+        await shot(page, `focus-${vp.name}-firm-row3.png`)
+      }
+      if (!back && f.lang && !shotLang) {
+        shotLang = true
+        await shot(page, `focus-${vp.name}-film-language.png`)
+      }
+      if (f.k === goal) break
+    }
+    const order = seen.map((f) => f.k).filter((k) => k >= 0)
+    // Forward starts with nothing focused; back starts on the last control, which Shift+Tab leaves.
+    const want = back ? list.slice(0, -1).map((_, i) => list.length - 2 - i) : list.map((_, i) => i)
+    let firstOff = -1
+    for (let i = 0; i < Math.max(order.length, want.length); i++)
+      if (order[i] !== want[i]) {
+        firstOff = i
+        break
+      }
+    const extras = seen.filter((f) => f.k < 0)
+    const label = back ? 'Shift+Tab' : 'Tab'
+    check(
+      `${vp.name}: ${label} reaches every listed control exactly once, in document order`,
+      firstOff < 0,
+      firstOff < 0 ? `${order.length} controls, ${extras.length} added while walking, ${seen.filter((f) => f.late).length} outside the scenes needed 400ms to ease in` : `at #${firstOff}: got ${order[firstOff] ?? 'nothing'} (${seen.find((f) => f.k === order[firstOff])?.what ?? ''}), want ${want[firstOff]} (${list[want[firstOff]]?.scene} ${list[want[firstOff]]?.what}); ${order.length} reached of ${list.length}`,
+    )
+    const badShow = seen.filter((f) => !(f.live && f.vis && f.size && f.inView && f.top))
+    check(
+      `${vp.name}: ${label}: each control, when focused, is in a live scene, visible, laid out, in the viewport and on top`,
+      badShow.length === 0,
+      badShow.length ? `${badShow.length} bad; first: ${badShow[0].scene} ${badShow[0].what} ${JSON.stringify({ live: badShow[0].live, vis: badShow[0].vis, size: badShow[0].size, inView: badShow[0].inView, top: badShow[0].top, under: badShow[0].under })}` : `${seen.length} focus moves`,
+    )
+    if (!back) check(`${vp.name}: Tab reached a Firm row-3 control and a Film letter language button (screenshots taken)`, shotR3 && shotLang)
   }
 }
 
