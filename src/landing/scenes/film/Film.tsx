@@ -63,7 +63,14 @@ function Caption({ n, className }: { n: 0 | 1 | 2; className: string }) {
   const beat = FILM.beats[n]
   return (
     <div className={`cap ${className} c${n + 1}`}>
-      <p className="kicker">{beat.kicker}</p>
+      {'kickerTouch' in beat ? (
+        <p className="kicker">
+          <span className="k-pointer">{beat.kicker}</span>
+          <span className="k-touch">{beat.kickerTouch}</span>
+        </p>
+      ) : (
+        <p className="kicker">{beat.kicker}</p>
+      )}
       <h2>
         {beat.head} <em>{beat.tail}</em>
       </h2>

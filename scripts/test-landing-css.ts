@@ -129,6 +129,55 @@ const outside = walk(join(root, 'src')).filter((f) => !f.startsWith(landing) && 
 const using = outside.filter((f) => name.test(f.endsWith('.css') ? stripComments(readFileSync(f, 'utf8')) : readFileSync(f, 'utf8')))
 check(`no file outside src/landing/ uses --in, --out, --p, --mx or --my (${outside.length} files read)`, using.length === 0, using.map(rel))
 
+
+// ── The Firm's hidden rows cannot out-rank the rules that reveal them ──
+/** Specificity of one selector as [ids, classes, elements]: :where() counts nothing, :is() and :not() count their strongest argument. */
+function specificity(selector: string): [number, number, number] {
+  const total: [number, number, number] = [0, 0, 0]
+  let rest = selector
+  // :where() counts nothing, whatever is inside it (arguments may nest parentheses).
+  for (let at = rest.indexOf(':where('); at >= 0; at = rest.indexOf(':where(')) {
+    let depth = 0
+    let end = at + ':where'.length
+    do {
+      if (rest[end] === '(') depth++
+      else if (rest[end] === ')') depth--
+      end++
+    } while (depth > 0 && end < rest.length)
+    rest = `${rest.slice(0, at)} ${rest.slice(end)}`
+  }
+  const take = (re: RegExp, add: (m: RegExpExecArray) => void) => {
+    for (let m = re.exec(rest); m; m = re.exec(rest)) {
+      add(m)
+      rest = rest.replace(m[0], ' ')
+    }
+  }
+  const inner = /:(where|is|not|has)\(([^()]*)\)/
+  for (let m = inner.exec(rest); m; m = inner.exec(rest)) {
+    if (m[1] !== 'where') {
+      const best = selectors(m[2]).map(specificity).sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0] ?? [0, 0, 0]
+      for (let i = 0; i < 3; i++) total[i] += best[i]
+    }
+    rest = rest.replace(m[0], ' ')
+  }
+  take(/#[\w-]+/, () => total[0]++)
+  take(/\[[^\]]*\]|\.[\w-]+|:[\w-]+(?!\()/, () => total[1]++)
+  take(/(^|[\s>+~])[a-z][\w-]*/i, () => total[2]++)
+  return total
+}
+const higher = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+{
+  const firm = parse(readFileSync(join(landing, 'scenes/firm/firm.css'), 'utf8')).rules.map((r, order) => ({ ...r, order }))
+  const hide = firm.filter((r) => /visibility\s*:\s*hidden/.test(r.body))
+  const reveal = firm.filter((r) => /visibility\s*:\s*inherit/.test(r.body))
+  const lost: string[] = []
+  for (const h of hide) for (const v of reveal) for (const hs of selectors(h.selector)) for (const vs of selectors(v.selector)) {
+    const d = higher(specificity(hs), specificity(vs))
+    if (d > 0 || (d === 0 && h.order > v.order)) lost.push(`${hs.slice(0, 60)} beats ${vs.slice(0, 60)}`)
+  }
+  check(`firm.css: a hide rule (visibility: hidden) never out-ranks, or follows an equal, reveal rule (${hide.length} hide, ${reveal.length} reveal)`, hide.length > 0 && reveal.length > 0 && lost.length === 0, lost.slice(0, 4))
+}
+
 // ── The checker itself sees what it should ──
 const sample = parse('.lt .a,.other .b{color:red}@media (max-width:1px){.x{top:0}}@keyframes nope{from{top:0}}')
 check('the parser finds a stray selector, one inside @media, and a keyframe', sample.rules.flatMap((r) => selectors(r.selector)).filter((s) => !/^\.lt(?![\w-])/.test(s)).join('|') === '.other .b|.x' && sample.keyframes.join() === 'nope')

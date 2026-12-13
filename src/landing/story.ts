@@ -104,7 +104,7 @@ export const FILM = {
   notesLabel: 'The counselor’s notes from the meeting',
   beats: [
     { kicker: '4:31 PM · your notes', head: 'The meeting ends.', tail: 'So does the paperwork.' },
-    { kicker: '4:32 PM · hover a line to see where it came from', head: 'One page in.', tail: 'Four drafts out.' },
+    { kicker: '4:32 PM · hover a line to see where it came from', kickerTouch: '4:32 PM · tap a line to see where it came from', head: 'One page in.', tail: 'Four drafts out.' },
     { kicker: '4:33 PM', head: 'Every parent,', tail: 'in their language.' },
   ],
   letterTo: 'To Mr. Chen · parent update',

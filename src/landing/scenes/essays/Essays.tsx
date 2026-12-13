@@ -40,9 +40,9 @@ export default function Essays() {
       <p className="lede">{ESSAYS.lede}</p>
       <div className="room">
         <div className="paper plan">
-          <h4>
+          <h3>
             {ESSAYS.planHead} <i>{PLAN.essay}</i>
-          </h4>
+          </h3>
           <p className="goal">{PLAN.goal}</p>
           {PLAN.points.map((p, i) => (
             <button key={p.text} type="button" className="chk" aria-pressed={marks[i]} onClick={() => setMarks((m) => m.map((x, j) => (j === i ? !x : x)))}>
@@ -97,15 +97,13 @@ export default function Essays() {
           <div className="notes" aria-live="polite" aria-atomic="false" aria-relevant="additions">
             {shown.map((n) => (
               <p key={n.tool} className="mnote">
-                <b>{n.head}</b>
-                {n.text}
+                <b>{n.head}</b> {n.text}
               </p>
             ))}
           </div>
           {shown.length ? null : (
             <p className="mnote ghost">
-              <b>{ESSAYS.ghostHead}</b>
-              {ESSAYS.ghost}
+              <b>{ESSAYS.ghostHead}</b> {ESSAYS.ghost}
             </p>
           )}
         </div>

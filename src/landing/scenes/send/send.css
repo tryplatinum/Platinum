@@ -46,7 +46,7 @@
 @keyframes lt-fly{0%{transform:translate(0,0) scale(0)}30%{opacity:1}100%{transform:translate(var(--tx),var(--ty)) scale(1) rotate(200deg);opacity:0}}
 
 @media (max-width:900px){
-  .lt .gate h2{font-size:calc(var(--u)*6)}
+  .lt .gate h2{font-size:calc(var(--u)*6);transform:scale(calc(1 + (1 - var(--in))*.1))}
   .lt .gate .gsheet{width:calc(var(--u)*30)}
   .lt .gate .gsheet p{font-size:15px}
   .lt .gate .gbtn{width:calc(var(--u)*16);font-size:17px}

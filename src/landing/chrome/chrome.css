@@ -8,7 +8,7 @@
 /* The progress bar: the engine sets only its transform. */
 .lt .bar{position:fixed;z-index:60;left:0;top:0;height:3px;width:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,var(--silver),#fff,var(--silver));pointer-events:none}
 
-.lt header.top{position:fixed;z-index:50;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:22px;padding:8px 8px 8px 18px;border-radius:999px;background:rgba(249,248,246,.94);box-shadow:0 8px 30px rgba(9,24,47,.18);max-width:calc(100vw - 20px)}
+.lt header.top{position:fixed;z-index:50;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:22px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--porc);box-shadow:0 8px 30px rgba(9,24,47,.18);max-width:calc(100vw - 20px)}
 .lt header.top .logo{flex:none}
 .lt header.top img{height:30px;width:auto;max-width:none;display:block;mix-blend-mode:multiply}
 .lt header.top nav{display:flex;align-items:center;gap:18px}
