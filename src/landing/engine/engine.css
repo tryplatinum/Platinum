@@ -3,6 +3,8 @@
    Nothing here depends on the scroll position except through --in, --out and
    --p, and those move only transform, opacity and clip-path on a scene. */
 
+@import './transitions.css';
+
 .lt main.show{position:relative;display:block}
 .lt .theater{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:var(--mid)}
 
@@ -14,29 +16,15 @@
 .lt .act h2{font:400 calc(var(--u)*6.2)/.94 var(--serif);letter-spacing:-.035em}
 @media (max-width:900px){.lt .act h2{font-size:calc(var(--u)*4.6)}}
 
-/* Covered: the next scene dims this one with an overlay's opacity (never `filter`) and it steps back slightly. */
-.lt .act::after{content:"";position:absolute;inset:0;background:var(--mid);opacity:calc(var(--out)*.6);pointer-events:none;z-index:40}
-.lt .act>.fit{position:absolute;inset:0;transform:scale(calc(1 - var(--out)*.06));transform-origin:50% 50%}
+/* Covered, arriving and at rest: the transitions, the covered dim and what is promoted are in transitions.css. */
 
-/* Only a scene that is arriving is promoted, and only until it has arrived. */
-.lt .act[data-live]:not([data-done]){will-change:transform,clip-path}
-
-/* ── Transitions: default arrivals, from the reference ─────────────────────────
-   Self-contained; another file may later replace this block. Each reads --in
-   only, and data-done clears it so a resting scene carries no clip or transform. */
-.lt .act[data-tr="iris"]{clip-path:circle(calc(var(--in)*150vmax) at 72% 52%)}
-.lt .act[data-tr="iris2"]{clip-path:circle(calc(var(--in)*150vmax) at 50% 64%)}
-.lt .act[data-tr="wipe"]{clip-path:polygon(0 0,calc(var(--in)*150%) 0,calc(var(--in)*150% - 50%) 100%,0 100%)}
-.lt .act[data-tr="flip"]{transform-origin:50% 100%;transform:perspective(1600px) rotateX(calc((1 - var(--in))*84deg));box-shadow:0 -40px 90px rgba(9,24,47,.4)}
-.lt .act[data-tr="side"]{transform:translateX(calc((1 - var(--in))*100%)) rotate(calc((1 - var(--in))*4deg));box-shadow:-40px 0 90px rgba(9,24,47,.4)}
-.lt .act[data-tr="zoom"]{clip-path:inset(calc((1 - var(--in))*40%) calc((1 - var(--in))*42%) round calc((1 - var(--in))*80px));transform:scale(calc(.7 + var(--in)*.3))}
-.lt .act[data-tr="box"]{clip-path:inset(calc((1 - var(--in))*50%) 0)}
-.lt .act[data-done]{clip-path:none;transform:none}
-/* ── End of transitions ─────────────────────────────────────────────────────── */
-
-/* Reduced motion: nothing pinned. Scenes are ordinary sections in document order. */
+/* Reduced motion: nothing pinned. Scenes are ordinary sections in document order, one after another, each on its
+   own background, with room above for the header pill (an anchor lands a section's top at the window's top) and no
+   clip, transform, overlay or shadow left over. Each scene's own CSS lays out its contents under .lt[data-still]. */
 .lt[data-still] main.show{height:auto!important}
 .lt[data-still] .theater{position:relative;top:auto;height:auto;overflow:visible}
-.lt[data-still] .act{position:relative;inset:auto;visibility:visible;overflow:visible;contain:none;clip-path:none;transform:none;will-change:auto;box-shadow:none}
-.lt[data-still] .act::after{display:none}
-.lt[data-still] .act>.fit{position:relative;inset:auto;transform:none}
+.lt[data-still] .act{position:relative;inset:auto;visibility:visible;overflow:visible;contain:none;clip-path:none;transform:none;will-change:auto;box-shadow:none;
+  padding:clamp(96px,13vh,136px) 0 clamp(64px,10vh,112px)}
+.lt[data-still] .act::before,.lt[data-still] .act::after{display:none}
+.lt[data-still] .act>.fit{position:relative;inset:auto;transform:none;will-change:auto;max-width:1440px;margin:0 auto}
+@media (max-width:900px){.lt[data-still] .act{padding:88px 0 56px}}
