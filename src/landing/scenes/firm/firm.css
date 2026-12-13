@@ -28,7 +28,7 @@
 .lt .firm .lrow>.lab{opacity:.38;transition:opacity .6s}
 .lt .firm .lrow>:not(.lab):not(.flow){opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .5s,transform .7s var(--ease),visibility 0s .7s}
 .lt .firm[data-step="1"] .r1>*,.lt .firm[data-step="2"] :is(.r1,.r2)>*,.lt .firm[data-step="3"] .lrow>*{opacity:1}
-.lt .firm[data-step="1"] .r1>:not(.lab),.lt .firm[data-step="2"] .r1>:not(.lab),.lt .firm[data-step="3"] .lrow>:not(.lab){opacity:1;visibility:visible;transform:none;transition:opacity .6s var(--d,0s),transform .8s var(--ease) var(--d,0s),visibility 0s}
+.lt .firm[data-step="1"] .r1>:not(.lab),.lt .firm[data-step="2"] .r1>:not(.lab),.lt .firm[data-step="3"] .lrow>:not(.lab){opacity:1;visibility:inherit;transform:none;transition:opacity .6s var(--d,0s),transform .8s var(--ease) var(--d,0s),visibility 0s}
 .lt .firm .lrow>:nth-child(3){--d:.08s}.lt .firm .lrow>:nth-child(4){--d:.16s}
 .lt .firm .lab{flex:none;width:calc(var(--u)*10.5);font:800 12px/1.3 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--focus)}
 
@@ -61,7 +61,7 @@
 .lt .firm .n4::after{display:none}
 .lt .firm[data-step="2"] .node::before,.lt .firm[data-step="3"] .node::before{transform:none;transition:transform .42s cubic-bezier(.5,0,.6,1) calc(var(--k)*.42s + .25s)}
 .lt .firm[data-step="2"] .node::after,.lt .firm[data-step="3"] .node::after{opacity:1;transition:opacity .15s calc(var(--k)*.42s + .62s)}
-.lt .firm[data-step="2"] .node>*,.lt .firm[data-step="3"] .node>*{opacity:1;visibility:visible;transform:none;transition:opacity .5s,transform .6s var(--ease),visibility 0s;transition-delay:calc(var(--k)*.42s + .3s)}
+.lt .firm[data-step="2"] .node>*,.lt .firm[data-step="3"] .node>*{opacity:1;visibility:inherit;transform:none;transition:opacity .5s,transform .6s var(--ease),visibility 0s;transition-delay:calc(var(--k)*.42s + .3s)}
 /* Confirmed hours and a sent update stay lit; the invoice flashes once when it changes. */
 .lt .firm .node.on{background:var(--navy);color:#fff}
 .lt .firm .node.on b{color:var(--silver)}
@@ -142,7 +142,7 @@
 /* Reduced motion: the whole ledger, every row and the drawn line, in ordinary flow. */
 .lt[data-still] .firm>.fit{display:block;padding:0 5vw}
 .lt[data-still] .firm .ledger{transform:none}
-.lt[data-still] .firm .lrow>*,.lt[data-still] .firm .node,.lt[data-still] .firm .node>*{opacity:1;visibility:visible;transform:none}
+.lt[data-still] .firm .lrow>*,.lt[data-still] .firm .node,.lt[data-still] .firm .node>*{opacity:1;visibility:inherit;transform:none}
 .lt[data-still] .firm .node::before{transform:none}
 .lt[data-still] .firm .node::after{opacity:1}
 .lt[data-still] .firm .under{opacity:1}

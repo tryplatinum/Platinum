@@ -10,7 +10,7 @@
 
 /* A scene: hidden unless live; nothing composited while it is covered or not yet here. */
 .lt .act{position:absolute;inset:0;overflow:hidden;visibility:hidden;--in:1;--out:0;--p:0;contain:layout paint}
-.lt .act[data-live]{visibility:visible}
+.lt .act[data-live]{visibility:inherit}
 .lt .act:focus{outline:none}
 .lt .act:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 .lt .act h2{font:400 calc(var(--u)*6.2)/.94 var(--serif);letter-spacing:-.035em}
@@ -23,7 +23,7 @@
    clip, transform, overlay or shadow left over. Each scene's own CSS lays out its contents under .lt[data-still]. */
 .lt[data-still] main.show{height:auto!important}
 .lt[data-still] .theater{position:relative;top:auto;height:auto;overflow:visible}
-.lt[data-still] .act{position:relative;inset:auto;visibility:visible;overflow:visible;contain:none;clip-path:none;transform:none;will-change:auto;box-shadow:none;
+.lt[data-still] .act{position:relative;inset:auto;visibility:inherit;overflow:visible;contain:none;clip-path:none;transform:none;will-change:auto;box-shadow:none;
   padding:clamp(96px,13vh,136px) 0 clamp(64px,10vh,112px)}
 .lt[data-still] .act::before,.lt[data-still] .act::after{display:none}
 .lt[data-still] .act>.fit{position:relative;inset:auto;transform:none;will-change:auto;max-width:1440px;margin:0 auto}
