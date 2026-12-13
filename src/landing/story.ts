@@ -5,6 +5,8 @@
 // claim true to what the product does (docs/BUILD_LOG.md, landing-turned-up).
 
 /** The hold before an approved message is sent. The same number as UNDO_SECONDS in shared/outbox.ts (scripts/test-outbox.ts checks it). */
+import type { SceneId, SceneSpec } from './contract'
+
 export const UNDO_SECONDS = 10
 
 /** The header's anchors, and the section each lands on. */
@@ -227,3 +229,24 @@ export const AUTO_REMINDERS = [
   { text: 'Hi Marcus, your activity list is due Thursday.', meta: 'To Marcus · 9:00 AM' },
   { text: 'Hi Priya, your essay draft is due Friday.', meta: 'To Priya · 9:00 AM' },
 ]
+
+// ── The eight scenes ─────────────────────────────────────────────────────────
+
+/**
+ * Each scene's place in the timeline: its length in screens of scrolling (its
+ * entrance included), the thresholds of its own progress that switch its beats,
+ * and how it arrives. About 13 screens in all.
+ */
+export const SCENES = {
+  top: { id: 'top', length: 1.4, steps: [], transition: 'none' },
+  after: { id: 'after', length: 2.8, steps: [0, 0.36, 0.68], transition: 'iris' },
+  send: { id: 'send', length: 1.2, steps: [], transition: 'iris2' },
+  caseload: { id: 'caseload', length: 2.4, steps: [0.52], transition: 'wipe' },
+  voice: { id: 'voice', length: 1.2, steps: [0.2], transition: 'flip' },
+  essays: { id: 'essays', length: 1.3, steps: [0.12], transition: 'side' },
+  firm: { id: 'firm', length: 1.9, steps: [0, 0.3, 0.6], transition: 'zoom' },
+  reply: { id: 'reply', length: 1, steps: [], transition: 'box' },
+} as const satisfies Record<SceneId, SceneSpec>
+
+/** Top to bottom. */
+export const SCENE_ORDER: readonly SceneId[] = ['top', 'after', 'send', 'caseload', 'voice', 'essays', 'firm', 'reply']
