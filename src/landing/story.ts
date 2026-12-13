@@ -496,7 +496,7 @@ export const SCENES = {
   caseload: { id: 'caseload', length: 2.4, steps: [0.52], transition: 'wipe', rest: 0.4 },
   voice: { id: 'voice', length: 1.2, steps: [0.2], transition: 'flip' },
   essays: { id: 'essays', length: 1.3, steps: [0.12], transition: 'side' },
-  firm: { id: 'firm', length: 1.9, steps: [0, 0.3, 0.6], transition: 'zoom', rest: 0.65 },
+  firm: { id: 'firm', length: 1.9, steps: [0, 0.15, 0.3], transition: 'zoom', rest: 0.4 },
   reply: { id: 'reply', length: 1, steps: [], transition: 'box' },
 } as const satisfies Record<SceneId, SceneSpec>
 
