@@ -15,6 +15,9 @@ import './voice.css'
 export default function Voice() {
   const [v, setV] = useState(0)
   const chosen = useRef(false)
+  // What a screen reader hears: only a voice the visitor picked by hand. The scroll turns the card by itself, and
+  // announcing that would re-read the whole draft each time the page is scrolled across the step.
+  const [said, setSaid] = useState('')
   const text = useRef<HTMLSpanElement>(null)
   const shown = useRef(v)
 
@@ -34,6 +37,7 @@ export default function Voice() {
   const pick = (id: number) => {
     chosen.current = true
     setV(id)
+    setSaid(VOICES[id].text)
   }
 
   const voice = VOICES[v]
@@ -63,8 +67,9 @@ export default function Voice() {
               <span key={v} ref={text} data-t={voice.text} aria-hidden="true">
                 {voice.text}
               </span>
-              <span className="sr" aria-live="polite">
-                {voice.text}
+              <span className="sr">{voice.text}</span>
+              <span className="sr" role="status">
+                {said}
               </span>
             </p>
           </div>

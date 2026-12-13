@@ -92,15 +92,17 @@ export default function Essays() {
             {refused ? ESSAYS.refused : ''}
           </span>
         </div>
-        <div className="margin" aria-live="polite">
-          {shown.length ? (
-            shown.map((n) => (
+        <div className="margin">
+          {/* Announces only a note that was added; a removed note says nothing. The hint is outside it, so it is not announced when the last note goes. */}
+          <div className="notes" aria-live="polite" aria-atomic="false" aria-relevant="additions">
+            {shown.map((n) => (
               <p key={n.tool} className="mnote">
                 <b>{n.head}</b>
                 {n.text}
               </p>
-            ))
-          ) : (
+            ))}
+          </div>
+          {shown.length ? null : (
             <p className="mnote ghost">
               <b>{ESSAYS.ghostHead}</b>
               {ESSAYS.ghost}

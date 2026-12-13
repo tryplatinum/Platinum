@@ -32,6 +32,7 @@
 .lt .ess .tools .dodge[data-done]{background:transparent!important;color:var(--focus)!important;box-shadow:inset 0 0 0 1.5px var(--focus)!important;text-decoration:line-through;cursor:not-allowed}
 
 .lt .ess .margin{display:grid;gap:14px;align-content:start;padding-top:10px;transform:translateX(calc((1 - var(--in))*44vw))}
+.lt .ess .notes{display:contents}
 .lt .ess .mnote{border-left:3px solid var(--navy);padding:4px 0 4px 10px;font-size:max(12px,calc(var(--u)*1.2));line-height:1.45;color:var(--ink);animation:lt-rise .5s var(--ease)}
 .lt .ess .mnote b{display:block;font:800 12px/1.6 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--focus)}
 .lt .ess .mnote.ghost{opacity:.6}
