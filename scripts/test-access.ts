@@ -22,6 +22,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { INVOICE_ACTION } from '../shared/billing.js'
+import { EARLY_ACCESS_ACTION } from '../shared/earlyAccess.js'
 import { asService, chain, type Db } from './pgliteChain'
 import { FAKE_SUPABASE_URL, fakeSupabase } from './fakeSupabase.js'
 import { renderAccess, type Access as Written } from './access-doc.js'
@@ -768,7 +769,12 @@ function actionsOf(file: string): string[] {
     else if (file === 'google' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/google ${a}`))
     else if (file === 'zoom' && method === 'POST') out.push(...block('ACTIONS').map((a) => `POST /api/zoom ${a}`))
     else if (file === 'student' && method === 'POST')
-      out.push('POST /api/student', ...block('PLATFORM').map((a) => `POST /api/student ${a}`), ...(src.includes('z.literal(INVOICE_ACTION)') ? [`POST /api/student ${INVOICE_ACTION}`] : []))
+      out.push(
+        'POST /api/student',
+        ...block('PLATFORM').map((a) => `POST /api/student ${a}`),
+        ...(src.includes('z.literal(INVOICE_ACTION)') ? [`POST /api/student ${INVOICE_ACTION}`] : []),
+        ...(src.includes('action === EARLY_ACCESS_ACTION') ? [`POST /api/student ${EARLY_ACCESS_ACTION}`] : []),
+      )
     else if (file === 'phone' && method === 'POST') out.push(...block('COUNSELOR').map((a) => `POST /api/phone ${a}`), ...['pair', 'claim', 'report'].filter((a) => src.includes(`'${a}'`)).map((a) => `POST /api/phone ${a}`))
     else {
       out.push(`${method} /api/${file}`)
@@ -851,6 +857,8 @@ const BODY: Record<string, Record<string, unknown>> = {
   'POST /api/student story_add': { action: 'story_add', title: 'Something that happened' },
   'POST /api/student story_edit': { action: 'story_edit', storyId: P.ownStory, title: 'The first radio' },
   'POST /api/student links': { action: 'links', kind: 'essay', id: F.doc },
+  // Invented. The hidden field is filled, so nothing is saved or sent: the cell is only whether the route lets the caller that far.
+  'POST /api/student early_access': { action: 'early_access', name: 'Mira Okafor', email: 'mira@harbor-lane.example', practice: 'Harbor Lane Counseling', counselors: 'Just me', website: 'x' },
 }
 async function sendAs(route: string, role: Role, extraBody?: Record<string, unknown>): Promise<number> {
   reseat()

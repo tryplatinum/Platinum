@@ -30,6 +30,7 @@ export const AGED: readonly { table: string; column: string; what: string }[] = 
   { table: 'student_links', column: 'created_at', what: 'student links' },
   { table: 'invitations', column: 'created_at', what: 'invitations' },
   { table: 'contact_consents', column: 'recorded_at', what: 'consents to texts (kept on purpose: the record of consent)' },
+  { table: 'early_access_requests', column: 'created_at', what: 'early access requests from the landing page (deleted by hand, on request)' },
 ]
 
 /** The cut-off: rows from before this are older than `days`. */

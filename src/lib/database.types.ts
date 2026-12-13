@@ -1170,6 +1170,36 @@ export type Database = {
           },
         ]
       }
+      early_access_requests: {
+        Row: {
+          counselors: string
+          created_at: string
+          email: string
+          emailed_at: string | null
+          id: string
+          name: string
+          practice: string
+        }
+        Insert: {
+          counselors: string
+          created_at?: string
+          email: string
+          emailed_at?: string | null
+          id?: string
+          name: string
+          practice: string
+        }
+        Update: {
+          counselors?: string
+          created_at?: string
+          email?: string
+          emailed_at?: string | null
+          id?: string
+          name?: string
+          practice?: string
+        }
+        Relationships: []
+      }
       essay_comments: {
         Row: {
           review_id: string | null

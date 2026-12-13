@@ -1,7 +1,9 @@
 // Email through the sending counselor's own Gmail. Implements Transport, and
 // like every transport is called by the dispatcher only, after the allowlist
-// check. Nothing else may call it: there is no route, button or script that
-// does.
+// check. Nothing else may call it, but for the two fixed sends AGENTS.md names,
+// each after its own allowlist check: the wake email
+// (server/phoneGateway/wake.ts) and the early access notice
+// (server/earlyAccess.ts). There is no route, button or script that does.
 //
 // It sends one plain-text message as the counselor who approved it (the outbox
 // row's approved_by), from their connected Google address, under their display

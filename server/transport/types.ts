@@ -4,8 +4,10 @@
 // Transports today: log (the default), Gmail for email (TRANSPORT_EMAIL=gmail),
 // and the counselor's own iPhone for text (TRANSPORT_TEXT=phone). The phone
 // transport does not send: it makes a job the phone claims from /api/phone, and
-// answers `waiting`. The one send outside the dispatcher is the fixed wake
-// email to the counselor's own address (server/phoneGateway/wake.ts).
+// answers `waiting`. The two sends outside the dispatcher are the fixed wake
+// email to the counselor's own address (server/phoneGateway/wake.ts) and the
+// early access notice to the founders' own inbox (server/earlyAccess.ts), each
+// to an address on SEND_ALLOWLIST only.
 
 import type { QueueChannel, QueueLanguage } from '../../shared/outbox.js'
 
