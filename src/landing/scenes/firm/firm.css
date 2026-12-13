@@ -19,12 +19,12 @@
 .lt .firm .lab:focus{outline:none}
 .lt .firm .lab:focus-visible{outline:3px solid var(--focus);outline-offset:4px;border-radius:2px}
 
-/* A row waits as a faint line of the ledger (its label, the flow's empty boxes) until its step; what is
+/* The first row (the counselors) is whole from the scene's first frame. Rows two and three wait as a faint line of the ledger (its label, the flow's empty boxes) until its step; what is
    in it stays hidden, and out of the tab order, until then. */
 .lt .firm .lrow{display:flex;align-items:center;gap:calc(var(--u)*1.3);flex-wrap:wrap;padding-bottom:calc(var(--u)*1.9);border-bottom:1px solid rgba(173,183,199,.6)}
 .lt .firm .lrow:last-child{border:0;padding-bottom:0}
-.lt .firm .lrow>.lab{opacity:.38;transition:opacity .6s}
-.lt .firm .lrow>:not(.lab):not(.flow){opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .5s,transform .7s var(--ease),visibility 0s .7s}
+.lt .firm .lrow:not(.r1)>.lab{opacity:.38;transition:opacity .6s}
+.lt .firm .lrow:not(.r1)>:not(.lab):not(.flow){opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .5s,transform .7s var(--ease),visibility 0s .7s}
 .lt .firm[data-step="1"] .r1>*,.lt .firm[data-step="2"] :is(.r1,.r2)>*,.lt .firm[data-step="3"] .lrow>*{opacity:1}
 .lt .firm[data-step="1"] .r1>:not(.lab),.lt .firm[data-step="2"] .r1>:not(.lab),.lt .firm[data-step="3"] .lrow>:not(.lab){opacity:1;visibility:inherit;transform:none;transition:opacity .6s var(--d,0s),transform .8s var(--ease) var(--d,0s),visibility 0s}
 .lt .firm .lrow>:nth-child(3){--d:.08s}.lt .firm .lrow>:nth-child(4){--d:.16s}
