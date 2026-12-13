@@ -40,8 +40,8 @@
 .lt .load[data-step="0"] .b2{transform:translateY(60px) scale(.94)}
 .lt .load[data-step="1"] .b1{transform:translateY(-60px) scale(.94)}
 /* A keyboard that reaches the hidden beat shows it. */
-.lt:not([data-still]) .load[data-step="0"]:has(.b2:focus-within) .b2,.lt:not([data-still]) .load[data-step="1"]:has(.b1:focus-within) .b1{opacity:1;transform:none;pointer-events:auto}
-.lt:not([data-still]) .load[data-step="0"]:has(.b2:focus-within) .b1,.lt:not([data-still]) .load[data-step="1"]:has(.b1:focus-within) .b2{opacity:0;pointer-events:none}
+.lt:not([data-still]) .load[data-step="0"]:has(.b2 :focus-visible) .b2,.lt:not([data-still]) .load[data-step="1"]:has(.b1 :focus-visible) .b1{opacity:1;transform:none;pointer-events:auto}
+.lt:not([data-still]) .load[data-step="0"]:has(.b2 :focus-visible) .b1,.lt:not([data-still]) .load[data-step="1"]:has(.b1 :focus-visible) .b2{opacity:0;pointer-events:none}
 /* While the wipe passes, beat one follows it in from the left. */
 .lt .load .b1 .in{transform:translateX(calc((1 - var(--in))*-8vw));opacity:calc(.2 + var(--in)*.8)}
 
