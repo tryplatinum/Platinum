@@ -13,6 +13,8 @@
 /* The captions: only the beat's own is seen, and only it is read. */
 .lt .film .cap{position:absolute;z-index:5;opacity:0;visibility:hidden;transform:translateY(40px);pointer-events:none;
   transition:opacity .6s,transform .9s var(--ease),visibility 0s linear .9s}
+.lt .film .kicker .k-touch{display:none}
+@media (hover:none){.lt .film .kicker .k-pointer{display:none}.lt .film .kicker .k-touch{display:inline}}
 .lt .film .cap h2{margin-top:calc(var(--u)*1.1);font-size:calc(var(--u)*5.2)}
 .lt .film .cap.side{left:5vw;top:50%;width:min(41vw,600px);margin-top:-20vh}
 .lt .film .cap.top{left:0;right:0;top:calc(var(--u)*7);text-align:center}
