@@ -6,14 +6,22 @@
    section and take clicks and focus. Under reduced motion every scene is live.
    `transition: none` too, because a running transition outranks !important: a
    beat's delayed `visibility` transition would keep it visible after its scene
-   has gone. */
+   has gone. The section itself too: under reduced motion parts.css gives every
+   element `transition-duration:.01s` (so `all .01s`), and a section that stops
+   being live would otherwise carry its visibility over in a transition. */
+.lt:not([data-still]) .act:not([data-live]),
 .lt:not([data-still]) .act:not([data-live]) *,
 .lt:not([data-still]) .act:not([data-live]) *::before,
 .lt:not([data-still]) .act:not([data-live]) *::after{visibility:hidden!important;transition:none!important}
 
-/* Arriving (and after a keyboard move): the scene takes up its fresh step and
-   values at once, never animating out of the state it was last seen in. The
-   engine removes data-arriving two frames later. */
+/* Arriving (and after a keyboard move, and when reduced motion is switched on
+   or off): the scene takes up its fresh step, values and layout at once, never
+   animating out of the state it was last seen in. Without this, switching to
+   reduced motion while the page is open started a `visibility` transition on
+   every section (hidden → visible, from parts.css's `all .01s`), and a running
+   transition shows its start value, hidden, until the timeline moves: frames
+   later, or never in a tab whose frames are paused. The engine removes
+   data-arriving two frames later. */
 .lt .act[data-arriving],
 .lt .act[data-arriving]::before,
 .lt .act[data-arriving]::after,

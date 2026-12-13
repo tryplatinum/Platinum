@@ -517,7 +517,31 @@ async function fuller(page: Page) {
 
   console.log('\n── reduced motion ──')
   await page.goto(url.split('#')[0])
+  // Watch every frame across the switch: once data-still is on, no section may be hidden, and no section or
+  // descendant may be holding its old visibility in a running transition.
+  const SWITCH_WATCH = `new Promise(done => {
+    const rows = []
+    let k = 0
+    const look = () => {
+      const acts = [...document.querySelectorAll('.lt .act')]
+      const still = document.querySelector('.lt').hasAttribute('data-still')
+      const hidden = acts.filter(a => getComputedStyle(a).visibility !== 'visible').map(a => a.id)
+      const vis = acts.flatMap(a => a.getAnimations({ subtree: true })).filter(t => t instanceof CSSTransition && t.transitionProperty === 'visibility' && t.playState === 'running').length
+      rows.push({ k, still, hidden, vis })
+      if (++k < 12) requestAnimationFrame(look); else done(rows)
+    }
+    requestAnimationFrame(look)
+  })`
+  const watching = page.eval<{ k: number; still: boolean; hidden: string[]; vis: number }[]>(SWITCH_WATCH)
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  const watched = await watching
+  const afterStill = watched.filter((w) => w.still)
+  const badFrames = afterStill.filter((w) => w.hidden.length > 0 || w.vis > 0)
+  check(
+    'reduced motion switched on at runtime: from the first frame with data-still, all eight sections are visible and no visibility transition runs',
+    afterStill.length > 0 && badFrames.length === 0,
+    badFrames.length ? `${badFrames.length} of ${afterStill.length} frames bad; first: frame ${badFrames[0].k}, hidden ${badFrames[0].hidden.join(',') || 'none'}, ${badFrames[0].vis} visibility transitions running` : `${afterStill.length} frames watched`,
+  )
   await page.frames(4)
   const r = await page.eval<State & { sticky: number; mainH: string; bar: string }>(`(() => { const s = ${SCENE_STATE}; s.sticky = [...document.querySelectorAll('.lt *')].filter(e => getComputedStyle(e).position === 'sticky').length; s.mainH = document.querySelector('.lt main').style.height; return s })()`)
   check('reduced motion, switched on at runtime: data-still on .lt and main has no set height', r.still && r.mainH === '', `main height "${r.mainH}"`)

@@ -59,6 +59,8 @@
 // pinned. The engine sets `data-still` on the closest `.lt`, clears main's
 // height, and gives every scene --in: 1, --out: 0, --p: 1, its last data-step,
 // data-live and data-done, then calls each `onScroll(1, steps.length)` once.
+// Each scene carries data-arriving for two frames as it goes into (or out of)
+// that layout, so no transition holds its old visibility or layout.
 // Only the progress bar listens to scrolling then (plain document progress),
 // and Tab is the browser's own.
 //
@@ -344,6 +346,8 @@ export function Theater({ bar, children }: TheaterProps) {
         written.set(s.id, was)
         const last = s.steps.length
         if (was.calledStep === last && was.calledP === 1) continue
+        // Into ordinary flow at once: no transition from the pinned state (see guard.css).
+        markArriving(s.el)
         s.el.style.setProperty('--in', '1')
         s.el.style.setProperty('--out', '0')
         s.el.style.setProperty('--p', '1')
