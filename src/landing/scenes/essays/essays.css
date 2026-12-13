@@ -1,6 +1,8 @@
 /* 6. Essays (porcelain). Entrance on --in: transform only. The strike is drawn at step 1. */
 
 .lt .ess{background:var(--porc);color:var(--navy)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .ess :is(h2,.room,.plan,.doc,.margin){--in:inherit}
 .lt .ess .fit{display:flex;flex-direction:column;padding:calc(var(--u)*7) 5vw calc(var(--u)*2.4)}
 .lt .act.ess h2{font-size:calc(var(--u)*7);margin-top:calc(var(--u)*1.1);transform:translateX(calc((1 - var(--in))*-20vw))}
 .lt .ess .strike{position:relative;white-space:nowrap}

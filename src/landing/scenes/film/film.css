@@ -4,7 +4,9 @@
    the sheets and move the glow. Nothing here reads the scroll except the
    engine's data-step. */
 
-.lt .film{background:var(--mid);--mx:0;--my:0}
+.lt .film{background:var(--mid)}
+/* --mx and --my do not inherit (engine.css): pass them down to the glow and the sheets. */
+.lt .film :is(.glow,.world,.cards,.item){--mx:inherit;--my:inherit}
 .lt .film .glow{position:absolute;inset:-20%;background:radial-gradient(38vmax 38vmax at calc(50% + var(--mx)*60%) calc(50% + var(--my)*60%),rgba(173,183,199,.26),transparent 60%)}
 .lt .film .clock{position:absolute;inset:0;display:grid;place-items:center;font:800 min(46vw,70vh)/1 var(--sans);letter-spacing:-.07em;color:transparent;-webkit-text-stroke:2px rgba(173,183,199,.14);font-variant-numeric:tabular-nums;white-space:nowrap}
 

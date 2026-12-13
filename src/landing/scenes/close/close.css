@@ -2,9 +2,12 @@
    once --in is 1, apart from the headline's sheen from parts.css. */
 
 .lt .close{background:var(--porc);color:var(--navy)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .close :is(.say,h2,.from,form){--in:inherit}
 .lt .close .fit{display:grid;grid-template-columns:1.2fr .8fr;gap:5vw;align-items:center;padding:calc(var(--u)*7) 5vw calc(var(--u)*3)}
 .lt .close.light .kicker{color:var(--focus)}
-.lt .act.close h2{font:400 calc(var(--u)*13)/.84 var(--serif);letter-spacing:-.045em;margin-top:calc(var(--u)*2);transform:translateY(calc((1 - var(--in))*30vh)) scale(calc(.7 + var(--in)*.3));transform-origin:0 100%}
+.lt .act.close h2{font:400 calc(var(--u)*13)/.84 var(--serif);margin-top:calc(var(--u)*2);transform:translateY(calc((1 - var(--in))*30vh)) scale(calc(.7 + var(--in)*.3));transform-origin:0 100%}
+.lt .act.close h2{letter-spacing:-.045em}
 .lt .close .from{max-width:46ch;display:grid;gap:.8em;margin-top:calc(var(--u)*2);font-size:max(13px,calc(var(--u)*1.1));transform:translateY(calc((1 - var(--in))*40vh))}
 .lt .close .from .ps{font:italic 400 max(15px,calc(var(--u)*1.35))/1.4 var(--serif)}
 

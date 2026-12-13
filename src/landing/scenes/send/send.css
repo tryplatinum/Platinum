@@ -2,6 +2,8 @@
    sent) is data-g on .g; the entrance reads --in (transform only). */
 
 .lt .gate{background:var(--mid)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .gate :is(.g,.g>.in,h2,.grow){--in:inherit}
 .lt .gate .g{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:max(70px,calc(var(--u)*7)) 5vw calc(var(--u)*3)}
 .lt .gate .porc{position:absolute;inset:0;background:var(--porc);clip-path:circle(0% at 50% 64%);transition:clip-path 1.1s var(--ease)}
 .lt .gate .g[data-g="sent"] .porc{clip-path:circle(150% at 50% 64%)}

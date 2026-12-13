@@ -1,6 +1,8 @@
 /* 5. Voice (silver). Entrance on --in: transform only. Habits light on "Yours". */
 
 .lt .voice{background:var(--silver);color:var(--mid)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .voice :is(.fit>.in,.fit>.in>div,h2,.vrow,.traits,.vcard){--in:inherit}
 .lt .voice .fit{display:grid;place-items:center;padding:calc(var(--u)*7) 5vw calc(var(--u)*3)}
 .lt .voice .in{width:min(1180px,100%);display:grid;gap:calc(var(--u)*3)}
 .lt .voice.light .kicker{color:var(--navy)}

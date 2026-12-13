@@ -4,6 +4,8 @@
    a complete state, and a fast scroll to 3 shows all of it. */
 
 .lt .firm{background:var(--mid)}
+/* --in does not inherit (engine.css): pass it down the path to what reads it. */
+.lt .firm :is(.fw,.ledger,.under){--in:inherit}
 .lt .firm>.fit{display:flex;flex-direction:column;justify-content:center;padding:max(88px,calc(var(--u)*7)) 5vw calc(var(--u)*2.4)}
 .lt .firm .fw{width:100%;max-width:1440px;margin:0 auto}
 .lt .firm h2{font-size:calc(var(--u)*6.4);margin-top:calc(var(--u)*1.1)}
@@ -13,10 +15,6 @@
   box-shadow:calc(var(--u)*.9) calc(var(--u)*.9) 0 rgba(173,183,199,.6);
   transform:translateY(calc((1 - var(--in))*22vh)) rotate(calc((1 - var(--in))*-3deg));transform-origin:30% 100%}
 .lt .firm[data-live]:not([data-done]) .ledger{will-change:transform}
-/* The engine writes --in, --out and --p on the section every frame, and every element below inherits them, so
-   each frame restyles the whole ledger. Only .fit, .ledger and .under read them: everything else gets its own
-   constant copy, which stops the restyle at the first level (6× CPU throttle: a frame went from about 21 ms to 8). */
-.lt .firm .ledger>*,.lt .firm .fw>:not(.ledger):not(.under){--in:0;--out:0;--p:0}
 .lt .firm .paper :focus-visible{outline-color:var(--focus)}
 .lt .firm .lab:focus{outline:none}
 .lt .firm .lab:focus-visible{outline:3px solid var(--focus);outline-offset:4px;border-radius:2px}
